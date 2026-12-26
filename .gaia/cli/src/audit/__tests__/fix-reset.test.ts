@@ -40,19 +40,32 @@ const reset = (run: Effects['run']): string | undefined =>
     folder
   );
 
-test('a file saved while the tree is being reset is not deleted', () => {
-  const notes = path.join(root, 'notes.txt');
+test('a file saved again while the tree is being reset is kept beside its first copy', () => {
+  const stray = path.join(root, 'stray.txt');
 
   reset((command, args, options) => {
     // An editor's save lands after the untracked files were listed.
-    if (args.includes('--hard')) writeFileSync(notes, 'saved late');
+    if (args.includes('--hard')) writeFileSync(stray, 'saved late');
 
     return realEffects.run(command, args, options);
   });
 
-  expect(readFileSync(notes, 'utf8')).toBe('saved late');
-  expect(existsSync(path.join(root, 'stray.txt'))).toBe(false);
+  expect(existsSync(stray)).toBe(false);
   expect(readFileSync(path.join(folder, 'stray.txt'), 'utf8')).toBe('stray');
+  expect(readFileSync(path.join(folder, 'after-reset/stray.txt'), 'utf8')).toBe(
+    'saved late'
+  );
+});
+
+test('a file a `.gitignore` edit hid does not stay in the tree the edit is gone from', () => {
+  writeFileSync(path.join(root, '.gitignore'), 'hidden.txt\n');
+  writeFileSync(path.join(root, 'hidden.txt'), 'hidden');
+
+  expect(reset(realEffects.run)).toBe('left-files');
+  expect(git(root, 'status', '--porcelain')).toBe('');
+  expect(
+    readFileSync(path.join(folder, 'after-reset/hidden.txt'), 'utf8')
+  ).toBe('hidden');
 });
 
 test('a staged new file git cannot unstage stops the reset and is kept', () => {

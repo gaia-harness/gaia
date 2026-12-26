@@ -11,7 +11,7 @@ import {logEvent} from './state.js';
 import {git} from './step-helpers.js';
 import {listUntrackedPaths, moveFilesAside} from './tree-check.js';
 
-/** A reset refused before it deleted anything. */
+/** A reset stopped with an untracked file still in the checkout. */
 class ResetRefused extends AuditStop {}
 
 // Published, so a file's name stays out of it while a security finding exists.
@@ -26,60 +26,72 @@ const notReset = (context: FlowContext, file?: string): ResetRefused => {
 
   return new ResetRefused(
     'parked',
-    `${problem}, so the audit stopped before it reset the tree: save what you need from the checkout, discard the rest, then run the audit again`
+    `${problem}, so the audit stopped: save what you need from the checkout, discard the rest, then run the audit again`
   );
+};
+
+// Whether it moved any. Parks when git cannot list them or one cannot be moved.
+const moveUntracked = (context: FlowContext, folder: string): boolean => {
+  const listed = listUntrackedPaths(context);
+
+  if (listed === undefined) throw notReset(context);
+
+  // git lists a nested repository as a directory; one stays where it is.
+  const files = listed.filter((file) => !file.endsWith('/'));
+
+  if (files.length === 0) return false;
+
+  const unmoved = moveFilesAside(context, {files, folder});
+
+  logEvent(context, {
+    files,
+    folder,
+    kind: 'left-files',
+    ...(unmoved !== undefined && {unmoved}),
+  });
+
+  if (unmoved !== undefined) throw notReset(context, unmoved);
+
+  return true;
 };
 
 /**
  * Resets the tree with its untracked files moved into `folder`, which no other
  * reset may use. Returns the folder's path in the run's audit folder when it
- * moved any. Parks with nothing deleted when git cannot unstage or list them or
- * one cannot be moved.
+ * moved any. Parks with no untracked file deleted when git cannot unstage or
+ * list them or one cannot be moved.
  */
 export const resetTree = (
   context: FlowContext,
   folder: string
 ): string | undefined => {
   // A new file somebody staged is tracked, and the hard reset would delete it.
-  const unstaged = git(context, 'reset', '-q');
-  const listed = listUntrackedPaths(context);
+  if (git(context, 'reset', '-q').exitCode !== 0) throw notReset(context);
 
-  if (unstaged.exitCode !== 0 || listed === undefined) throw notReset(context);
+  const isMoved = moveUntracked(context, folder);
 
-  // git lists a nested repository as a directory; one stays where it is.
-  const files = listed.filter((file) => !file.endsWith('/'));
-  const unmoved = moveFilesAside(context, {files, folder});
-
-  if (files.length > 0) {
-    logEvent(context, {
-      files,
-      folder,
-      kind: 'left-files',
-      ...(unmoved !== undefined && {unmoved}),
-    });
-  }
-
-  if (unmoved !== undefined) throw notReset(context, unmoved);
-
-  // No `git clean` after it: that would delete a file saved since the list.
   git(context, 'reset', '-q', '--hard', 'HEAD');
 
-  return files.length === 0 ?
-      undefined
-    : path.relative(context.auditFolder, folder);
+  // A file an undone `.gitignore` edit hid, or one saved since the first list.
+  // Its own folder keeps it from replacing a copy moved before.
+  const isMovedLater = moveUntracked(context, path.join(folder, 'after-reset'));
+
+  return isMoved || isMovedLater ?
+      path.relative(context.auditFolder, folder)
+    : undefined;
 };
 
 /**
  * Resets the tree after a fix that `error` ended, and returns what ends it now:
  * `error`, its reason naming the folder of any files moved, or the park of a
- * refused reset.
+ * stopped reset.
  */
 export const resetAfterFix = (
   context: FlowContext,
   error: unknown,
   folder: string
 ): unknown => {
-  // The checkout still holds what a call's undo refused to reset.
+  // The checkout still holds what a call's undo could not move.
   if (error instanceof ResetRefused) return error;
 
   let moved: string | undefined;

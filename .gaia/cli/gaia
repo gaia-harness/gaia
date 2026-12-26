@@ -37524,26 +37524,30 @@ var notReset = (context, file2) => {
   const problem = file2 === void 0 ? "git could not unstage or list the new files" : `${isNamed ? file2 : "an untracked file (recorded locally)"} could not be moved out of the checkout`;
   return new ResetRefused(
     "parked",
-    `${problem}, so the audit stopped before it reset the tree: save what you need from the checkout, discard the rest, then run the audit again`
+    `${problem}, so the audit stopped: save what you need from the checkout, discard the rest, then run the audit again`
   );
 };
-var resetTree = (context, folder) => {
-  const unstaged = git(context, "reset", "-q");
+var moveUntracked = (context, folder) => {
   const listed = listUntrackedPaths(context);
-  if (unstaged.exitCode !== 0 || listed === void 0) throw notReset(context);
+  if (listed === void 0) throw notReset(context);
   const files = listed.filter((file2) => !file2.endsWith("/"));
+  if (files.length === 0) return false;
   const unmoved = moveFilesAside(context, { files, folder });
-  if (files.length > 0) {
-    logEvent(context, {
-      files,
-      folder,
-      kind: "left-files",
-      ...unmoved !== void 0 && { unmoved }
-    });
-  }
+  logEvent(context, {
+    files,
+    folder,
+    kind: "left-files",
+    ...unmoved !== void 0 && { unmoved }
+  });
   if (unmoved !== void 0) throw notReset(context, unmoved);
+  return true;
+};
+var resetTree = (context, folder) => {
+  if (git(context, "reset", "-q").exitCode !== 0) throw notReset(context);
+  const isMoved = moveUntracked(context, folder);
   git(context, "reset", "-q", "--hard", "HEAD");
-  return files.length === 0 ? void 0 : path54.relative(context.auditFolder, folder);
+  const isMovedLater = moveUntracked(context, path54.join(folder, "after-reset"));
+  return isMoved || isMovedLater ? path54.relative(context.auditFolder, folder) : void 0;
 };
 var resetAfterFix = (context, error62, folder) => {
   if (error62 instanceof ResetRefused) return error62;
@@ -37583,7 +37587,7 @@ var undoableCall = (context, { prompt, resume, step }, { folder, reportFile }) =
       context,
       path55.join(auditFolder, "calls", `${step}.left-files`)
     );
-    const note = "A call was stopped and tried again; copies of the untracked files in the tree at that point are in the run's audit folder, where `events.jsonl` lists them.";
+    const note = "A call did not finish and was tried again; the untracked files in the tree at that point were saved in the run's audit folder, where `events.jsonl` lists them.";
     if (moved !== void 0 && !state.tests.includes(note)) {
       state.tests.push(note);
     }

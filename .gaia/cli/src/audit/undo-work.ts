@@ -61,7 +61,7 @@ const undoableCall = (
 
     // Published, and the folder's name can hold a security test's file name.
     const note =
-      "A call was stopped and tried again; copies of the untracked files in the tree at that point are in the run's audit folder, where `events.jsonl` lists them.";
+      "A call did not finish and was tried again; the untracked files in the tree at that point were saved in the run's audit folder, where `events.jsonl` lists them.";
 
     if (moved !== undefined && !state.tests.includes(note)) {
       state.tests.push(note);
