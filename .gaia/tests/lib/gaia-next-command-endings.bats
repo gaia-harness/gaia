@@ -107,7 +107,7 @@ opening() {
   [[ "$bullet" == *'None of them blocks the ending'* ]]
 }
 
-@test "/gaia-next: a failed pick or worktree and each step 1 ending stop a self-paced loop and leave a fixed-interval loop's cron job as it is" {
+@test "/gaia-next: a failed pick or worktree and each step 1 ending stop a self-paced loop, except that a missing hook script calls nothing, and leave a fixed-interval loop's cron job as it is" {
   local bullet
   bullet=$(ending 'A failed pick or worktree, or a step 1 ending')
   [ -n "$bullet" ]
