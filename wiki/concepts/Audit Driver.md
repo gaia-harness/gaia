@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-12-07
-updated: 2026-12-26
+updated: 2026-12-27
 tags: [concept, audit, review]
 ---
 
@@ -26,7 +26,13 @@ Inside a `--specialist` or `--loop` run, the review of a fix reads the whole bra
 
 ## What the run trusts
 
-The run uses the merge base's prompts, checklists, scripts, conventions and `.gaia/audit/path-classes.json`. A branch's own edits to them take effect only after it merges.
+The run uses the merge base's prompts, checklists, scripts, conventions and `.gaia/audit/path-classes.json`, so a branch's own edits to them take effect only after it merges. These come from the audited branch instead:
+
+- the `CLAUDE.md` files the code review and the PR review check the changed files against, and the rule files the PR review checks them against too
+- the severity meanings the PR review reads, in `.claude/hooks/lib/audit-member-protocol.md`
+- the testing pages in `.claude/doctrine/`
+- the scripts and commands that the checks after a fix and the final gate run, such as `push-knip.sh`
+- the finding class definitions, because a class only labels a finding and gates nothing
 
 <!-- gaia:maintainer-only:start -->
 ## Why code reviews have no context cap
