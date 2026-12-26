@@ -24,13 +24,15 @@ const HISTORY_QUERY = `query($ids: [ID!]!) {
   nodes(ids: $ids) {
     ... on IssueComment {
       id
-      userContentEdits(first: ${REVISIONS_PER_COMMENT}) { nodes { diff } }
+      userContentEdits(first: ${REVISIONS_PER_COMMENT}) { nodes { editedAt diff } }
     }
   }
 }`;
 
+export type CommentRevision = {body: string; editedAt: string};
+
 // `diff` is, despite its name, the whole body as that revision left it.
-const revisionBodies = (node: unknown): [string, string[]] | null => {
+const revisionsOf = (node: unknown): [string, CommentRevision[]] | null => {
   if (typeof node !== 'object' || node === null) return null;
   const {id, userContentEdits} = node as Record<string, unknown>;
   const edits = (userContentEdits as null | undefined | {nodes?: unknown})
@@ -38,21 +40,26 @@ const revisionBodies = (node: unknown): [string, string[]] | null => {
 
   if (typeof id !== 'string' || !Array.isArray(edits)) return null;
 
-  const bodies: string[] = [];
+  const revisions: CommentRevision[] = [];
 
   for (const edit of edits) {
-    const diff = (edit as null | {diff?: unknown})?.diff;
+    const {diff, editedAt} = (edit ?? {}) as Record<string, unknown>;
 
-    if (typeof diff === 'string') bodies.push(diff);
+    if (typeof diff === 'string') {
+      revisions.push({
+        body: diff,
+        editedAt: typeof editedAt === 'string' ? editedAt : '',
+      });
+    }
   }
 
-  return [id, bodies];
+  return [id, revisions];
 };
 
 const readBatch = (
   cwd: string,
   ids: readonly string[],
-  revisions: Map<string, string[]>
+  revisions: Map<string, CommentRevision[]>
 ): boolean => {
   const result = runGh(
     [
@@ -79,7 +86,7 @@ const readBatch = (
   if (!Array.isArray(nodes)) return false;
 
   for (const node of nodes) {
-    const entry = revisionBodies(node);
+    const entry = revisionsOf(node);
 
     if (entry !== null) revisions.set(...entry);
   }
@@ -88,15 +95,15 @@ const readBatch = (
 };
 
 /**
- * The bodies every revision of each named comment held, newest first, keyed
- * by the comment's GraphQL node id; a comment never edited has none. Null
- * when any read fails, so a caller never takes a partial history as whole.
+ * Every revision of each named comment, newest first, keyed by the comment's
+ * GraphQL node id; a comment never edited has none. Null when any read fails,
+ * so a caller never takes a partial history as whole.
  */
 export const readCommentRevisions = (
   cwd: string,
   ids: readonly string[]
-): Map<string, string[]> | null => {
-  const revisions = new Map<string, string[]>();
+): Map<string, CommentRevision[]> | null => {
+  const revisions = new Map<string, CommentRevision[]>();
 
   for (let start = 0; start < ids.length; start += IDS_PER_QUERY) {
     if (!readBatch(cwd, ids.slice(start, start + IDS_PER_QUERY), revisions)) {

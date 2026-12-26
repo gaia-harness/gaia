@@ -48359,21 +48359,26 @@ var HISTORY_QUERY = `query($ids: [ID!]!) {
   nodes(ids: $ids) {
     ... on IssueComment {
       id
-      userContentEdits(first: ${REVISIONS_PER_COMMENT}) { nodes { diff } }
+      userContentEdits(first: ${REVISIONS_PER_COMMENT}) { nodes { editedAt diff } }
     }
   }
 }`;
-var revisionBodies = (node2) => {
+var revisionsOf = (node2) => {
   if (typeof node2 !== "object" || node2 === null) return null;
   const { id, userContentEdits } = node2;
   const edits = userContentEdits?.nodes;
   if (typeof id !== "string" || !Array.isArray(edits)) return null;
-  const bodies = [];
+  const revisions = [];
   for (const edit of edits) {
-    const diff = edit?.diff;
-    if (typeof diff === "string") bodies.push(diff);
+    const { diff, editedAt } = edit ?? {};
+    if (typeof diff === "string") {
+      revisions.push({
+        body: diff,
+        editedAt: typeof editedAt === "string" ? editedAt : ""
+      });
+    }
   }
-  return [id, bodies];
+  return [id, revisions];
 };
 var readBatch = (cwd, ids, revisions) => {
   const result = runGh(
@@ -48395,7 +48400,7 @@ var readBatch = (cwd, ids, revisions) => {
   }
   if (!Array.isArray(nodes)) return false;
   for (const node2 of nodes) {
-    const entry = revisionBodies(node2);
+    const entry = revisionsOf(node2);
     if (entry !== null) revisions.set(...entry);
   }
   return true;
@@ -48635,6 +48640,10 @@ var parseAuditFindingLine = (line, head, onReject) => {
     severity: severity.toLowerCase()
   };
 };
+var refutedPlace = (line) => {
+  const groups = AUDIT_FINDING_LINE_PATTERN.exec(line)?.groups;
+  return groups?.outcome === REFUTED_OUTCOME && groups.category !== void 0 && groups.path !== void 0 ? { finding_class: auditFindingClass(groups.category), path: groups.path } : null;
+};
 var parseAuditFindings = (body, onReject = defaultOnReject) => {
   if (!body.startsWith(SUMMARY_MARKER)) return null;
   const startIndex = body.indexOf(FINDINGS_START);
@@ -48642,6 +48651,7 @@ var parseAuditFindings = (body, onReject = defaultOnReject) => {
   const endIndex = body.indexOf(FINDINGS_END, startIndex);
   if (endIndex === -1) return null;
   const findings = [];
+  const refuted = [];
   const span = body.slice(startIndex + FINDINGS_START.length, endIndex);
   const head = AUDIT_RUN_LINE_PATTERN.exec(span)?.groups?.head ?? null;
   for (const rawLine of span.split("\n")) {
@@ -48649,20 +48659,22 @@ var parseAuditFindings = (body, onReject = defaultOnReject) => {
     if (line.startsWith(FINDING_LINE_PREFIX)) {
       const finding = parseAuditFindingLine(line, head, onReject);
       if (finding !== null) findings.push(finding);
+      const place = refutedPlace(line);
+      if (place !== null) refuted.push(place);
     }
   }
-  return { auditor: AUDIT_DRIVER_AUDITOR, findings };
+  return { auditor: AUDIT_DRIVER_AUDITOR, findings, refuted };
 };
 var isParsedBlock = (block3) => block3 !== null;
-var parsePrFindings = (commentBodies, onReject = defaultOnReject) => {
-  if (commentBodies.some((body) => body.startsWith(SUMMARY_MARKER))) {
+var parsePrFindings = (commentBodies2, onReject = defaultOnReject) => {
+  if (commentBodies2.some((body) => body.startsWith(SUMMARY_MARKER))) {
     return {
-      blocks: commentBodies.map((body) => parseAuditFindings(body, onReject)).filter(isParsedBlock),
+      blocks: commentBodies2.map((body) => parseAuditFindings(body, onReject)).filter(isParsedBlock),
       isLegacy: false
     };
   }
   return {
-    blocks: commentBodies.map((body) => parseFindingsBlock(body, onReject)).filter(isParsedBlock),
+    blocks: commentBodies2.map((body) => parseFindingsBlock(body, onReject)).filter(isParsedBlock),
     isLegacy: true
   };
 };
@@ -48715,11 +48727,15 @@ var disposedFindings = (body) => {
 };
 var trustedComment = (comment) => {
   if (typeof comment !== "object" || comment === null) return null;
-  const { authorAssociation, body, id, includesCreatedEdit } = comment;
+  const { authorAssociation, body, createdAt, id, includesCreatedEdit } = comment;
   if (typeof body !== "string" || typeof authorAssociation !== "string" || !TRUSTED_AUTHOR_ASSOCIATIONS.has(authorAssociation)) {
     return null;
   }
-  return typeof id === "string" && includesCreatedEdit === true ? { body, editedId: id } : { body };
+  const trusted = {
+    body,
+    createdAt: typeof createdAt === "string" ? createdAt : ""
+  };
+  return typeof id === "string" && includesCreatedEdit === true ? { ...trusted, editedId: id } : trusted;
 };
 var parseGhPr = (value) => {
   if (typeof value !== "object" || value === null) return null;
@@ -48744,33 +48760,42 @@ var withoutDisposed = (findings, disposed) => {
   }
   return remaining;
 };
+var placeOf = (findingClass2, filePath = "") => `${findingClass2} ${filePath}`;
 var driverFindings = (blocks) => {
-  const disputed = /* @__PURE__ */ new Set();
-  const placeOf = ({
-    finding_class: findingClass2,
-    location: location2
-  }) => `${findingClass2} ${location2?.path ?? ""}`;
-  return blocks.flatMap(({ findings }) => {
+  const overruled = /* @__PURE__ */ new Set();
+  return blocks.flatMap(({ findings, refuted = [] }) => {
     const kept = findings.map(
-      (finding) => disputed.has(placeOf(finding)) ? { ...finding, location: void 0 } : finding
+      (finding) => overruled.has(placeOf(finding.finding_class, finding.location?.path)) ? { ...finding, location: void 0 } : finding
     );
-    for (const finding of findings) {
-      if (finding.location?.outcome === "disputed") {
-        disputed.add(placeOf(finding));
+    for (const { finding_class: findingClass2, location: location2 } of findings) {
+      if (location2?.outcome === "disputed") {
+        overruled.add(placeOf(findingClass2, location2.path));
       }
+    }
+    for (const { finding_class: findingClass2, path: path205 } of refuted) {
+      overruled.add(placeOf(findingClass2, path205));
     }
     return kept;
   });
 };
+var commentBodies = (comments, revisions) => {
+  const summaries = comments.filter((comment) => comment.body.startsWith(SUMMARY_MARKER)).flatMap(({ body, createdAt, editedId }) => {
+    const history = editedId === void 0 ? [] : revisions.get(editedId) ?? [];
+    let lastEditedAt = createdAt;
+    for (const { editedAt } of history) {
+      if (editedAt > lastEditedAt) lastEditedAt = editedAt;
+    }
+    return [
+      { body, editedAt: lastEditedAt },
+      // The newest revision is the current body, listed above.
+      ...history.filter((revision) => revision.body !== body)
+    ];
+  }).toSorted((a, b) => b.editedAt.localeCompare(a.editedAt));
+  return (summaries.length > 0 ? summaries : comments).map(({ body }) => body);
+};
 var recordFromGhPr = (pr, revisions) => {
   const { blocks, isLegacy } = parsePrFindings(
-    pr.comments.flatMap((comment) => [
-      comment.body,
-      // The newest revision is the current body, already read above.
-      ...comment.editedId === void 0 ? [] : (revisions.get(comment.editedId) ?? []).filter(
-        (revision) => revision !== comment.body
-      )
-    ])
+    commentBodies(pr.comments, revisions)
   );
   if (blocks.length === 0) return null;
   if (!isLegacy) {

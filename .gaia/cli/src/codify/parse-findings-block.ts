@@ -52,6 +52,8 @@ const END_SENTINEL = '<!-- gaia-codify:findings:end -->';
 export type ParsedFindingsBlock = {
   auditor: string;
   findings: ParsedFinding[];
+  /** The class and file of each refuted driver finding, which counts nowhere. */
+  refuted?: RefutedPlace[];
 };
 
 type ParsedFinding = {
@@ -60,6 +62,8 @@ type ParsedFinding = {
   location?: FindingLocation;
   severity: 'critical' | 'major' | 'minor';
 };
+
+type RefutedPlace = {finding_class: string; path: string};
 
 /**
  * The one accepted severity set. It is the one source and no test may
@@ -295,11 +299,23 @@ const parseAuditFindingLine = (
   };
 };
 
+const refutedPlace = (line: string): null | RefutedPlace => {
+  const groups = AUDIT_FINDING_LINE_PATTERN.exec(line)?.groups;
+
+  return (
+      groups?.outcome === REFUTED_OUTCOME &&
+        groups.category !== undefined &&
+        groups.path !== undefined
+    ) ?
+      {finding_class: auditFindingClass(groups.category), path: groups.path}
+    : null;
+};
+
 /**
  * The driver's findings from its summary comment, or `null` when `body` is
  * not one (no leading summary marker, or no complete findings span).
  * `onReject` fires once per malformed finding line it drops; a refuted
- * finding's line is dropped silently.
+ * finding's line is dropped from `findings` silently and named in `refuted`.
  */
 const parseAuditFindings = (
   body: string,
@@ -316,6 +332,7 @@ const parseAuditFindings = (
   if (endIndex === -1) return null;
 
   const findings: ParsedFinding[] = [];
+  const refuted: RefutedPlace[] = [];
   const span = body.slice(startIndex + FINDINGS_START.length, endIndex);
   const head = AUDIT_RUN_LINE_PATTERN.exec(span)?.groups?.head ?? null;
 
@@ -326,10 +343,14 @@ const parseAuditFindings = (
       const finding = parseAuditFindingLine(line, head, onReject);
 
       if (finding !== null) findings.push(finding);
+
+      const place = refutedPlace(line);
+
+      if (place !== null) refuted.push(place);
     }
   }
 
-  return {auditor: AUDIT_DRIVER_AUDITOR, findings};
+  return {auditor: AUDIT_DRIVER_AUDITOR, findings, refuted};
 };
 
 const isParsedBlock = (

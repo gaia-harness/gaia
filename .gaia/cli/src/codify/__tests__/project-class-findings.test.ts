@@ -15,6 +15,15 @@ const bodyOf = (...findings: readonly FindingFields[]): string =>
     )
   );
 
+const commentOf = (
+  createdAt: string,
+  fields: FindingFields
+): Record<string, string> => ({
+  authorAssociation: 'MEMBER',
+  body: bodyOf(fields),
+  createdAt,
+});
+
 const windowOf = (
   findingsByPr: Readonly<Record<number, readonly FindingFields[]>>
 ): runProcess.ProcessResult => ({
@@ -133,6 +142,46 @@ describe('codify-tally run over findings that name a project class', () => {
       },
     ]);
   });
+
+  test.each(['disputed', 'refuted'] as const)(
+    'a finding a newer summary comment %s is no example from an older comment',
+    (outcome) => {
+      const recorded = {
+        file: 'src/recorded.ts',
+        outcome: 'recorded',
+      } as const;
+      const window = windowOf({11: [recorded], 12: [recorded]});
+      const twoAccounts = {
+        body: '',
+        comments: [
+          commentOf('2026-01-01T00:00:00Z', {
+            file: 'src/rerun.ts',
+            outcome: 'open',
+          }),
+          commentOf('2026-01-02T00:00:00Z', {file: 'src/rerun.ts', outcome}),
+        ],
+        number: 13,
+      };
+      const {printed} = runTally(
+        {
+          ...window,
+          stdout: JSON.stringify([
+            ...(JSON.parse(window.stdout) as unknown[]),
+            twoAccounts,
+          ]),
+        },
+        window,
+        ['team/flaky-import']
+      );
+
+      expect(printed.candidates).toMatchObject([
+        {
+          distinct_pr_count: 3,
+          example: {outcome: 'recorded', pr_number: 12},
+        },
+      ]);
+    }
+  );
 
   test('an example names no commit when the run line holds no commit id', () => {
     const window = windowOf({11: [{}], 12: [{}], 13: [{}]});
