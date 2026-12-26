@@ -78,6 +78,20 @@ describe('the exemption comments', () => {
     ]);
   });
 
+  test('a test file already exempt from ESLint that grows past the harness limit by a little warns as exempt', () => {
+    const testModule = '.gaia/cli/src/example/index.test.ts';
+
+    expect(
+      report(
+        testModule,
+        exempt(testModule, 390, 'lint'),
+        exempt(testModule, 420, 'lint')
+      )
+    ).toEqual([
+      expect.stringMatching(/^warning authoring\.harness\.tests\.exempt /),
+    ]);
+  });
+
   test('the marker counts below a shebang', () => {
     const text = withExemption(
       `#!/usr/bin/env bash\n${filler(600)}`,

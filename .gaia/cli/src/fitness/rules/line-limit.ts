@@ -52,7 +52,7 @@ const isTest = (relative: string): boolean =>
 // file moved in unchanged from outside the harness as new. A test or fixture
 // file name counts only for a file that is still a test, so one turned into
 // other harness code starts as new.
-const isRenameSourceFor =
+export const isRenameSourceFor =
   (relative: string) =>
   (oldPath: string): boolean =>
     isCode(oldPath) && (isTest(relative) || !TEST_FILE.test(oldPath));
@@ -136,7 +136,7 @@ const judgeFile = (
     // A test file gets its split issue only from `exempt`.
     return {
       ...sized,
-      breach: breach === 'max-lines' && isNewlyLintExempt ? 'exempt' : breach,
+      breach: breach === 'max-lines' && isKeptOverLint ? 'exempt' : breach,
     };
   }
 

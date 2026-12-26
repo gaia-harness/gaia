@@ -27943,7 +27943,7 @@ var judgeFile = (context, textAtBase, file2) => {
     const breach = breachOf(sized);
     return {
       ...sized,
-      breach: breach === "max-lines" && isNewlyLintExempt ? "exempt" : breach
+      breach: breach === "max-lines" && isKeptOverLint ? "exempt" : breach
     };
   }
   const isNewlyExempt = isMarked && !isMarkedExempt(baseText ?? "") || isNewlyLintExempt;
@@ -44093,9 +44093,10 @@ var exemptedFiles = (context, head) => {
     context,
     ...gitZArgs("grep", ["--no-color", "-l", "-F", "-e", EXEMPTION_NAME, head])
   );
+  const textAtBase = createTextAtBase(context.root, context.base);
   return splitZStream(listed.stdout).map((entry) => entry.slice(`${head}:`.length)).filter((file2) => {
     const text = showAt(context, head, file2) ?? "";
-    const baseText = showAt(context, context.base, file2) ?? "";
+    const baseText = textAtBase(file2, isRenameSourceFor(file2)) ?? "";
     return LENGTH_LIMITS.some(
       (limit) => isExemptFrom(text, limit) && !isExemptFrom(baseText, limit)
     );

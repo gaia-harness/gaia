@@ -28046,7 +28046,7 @@ var judgeFile = (context, textAtBase, file2) => {
     const breach = breachOf(sized);
     return {
       ...sized,
-      breach: breach === "max-lines" && isNewlyLintExempt ? "exempt" : breach
+      breach: breach === "max-lines" && isKeptOverLint ? "exempt" : breach
     };
   }
   const isNewlyExempt = isMarked && !isMarkedExempt(baseText ?? "") || isNewlyLintExempt;

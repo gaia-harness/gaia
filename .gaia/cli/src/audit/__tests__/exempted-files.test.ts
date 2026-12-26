@@ -54,6 +54,21 @@ test('lists each file the branch newly exempts, by either comment or a second on
   ]);
 });
 
+test('does not list a file that was already exempt and was only renamed', () => {
+  const root = makeRepository(temporaryDirectory());
+
+  write(root, MAINTAINER_MARKER_PATH, 'rule\n');
+  write(root, 'app/long.sh', withExemption('echo one\n', 'x.sh', 'harness'));
+
+  const base = commit(root);
+
+  git(root, 'mv', 'app/long.sh', 'app/longer.sh');
+
+  expect(
+    exemptedFiles({base, effects: realEffects, root}, commit(root))
+  ).toEqual([]);
+});
+
 test("lists nothing outside GAIA's own repository", () => {
   const {base, head, root} = repositoryWith(false);
 

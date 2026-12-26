@@ -1,4 +1,6 @@
 /** The files a branch leaves over a length limit under an exemption comment: counted in the pull request's comment and named at the terminal, so that none is exempted unseen. */
+import {createTextAtBase} from '../fitness/base-text.js';
+import {isRenameSourceFor} from '../fitness/rules/line-limit.js';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {
   EXEMPTION_NAME,
@@ -11,7 +13,8 @@ import {git, isMaintainerRepository, showAt} from './step-helpers.js';
 
 /**
  * The files that hold, at `head`, either exemption comment that they did not
- * hold at the merge base. Read from the commits, so a comment an earlier run's fix wrote counts too.
+ * hold at the merge base, a renamed file read there under its old path, as the
+ * line-limit rules read it. Read from the commits, so a comment an earlier run's fix wrote counts too.
  */
 export const exemptedFiles = (
   context: Pick<FlowContext, 'base' | 'effects' | 'root'>,
@@ -24,11 +27,13 @@ export const exemptedFiles = (
     ...gitZArgs('grep', ['--no-color', '-l', '-F', '-e', EXEMPTION_NAME, head])
   );
 
+  const textAtBase = createTextAtBase(context.root, context.base);
+
   return splitZStream(listed.stdout)
     .map((entry) => entry.slice(`${head}:`.length))
     .filter((file) => {
       const text = showAt(context, head, file) ?? '';
-      const baseText = showAt(context, context.base, file) ?? '';
+      const baseText = textAtBase(file, isRenameSourceFor(file)) ?? '';
 
       return LENGTH_LIMITS.some(
         (limit) => isExemptFrom(text, limit) && !isExemptFrom(baseText, limit)
