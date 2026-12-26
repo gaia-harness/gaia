@@ -40,7 +40,7 @@ import {createRequire} from 'node:module';
 import {readFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {createKyCalleeTest} from './ky-client.mjs';
+import {createKyCalleeTest, createValueWrapperTest} from './ky-client.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -236,6 +236,13 @@ const inCandidatePath = () =>
 // clause / default export.
 const isUseName = (name) => /^use[A-Z0-9]/.test(name);
 
+// `export default (function useX() {})` is an expression, not a declaration, so
+// the function's own name is what makes it a hook.
+const isNamedHookExpression = (expression) =>
+  ts.isFunctionExpression(expression) &&
+  expression.name !== undefined &&
+  isUseName(expression.name.text);
+
 const exportsHook = () => {
   let found = false;
 
@@ -256,14 +263,30 @@ const exportsHook = () => {
           found = true;
         }
       }
-    } else if (ts.isExportDeclaration(node) && node.exportClause) {
+    } else if (
+      ts.isExportDeclaration(node) &&
+      !node.isTypeOnly &&
+      node.exportClause
+    ) {
       if (ts.isNamedExports(node.exportClause)) {
         for (const el of node.exportClause.elements) {
-          if (isUseName(el.name.text)) found = true;
+          const localName = (el.propertyName ?? el.name).text;
+          if (
+            !el.isTypeOnly &&
+            (isUseName(el.name.text) || isUseName(localName))
+          ) {
+            found = true;
+          }
         }
       }
-    } else if (ts.isExportAssignment(node) && ts.isIdentifier(node.expression)) {
-      if (isUseName(node.expression.text)) found = true;
+    } else if (ts.isExportAssignment(node)) {
+      const expression = unwrapValue(node.expression);
+      if (
+        (ts.isIdentifier(expression) && isUseName(expression.text)) ||
+        isNamedHookExpression(expression)
+      ) {
+        found = true;
+      }
     }
 
     if (!found) ts.forEachChild(node, visit);
@@ -455,12 +478,118 @@ const isDomStrict = (name) => DOM_STRICT_NAMES.has(name);
 
 // --- Condition 4: no public async I/O export ----------------------------------
 //
-// An async function or arrow with `export` on its own declaration, other than a
-// hook, whose body reaches a real I/O primitive: fetch, a Ky client call, or a
-// bare setTimeout call (any one in the body counts as a sleep that models
-// elapsed time). The setTimeout reconciling principle: STRICT when timing is the
-// unit under test and fake timers make it deterministic; EMERGENT when it models
-// real elapsed I/O, which a public async sleep export does.
+// An exported async function or arrow, other than a hook, whose body reaches a
+// real I/O primitive: fetch, a Ky client call, or a setTimeout call (any one in
+// the body counts as a sleep that models elapsed time). The setTimeout
+// reconciling principle: STRICT when timing is the unit under test and fake
+// timers make it deterministic; EMERGENT when it models real elapsed I/O, which
+// a public async sleep export does.
+//
+// A `use*` binding that an export list publishes under a non-hook name other
+// than `default` is checked too, since its importers see no hook. Its
+// setTimeout counts only inside `new Promise`, so a hook that only schedules
+// timers stays STRICT.
+//
+// Only the `async` keyword is checked: a function that returns a fetch or sleep
+// promise without it is not seen.
+//
+// Exported means: `export` on the declaration, an `export {}` list or
+// `export default` naming a module-level function, or `export default` of the
+// function itself. A function reached any other way, such as through a second
+// variable or a wrapping call, is not seen.
+
+const isValueWrapper = createValueWrapperTest(ts);
+
+const unwrapValue = (expression) => {
+  let current = expression;
+  while (current && isValueWrapper(current)) current = current.expression;
+  return current;
+};
+
+// subset of .gaia/scripts/classifier/classify-determinism.mjs#DOM_HOST_GLOBALS
+const GLOBAL_OBJECTS = new Set(['window', 'globalThis']);
+
+// `fetch(...)`, `window.fetch(...)` and `globalThis['fetch'](...)` -> "fetch".
+const globalCalleeName = (wrappedCallee) => {
+  const callee = unwrapValue(wrappedCallee);
+  if (ts.isIdentifier(callee)) return callee.text;
+  let member;
+  if (ts.isPropertyAccessExpression(callee)) {
+    member = callee.name;
+  } else if (
+    ts.isElementAccessExpression(callee) &&
+    ts.isStringLiteralLike(callee.argumentExpression)
+  ) {
+    member = callee.argumentExpression;
+  } else {
+    return null;
+  }
+  const receiver = unwrapValue(callee.expression);
+  return ts.isIdentifier(receiver) && GLOBAL_OBJECTS.has(receiver.text) ?
+      member.text
+    : null;
+};
+
+const moduleLevelValues = () => {
+  const values = new Map();
+  for (const statement of sourceFile.statements) {
+    if (ts.isFunctionDeclaration(statement) && statement.name) {
+      // An overload signature has no body; the implementation does.
+      if (statement.body) values.set(statement.name.text, statement);
+    } else if (ts.isVariableStatement(statement)) {
+      for (const {name, initializer} of statement.declarationList.declarations) {
+        if (ts.isIdentifier(name) && initializer) {
+          values.set(name.text, initializer);
+        }
+      }
+    }
+  }
+  return values;
+};
+
+// What an `export {}` list or an `export default` publishes, apart from hooks
+// and from declarations that carry `export` themselves. `export {f} from './x'`
+// names another file's binding. `renamedHook` marks a `use*` binding published
+// under a non-hook name other than `default`.
+const exportedValues = () => {
+  const values = moduleLevelValues();
+  const exported = [];
+
+  for (const statement of sourceFile.statements) {
+    if (ts.isExportAssignment(statement)) {
+      const expression = unwrapValue(statement.expression);
+      if (ts.isIdentifier(expression)) {
+        if (!isUseName(expression.text)) {
+          exported.push({value: values.get(expression.text)});
+        }
+      } else if (!isNamedHookExpression(expression)) {
+        exported.push({value: expression});
+      }
+    } else if (
+      ts.isExportDeclaration(statement) &&
+      !statement.moduleSpecifier &&
+      !statement.isTypeOnly &&
+      statement.exportClause &&
+      ts.isNamedExports(statement.exportClause)
+    ) {
+      for (const element of statement.exportClause.elements) {
+        const localName = (element.propertyName ?? element.name).text;
+        const exportedName = element.name.text;
+        const isHook = isUseName(
+          exportedName === 'default' ? localName : exportedName,
+        );
+        if (!element.isTypeOnly && !isHook) {
+          exported.push({
+            value: values.get(localName),
+            renamedHook: isUseName(localName),
+          });
+        }
+      }
+    }
+  }
+
+  return exported;
+};
 
 const checkAsyncIoExport = () => {
   const isKyCallee = createKyCalleeTest({ts, sourceFile, sourceName});
@@ -475,25 +604,37 @@ const checkAsyncIoExport = () => {
     (node.modifiers ?? []).some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
 
   // Walk an exported async function-like body for I/O primitives.
-  const bodyReachesIo = (fnNode) => {
+  const bodyReachesIo = (fnNode, renamedHook) => {
     let io = false;
-    const scan = (n) => {
+    const scan = (n, inPromise) => {
       if (ts.isCallExpression(n)) {
         const callee = n.expression;
-        if (ts.isIdentifier(callee)) {
-          if (callee.text === 'fetch') io = 'fetch';
-          if (callee.text === 'setTimeout') io = 'setTimeout-as-sleep';
+        const globalName = globalCalleeName(callee);
+        if (globalName === 'fetch') io = 'fetch';
+        if (globalName === 'setTimeout' && (!renamedHook || inPromise)) {
+          io = 'setTimeout-as-sleep';
         }
         if (isKyCallee(callee)) io = 'ky';
       }
-      ts.forEachChild(n, scan);
+      const entersPromise =
+        ts.isNewExpression(n) &&
+        ts.isIdentifier(n.expression) &&
+        n.expression.text === 'Promise';
+      ts.forEachChild(n, (child) => scan(child, inPromise || entersPromise));
     };
-    if (fnNode.body) scan(fnNode.body);
+    if (fnNode.body) scan(fnNode.body, false);
     return io;
   };
 
   const isAsyncFn = (node) =>
     (node.modifiers ?? []).some((m) => m.kind === ts.SyntaxKind.AsyncKeyword);
+
+  const checkValue = (value, renamedHook = false) => {
+    const functionNode = unwrapValue(value);
+    if (!ts.isFunctionLike(functionNode) || !isAsyncFn(functionNode)) return;
+    const io = bodyReachesIo(functionNode, renamedHook);
+    if (io) flag(`public async export wraps real I/O (${io})`);
+  };
 
   // Condition 3 judges a hook export by its call surface, timers allowed.
   const isHookName = (name) =>
@@ -502,36 +643,25 @@ const checkAsyncIoExport = () => {
   const visit = (node) => {
     if (
       ts.isFunctionDeclaration(node) &&
-      isAsyncFn(node) &&
       hasExportModifier(node) &&
       !isHookName(node.name)
     ) {
-      const io = bodyReachesIo(node);
-      if (io) flag(`public async export wraps real I/O (${io})`);
+      checkValue(node);
     }
 
     // export const f = async (...) => {...}
-    if (
-      ts.isVariableStatement(node) &&
-      node.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)
-    ) {
+    if (ts.isVariableStatement(node) && hasExportModifier(node)) {
       for (const decl of node.declarationList.declarations) {
-        const init = decl.initializer;
-        if (
-          init &&
-          (ts.isArrowFunction(init) || ts.isFunctionExpression(init)) &&
-          isAsyncFn(init) &&
-          !isHookName(decl.name)
-        ) {
-          const io = bodyReachesIo(init);
-          if (io) flag(`public async export wraps real I/O (${io})`);
-        }
+        if (!isHookName(decl.name)) checkValue(decl.initializer);
       }
     }
 
     ts.forEachChild(node, visit);
   };
 
+  for (const {value, renamedHook} of exportedValues()) {
+    checkValue(value, renamedHook);
+  }
   visit(sourceFile);
   return !emergent;
 };

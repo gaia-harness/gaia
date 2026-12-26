@@ -34,6 +34,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 - **`/gaia-release` keeps its sibling checkout commands on the sibling (maintainer repo only):** a release branch meant for `create-gaia` could be created in the GAIA checkout, a `create-gaia` tag could be pushed after updating its `main` had failed, and the GitHub release notes could be overwritten with nothing. Each now stops or names the right checkout (#4525, #4526).
 - **A release no longer tags a red or unfinished `main` (maintainer repo only):** `/gaia-release` ran its `main` check and its tag command together, so the tag was still pushed when the check did not pass or `main` could not be updated. The tag now runs on its own, after the check passes, and only on the release's squash commit (#4584).
 - **A release no longer breaks fresh `create-gaia` installs for a few minutes (maintainer repo only):** `/gaia-release` now asks npm for the package only after the publish succeeds, because npm caches a missing file for about 5 minutes, and calls the release complete only once the package downloads (#4527).
+- **The test review no longer treats some I/O code as deterministic:** an exported async function that does I/O is now also recognized when exported through an export list or `export default`, and when `fetch` or `setTimeout` is called through `window` or `globalThis`, as is a router or layout hook exported with `export {useThing as default}` (#4382).
 
 ## [2.4.2] - 2026-12-25
 
