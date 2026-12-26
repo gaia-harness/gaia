@@ -1,9 +1,9 @@
-import {explainedPark} from './audit-stop.js';
 /**
  * The judge's turn at the end of a bound: every confirmed Critical or Major
  * still standing is refuted, redirected to one more fix, recorded as already on the
  * merge base (`recordPreexisting`), or parks the run.
  */
+import {explainedPark} from './audit-stop.js';
 import {confirmedFindings, publicName, publicStem} from './challenge.js';
 import {firstSentence} from './comment-format.js';
 import {redirectFinding} from './direction-check.js';

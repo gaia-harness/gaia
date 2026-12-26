@@ -1,10 +1,10 @@
-import {AuditStop} from './audit-stop.js';
 /**
  * The first review and the PR review at the same time, on the same head.
  * Neither records a finding until both have settled: the first review's own
  * would change the audit's state, and a security one a file the PR review's
  * guard watches, while the PR review still runs.
  */
+import {AuditStop} from './audit-stop.js';
 import {excludeUntracked} from './fix-exclude.js';
 import {
   PR_REVIEWER_CHANGED_TREE,

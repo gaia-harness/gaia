@@ -1,8 +1,8 @@
-import {AuditStop, checkoutKeptPark} from './audit-stop.js';
 /**
  * Puts the tree back to HEAD after a fix or a call that ended early, its
  * untracked files moved aside (`moveFilesAside`).
  */
+import {AuditStop, checkoutKeptPark} from './audit-stop.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import type {FixSession} from './fix-session.js';
 import {isSecurityRun} from './fix-session.js';

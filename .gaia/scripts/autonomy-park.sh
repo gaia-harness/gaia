@@ -196,7 +196,7 @@ head_sha="$(git -C "$tree_root" rev-parse --verify --quiet "${unpushed_branch:+r
 # explain it: a branch carrying one is not pushed. One that has since reached
 # the default branch was accepted there.
 held_commit=""
-if [ "$local_only" = 0 ] && [ -z "$unpushed_branch" ]; then
+if [ "$local_only" = 0 ]; then
   default_reference="refs/remotes/origin/$(gaia_usage_default_branch "$tree_root")"
   held_commits="$(git -C "$tree_root" for-each-ref --format='%(objectname)' refs/gaia/autonomy-held)" ||
     park_fail "cannot read the held commits"

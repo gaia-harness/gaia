@@ -154,7 +154,10 @@ test('no later fix starts on a commit somebody made between two fixes', async ()
 
   await expect(
     runFix(context, 'round-1', [finding({file: 'app/a.ts'})])
-  ).rejects.toMatchObject({verdict: 'parked'});
+  ).rejects.toMatchObject({
+    message: 'no further fix could start',
+    verdict: 'parked',
+  });
   expect(specs).toHaveLength(0);
 });
 
