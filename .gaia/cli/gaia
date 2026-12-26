@@ -46207,8 +46207,15 @@ var replyTo = (effects, options) => {
   );
   record2([...covered], [...coveredUnread]);
   const paths = (firedPaths ?? []).filter((fired) => !covered.has(fired));
-  if (paths.length > 0 || firedPaths === void 0 || unlistedPaths.some((changed2) => !covered.has(changed2)) || unread2.some((input2) => !coveredUnread.has(input2))) {
-    return { paths, question: "ask", unread: unread2 };
+  const uncovered = unlistedPaths.filter((changed2) => !covered.has(changed2));
+  const unlisted = uncovered.filter((changed2) => !paths.includes(changed2));
+  if (paths.length > 0 || firedPaths === void 0 || uncovered.length > 0 || unread2.some((input2) => !coveredUnread.has(input2))) {
+    return {
+      paths,
+      question: "ask",
+      ...unlisted.length > 0 && { unlisted },
+      unread: unread2
+    };
   }
   return {
     paths,

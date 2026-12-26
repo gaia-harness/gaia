@@ -13,7 +13,8 @@ import {z} from 'zod';
  * always when the changed paths are among them. While the enforcement list
  * stays unread, a no also asks again once a path it did not cover changes. A
  * yes holds whatever changed, so with one the paths are not read and both lists
- * are empty.
+ * are empty. `unlisted`, present only when it holds something, names the changed
+ * paths no recorded no covers that may be on the unread enforcement list.
  *
  * Exit: 0, or 2 when it cannot say.
  */
@@ -152,6 +153,7 @@ const recordedAnswer = (
 type Reply = {
   paths: string[];
   question: 'ask' | 'no' | 'none' | 'yes';
+  unlisted?: string[];
   unread: string[];
 };
 
@@ -195,15 +197,24 @@ const replyTo = (effects: Effects, options: Options): Reply => {
 
   const paths = (firedPaths ?? []).filter((fired) => !covered.has(fired));
 
+  // A no records these too, so the person has to be shown them.
+  const uncovered = unlistedPaths.filter((changed) => !covered.has(changed));
+  const unlisted = uncovered.filter((changed) => !paths.includes(changed));
+
   // An unreadable diff can hide a new path, so a no never covers it, this one
   // included.
   if (
     paths.length > 0 ||
     firedPaths === undefined ||
-    unlistedPaths.some((changed) => !covered.has(changed)) ||
+    uncovered.length > 0 ||
     unread.some((input) => !coveredUnread.has(input))
   ) {
-    return {paths, question: 'ask', unread};
+    return {
+      paths,
+      question: 'ask',
+      ...(unlisted.length > 0 && {unlisted}),
+      unread,
+    };
   }
 
   return {

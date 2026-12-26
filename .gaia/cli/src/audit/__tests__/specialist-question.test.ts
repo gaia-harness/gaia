@@ -179,6 +179,21 @@ describe('the question before an audit run', () => {
     });
   });
 
+  test('names the changed paths that may be on an unread enforcement list', () => {
+    const world = makeWorld([AUTH, 'src/a.ts']);
+
+    ask(world, {answer: 'no'});
+    world.changed = [AUTH, 'src/a.ts', 'src/b.ts', LOCK];
+    world.enforcement = 'unreadable';
+
+    expect(ask(world).output).toEqual({
+      paths: [LOCK],
+      question: 'ask',
+      unlisted: ['src/a.ts', 'src/b.ts'],
+      unread: ['the enforcement list could not be read'],
+    });
+  });
+
   test('a second no keeps the paths the first one covered', () => {
     const world = makeWorld([AUTH]);
 
