@@ -127,8 +127,8 @@ const alignedEnd = (
 // A joiner or other format character is split off by a cut as a mark is.
 const ENDS_IN_SPLIT_MARKS = / [\p{M}\p{Cf}]+$/u;
 
-// No word starts on these, so a quote opening with one passes no word-start
-// check of its first word.
+// Word segmentation starts no word on these, so `startsWithWord` is false for a
+// quote opening with one and cannot show that it starts inside a source word.
 const STARTS_WITH_MARK = /^[\p{M}\p{Cf}]/u;
 
 const endsWithWord = (text: string): boolean =>
