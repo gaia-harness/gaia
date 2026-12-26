@@ -132,7 +132,8 @@ hand_back_body() {
   local path
   # shellcheck disable=SC2016 # the backticks are literal
   for path in 'src/a.sh:12' 'src/a.sh#L12' '<repo>/src/a.sh' 'src/*.sh' 'src/?.sh' \
-    'src/{a}.sh' 'src/[a].sh' 'src\a.sh' '`src/a.sh`' 'src/../src/a.sh' 'src/./a.sh' 'src//a.sh'; do
+    'src/{a}.sh' 'src/[a].sh' 'src\a.sh' '`src/a.sh`' 'src/../src/a.sh' 'src/./a.sh' 'src//a.sh' \
+    'src/a.sh:L12' 'src/a.sh#12' 'src/a.sh (line 12)'; do
     write_backlog "$(issue 1 c/a "$path" | jq -c --arg at "$ISSUE_UPDATED_AT" '. + {updatedAt: $at}')"
     hand_back 1
     skipping
@@ -188,6 +189,25 @@ hand_back_body() {
   commit_all
   skipping
   [ "$(field '.candidates')" = '[1]' ]
+}
+
+@test "a key path into a linked or removed worktree voids the record when the file changes" {
+  handback_repository
+  git -C "$REPOSITORY" worktree add -q -b linked "$REPOSITORY/trees/linked"
+  local path
+  # The linked path is physical, as git lists it, and outside the folder a
+  # removed worktree is recognized by, so only the deepest root can read it.
+  for path in "$(cd "$REPOSITORY/trees/linked" && pwd -P)/src/a.sh" \
+    "$REPOSITORY/.claude/worktrees/removed/src/a.sh"; do
+    write_backlog "$(issue 1 c/a "$path" | jq -c --arg at "$ISSUE_UPDATED_AT" '. + {updatedAt: $at}')"
+    hand_back 1
+    skipping
+    [ "$(field '.candidates')" = '[]' ] || { echo "offered: $path"; return 1; }
+    printf '%s\n' "$path" >"$REPOSITORY/src/a.sh"
+    commit_all
+    skipping
+    [ "$(field '.candidates')" = '[1]' ] || { echo "hidden: $path"; return 1; }
+  done
 }
 
 @test "a hand-back over an uncommitted edit hides nothing when a directory is cited by a partial path" {

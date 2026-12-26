@@ -16,12 +16,14 @@ path_definitions='
   def body_path: body_token | .string;
   # An absolute key path under one of $roots (one directory per line) is read
   # relative to the deepest, since a worktree can sit inside the main checkout.
+  # A removed worktree is no longer listed, so its folder is dropped by shape.
   def repository_key($roots):
     if (.key | type) == "object" and (.key.path | type) == "string"
     then .key.path as $path
       | ([ $roots | split("\n")[] | select(. != "") | . + "/"
            | select(. as $root | $path | startswith($root)) ] | max_by(length)) as $root
-      | if $root == null then . else .key.path = ($path | ltrimstr($root)) end
+      | if $root == null then .
+        else .key.path = ($path | ltrimstr($root) | sub("^\\.claude/worktrees/[^/]+/"; "")) end
     else . end;
   def cluster_path:
     if (.key | type) == "object" and (.key.path | type) == "string" and (.key.path | length) > 0

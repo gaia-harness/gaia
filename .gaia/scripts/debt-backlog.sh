@@ -34,12 +34,14 @@
 # maps to apps/web. In a tree that does not hold the path, the objects of the
 # files and directories whose path ends in it stand in, else `absent`; an issue
 # that cites none has null for all three. An absolute key path inside a checkout
-# of this repository is read relative to it. A body path that no tree names is
+# of this repository, a removed worktree under .claude/worktrees/ included, is
+# read relative to it. A body path that no tree names is
 # `unresolved`, which never matches, when it starts `/` or `~` or no deletion in
 # history names it either. A key path that no tree and no deletion in history
 # names is `unresolved` when it is absolute outside every checkout, starts `~`, or
 # is not a plain path once a leading `./` and one trailing slash are dropped: a
-# line suffix, a glob or angle bracket, a backslash or backtick, or an empty, `.`
+# `:` or `#` (a line suffix), a trailing parenthesized note, a glob or angle
+# bracket, a backslash or backtick, or an empty, `.`
 # or `..` segment. A path that starts `/` or `~` is never looked up in the
 # deletion history, so a citation cut short, such as
 # `docs/My Notes (Old)/x.md:12` read as `/x.md`, stays `unresolved` after its file
@@ -220,7 +222,7 @@ if [ -n "$record_number" ]; then
     | ($path != null
        and ((.key | type) != "object" or .key.path != $path or ($path | test("^[/~]"))
             or ($path | ltrimstr("./") | rtrimstr("/")
-                | test("[\\\\*?\\[\\]{}<>`]|(:|#L)[0-9]|(^|/)\\.{0,2}(/|$)")))
+                | test("[\\\\*?\\[\\]{}<>`:#]|\\([^()]*\\)$|(^|/)\\.{0,2}(/|$)")))
        and cited_name($known; $path) == null) as $unresolved
     # The changed names too: a newly staged file is in no tree and no deletion, yet
     # may be the exact match for a respelled citation (legacy root, spaces). They
