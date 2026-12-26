@@ -1,6 +1,6 @@
 import {beforeEach, describe, expect, test, vi} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import type {CallResult, CallSpec} from '../model.js';
-import {AuditStop} from '../model.js';
 import {runPrReview} from '../pr-review.js';
 import type {FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
@@ -86,6 +86,7 @@ const setup = (options: {
   const context: FlowContext = {
     auditFolder: '/audit',
     base: 'base',
+    branch: 'feat/x',
     briefFile: '/brief.md',
     call: async (spec) => {
       calls.push(spec);
@@ -137,7 +138,7 @@ describe('runPrReview', () => {
       shape: 'agentWrite',
     });
     expect(calls[0]?.prompt).toBe(
-      `Bundle: ${TEMP}/bundle\nOutput: ${TEMP}/pr-review.json\nScratch: ${TEMP}/scratch\n`
+      `Bundle: ${TEMP}/bundle\nOutput: ${TEMP}/pr-review.json\nScratch: ${TEMP}/scratch\n\nTime limit: 900 seconds`
     );
   });
 

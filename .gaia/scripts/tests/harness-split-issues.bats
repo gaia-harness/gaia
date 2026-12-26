@@ -1,11 +1,11 @@
 #!/usr/bin/env bats
 #
 # Suite for .gaia/scripts/harness-split-issues.sh: each file the line-limit
-# rules name, new files and test files excepted, goes to the filer once, a new
-# issue takes the highest open x.y.z milestone, a new or matched issue gets its
-# line-count line set, and any other filer outcome fails the run. The script runs from a
-# copy beside a stub file-tech-debt.sh, against a stub fitness CLI and a stub
-# gh, in a temporary repository.
+# rules name, new files and test files without an exemption comment excepted,
+# goes to the filer once, a new issue takes the highest open x.y.z milestone, a
+# new or matched issue gets its line-count line set, and any other filer outcome
+# fails the run. The script runs from a copy beside a stub file-tech-debt.sh,
+# against a stub fitness CLI and a stub gh, in a temporary repository.
 # The last test runs the run step of .github/workflows/harness-split-issues.yml
 # under a logging git, to hold where its token goes.
 #
@@ -31,6 +31,7 @@ setup() {
 finding="$3"
 printf '%s\n' "$*" >>"$STUB_DIR/filer-arguments"
 path="$(jq -r .path "$finding")"
+jq -r '.title, .failure_mode' "$finding" >"$STUB_DIR/text-$(basename "$path")"
 jq -c '{member, finding_class, path, line, severity, security, grade, footprint, audience}' "$finding" >>"$STUB_DIR/filer-log"
 cat "$STUB_DIR/answer-$(basename "$path")"
 FILER
@@ -113,6 +114,44 @@ write_report() {
   head_commit="$(git rev-parse --short HEAD)"
   [ "$(cat "$STUB/edited-41")" = "$(printf 'Body text.\n\n**Line count:** `.gaia/hooks/grown.sh` is 420 lines at %s.' "$head_commit")" ]
   [ "$(cat "$STUB/edited-7")" = "$(printf 'Intro.\n**Line count:** `.gaia/hooks/doubled.sh` is 600 lines at %s.\nTail.' "$head_commit")" ]
+}
+
+@test "an exempted file gets an issue though it is a test or new, and a stale exemption gets none" {
+  jq -n '{findings: [
+    {rule_id: "authoring.harness.exempt", file: ".gaia/hooks/grown.sh", line: 1, severity: "warning"},
+    {rule_id: "authoring.harness.tests.exempt", file: ".gaia/hooks/doubled.sh", line: 1, severity: "warning"},
+    {rule_id: "authoring.harness.stale-exemption", file: ".gaia/hooks/short.sh", line: 1, severity: "warning"},
+    {rule_id: "authoring.harness.tests.stale-exemption", file: ".gaia/hooks/tests/short.bats", line: 1, severity: "warning"}
+  ]}' >"$STUB/report.json"
+  printf 'matched 7\n' >"$STUB/answer-grown.sh"
+  printf 'matched 8\n' >"$STUB/answer-doubled.sh"
+  printf 'Body.\n' >"$STUB/body-7"
+  printf 'Body.\n' >"$STUB/body-8"
+
+  run bash "$SCRIPTS/harness-split-issues.sh" --base base123 --repo owner/name
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'matched 8 .gaia/hooks/doubled.sh\nmatched 7 .gaia/hooks/grown.sh')" ]
+  [ "$(wc -l <"$STUB/filer-log")" -eq 2 ]
+}
+
+@test "the issue of a file over only ESLint's limit names that limit, and any other the harness limit" {
+  # The first message is the one the rule writes for that case.
+  jq -n '{findings: [
+    {rule_id: "authoring.harness.exempt", file: ".gaia/hooks/grown.sh", line: 1, severity: "warning",
+      message: "The file is over ESLint\u0027s max-lines limit, and a comment exempts it until it is split."},
+    {rule_id: "authoring.harness.exempt", file: ".gaia/hooks/doubled.sh", line: 1, severity: "warning",
+      message: "The file is 420 lines, over the 400 line limit for a harness code file and over ESLint\u0027s max-lines limit, and a comment exempts it from ESLint\u0027s until it is split."}
+  ]}' >"$STUB/report.json"
+  printf 'matched 7\n' >"$STUB/answer-grown.sh"
+  printf 'matched 8\n' >"$STUB/answer-doubled.sh"
+  printf 'Body.\n' >"$STUB/body-7"
+  printf 'Body.\n' >"$STUB/body-8"
+
+  run bash "$SCRIPTS/harness-split-issues.sh" --base base123 --repo owner/name
+  [ "$status" -eq 0 ]
+  [ "$(grep -c "ESLint's max-lines limit" "$STUB/text-grown.sh")" -eq 2 ]
+  [ "$(grep -c 'harness' "$STUB/text-grown.sh")" -eq 0 ]
+  [ "$(grep -c 'the harness line limit' "$STUB/text-doubled.sh")" -eq 2 ]
 }
 
 @test "a file with two open split issues keeps the lower-numbered one and closes the higher" {

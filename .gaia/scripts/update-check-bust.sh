@@ -10,13 +10,28 @@
 #   bash .gaia/scripts/update-check-bust.sh --cache <absolute path> --mode gaia --version <x.y.z> --drop-claim <number>
 #   bash .gaia/scripts/update-check-bust.sh --cache <absolute path> --mode pull --version <x.y.z>
 #   bash .gaia/scripts/update-check-bust.sh --cache <absolute path> --mode fitness
+#   bash .gaia/scripts/update-check-bust.sh --cache <absolute path> --mode recheck
 #
 # `deps` sets outdatedCount to 0 and checkedAt to now. `gaia` sets gaiaCurrent
 # and gaiaLatest to the version, gaiaHasUpdate to false, outdatedCount to 0 and
-# checkedAt to now. `fitness` sets checkedAt to 0 and nothing else, so the next
-# refresh recomputes; run it after the run's cost record is appended, because a
-# refresh landing between the two would stamp the old anchor. checkedAt is
-# integer Unix seconds.
+# checkedAt to now. `fitness` and `recheck` set checkedAt to 0, so the next
+# refresh recomputes. Run `fitness` after the run's cost record is appended,
+# because a refresh landing between the two would stamp the old anchor.
+# `recheck` is for after a merged dependency update is pulled into the main
+# checkout: it also releases a hold's count, so that refresh recounts even when
+# the merge left the lockfile alone. It leaves outdatedCount as it is, since a
+# refresh may already have counted what is still outstanding.
+# checkedAt is integer Unix seconds.
+#
+# `deps` and `gaia` stamp checkedAt and record updateHold, so a refresh does not
+# undo them while the update is only in a worktree or an open pull request. The
+# hold keeps the cleared count and, from a `gaia` bust, the version (no update
+# notice for it) and the dropped claim (no resume notice). The other fields stay
+# cached until a refresh recomputes them, which the TTL running out or the update
+# reaching the main checkout forces if nothing else has. The hold
+# lasts at most the TTL, and another merge that changes the main checkout's
+# pnpm-lock.yaml or .gaia/VERSION also ends it. check-updates.sh owns when a
+# refresh is forced.
 #
 # EVERY OTHER FIELD CARRIES ACROSS UNCHANGED, named above or not. The cache
 # holds observations nothing can reconstruct (cleanseMemoryBaseline, the
@@ -53,10 +68,11 @@ Usage: bash .gaia/scripts/$PROGRAM_NAME --cache <absolute path> --mode deps
        bash .gaia/scripts/$PROGRAM_NAME --cache <absolute path> --mode gaia --version <x.y.z> [--drop-claim <number>]
        bash .gaia/scripts/$PROGRAM_NAME --cache <absolute path> --mode pull --version <x.y.z>
        bash .gaia/scripts/$PROGRAM_NAME --cache <absolute path> --mode fitness
+       bash .gaia/scripts/$PROGRAM_NAME --cache <absolute path> --mode recheck
 
   --cache    the update-check cache file. Required, absolute.
-  --mode     deps, gaia, pull or fitness. Required.
-  --version  the version the run landed on. Required with --mode gaia or pull; refused with --mode fitness.
+  --mode     deps, gaia, pull, fitness or recheck. Required.
+  --version  the version the run landed on. Required with --mode gaia or pull; refused with --mode fitness or recheck.
   --drop-claim  a pull request number whose claim entry is removed. Digits only; --mode gaia only.
 
 Prints BUSTED, SKIPPED no cache, or BUST_FAILED <reason>. Exit 2 is a usage error.
@@ -144,14 +160,14 @@ case "$MODE" in
       exit 2
     fi
     ;;
-  fitness)
+  fitness | recheck)
     if [ -n "$VERSION" ]; then
-      printf '%s: --version is not valid with --mode fitness\n' "$PROGRAM_NAME" >&2
+      printf '%s: --version is not valid with --mode %s\n' "$PROGRAM_NAME" "$MODE" >&2
       exit 2
     fi
     ;;
   *)
-    printf '%s: --mode must be deps, gaia, pull or fitness, got: %s\n' "$PROGRAM_NAME" "$MODE" >&2
+    printf '%s: --mode must be deps, gaia, pull, fitness or recheck, got: %s\n' "$PROGRAM_NAME" "$MODE" >&2
     usage >&2
     exit 2
     ;;
@@ -167,14 +183,42 @@ if ! command -v jq >/dev/null 2>&1; then
   exit 3
 fi
 
-# The jq programs name jq variables ($now, $version, $drop), not shell ones.
+# The bases are the main checkout's now: the lockfile or VERSION may have moved
+# since the last completed refresh, and a hold that starts stale is dropped by
+# the next one. The main checkout is the tree the cache path sits in. A file that
+# cannot be read there leaves the base the last completed refresh recorded in the cache.
+main_root="${CACHE%/.gaia/local/cache/shared/*}"
+dependency_basis=""
+version_basis=""
+if [ "$main_root" != "$CACHE" ]; then
+  if [ -r "$main_root/pnpm-lock.yaml" ]; then
+    dependency_basis="$(cksum <"$main_root/pnpm-lock.yaml" 2>/dev/null)"
+  fi
+  if [ -r "$main_root/.gaia/VERSION" ]; then
+    version_basis="$(tr -d '[:space:]' <"$main_root/.gaia/VERSION" 2>/dev/null)"
+  fi
+fi
+
+# A deps bust carries a GAIA hold's version with its own time, so it never
+# restarts that one. `claim` is the dropped pull request, which stays open and so
+# is listed again by a refresh; it belongs to the version half, so only a bust
+# that sets a version replaces it.
+# shellcheck disable=SC2016
+hold_program='.updateHold = {at: ($now | tonumber),
+  dependencyBasis: (if $dependencyBasis != "" then $dependencyBasis else (.dependencyBasis // "") end),
+  versionBasis: (if $versionBasis != "" then $versionBasis else (.fitnessBasisVersion // "") end),
+  version: (if $version != "" then $version else (.updateHold.version? // "") end),
+  versionAt: (if $version != "" then ($now | tonumber) else (.updateHold.versionAt? // 0) end),
+  claim: (if $version == "" then (.updateHold.claim? // null) elif $drop != "" then ($drop | tonumber) else null end)}'
+
+# The jq programs name jq variables ($now, $version and the rest), not shell ones.
 # shellcheck disable=SC2016
 case "$MODE" in
   deps)
-    jq_program='if type == "object" then .outdatedCount = 0 | .checkedAt = ($now | tonumber) else error("not an object") end'
+    jq_program='if type == "object" then '"$hold_program"' | .outdatedCount = 0 | .checkedAt = ($now | tonumber) else error("not an object") end'
     ;;
   gaia)
-    jq_program='if type == "object" then .gaiaCurrent = $version | .gaiaLatest = $version | .gaiaHasUpdate = false | .outdatedCount = 0 | .checkedAt = ($now | tonumber) | (if $drop != "" and (.gaiaUpdateClaims | type) == "array" then .gaiaUpdateClaims |= map(select((.number | tostring) != $drop)) else . end) else error("not an object") end'
+    jq_program='if type == "object" then .gaiaCurrent = $version | .gaiaLatest = $version | .gaiaHasUpdate = false | .outdatedCount = 0 | .checkedAt = ($now | tonumber) | '"$hold_program"' | (if $drop != "" and (.gaiaUpdateClaims | type) == "array" then .gaiaUpdateClaims |= map(select((.number | tostring) != $drop)) else . end) else error("not an object") end'
     ;;
   pull)
     jq_program='def core: split("-")[0] | split(".") | map(tonumber? // 0);
@@ -183,6 +227,9 @@ case "$MODE" in
     ;;
   fitness)
     jq_program='if type == "object" then .checkedAt = 0 else error("not an object") end'
+    ;;
+  recheck)
+    jq_program='if type == "object" then .checkedAt = 0 | (if (.updateHold | type) == "object" then .updateHold.countReleased = true else . end) else error("not an object") end'
     ;;
 esac
 
@@ -195,7 +242,9 @@ if ! temporary_file="$(mktemp "$cache_directory/.update-check-bust.XXXXXX" 2>/de
   exit 3
 fi
 
-if ! jq --arg now "$now" --arg version "$VERSION" --arg drop "$DROP_CLAIM" "$jq_program" "$CACHE" >"$temporary_file" 2>/dev/null; then
+if ! jq --arg now "$now" --arg version "$VERSION" --arg drop "$DROP_CLAIM" \
+  --arg dependencyBasis "$dependency_basis" --arg versionBasis "$version_basis" \
+  "$jq_program" "$CACHE" >"$temporary_file" 2>/dev/null; then
   rm -f "$temporary_file"
   printf 'BUST_FAILED cache is not a JSON object jq can read\n'
   exit 3

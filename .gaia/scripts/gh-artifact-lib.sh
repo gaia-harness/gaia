@@ -15,11 +15,14 @@
 # a run that merges deletes its working branch before the run ends, so
 # a branch-keyed breadcrumb could never be reclaimed at that point.
 #
-# No side effects at source time; this file defines functions only. Every
-# function below returns 0 and degrades to nothing on failure, never
-# blocking a caller, never fabricating a value, except gaia_gh_artifact_write,
-# which PROPAGATES failure (non-zero when nothing reached disk) so a lost
-# breadcrumb is detectable.
+# No side effects at source time beyond setting
+# GAIA_GH_PULL_REQUEST_URL_PATTERN, which capture-gh-artifact.sh also reads. Every
+# gaia_gh_artifact_* function below returns 0 and degrades to nothing on failure,
+# never blocking a caller, never fabricating a value, except
+# gaia_gh_artifact_write, which PROPAGATES failure (non-zero when nothing reached
+# disk) so a lost breadcrumb is detectable. The _gh_* functions at the end are
+# capture-gh-artifact.sh's statement readers: its predicates answer by exit
+# status, and _gh_note_redirect_target records a global.
 #
 # There is no consume function: the reader never deletes the file, because
 # every cumulative commit-triggered row on an execution branch must re-read
@@ -114,6 +117,8 @@ gaia_gh_artifact_path() {
   return 0
 }
 
+GAIA_GH_PULL_REQUEST_URL_PATTERN='https://github\.com/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/pull/([0-9]+)'
+
 # gaia_gh_artifact_parse_url <text>
 # Scans <text> for the FIRST anchored GitHub pull-request URL
 # (https://github.com/<owner>/<name>/pull/<n>, owner/name restricted to
@@ -127,8 +132,7 @@ gaia_gh_artifact_parse_url() {
   local text="${1:-}"
   [[ -z "$text" ]] && return 0
   command -v jq >/dev/null 2>&1 || return 0
-  local pull_request_url_pattern='https://github\.com/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/pull/([0-9]+)'
-  if [[ "$text" =~ $pull_request_url_pattern ]]; then
+  if [[ "$text" =~ $GAIA_GH_PULL_REQUEST_URL_PATTERN ]]; then
     local owner="${BASH_REMATCH[1]}" name="${BASH_REMATCH[2]}" number="${BASH_REMATCH[3]}"
     local artifact_json
     artifact_json="$(jq -cn --arg repo "${owner}/${name}" --argjson number "$number" \
@@ -228,4 +232,145 @@ gaia_gh_artifact_read() {
   ' <<<"$content" 2>/dev/null)" || artifact_json=""
   [[ -n "$artifact_json" ]] && printf '%s' "$artifact_json"
   return 0
+}
+
+# The functions below read one statement of a command, split into
+# GAIA_FIRST_COMMAND_WORDS by .claude/hooks/lib/repo-scope-scan.sh.
+
+# 0 when a word of GAIA_FIRST_COMMAND_WORDS matches the pattern <$1>.
+_gh_any_word_matches() {
+  local word
+  for word in ${GAIA_FIRST_COMMAND_WORDS[@]+"${GAIA_FIRST_COMMAND_WORDS[@]}"}; do
+    # A subshell leaves its closing parenthesis on the last word.
+    word="${word%"${word##*[!)]}"}"
+    if [[ $word =~ $1 ]]; then return 0; fi
+  done
+  return 1
+}
+
+# 0 when the create's own words open a browser or only preview, so it has no URL
+# of its own at all. Never ask this of a later pipe segment: `grep -w` is not
+# gh's `--web`. Known limit: a create in a substitution is never read.
+_gh_create_opens_no_pull_request() {
+  _gh_any_word_matches '^(--web|--dry-run|-[def]*w[def]*)$'
+}
+
+# 0 when the words send stdout to a file. A word holding whitespace was quoted,
+# so a body opening with a `> ` quote is no redirection. Known limit: beside
+# another gh command that can print a pull request URL, a later command that
+# prints that file still loses the edge.
+_gh_redirects_stdout() {
+  # In a variable, because GNU regex reads an escaped `>` as a word end.
+  local redirection_word='^1?>[^[:space:]]*$'
+  _gh_any_word_matches "$redirection_word"
+}
+
+# Keeps the file the create's stdout was sent to, so reading it back is not
+# taken for another command's link.
+_gh_note_redirect_target() {
+  local word named=0 redirection_word='^1?>[^[:space:]]*$'
+  for word in ${GAIA_FIRST_COMMAND_WORDS[@]+"${GAIA_FIRST_COMMAND_WORDS[@]}"}; do
+    if [ "$named" = 1 ]; then _gh_redirect_target="${word%)}"; return 0; fi
+    [[ $word =~ $redirection_word ]] || continue
+    word="${word#*>}"
+    word="${word#[>|]}"
+    if [ -n "$word" ]; then _gh_redirect_target="${word%)}"; return 0; fi
+    named=1
+  done
+}
+
+# 0 when the pipe segment in GAIA_FIRST_COMMAND_WORDS leaves the create's URL
+# alone on its line. A grep does when it looks for the URL and has no option
+# that prints something else (`-q`, `-c`, `-n`, `-l`, `-L`, `-v`, or a long form).
+_gh_passes_url_on() {
+  local word names_url=1
+  case "${GAIA_FIRST_COMMAND_WORDS[0]%%)*}" in
+    cat | head | tail | tee) return 0 ;;
+    grep) ;;
+    *) return 1 ;;
+  esac
+  for word in ${GAIA_FIRST_COMMAND_WORDS[@]+"${GAIA_FIRST_COMMAND_WORDS[@]}"}; do
+    case "$word" in
+      --quiet | --silent | --count | --line-number | --files-with* | --invert-match) return 1 ;;
+      --*) ;;
+      -*[qcnlLv]*) return 1 ;;
+      *http* | *github*) names_url=0 ;;
+    esac
+  done
+  return "$names_url"
+}
+
+# 0 when the statement, which is not itself a gh command, can put a pull request
+# URL alone on a line: a commit body, a file other than $_gh_redirect_target (the
+# create's own redirect target), or a gh query inside a substitution. Known limit:
+# any other program that prints one is not seen.
+_gh_statement_reprints_link() {
+  local word index words="${GAIA_FIRST_COMMAND_WORDS[*]:-}" reads=1
+  local substitution='(\$\(|`)[[:space:]]*gh[[:space:]]+(pr|issue|api|search|status)[[:space:]]'
+  local history='^git([[:space:]]+-C[[:space:]]+[^[:space:]]+)?[[:space:]]+(log|show)([[:space:])]|$)'
+  if [[ $words =~ $substitution && $words == *url* ]]; then return 0; fi
+  if [[ $words =~ $history && $words != *--oneline* ]]; then return 0; fi
+  case "${GAIA_FIRST_COMMAND_WORDS[0]:-}" in
+    cat | head | tail) ;;
+    *) return 1 ;;
+  esac
+  for ((index = 1; index < ${#GAIA_FIRST_COMMAND_WORDS[@]}; index++)); do
+    word="${GAIA_FIRST_COMMAND_WORDS[$index]%)}"
+    case "$word" in -* | *'>'* | *'<'* | '') continue ;; esac
+    [ "$word" != "${_gh_redirect_target:-}" ] || return 1
+    reads=0
+  done
+  return "$reads"
+}
+
+# 0 when a `--json` field list among the words can print a pull request URL:
+# it names `url` or a `...References` field, or it cannot be read.
+_gh_json_fields_hold_link() {
+  local word fields expects_fields=0 link_field='(^|,)(url|[A-Za-z]*References)(,|$)'
+  for word in ${GAIA_FIRST_COMMAND_WORDS[@]+"${GAIA_FIRST_COMMAND_WORDS[@]}"}; do
+    case "$word" in
+      --json) expects_fields=1; continue ;;
+      --json=*) fields="${word#*=}" ;;
+      *) [ "$expects_fields" = 1 ] || continue; fields="$word" ;;
+    esac
+    expects_fields=0
+    case "$fields" in *'$'* | *'`'*) return 0 ;; esac
+    fields="${fields//[\"\')]/}"
+    if [[ $fields =~ $link_field ]]; then return 0; fi
+  done
+  # A `--json` with no word after it has a list this read cannot see.
+  [ "$expects_fields" = 1 ]
+}
+
+# 0 when a `--jq` or `--template` filter among the words can turn a JSON answer
+# into a bare URL line: it reads a url or body field, or it cannot be read.
+# Without a filter the answer stays JSON.
+_gh_filter_prints_link() {
+  local word filter expects_filter=0 link_filter='url|body|\$|`'
+  for word in ${GAIA_FIRST_COMMAND_WORDS[@]+"${GAIA_FIRST_COMMAND_WORDS[@]}"}; do
+    case "$word" in
+      -q | --jq | -t | --template) expects_filter=1; continue ;;
+      --jq=* | --template=*) filter="${word#*=}" ;;
+      -q?* | -t?*) filter="${word:2}" ;;
+      *) [ "$expects_filter" = 1 ] || continue; filter="$word" ;;
+    esac
+    expects_filter=0
+    if [[ $filter =~ $link_filter ]]; then return 0; fi
+  done
+  [ "$expects_filter" = 1 ]
+}
+
+# 0 when the gh statement in GAIA_FIRST_COMMAND_WORDS, already past
+# gaia_gh_subcommand_index, can print a pull request URL alone on a line.
+_gh_statement_prints_link() {
+  local subcommand verb
+  subcommand="${GAIA_FIRST_COMMAND_WORDS[$GAIA_GH_SUBCOMMAND_INDEX]:-}"
+  verb="${GAIA_FIRST_COMMAND_WORDS[$((GAIA_GH_SUBCOMMAND_INDEX + 1))]:-}"
+  [ "$subcommand ${verb%%)*}" != 'pr edit' ] || return 0
+  # The others answer `--json url` with a run, release or repository URL.
+  case "${subcommand%%)*}" in
+    api) _gh_filter_prints_link ;;
+    pr | issue | search) _gh_json_fields_hold_link && _gh_filter_prints_link ;;
+    *) return 1 ;;
+  esac
 }

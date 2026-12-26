@@ -9,7 +9,7 @@ tags: [concept, cost, token-accounting]
 
 # Token Cost Readout
 
-GAIA prices the token usage of each workflow action into a dollar estimate: each maintenance command, every pull request, and every initiative. All of them read the usage ledger ([[Usage Ledger]]) and price its raw token buckets at read time through one sourced lib, `.gaia/scripts/token-pricing-lib.sh`. None of them stores a dollar figure, so a corrected rate moves every past figure on the next read. Two figures are priced once, when written: the audit's own cost (`cost_usd`) and the `## Build cost` line in a pull request body.
+GAIA prices the token usage of each workflow action into a dollar estimate: each maintenance command, every pull request, and every initiative. All of them read the usage ledger ([[Usage Ledger]]) and price its raw token buckets at read time through one sourced lib, `.gaia/scripts/token-pricing-lib.sh`. None of them stores a dollar figure, so a corrected rate moves every past figure on the next read. A new prompt-size limit is the exception: it applies only to usage recorded after it. Two figures are priced once, when written: the audit's own cost (`cost_usd`) and the `## Build cost` line in a pull request body.
 
 This page covers the pricing surfaces: the distributed rate table, the optional local override, the pricing math, the markers a figure carries, and the Cost lines.
 
@@ -28,15 +28,20 @@ This file is a **public read contract**: any reader pricing token usage, GAIA's 
     "claude-example-intro": [
       { "input": 2, "output": 10, "effective_through": "2026-08-31" },
       { "input": 3, "output": 15 }
+    ],
+    "claude-example-tiered": [
+      { "input": 1, "output": 5, "prompt_tokens_through": 100000 },
+      { "input": 2, "output": 10 }
     ]
   }
 }
 ```
 
-- **Table shape.** `models` maps each model id to a list of rate entries, each carrying an `input` and `output` price per million tokens, an optional `effective_through`, and an optional `cache_read_multiplier`. `cache_multipliers` is a sibling top-level object carrying the bucket multipliers. A reader parses exactly these two top-level keys.
+- **Table shape.** `models` maps each model id to a list of rate entries, each carrying an `input` and `output` price per million tokens, and optionally `effective_through`, `prompt_tokens_through` and `cache_read_multiplier`. `cache_multipliers` is a sibling top-level object carrying the bucket multipliers. A reader parses exactly these two top-level keys.
 - **Cache multipliers scale the input rate, value-coupled to the table.** `fresh_input` prices at `input`; `cache_read` at `input × cache_read_multiplier` when the winning rate entry carries one, else at `input × cache_multipliers.read`; `cache_write_5m` at `input × cache_multipliers.write_5m`; `cache_write_1h` at `input × cache_multipliers.write_1h`; `output` at `output`. Every bucket is summed and divided by 1e6. The table file, not this description, is the source of truth for the multiplier values.
 - **Effective-dated intro pricing.** A model with introductory pricing lists the intro entry first with an `effective_through` date, then the sticker entry with none. A segment prices at the entry whose window covers its own timestamp, compared at **day granularity**: the timestamp's date (its `[0:10]` slice) against `effective_through`. `effective_through` is an **inclusive** upper bound, and the final entry with no `effective_through` is the open-ended sticker rate that wins once no earlier entry covers the date.
-- **Implementation source of truth for selection semantics.** The `rate_window` and `priced_row` jq definitions in `.gaia/scripts/token-pricing-lib.sh` are the authoritative implementation of window selection and per-bucket arithmetic; this section is the contract they satisfy.
+- **Prices by prompt size.** An entry with `prompt_tokens_through` prices calls whose prompt (fresh input, cache writes and cache reads together) is at most that many tokens, an **inclusive** bound. A call with a longer prompt pays the next entry in force on that date whose limit is higher or absent, for all of its tokens; with no such entry the model is unpriced. A sum of calls cannot show which of them were longer, so the usage ledger stores their share beside the totals ([[Usage Ledger]], `over_prompt_tokens`), and usage recorded without that share prices whole at the first entry.
+- **Implementation source of truth for selection semantics.** The `rate_windows`, `tiered_dollars` and `priced_row` jq definitions in `.gaia/scripts/token-pricing-lib.sh` are the authoritative implementation of entry selection and per-bucket arithmetic; this section is the contract they satisfy.
 
 ## The local override
 
@@ -48,12 +53,12 @@ An adopter who needs a price the distributed table lacks or gets wrong writes `.
 
 - **Row replacement.** Each `models.<id>` in the override replaces the whole distributed entry list for that id; ids the override omits keep their distributed rows. `cache_multipliers` is not overridable.
 - **Unparseable override.** A file that is not a JSON object with a `models` object is ignored, and every readout prints `  ! rate override ignored (unparseable): .gaia/local/telemetry/token-rates.override.json` once.
-- **Unpriced models.** A `claude-` model absent from both tables contributes $0. The `usage.sh` readouts that print markers add `  ! lower bound: unpriced model(s) <names>`; the Cost line and the cost box print the plain note "Includes a model GAIA has no price for, so the cost is a minimum." under the figures, and a row with such a model reads `at least $X.XX`. The audit's summary comment counts a call that used such a model at the CLI's own figure, and its cost reads `at least $X.XX` when the CLI gave none, as for any call stopped before it reported its usage. The readouts ignore a key that does not start with `claude-` silently; the audit's summary comment treats it as a model with no price.
+- **Unpriced models.** A `claude-` model absent from both tables contributes $0. The `usage.sh` readouts that print markers add `  ! lower bound: unpriced model(s) <names>`; the Cost line and the cost box print the plain note "Includes a model GAIA has no price for, so the cost is a minimum." under the figures, and a row with such a model reads `at least $X.XX`. The audit's summary comment counts a call that used such a model at the CLI's own figure, and its cost reads `at least $X.XX` when the CLI gave none, as for any call stopped before it reported its usage. It does the same for a call that used a model priced by prompt size and passed the limit in total, because the CLI reports no size per request. The readouts ignore a key that does not start with `claude-` silently; the audit's summary comment treats it as a model with no price.
 - **`--rate-table <path>`** on `usage.sh` is a test seam: it replaces the distributed table for that one readout, and the override file still overlays it.
 
 ## The shared pricing lib
 
-`.gaia/scripts/token-pricing-lib.sh` sources no other file and has no side effect at source time. `gaia_rates_load` builds the table in force (distributed plus override) and reports the override's status; the `rate_window` and `priced_row` definitions do the per-bucket arithmetic. `usage.sh`, the libraries it loads and the audit's call pricing call it, so the per-PR block, the initiative readouts, `record` and the audit's call costs price through identical logic.
+`.gaia/scripts/token-pricing-lib.sh` sources no other file and has no side effect at source time. `gaia_rates_load` builds the table in force (distributed plus override) and reports the override's status; `gaia_rates_prompt_limits` prints the prompt limits of both tables, which the usage flusher splits calls by; the `priced_row` definition does the per-bucket arithmetic. `usage.sh`, the libraries it loads and the audit's call pricing call it, so the per-PR block, the initiative readouts, `record` and the audit's call costs price through identical logic.
 
 ## The Cost line and the cost box
 
@@ -69,16 +74,16 @@ Two or more line items print as a box, in a bare fenced block when a skill relay
 <n> Cost
 
 +---------------------------------------------------------+
-|    Execute: 3.0M tokens, $3.00, 58m0s (20m0s active)    |
+|    Execute: 3.0M tokens, $3.00,   58m0s  (20m0s active) |
 | Other work: 3.0M tokens, $3.00, 1h45m0s (10m0s+ active) |
 +---------------------------------------------------------+
-|      Total: 6.0M tokens, $6.00, 2h0m0s (25m0s+ active)  |
+|      Total: 6.0M tokens, $6.00,  2h0m0s (25m0s+ active) |
 +---------------------------------------------------------+
 
 Note: Some of this spend predates active-time tracking, so the active time is a minimum.
 ```
 
-The renderer, never the model, pads the box: one space between each border and its content, labels right-aligned to the colon at the width of the longest label present (`Execute` widens it, `Total` sets it otherwise), and every row ending in one column. The box is plain ASCII, so a byte count is its width on screen. Each row is rounded once to the 0.1M tokens and the cent it shows and the Total row adds those rounded rows, so the column always sums; the elapsed time of each row is its own interval and the Total spans the first to the last spend. The Total's active figure is the union of the root's active windows clipped to the Total's span, never the sum of the row figures, so work two rows share counts once (the two rows above add to more than 25m0s).
+The renderer, never the model, pads the box: one space between each border and its content, labels right-aligned to the colon at the width of the longest label present (`Execute` widens it, `Total` sets it otherwise), the tokens, price, elapsed time and active figure each right-aligned to the widest value in its column (`Total` included), and every row ending in one column. The box is plain ASCII, so a byte count is its width on screen. Each row is rounded once to the 0.1M tokens and the cent it shows and the Total row adds those rounded rows, so the column always sums; the elapsed time of each row is its own interval and the Total spans the first to the last spend. The Total's active figure is the union of the root's active windows clipped to the Total's span, never the sum of the row figures, so work two rows share counts once (the two rows above add to more than 25m0s).
 
 `<tokens>` abbreviates the distinct-segment token count to millions with one decimal. `<price>` renders `$X.XX`, or the literal `cost unavailable` when nothing could be priced. `<time>` renders `<N>h<M>m<S>s` with leading zero units dropped, and is followed by the active figure `(<dur> active)` in the same format when active time is known, or `(<dur>+ active)` when some of the spend predates active-time tracking and the figure is a minimum. When no spend carries activity facts the figure is omitted and the line reads as a wall-clock-only line. A figure is never fabricated: an unpriceable dollar amount always says so.
 

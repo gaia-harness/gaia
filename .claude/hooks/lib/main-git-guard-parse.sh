@@ -103,12 +103,13 @@ resolve_directory_kind() {
   return 0
 }
 
-# ambiguous_main_branch: print main or master when a checkout the acting
+# ambiguous_main_branch <branch>: print main or master when a checkout the acting
 # segment could be standing in, but which a directory word left unresolved,
 # is on one of them; print nothing otherwise. Always succeeds, so a caller
 # assigning its output under errexit is never abandoned.
 #
-# Two candidates. The acting directory (`current_branch` with no argument) is
+# Three candidates. <branch> is the branch the caller already read for the
+# segment's own directory, so it is not read again. The acting directory (`current_branch` with no argument) is
 # where the shell stands when no `cd` moved it, or when one moved it back.
 # The main checkout is where an unreadable word most often points FROM a
 # linked worktree, which is the ordinary session shape here: neither the
@@ -116,12 +117,9 @@ resolve_directory_kind() {
 # worktree, so without it every `cd "$SOMEWHERE" && git commit` spelled there
 # reads a branch that is not the one the commit lands on, which is the whole
 # failure this flag exists for.
-#
-# The segment's own directory is not retested here: the caller tests it, and
-# whenever this function is consulted it holds the same value the tracked `cd`
-# does, so a third probe would spend a subprocess to ask a settled question.
 ambiguous_main_branch() {
   local candidate_branch
+  case "$1" in main | master) printf '%s' "$1"; return 0 ;; esac
   candidate_branch=$(current_branch "")
   if [ "$candidate_branch" = main ] || [ "$candidate_branch" = master ]; then
     printf '%s' "$candidate_branch"

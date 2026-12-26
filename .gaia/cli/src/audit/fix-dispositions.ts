@@ -1,5 +1,6 @@
 /** The dispositions file a fix hands the fixer and the verifier. */
-import {findingClass} from './fix-commit.js';
+import {findingClass} from './fix-entry.js';
+import type {EarlierPathsOf} from './fix-session.js';
 import {sha256} from './fix-session.js';
 import {readsEarlierNotes} from './minor-rubric.js';
 import type {Finding, FlowContext} from './state.js';
@@ -16,15 +17,26 @@ const earlierNotes = ({notes}: Finding): {earlier_notes?: string[]} => {
   return earlier.length === 0 ? {} : {earlier_notes: earlier};
 };
 
+const earlierFixPaths = (
+  paths: readonly string[]
+): {earlier_fix_paths?: readonly string[]} =>
+  paths.length === 0 ? {} : {earlier_fix_paths: paths};
+
 /** Writes one `fix` entry per finding and returns the file's digest. */
 export const writeDispositions = (
   context: FlowContext,
   file: string,
   {
+    earlierPathsOf = () => [],
     findings,
     round,
     tree,
-  }: {findings: readonly Finding[]; round: number; tree: string}
+  }: {
+    earlierPathsOf?: EarlierPathsOf;
+    findings: readonly Finding[];
+    round: number;
+    tree: string;
+  }
 ): string => {
   const text = `${JSON.stringify(
     {
@@ -32,6 +44,7 @@ export const writeDispositions = (
       entries: findings.map((finding) => ({
         direction: finding.direction ?? '',
         disposition: 'fix',
+        ...earlierFixPaths(earlierPathsOf(finding)),
         ...(readsEarlierNotes(context, finding) ? earlierNotes(finding) : {}),
         failure_mode: finding.failureScenario,
         finding_class: findingClass(finding),

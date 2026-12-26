@@ -3,27 +3,21 @@ import {describe, expect, test} from 'vitest';
 import {createRequire} from 'node:module';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {readMigrationFixture, repoRoot} from './repairs-fixture.js';
+import {
+  FILE,
+  readMigrationFixture,
+  repair,
+  repoRoot,
+} from './repairs-fixture.js';
 import {
   capturePreCodemodFacts,
   classifyStoryFile,
   repairStoryFile,
 } from './index.js';
 
-const FILE = 'app/components/x/tests/index.stories.tsx';
-
 const ASSIGNMENT = /^(\w+)(?:\.input)?\.(\w+) =/gmu;
 
 const RELATIVE_PREVIEW_IMPORT = /from '\.\.?\/[^']*\.storybook\/preview'/u;
-
-const repair = (codemodOutput: string, original: string) =>
-  repairStoryFile(
-    ts,
-    codemodOutput,
-    original,
-    capturePreCodemodFacts(ts, original, FILE),
-    FILE
-  );
 
 /** The property names of `export const <name> = meta.story({...})`. */
 const storyKeys = (source: string, name: string): string[] | undefined => {
@@ -323,49 +317,5 @@ export const Warning: Story = badgeStory('warning', 'Careful');
     expect(source).not.toContain('badgeStory');
     expect(source).not.toContain('type Story');
     expect(classifyStoryFile(ts, source, FILE)).toBe('csf4');
-  });
-});
-
-/** A one-story file whose factory sets `format` to `nested`, repaired. */
-const repairNested = (nested: string): string => {
-  const original = `import type {Meta, StoryObj} from '@storybook/react-vite';
-import Badge from '..';
-
-const meta = {component: Badge} satisfies Meta<typeof Badge>;
-
-export default meta;
-
-type Story = StoryObj<typeof meta>;
-
-const badgeStory = (id: string): Story => ({args: {format: ${nested}}});
-
-export const Info: Story = badgeStory('info');
-`;
-
-  return repair(original, original).source;
-};
-
-describe('repairStoryFile inlining a factory whose nested functions reuse its parameter name', () => {
-  test.each([
-    ['an object pattern', '({id}) => id'],
-    ['an array pattern', '([id]) => id'],
-    ['a pattern after a hole', '([, id]) => id'],
-    ['a nested pattern', '({row: [{id}]}) => id'],
-    ['a renamed property', '({key: id}) => id'],
-    ['a rest element', '({key, ...id}) => id'],
-    ['a plain parameter', '(id) => id'],
-  ])('keeps a reference %s binds', (_label, nested) => {
-    expect(repairNested(nested)).toContain(`{format: ${nested}}`);
-  });
-
-  test.each([
-    ['a default', '({key = id}) => key', "({key = 'info'}) => key"],
-    [
-      'the body, past a property of the same name',
-      '({id: key}) => key + id',
-      "({id: key}) => key + 'info'",
-    ],
-  ])('substitutes a reference in %s', (_label, nested, inlined) => {
-    expect(repairNested(nested)).toContain(`{format: ${inlined}}`);
   });
 });

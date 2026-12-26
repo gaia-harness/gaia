@@ -23,7 +23,7 @@ validator_statuses() {
   sed -n 's/^ *def statuses: \[\(.*\)\];$/\1/p' "$SCRIPT" | tr ',' '\n' | tr -d '" '
 }
 
-KINDS='text-conflict same-concern-gaia same-concern-adopter contradictory binary merge-error absent-baseline version-pin field-conflict removal'
+KINDS='text-conflict same-concern-gaia same-concern-adopter contradictory binary merge-error write-denied absent-baseline version-pin field-conflict removal'
 
 # Each option's row prefix in the options table: id, label, decision.
 # shellcheck disable=SC2016  # literal markdown, nothing expands
@@ -45,6 +45,7 @@ ORDER_ROWS=(
   '| `same-concern-adopter` | `combine` (both parts kept), with `suggestion` set | `combine, keep, gaia, defer` |'
   '| `contradictory` | whichever fits, with `reason` | recommended, then the rest of `combine, keep, gaia` in that order, then `defer` |'
   '| `binary`, `merge-error` | class fallback as above | recommended, then the other of `keep`/`gaia`, then `defer` |'
+  '| `write-denied` | `gaia` | `gaia, keep, defer` |'
   '| `absent-baseline` | `keep` | `keep, gaia, defer` |'
   '| `version-pin` with a strictly higher side | `higher` | `higher, keep, gaia, defer` |'
   '| `version-pin` without one (equal lower bounds, a non-semver spec) | `keep` | `keep, gaia, defer` |'

@@ -1,8 +1,4 @@
-/**
- * The audit comment's lists of findings that still need a person: a stopped
- * run's blocking requirement questions and unfixed findings, and the refuted
- * and disputed findings, with who or what refuted each and why.
- */
+/** The audit comment's lists of findings a person still needs to read. */
 import {rowSeverity} from '../residue/left-row.js';
 import {settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
@@ -21,15 +17,17 @@ import {
   listText,
   rowLocation,
 } from './comment-format.js';
+import {publicCarried} from './comment-withheld.js';
 import type {AuditSummary} from './comment.js';
 import {unsettledQuestion} from './finding-notes.js';
 import {SECURITY_TEXT} from './park-comment.js';
-import {asFinding} from './parked-minors.js';
+import {asPriorFinding} from './parked-minors.js';
 import {leftStandingTag, REASON_TAGS} from './reason-tags.js';
-import {carriedFindings, uncheckedPriors} from './record-tier-fields.js';
+import {uncheckedPriors} from './record-tier-fields.js';
 import type {RecordFinding} from './record.js';
+import {isSettledByWordsAlone} from './security-record.js';
 import type {Finding} from './state.js';
-import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
+import {isCriticalOrMajor, PR_BODY_FILE, SUITE_SOURCE} from './state.js';
 
 // The outcomes a clean run settles into residuals
 // (`leftover-settle.ts`); on any other verdict they are listed as unfixed.
@@ -57,9 +55,7 @@ const unfixedOf = (
     .filter(
       ({outcome}) => outcome !== undefined && unfixedOutcomes.has(outcome)
     )
-    .map((prior) =>
-      asFinding({...prior, id: prior.id ?? ''}, true, 'the earlier run')
-    )
+    .map(asPriorFinding)
     .filter(
       (finding) =>
         !isAcceptedFinding(settlingOf(summary), finding) &&
@@ -73,7 +69,7 @@ const unfixedOf = (
 // The earlier run's unfixed findings a narrow run carried unchecked and lists
 // nowhere else: a run that stops settles them into no residual.
 const carriedUnfixed = (summary: AuditSummary): Finding[] =>
-  unfixedOf(summary, carriedFindings(summary));
+  unfixedOf(summary, publicCarried(summary));
 
 /** The earlier run's unfixed findings this run left unchecked, those a security finding keeps out of the comment included. */
 export const standingUnfixed = (summary: AuditSummary): Finding[] =>
@@ -120,14 +116,15 @@ const blockingTag = ({outcome}: Finding): string | undefined => {
 };
 
 /**
- * A stopped run's unfixed findings: the ones it stopped on under `Blocking the
- * merge`, then the rest and any a narrow run carried under `Also unfixed`, less any already listed as a
- * residual and any with a row under the open requirement questions. An
- * unattended park with several numbers each blocking row, since an
- * `audit-accept` line takes the number. With those lines in this comment
- * (`isWithSteps`), each security finding one names gets a row of its number,
- * severity and any not-double-checked note, never its detail; otherwise the
- * park comment says it.
+ * A stopped run's unfixed findings: the ones it stopped on, and a failing test
+ * suite, under `Blocking the merge`, then the rest and any a narrow run carried
+ * under `Also unfixed`, less any already listed as a residual and any with a
+ * row under the open requirement questions. An unattended park with several
+ * numbers each blocking row but the suite's, since an `audit-accept` line takes
+ * the number and none can clear a failing suite. With those lines in this
+ * comment (`isWithSteps`), each security finding one names gets a row of its
+ * number, severity and any not-double-checked note, never its detail; otherwise
+ * the park comment says it.
  */
 export const unfixedSections = (
   summary: AuditSummary,
@@ -143,12 +140,17 @@ export const unfixedSections = (
       !isListedResidual(summary, finding)
   );
 
+  // The run stops on a failing suite with no finding named, since no person's
+  // accept can clear it.
+  const isBlockingRow = ({id, source}: Finding): boolean =>
+    stopping.has(id) || source === SUITE_SOURCE;
+
   const row = (finding: Finding): string[] => {
     const question = unsettledQuestion(finding);
     // An edit to the description settles a finding on it, so no reason fits.
     const tag =
       finding.file === PR_BODY_FILE ? undefined
-      : stopping.has(finding.id) ? blockingTag(finding)
+      : isBlockingRow(finding) ? blockingTag(finding)
       : isAcceptedFinding(settlingOf(summary), finding) ? REASON_TAGS.kept
       : leftStandingTag(
           finding,
@@ -179,13 +181,13 @@ export const unfixedSections = (
 
   return [
     ...rowSection('### Blocking the merge', [
-      ...unfixed.filter(({id}) => stopping.has(id)).flatMap(row),
+      ...unfixed.filter(isBlockingRow).flatMap(row),
       ...securityRows,
     ]),
     ...rowSection(
       '### Also unfixed',
       [
-        ...unfixed.filter(({id}) => !stopping.has(id)),
+        ...unfixed.filter((finding) => !isBlockingRow(finding)),
         ...carriedUnfixed(summary),
       ].flatMap(row)
     ),
@@ -194,8 +196,8 @@ export const unfixedSections = (
 
 /**
  * A clean run's findings on the pull request's description, this run's and
- * the ones in `carried`, every finding a narrow run carried from an earlier
- * run.
+ * the ones in `carried`: the findings a narrow run carried from an earlier run
+ * that the comment may show (`publicCarried`).
  */
 export const descriptionFindings = (
   summary: AuditSummary,
@@ -247,12 +249,13 @@ const SECURITY_QUESTION_LINE =
 export const hasSecurityQuestion = (summary: AuditSummary): boolean => {
   const stopping = new Set(summary.stoppingFindings.map(({id}) => id));
 
-  // A carried question stays silent when only the shared-file rule marks its
-  // finding security: it was asked of a finding no one flagged. One a review
+  // A carried question stays silent when only the run's security set marks
+  // its finding security: it was asked of a finding no one flagged. One a review
   // flags security this run is noted.
   return summary.findings.some(
     (finding) =>
       finding.isSecurity &&
+      !isSettledByWordsAlone(finding) &&
       ((finding.question !== undefined &&
         (finding.isQuestionCarried !== true ||
           finding.isFlaggedSecurity === true)) ||

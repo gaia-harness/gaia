@@ -193,6 +193,14 @@ SPELLINGS
   argv_has '^pr view 45 --repo o/r --json'
 }
 
+@test "a repo flag closing a short-flag cluster takes the next word, so the number after it is the operand" {
+  git -C "$REPO" remote add origin https://github.com/o/r.git
+  run_merge "gh pr merge -sR o/r 45"
+  [ "$status" -eq 0 ]
+  argv_has '^pr view 45 --repo o/r --json'
+  [ "$(merge_rows 45)" -eq 1 ]
+}
+
 # gh resolves a GitHub URL whatever host a proxy origin carries.
 @test "a proxy origin matches on owner/repo, for a flag and for a PR URL" {
   cp "$GH_STUB_DIRECTORY/view-45.json" "$GH_STUB_DIRECTORY/view.json"

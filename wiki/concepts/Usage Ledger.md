@@ -49,7 +49,7 @@ Row shapes, abridged:
 {"schema_version":1,"kind":"merge","pr":123,"key":"branch:fix/foo","merged_at":"<iso>","source":"gh-pr-merge","ts":"<iso>","session_id":"<sid>|null"}
 ```
 
-A segment's `by_model` is the five-bucket shape the pricing lib reprices (`fresh_input`, `cache_write_5m`, `cache_write_1h`, `cache_read`, `output`). A `segment` carries raw facts only: no attribution is stored on it. A `cursor` row records how far a transcript file has been read and is appended in the same write as the rows it accounts for.
+A segment's `by_model` is the five-bucket shape the pricing lib reprices (`fresh_input`, `cache_write_5m`, `cache_write_1h`, `cache_read`, `output`). A model whose price rises with the prompt also holds `over_prompt_tokens`, which maps each limit to the same five buckets summed over only the calls whose own prompt was longer: `"over_prompt_tokens":{"100000":{"fresh_input":0,...}}`. That share is part of the totals beside it, so a reader that sums the five buckets needs no change. The limits come from the rate table and the local override in force when the row is written ([[Token Cost Readout]]); the field is absent when no call was longer and on rows written before the field existed. A `segment` carries raw facts only: no attribution is stored on it. A `cursor` row records how far a transcript file has been read and is appended in the same write as the rows it accounts for.
 
 **Activity facts.** The `act` field on a `segment` or `cursor` row holds the raw facts the active-time figure is read from ([[Token Cost Readout]], "Active time"). A main transcript range that holds facts writes them once, on the range's first segment row, or on its cursor row when the range writes no segment; every other segment row of the range, and every sidecar segment, carries `"act":0`. The key's presence, with an object or `0`, marks the segment as covered. A reader builds the busy windows from the facts at read time, attributes them to rows through the same resolve as spend, and clips them to each row's span. Readers dedupe facts across rows by value or id, so a re-read never counts twice. The object's keys, all optional except `b`:
 
@@ -148,9 +148,9 @@ Every close row `record` writes, the recording session's and each bound session'
 - **Initiative readout.** `usage.sh initiative <ref>` prints the spend of each node under each root of a ref. With `--line` it treats `<ref>` itself as the root and prints one plain full-cycle line, `Cost: <tokens> tokens, $<dollars>, <elapsed> (<active> active)`, with `Note:` lines under it when a model is unpriced or the active figure is a minimum; `--json` (with `--line` or `--box`) prints the figures as JSON, and every object carrying `elapsed_seconds` carries `active_seconds` and `active_lower_bound` beside it. The Total's active figure is the union over the root, never the sum of its rows. With `--box` it prints the cost box of the root: a row per workflow run closed under it, `Execute` for its branch and pull-request spend, and `Total` ([[Token Cost Readout]], "The Cost line and the cost box").
 - **Reconcile.** `usage.sh reconcile` prints attributed against unattributed spend.
 - **Coverage start.** The initiative and reconcile readouts, and a per-PR readout whose branch is unresolved, print the earliest recorded timestamp; `usage.sh pr --json` carries it as `coverage`. Spend before it was never captured.
-- **Dollars** are repriced at read time from the raw buckets through the shared pricing lib (see [[Token Cost Readout]]), so a later rate-table change moves the figure.
+- **Dollars** are repriced at read time from the raw buckets through the shared pricing lib (see [[Token Cost Readout]]), so a later rate-table change moves the figure. A prompt-size limit added later does not split the rows already written.
 
-A readout never shows a silently lower figure. Each of these markers appears when it applies:
+Some usage is priced too low with no marker: a long-prompt call recorded without its `over_prompt_tokens` share prices at the short-prompt rate, and a segment with no timestamp, or usage under a model id that does not start with `claude-`, adds no cost. Each of these markers appears when it applies:
 
 | Marker | Meaning |
 | --- | --- |
@@ -160,7 +160,7 @@ A readout never shows a silently lower figure. Each of these markers appears whe
 | `Some usage was still being saved, so these figures may be low. ...` | The merge hook's capped flush did not finish before the figure was read; the sentence names the command that reads the final numbers |
 | `merge not confirmed; boundary not recorded (record it: ...)` | No confirmed merge, or the merge row's write timed out; the marker carries the rerun command |
 | `lower bound: branch spend may predate coverage start` | The branch's earliest spend is within a day of coverage start |
-| `lower bound: unpriced model(s) <names>` | The rate table had no window for a model |
+| `lower bound: unpriced model(s) <names>` | The rate table had no window that covers a model's usage (its date or its prompt size), or a `prompt_tokens_through` that is not a number |
 | `rate override ignored (unparseable): <path>` | The local price override exists but is not a JSON object with a `models` object; the distributed table prices alone |
 | `lower bound: some spend predates active-time tracking` | The per-PR block's active figure is a minimum: some of its spend carries no activity facts. The line, box and record readouts print the matching `Note:` instead. |
 | `readout timed out after <n>s; rerun: ...` | The merge-time render hit its cap |

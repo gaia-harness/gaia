@@ -39,6 +39,13 @@ const USAGE_ERROR_LINE = /^usage(?: [a-z-]+)?: .*$/m;
 
 const USAGE_INACTIVE_PREFIX = 'usage tracking inactive';
 
+// `usage.sh pr --line` prints this instead of a zero figure it knows is low.
+const NOT_RECORDED_PREFIX = 'Not yet recorded:';
+
+// A small real total rounds to this too, so only the JSON view settles it. The
+// view is a second full readout, so no other figure asks for it.
+const MAY_BE_ZERO = /^(?:At least )?0\.0M tokens/;
+
 const READOUT_FAILED =
   "Unavailable: the usage readout failed; its error is in the audit's run log.";
 
@@ -67,6 +74,20 @@ const BRANCH_REFUSED_LINE = /^usage pr: --branch names no feature branch$/m;
 // they named holds no spend (an older usage.sh prints a zero figure instead).
 const isNoRecord = (usage: ProcessResult): boolean =>
   usage.stdout.trim() === '' && !isReadoutFailed(usage);
+
+const isNotYetRecorded = (usage: ProcessResult): boolean =>
+  usage.exitCode === 0 && usage.stdout.startsWith(NOT_RECORDED_PREFIX);
+
+const isFigure = (usage: ProcessResult): boolean => {
+  const stdout = usage.stdout.trim();
+
+  return (
+    usage.exitCode === 0 &&
+    isOneSentence(stdout) &&
+    !stdout.startsWith(USAGE_INACTIVE_PREFIX) &&
+    !isNotYetRecorded(usage)
+  );
+};
 
 // Undefined when the view could not be read, which proves nothing about spend.
 const spendTotal = (view: ProcessResult): number | undefined => {
@@ -100,11 +121,16 @@ const buildCostFigure = (usage: ProcessResult): string => {
   return 'Unavailable: the usage ledger holds no record for this pull request.';
 };
 
+// Which branch a readout asked for: the one the ledger links to the pull
+// request, or the pull request's head branch.
+type Readout = 'head' | 'linked';
+
 // Why a figure is low or missing stays in the run log; the body carries the
 // figure. A failed readout is always logged, so the body's pointer at the run
 // log is never empty, and its error line survives a long marker tail.
 const logUsageMarkers = (
   context: PublishContext,
+  readout: Readout,
   usage: ProcessResult
 ): void => {
   const markers = usage.stderr.trim();
@@ -120,6 +146,7 @@ const logUsageMarkers = (
     exit_code: usage.exitCode,
     kind: 'build-cost-markers',
     markers: markers.slice(-MARKER_TAIL_CHARACTERS),
+    readout,
   });
 };
 
@@ -127,6 +154,44 @@ type ReadUsage = (
   branchArguments: readonly string[],
   format?: '--json' | '--line'
 ) => ProcessResult;
+
+// One readout, its markers logged. A merge-base usage.sh can print a figure for
+// a branch with no spend, so a figure whose view totals zero becomes no record.
+const readBuildCost = (
+  context: PublishContext,
+  readUsage: ReadUsage,
+  branchArguments: readonly string[]
+): ProcessResult => {
+  const {auditFolder, effects} = context;
+  const readout: Readout = branchArguments.length === 0 ? 'linked' : 'head';
+  const usage = readUsage(branchArguments);
+
+  logUsageMarkers(context, readout, usage);
+
+  if (!isFigure(usage) || !MAY_BE_ZERO.test(usage.stdout.trim())) return usage;
+
+  const view = readUsage(branchArguments, '--json');
+  const total = spendTotal(view);
+
+  if (total === undefined) {
+    appendEvent(effects, auditFolder, {
+      error: view.stderr.trim(),
+      exit_code: view.exitCode,
+      kind: 'build-cost-view-failed',
+      readout,
+    });
+  }
+
+  if (total !== 0) return usage;
+
+  appendEvent(effects, auditFolder, {
+    figure: usage.stdout.trim(),
+    kind: 'build-cost-zero-dropped',
+    readout,
+  });
+
+  return {...usage, stdout: ''};
+};
 
 // The head branch's readout, or undefined when it adds nothing. Never for a
 // fork, whose branch name can match an unrelated local one. It is a second
@@ -163,30 +228,10 @@ const headBranchUsage = (
 
   if (headBranch === '') return undefined;
 
-  const headArguments = ['--branch', headBranch];
-  const headUsage = readUsage(headArguments);
+  const usage = readBuildCost(context, readUsage, ['--branch', headBranch]);
 
   // A head branch named like the default branch is refused, not failed.
-  if (BRANCH_REFUSED_LINE.test(headUsage.stderr)) return undefined;
-
-  // A merge-base usage.sh can print a figure for a branch with no spend, so a
-  // head figure is dropped when its view totals zero.
-  if (headUsage.exitCode === 0 && isOneSentence(headUsage.stdout.trim())) {
-    const view = readUsage(headArguments, '--json');
-    const total = spendTotal(view);
-
-    if (total === 0) return undefined;
-
-    if (total === undefined) {
-      appendEvent(effects, auditFolder, {
-        error: view.stderr.trim(),
-        exit_code: view.exitCode,
-        kind: 'build-cost-head-view-failed',
-      });
-    }
-  }
-
-  return headUsage;
+  return BRANCH_REFUSED_LINE.test(usage.stderr) ? undefined : usage;
 };
 
 /** Writes the build-cost block into the PR body. */
@@ -227,16 +272,18 @@ export const replaceBuildCost = (
       env: {...process.env, CLAUDE_CODE_SESSION_ID: undefined},
     });
 
-  let usage = readUsage([]);
+  let usage = readBuildCost(context, readUsage, []);
 
   // The recorded link is read first: a branch pushed under another name has its
   // spend under the local one. The head name fills in only when that yields no
-  // figure.
-  if (isNoRecord(usage)) {
-    usage = headBranchUsage(context, readUsage) ?? usage;
-  }
+  // figure, and a not-yet-recorded sentence yields to nothing but a figure.
+  if (isNoRecord(usage) || isNotYetRecorded(usage)) {
+    const headUsage = headBranchUsage(context, readUsage);
 
-  logUsageMarkers(context, usage);
+    if (headUsage && (isNoRecord(usage) || isFigure(headUsage))) {
+      usage = headUsage;
+    }
+  }
 
   const figure = buildCostFigure(usage);
   const block = `${BUILD_COST_START}\n## Build cost\n\n${scrubForGitHub(context, figure)} The audit's own cost is in its comment.\n${BUILD_COST_END}`;

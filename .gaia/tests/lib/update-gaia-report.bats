@@ -89,14 +89,14 @@ assert_option_row() {
   independent="$(jq -s '[.[0].files, .[1].files] | map(keys) | add | unique | length' "$BASELINE/.gaia/manifest.json" "$LATEST/.gaia/manifest.json")"
   # Plus the deferred path that is in neither manifest.
   [ "$output" -eq $((independent + 1)) ]
-  [ "$output" -eq 26 ]
+  [ "$output" -eq 27 ]
 
   report_case 'expected-paths is sorted, counts a deferred upstream removal once and omits a kept path outside the manifests'
   run helper expected-paths --baseline-dir "$BASELINE" --latest-dir "$LATEST" --decisions "$DECISIONS"
   [ "$status" -eq 0 ]
   printf '%s\n' "$output" >"$BATS_TEST_TMPDIR/paths.txt"
   LC_ALL=C sort -c "$BATS_TEST_TMPDIR/paths.txt"
-  [ "$(wc -l <"$BATS_TEST_TMPDIR/paths.txt" | tr -d ' ')" -eq 26 ]
+  [ "$(wc -l <"$BATS_TEST_TMPDIR/paths.txt" | tr -d ' ')" -eq 27 ]
   grep -qxF 'gone.md' "$BATS_TEST_TMPDIR/paths.txt"
   grep -qxF 'add.md' "$BATS_TEST_TMPDIR/paths.txt"
   grep -qxF 'removed.md' "$BATS_TEST_TMPDIR/paths.txt"
@@ -107,7 +107,7 @@ assert_option_row() {
   report_case 'an absent decision log means no deferred paths'
   run helper expect-count --baseline-dir "$BASELINE" --latest-dir "$LATEST" --decisions "$WORK/no-such-decisions.json"
   [ "$status" -eq 0 ]
-  [ "$output" -eq 25 ]
+  [ "$output" -eq 26 ]
 }
 
 @test "a manifest that does not parse exits 1" {
@@ -122,7 +122,7 @@ assert_option_row() {
   report_case 'validate accepts the fixture report'
   run_validate
   [ "$status" -eq 0 ]
-  [ "$output" = "REPORT_OK 26" ]
+  [ "$output" = "REPORT_OK 27" ]
 
   report_case 'validate rejects schemaVersion 2'
   edit_report '.schemaVersion = 2'
@@ -179,10 +179,58 @@ assert_option_row() {
   run_validate
   assert_invalid 'oc-text-conflict.md: candidate candidates/oc-text-conflict.md.combine does not exist'
 
+  report_case 'validate accepts a write-denied item whose candidate could not be written, and only that kind'
+  edit_report '(.files[] | select(.path == "oc-write-denied.md")).items[0].options[0] |= del(.candidate)'
+  run_validate
+  [ "$status" -eq 0 ]
+  edit_report '(.files[] | select(.path == "oc-write-denied.md")).items[0].kind = "merge-error"'
+  run_validate
+  assert_invalid 'oc-write-denied.md: item oc-write-denied.md option gaia needs a candidate'
+
+  report_case 'validate rejects a write-denied item without a candidate when the user edited the file'
+  edit_report '(.files[] | select(.path == "oc-write-denied.md")).items[0] |= (.adopterChange = "added two hooks" | .options[0] |= del(.candidate))'
+  run_validate
+  assert_invalid 'oc-write-denied.md: item oc-write-denied.md option gaia needs a candidate'
+
+  report_case 'validate rejects a write-denied item that offers the release file over a user edit'
+  edit_report '(.files[] | select(.path == "oc-write-denied.md")).items[0] |= (.adopterChange = "added two hooks" | .options[0].decision = "blend")'
+  run_validate
+  assert_invalid 'oc-write-denied.md: item oc-write-denied.md option gaia must be the merged file with decision blend'
+
+  report_case 'validate accepts a user-edited write-denied item that offers the merged file as blend, and only as blend'
+  mkdir -p "$RUN/work-1"
+  printf 'merged\n' >"$RUN/work-1/oc-write-denied.md.merged"
+  edit_report '(.files[] | select(.path == "oc-write-denied.md")).items[0] |= (.adopterChange = "added two hooks" | .options[0] |= (.candidate = "work-1/oc-write-denied.md.merged" | .decision = "blend"))'
+  run_validate
+  [ "$status" -eq 0 ]
+  edit_report '(.files[] | select(.path == "oc-write-denied.md")).items[0].options[0].decision = "gaia"'
+  run_validate
+  assert_invalid 'oc-write-denied.md: item oc-write-denied.md option gaia must be the merged file with decision blend'
+
+  report_case 'validate rejects a write-denied item that recommends keeping the file'
+  edit_report '(.files[] | select(.path == "oc-write-denied.md")).items[0] |= (.recommended = "keep" | .options |= [.[1], .[0], .[2]])'
+  run_validate
+  assert_invalid 'oc-write-denied.md: item oc-write-denied.md options are not gaia, keep, defer'
+
+  report_case 'validate rejects a write-denied item that leaves out the gaia option'
+  edit_report '(.files[] | select(.path == "oc-write-denied.md")).items[0] |= (.recommended = "keep" | .options |= .[1:])'
+  run_validate
+  assert_invalid 'oc-write-denied.md: item oc-write-denied.md options are not gaia, keep, defer'
+
+  report_case 'validate accepts a merge-error item without a gaia option, whose candidate could not be written'
+  edit_report '(.files[] | select(.path == "oc-merge-error.md")).items[0].options |= map(select(.id != "gaia"))'
+  run_validate
+  [ "$status" -eq 0 ]
+
   report_case 'validate rejects an autoCandidate on an open entry'
   edit_report '(.files[] | select(.path == "oc-text-conflict.md")).autoCandidate = "candidates/autoc.md.auto"'
   run_validate
   assert_invalid 'oc-text-conflict.md: autoCandidate on a status other than auto-merged'
+
+  report_case 'validate rejects an autoCandidate for the guarded settings file'
+  edit_report '(.files[] | select(.path == "autoc.md")).path = ".claude/settings.json"'
+  run_validate
+  assert_invalid '.claude/settings.json: autoCandidate on a file whose write needs approval'
 
   report_case 'validate rejects pending-judgment under --final and accepts it without'
   run_validate
@@ -264,6 +312,9 @@ assert_option_row() {
 
   start_case 'merge-error on a shared file falls back to keep'
   assert_option_row oc-merge-error.md merge-error keep,gaia,defer
+
+  start_case 'write-denied recommends taking the refused file'
+  assert_option_row oc-write-denied.md write-denied gaia,keep,defer
 
   start_case 'absent-baseline'
   assert_option_row oc-absent-baseline.md absent-baseline keep,gaia,defer
@@ -360,6 +411,35 @@ assert_option_row() {
   [ "$(wc -l <"$RUN/both-changed.txt" | tr -d ' ')" -eq 5 ]
   [ -e "$RUN/chunk-4.txt" ] && return 1
 
+  report_case 'chunk puts the guarded settings file in the first chunk, so apply-auto never writes it'
+  local side path
+  for side in baseline latest tree; do
+    mkdir -p "$WORK/$side/.claude"
+    for path in .claude/a.md .claude/b.md .claude/settings.json; do
+      printf '%s %s\n' "$side" "$path" >"$WORK/$side/$path"
+    done
+  done
+  for side in baseline latest; do
+    jq '.files += {".claude/a.md": "shared", ".claude/b.md": "shared", ".claude/settings.json": "shared"}' \
+      "$WORK/$side/.gaia/manifest.json" >"$WORK/$side.json"
+    mv "$WORK/$side.json" "$WORK/$side/.gaia/manifest.json"
+  done
+  run helper chunk --tree "$TREE" --baseline-dir "$BASELINE" --latest-dir "$LATEST" --decisions "$DECISIONS" \
+    --extra "v2.0.0=$WORK/deferred-baseline" --run-dir "$RUN" --size 2
+  [ "$status" -eq 0 ]
+  [ "$output" = "CHUNKS 4 8" ]
+  [ "$(cat "$RUN/chunk-1.txt")" = "$(printf '%s\n' .claude/settings.json .claude/a.md)" ]
+  [ "$(cat "$RUN/chunk-2.txt")" = "$(printf '%s\n' .claude/b.md auto.md)" ]
+  [ "$(cat "$RUN"/chunk-*.txt | LC_ALL=C sort)" = "$(cat "$RUN/both-changed.txt")" ]
+  # Every path of a later chunk comes back as a clean merge for apply-auto.
+  printf 'merged\n' >"$RUN/candidates/merged.auto"
+  jq -n --rawfile paths <(cat "$RUN"/chunk-[2-4].txt) \
+    '{files: ($paths | split("\n") | map(select(. != "") | {path: ., status: "auto-merged", autoCandidate: "candidates/merged.auto"}))}' >"$REPORT"
+  run helper apply-auto --report "$REPORT" --run-dir "$RUN" --tree "$TREE"
+  [ "$status" -eq 0 ]
+  [ "$output" = "APPLIED_AUTO 6" ]
+  [ "$(cat "$TREE/.claude/settings.json")" = "tree .claude/settings.json" ]
+
   report_case 'chunk with nothing both-changed prints CHUNKS 0 0 and writes no chunk file'
   printf 'stale.md\n' >"$RUN/chunk-1.txt"
   run helper chunk --tree "$BASELINE" --baseline-dir "$BASELINE" --latest-dir "$LATEST" --decisions "$DECISIONS" \
@@ -384,7 +464,7 @@ assert_option_row() {
   [ "$output" = "MERGED 1" ]
   [ "$(jq -r '.files[] | select(.path == "pending.md") | .status' "$REPORT")" = "merge" ]
   [ "$(jq -c '.files | map(select(.path != "pending.md"))' "$REPORT")" = "$before" ]
-  [ "$(jq '.files | length' "$REPORT")" -eq 26 ]
+  [ "$(jq '.files | length' "$REPORT")" -eq 27 ]
 
   report_case 'merge-judgments takes several judgment files'
   printf '[{"path":"pending.md","class":"shared","baselineTag":"v2.0.4","status":"merge"}]\n' >"$WORK/judgment-2.json"

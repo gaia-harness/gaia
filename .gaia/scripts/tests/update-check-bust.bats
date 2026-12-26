@@ -32,7 +32,7 @@ write_populated_cache() {
 EOF
 }
 
-@test "deps zeroes outdatedCount, refreshes checkedAt and carries every other field across" {
+@test "deps zeroes outdatedCount, refreshes checkedAt, records a hold and carries every other field across" {
   write_populated_cache
   local before_seconds
   before_seconds="$(date +%s)"
@@ -46,7 +46,7 @@ EOF
   [ "$checked_at" -ge "$before_seconds" ]
   [ "$checked_at" -le $((before_seconds + 5)) ]
   local expected actual
-  expected="$(jq -S 'del(.outdatedCount, .checkedAt)' <<'EOF'
+  expected="$(jq -S 'del(.outdatedCount, .checkedAt, .updateHold)' <<'EOF'
 {
   "outdatedCount": 7,
   "checkedAt": 1000,
@@ -59,11 +59,11 @@ EOF
 }
 EOF
 )"
-  actual="$(jq -S 'del(.outdatedCount, .checkedAt)' "$CACHE")"
+  actual="$(jq -S 'del(.outdatedCount, .checkedAt, .updateHold)' "$CACHE")"
   [ "$actual" = "$expected" ]
 }
 
-@test "gaia sets the five keys and carries every other field across" {
+@test "gaia sets the version, count, time and hold keys and carries every other field across" {
   write_populated_cache
   local before_seconds
   before_seconds="$(date +%s)"
@@ -79,7 +79,7 @@ EOF
   [ "$checked_at" -ge "$before_seconds" ]
   [ "$checked_at" -le $((before_seconds + 5)) ]
   local expected actual
-  expected="$(jq -S 'del(.outdatedCount, .checkedAt, .gaiaCurrent, .gaiaLatest, .gaiaHasUpdate)' <<'EOF'
+  expected="$(jq -S 'del(.outdatedCount, .checkedAt, .gaiaCurrent, .gaiaLatest, .gaiaHasUpdate, .updateHold)' <<'EOF'
 {
   "outdatedCount": 7,
   "checkedAt": 1000,
@@ -92,8 +92,25 @@ EOF
 }
 EOF
 )"
-  actual="$(jq -S 'del(.outdatedCount, .checkedAt, .gaiaCurrent, .gaiaLatest, .gaiaHasUpdate)' "$CACHE")"
+  actual="$(jq -S 'del(.outdatedCount, .checkedAt, .gaiaCurrent, .gaiaLatest, .gaiaHasUpdate, .updateHold)' "$CACHE")"
   [ "$actual" = "$expected" ]
+}
+
+@test "deps and gaia record a hold with the time and, with no main checkout file to read, the bases recorded in the cache" {
+  local mode
+  for mode in deps gaia; do
+    printf '{"dependencyBasis":"123 45","fitnessBasisVersion":"1.0.0"}' >"$CACHE"
+    if [ "$mode" = gaia ]; then
+      run bash "$BUST" --cache "$CACHE" --mode gaia --version 2.3.0
+    else
+      run bash "$BUST" --cache "$CACHE" --mode deps
+    fi
+    [ "$status" -eq 0 ]
+    [ "$(jq -r '.updateHold.dependencyBasis' "$CACHE")" = "123 45" ]
+    [ "$(jq -r '.updateHold.versionBasis' "$CACHE")" = "1.0.0" ]
+    [ "$(jq '.updateHold.at == .checkedAt' "$CACHE")" = "true" ]
+  done
+  [ "$(jq -r '.updateHold.version' "$CACHE")" = "2.3.0" ]
 }
 
 write_cache_with_claims() {
@@ -185,6 +202,16 @@ JSON
   [ "$output" = "BUSTED" ]
   [ "$(jq -c '.checkedAt' "$CACHE")" = "0" ]
   jq -S 'del(.checkedAt)' "$CACHE" >"$BATS_TEST_TMPDIR/actual"
+  cmp "$BATS_TEST_TMPDIR/expected" "$BATS_TEST_TMPDIR/actual"
+}
+
+@test "recheck keeps the count a refresh computed and records no hold" {
+  write_populated_cache
+  jq -S '.checkedAt = 0' "$CACHE" >"$BATS_TEST_TMPDIR/expected"
+  run bash "$BUST" --cache "$CACHE" --mode recheck
+  [ "$status" -eq 0 ]
+  [ "$output" = "BUSTED" ]
+  jq -S . "$CACHE" >"$BATS_TEST_TMPDIR/actual"
   cmp "$BATS_TEST_TMPDIR/expected" "$BATS_TEST_TMPDIR/actual"
 }
 
@@ -312,4 +339,15 @@ temp_file_count() {
   run bash "$BUST" --cache "$CACHE" --mode pull --version 2.0.4
   [ "$status" -eq 0 ] || { echo "case latest pulled: status $status" >&2; return 1; }
   [ "$(jq '.gaiaHasUpdate' "$CACHE")" = "false" ] || { echo "case latest pulled: gaiaHasUpdate not cleared" >&2; return 1; }
+}
+
+@test "a deps bust over a hold that is not an object still writes the cache" {
+  local shape
+  for shape in '"held"' '5' '[1]'; do
+    echo "case: updateHold is $shape"
+    printf '{"outdatedCount":4,"updateHold":%s}\n' "$shape" >"$CACHE"
+    run bash "$BUST" --cache "$CACHE" --mode deps
+    [ "$output" = "BUSTED" ]
+    [ "$(jq -r '.outdatedCount' "$CACHE")" = "0" ]
+  done
 }

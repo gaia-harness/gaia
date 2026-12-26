@@ -1,127 +1,19 @@
 import {describe, expect, test, vi} from 'vitest';
 import {requiredChecksProblem, settlePreAuditCi, waitForCi} from '../ci.js';
-import type {FlowContext} from '../state.js';
-import {emptyAuditState} from '../state.js';
-import type {FakeEffects, RunCall} from './fake-effects.js';
-import {fail, fakeEffects, ok} from './fake-effects.js';
+import {
+  instantSleeps,
+  MOVED_HEAD,
+  NEW_HEAD,
+  OLD_HEAD,
+  setup,
+} from './ci-fixture.js';
+import type {FakeEffects} from './fake-effects.js';
+import {fail} from './fake-effects.js';
 
 vi.mock('../review.js', () => ({
   addFindings: (_context: unknown, source: string, raw: object[]) =>
     raw.map((entry, index) => ({...entry, id: `${source}#${index + 1}`})),
 }));
-
-const NEW_HEAD = 'b'.repeat(40);
-const OLD_HEAD = 'a'.repeat(40);
-
-type Heads = Record<string, {runs?: object[]; statuses?: object[]}>;
-
-// Later reads of a head's check runs, one per read after the first.
-type LaterRuns = Record<string, object[][]>;
-
-const lines = (rows: object[] = []): string =>
-  rows.map((row) => JSON.stringify(row)).join('\n');
-
-// Answers a check-runs or statuses read; a head's check runs come from
-// `laterRuns[sha]` on every read after its first.
-const checkRowReader = (
-  heads: Heads,
-  laterRuns: LaterRuns
-): ((endpoint: string) => object[] | undefined) => {
-  const pending = Object.fromEntries(
-    Object.entries(laterRuns).map(([sha, runs]) => [sha, [...runs]])
-  );
-  const reads = new Map<string, number>();
-
-  return (endpoint) => {
-    const sha = /commits\/([0-9a-f]+)\//.exec(endpoint)?.[1] ?? '';
-
-    if (!endpoint.endsWith('check-runs')) return heads[sha]?.statuses;
-
-    reads.set(sha, (reads.get(sha) ?? 0) + 1);
-
-    return (reads.get(sha) ?? 0) > 1 ?
-        (pending[sha]?.shift() ?? heads[sha]?.runs)
-      : heads[sha]?.runs;
-  };
-};
-
-const setup = (options: {
-  heads?: Heads;
-  laterRuns?: LaterRuns;
-  required?: string[];
-  wait: {exitCode: number; stderr?: string};
-}): {context: FlowContext; effects: FakeEffects} => {
-  const readCheckRows = checkRowReader(
-    options.heads ?? {},
-    options.laterRuns ?? {}
-  );
-  const effects = fakeEffects({
-    onRun: (call: RunCall) => {
-      if (call.command === 'git') return ok(`${NEW_HEAD}\n`);
-      if (call.command === 'gh' && call.args[0] === 'pr') return ok('main\n');
-
-      if (call.command === 'gh' && call.args[0] === 'run') {
-        return ok(`${'line\n'.repeat(100)}boom`);
-      }
-
-      if (call.command === 'gh') {
-        return ok(lines(readCheckRows(call.args[2] ?? '')));
-      }
-
-      if (call.args[0] === '-c') {
-        return ok(
-          JSON.stringify([...(options.required ?? ['test']), 'GAIA-Audit'])
-        );
-      }
-
-      return call.args[0]?.endsWith('pr-wait-merge.sh') ?
-          {
-            exitCode: options.wait.exitCode,
-            stderr: options.wait.stderr ?? '',
-            stdout: '',
-          }
-        : ok();
-    },
-  });
-  const context: FlowContext = {
-    auditFolder: '/audit',
-    base: 'base',
-    briefFile: '/brief.md',
-    call: async () => {
-      throw new Error('no model call expected');
-    },
-    effects,
-    hasRequirements: true,
-    isMaintainerRepo: true,
-    isUnattendedAutonomy: false,
-    machineryRoot: '/machinery',
-    mainRoot: '/main',
-    pr: 7,
-    preAuditHead: OLD_HEAD,
-    root: '/tree',
-    runFolder: '/run',
-    state: emptyAuditState(),
-    temporaryRoot: '/tmp-root',
-  };
-
-  return {context, effects};
-};
-
-const keepTimer = (): void => {};
-
-// Fires each sleep at once and records its length.
-const instantSleeps = (effects: FakeEffects): number[] => {
-  const slept: number[] = [];
-
-  effects.setTimer = (ms, callback) => {
-    slept.push(ms);
-    queueMicrotask(callback);
-
-    return keepTimer;
-  };
-
-  return slept;
-};
 
 const checkRun = (conclusion: string, id = '99'): object => ({
   name: 'test',
@@ -146,6 +38,13 @@ const stageNames = (
     .map((line) => JSON.parse(line) as {kind: string; name?: string})
     .filter(({kind}) => kind === 'stage-time')
     .map(({name}) => name ?? '');
+
+const logOf = (name: string, count: number): string[] =>
+  Array.from({length: count}, (_, index) => `${name}\tRun\tline ${index}`);
+
+// A job's line of `gh run view --json jobs`, its start and end as `mm:ss`.
+const times = (job: string, start: string, end: string): string =>
+  `${job}\t2026-01-01T00:${start}Z\t2026-01-01T00:${end}Z`;
 
 describe('waitForCi', () => {
   test('returns green on a green wait', async () => {
@@ -194,6 +93,180 @@ describe('waitForCi', () => {
     expect(
       (findings[0] as unknown as {failure_scenario: string}).failure_scenario
     ).toMatch(/boom$/);
+  });
+
+  // The check under test is the job named `test`, which gathers the others.
+  test.each([
+    {jobs: [{count: 80, kept: 60, name: 'leg'}], title: 'one failed leg'},
+    {
+      jobs: [
+        {count: 80, kept: 60, name: 'leg'},
+        {count: 90, kept: 60, name: 'other leg'},
+        {count: 5, kept: 5, name: 'short'},
+      ],
+      title: 'several failed jobs, the last not hiding the first',
+    },
+    {
+      jobs: Array.from({length: 20}, (_, index) => ({
+        count: 80,
+        kept: 15,
+        name: `shard ${index}`,
+      })),
+      title: 'a wide matrix, sharing the bound',
+    },
+  ])(
+    'keeps the end of each failed job when the job that gathers them prints last: $title',
+    async ({jobs}) => {
+      const gatherer = logOf('test', 50);
+      const {context} = setup({
+        heads: {
+          [NEW_HEAD]: {runs: [checkRun('failure')]},
+          [OLD_HEAD]: {runs: [checkRun('success', '1')]},
+        },
+        log: [
+          ...jobs.flatMap(({count, name}) => logOf(name, count)),
+          ...gatherer,
+        ].join('\n'),
+        wait: {exitCode: 4},
+      });
+      const result = await waitForCi(context);
+      const [finding] = (result.kind === 'new-failures' ?
+        result.findings
+      : []) as unknown as {
+        failure_scenario: string;
+      }[];
+
+      expect(finding?.failure_scenario.split('\n')).toEqual([
+        ...jobs.flatMap(({count, kept, name}) =>
+          logOf(name, count).slice(-kept)
+        ),
+        ...gatherer,
+      ]);
+    }
+  );
+
+  // `value sets` runs beside the legs and `test` waits on them.
+  test.each([
+    ['value sets', ['value sets']],
+    ['test', ['leg', 'test']],
+  ])(
+    'the finding for %s holds only the jobs it gathers, never another required check',
+    async (name, kept) => {
+      const row = {...checkRun('failure'), name};
+      const {context} = setup({
+        heads: {[NEW_HEAD]: {runs: [row]}},
+        jobs: [
+          times('value sets', '00:00', '01:00'),
+          times('leg', '00:00', '05:00'),
+          times('other required', '00:00', '00:30'),
+          times('test', '05:05', '05:30'),
+        ].join('\n'),
+        log: ['value sets', 'leg', 'other required', 'test']
+          .flatMap((job) => logOf(job, 1))
+          .join('\n'),
+        required: ['value sets', 'test', 'other required'],
+        wait: {exitCode: 4},
+      });
+      const result = await waitForCi(context);
+      const [finding] = (result.kind === 'new-failures' ?
+        result.findings
+      : []) as unknown as {failure_scenario: string}[];
+
+      expect(finding?.failure_scenario.split('\n')).toEqual(
+        kept.flatMap((job) => logOf(job, 1))
+      );
+    }
+  );
+
+  test.each([
+    ['a failed check', 4],
+    ['a check to run again', 5],
+  ])(
+    'looks for %s on the commit the run left, not where HEAD moved to',
+    async (_, exitCode) => {
+      const {context, effects} = setup({
+        headNow: MOVED_HEAD,
+        heads: {
+          [MOVED_HEAD]: {runs: [checkRun('failure')]},
+          [OLD_HEAD]: {runs: [checkRun('success', '1')]},
+        },
+        wait: {exitCode},
+      });
+
+      instantSleeps(effects);
+      await waitForCi(context).catch(() => {});
+
+      const read = effects.runs
+        .map(({args}) => /commits\/([0-9a-f]+)\//.exec(args[2] ?? '')?.[1])
+        .filter((sha) => sha !== undefined);
+
+      expect(read).toContain(NEW_HEAD);
+      expect(read).not.toContain(MOVED_HEAD);
+    }
+  );
+
+  describe('a check only cancelled on the commit the run left', () => {
+    const passedBefore = {
+      runs: [
+        checkRun('success', '1'),
+        {...checkRun('success', '1'), name: 'build'},
+      ],
+    };
+
+    test.each([
+      ['cancelled', checkRun('cancelled')],
+      [
+        'failed for its cancelled legs alone',
+        {...checkRun('failure'), app: 'github-actions', id: 10},
+      ],
+    ])(
+      'is not blamed once HEAD moved, and parks the run (%s)',
+      async (_, run) => {
+        const {context} = setup({
+          annotations: {10: 'Cancelled legs'},
+          headNow: MOVED_HEAD,
+          heads: {[NEW_HEAD]: {runs: [run]}, [OLD_HEAD]: passedBefore},
+          wait: {exitCode: 4},
+        });
+
+        await expect(waitForCi(context)).rejects.toMatchObject({
+          stopping: [],
+          verdict: 'parked',
+        });
+      }
+    );
+
+    test('leaves a check that really failed there blamed once HEAD moved', async () => {
+      const {context} = setup({
+        headNow: MOVED_HEAD,
+        heads: {
+          [NEW_HEAD]: {runs: [checkRun('cancelled'), build('failure')]},
+          [OLD_HEAD]: passedBefore,
+        },
+        required: ['test', 'build'],
+        wait: {exitCode: 4},
+      });
+
+      await expect(waitForCi(context)).resolves.toMatchObject({
+        findings: [{file: 'build'}],
+        kind: 'new-failures',
+      });
+    });
+
+    test('is blamed while HEAD has not moved', async () => {
+      const {context} = setup({
+        heads: {
+          [NEW_HEAD]: {runs: [checkRun('cancelled')]},
+          [OLD_HEAD]: passedBefore,
+        },
+        wait: {exitCode: 4},
+      });
+
+      await expect(waitForCi(context)).resolves.toMatchObject({
+        findings: [{file: 'test'}],
+        kind: 'new-failures',
+      });
+    });
   });
 
   test('lists a check already red before the audit and returns green', async () => {
@@ -295,6 +368,30 @@ describe('waitForCi', () => {
     expect(context.state.ciPreexisting).toEqual([]);
   });
 
+  test.each([
+    ['Cancelled legs', 'new-failures', []],
+    ['', 'green', ['test']],
+  ])(
+    'reads a failure before the audit annotated "%s" as %s',
+    async (title, kind, preexisting) => {
+      const {context} = setup({
+        annotations: {10: title},
+        heads: {
+          [NEW_HEAD]: {runs: [checkRun('failure')]},
+          [OLD_HEAD]: {
+            runs: [
+              {...checkRun('failure', '1'), app: 'github-actions', id: 10},
+            ],
+          },
+        },
+        wait: {exitCode: 4},
+      });
+
+      await expect(waitForCi(context)).resolves.toMatchObject({kind});
+      expect(context.state.ciPreexisting).toEqual(preexisting);
+    }
+  );
+
   test('blames a check that failed then passed on a rerun before the audit', async () => {
     const {context} = setup({
       heads: {
@@ -344,6 +441,50 @@ describe('waitForCi', () => {
     });
   });
 
+  test.each([
+    ['ends at its bound', 5],
+    ['passes its deadline', 124],
+  ])(
+    'parks naming /setup-gaia, and reruns nothing, when the base branch requires no check and the wait %s',
+    async (_, exitCode) => {
+      const {context, effects} = setup({declared: [], wait: {exitCode}});
+
+      await expect(waitForCi(context)).rejects.toMatchObject({
+        isUnfinishedOnly: true,
+        message: expect.stringMatching(
+          /^the base branch requires no check.*\/setup-gaia to register GAIA-Audit/
+        ) as string,
+        verdict: 'parked',
+      });
+      expect(effects.runs.some(({args}) => args.includes('cancel'))).toBe(
+        false
+      );
+      expect(
+        effects.runs.filter(({args}) => args.includes('--until-green'))
+      ).toHaveLength(1);
+    }
+  );
+
+  test.each([
+    ['only GAIA-Audit is declared', ['GAIA-Audit'], 5],
+    ['a declared check is pending', ['test'], 5],
+    ["the wait's deadline passed", ['test'], 124],
+  ])('parks on an unfinished CI when %s', async (_, declared, exitCode) => {
+    const {context} = setup({declared, wait: {exitCode}});
+
+    await expect(waitForCi(context)).rejects.toThrow('CI did not finish');
+  });
+
+  test('parks on an unfinished CI when the declared checks cannot be read', async () => {
+    const {context, effects} = setup({declared: [], wait: {exitCode: 5}});
+    const {run} = effects;
+
+    effects.run = (command, args, options) =>
+      command === 'gh' ? fail('gh down') : run(command, args, options);
+
+    await expect(waitForCi(context)).rejects.toThrow('CI did not finish');
+  });
+
   test('parks when the failed checks cannot be read', async () => {
     const {context, effects} = setup({wait: {exitCode: 4}});
 
@@ -367,7 +508,7 @@ const preAuditReads = (effects: FakeEffects): number =>
   ).length;
 
 describe('requiredChecksProblem', () => {
-  test('judges a commit status by its newest post, and does not wait for a check with no run', () => {
+  test('judges a commit status by its newest post, and does not wait for a check with no run when no Actions job runs', () => {
     const {context, effects} = setup({
       heads: {
         [OLD_HEAD]: {
@@ -434,7 +575,7 @@ describe('settlePreAuditCi', () => {
     ]);
   });
 
-  test('does not wait for a required check with no run at the pre-audit head', async () => {
+  test('does not wait for a required check with no run when nothing runs at the pre-audit head', async () => {
     const {context, effects} = setup({wait: {exitCode: 0}});
     const slept = instantSleeps(effects);
 

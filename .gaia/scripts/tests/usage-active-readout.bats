@@ -474,24 +474,23 @@ two_prompt_session() {
 THREE_ROW_BOX='run-900 Cost
 
 +---------------------------------------------------------+
-|  gaia-wiki: 1.0M tokens, $1.00, 30m0s (10m0s active)    |
-|  gaia-debt: 2.0M tokens, $2.00, 28m0s (10m0s active)    |
+|  gaia-wiki: 1.0M tokens, $1.00,   30m0s  (10m0s active) |
+|  gaia-debt: 2.0M tokens, $2.00,   28m0s  (10m0s active) |
 | Other work: 3.0M tokens, $3.00, 1h45m0s (10m0s+ active) |
 +---------------------------------------------------------+
-|      Total: 6.0M tokens, $6.00, 2h0m0s (25m0s+ active)  |
+|      Total: 6.0M tokens, $6.00,  2h0m0s (25m0s+ active) |
 +---------------------------------------------------------+
 
 Note: Some of this spend predates active-time tracking, so the active time is a minimum.'
 
-# Today's readouts over the fact-less ledger, as the scripts before active time
-# printed them.
+# The readouts over the fact-less ledger: no active figure anywhere.
 FACT_LESS_LINE='Cost: 6.0M tokens, $6.00, 2h35m0s'
 FACT_LESS_BOX='run-900 Cost
 
 +----------------------------------------+
-| gaia-wiki: 1.0M tokens, $1.00, 30m0s   |
-| gaia-debt: 2.0M tokens, $2.00, 40m0s   |
-|   Execute: 3.0M tokens, $3.00, 45m0s   |
+| gaia-wiki: 1.0M tokens, $1.00,   30m0s |
+| gaia-debt: 2.0M tokens, $2.00,   40m0s |
+|   Execute: 3.0M tokens, $3.00,   45m0s |
 +----------------------------------------+
 |     Total: 6.0M tokens, $6.00, 2h35m0s |
 +----------------------------------------+'

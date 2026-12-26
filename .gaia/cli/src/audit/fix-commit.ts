@@ -5,14 +5,18 @@
 import path from 'node:path';
 import {settleDispute} from './challenge.js';
 import {FixAbandoned} from './fix-abandoned.js';
+import {commitPaths} from './fix-declared.js';
+import {findingClass} from './fix-entry.js';
 import {pushFix} from './fix-push.js';
 import type {FixerEntry, FixSession} from './fix-session.js';
-import {declaredPaths, readResult, trackedChanges} from './fix-session.js';
+import {readResult} from './fix-session.js';
 import {runBoundedAsync} from './gate.js';
+import {refuseMovedHead} from './head-check.js';
 import {hunksBetween, shiftedLine} from './line-shift.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
 import {isCriticalOrMajor, isPolishReason, logEvent} from './state.js';
 import {git, gitText, lines} from './step-helpers.js';
+import {markSuiteOwed} from './suite-owed.js';
 
 const auditCommitSubject = (label: string): string =>
   `fix(audit): address ${label} findings`;
@@ -22,10 +26,6 @@ export const AUDIT_COMMIT_PATTERN = String.raw`^fix\(audit\): address .+ finding
 
 // The commit runs the pre-commit hooks, which run their own gate steps.
 const COMMIT_TIMEOUT_SECONDS = 1800;
-
-/** The dispositions entry key the fixer copies back for a finding. */
-export const findingClass = (finding: Finding): string =>
-  `defect/${finding.id}`;
 
 const PROTECTED_PATH_TIMEOUT_SECONDS = 60;
 
@@ -183,6 +183,13 @@ const applyEntry = async (
 
     if (claimed.some((file) => committedPaths.includes(file))) {
       finding.outcome = 'fixed';
+    } else if (
+      claimed.some((file) => session.earlierPathsOf(finding).includes(file))
+    ) {
+      finding.outcome = 'fixed';
+      finding.notes.push(
+        `fix ${session.round}: repaired by an earlier fix of the same round`
+      );
     } else {
       finding.notes.push(
         `fix ${session.round}: the fixer claimed a repair the committed tree does not show`
@@ -233,22 +240,29 @@ export const applyDispositions = async (
 };
 
 /**
- * Stages the declared and changed paths, commits through the hooks and
+ * Stages the tracked changes and the new files declared by their own paths, commits through the hooks and
  * pushes (`pushFix`); returns the committed paths, none when nothing was
- * staged. `findings` are the fix's targets.
+ * staged. `findings` are the fix's targets. Abandons the fix when HEAD
+ * is not where the run left it (`refuseMovedHead`).
  */
 export const commitAndPush = async (
   session: FixSession,
   findings: readonly Finding[],
   {label, record}: {label: string; record: FixRecord}
 ): Promise<string[]> => {
-  const paths = new Set([
-    ...declaredPaths(session),
-    ...trackedChanges(session.context),
-  ]);
+  refuseMovedHead(session.context);
 
-  if (paths.size > 0) {
-    const added = git(session.context, 'add', '-A', '--', ...paths);
+  const paths = commitPaths(session);
+
+  if (paths.length > 0) {
+    const added = git(
+      session.context,
+      '--literal-pathspecs',
+      'add',
+      '-A',
+      '--',
+      ...paths
+    );
 
     // A path that matches nothing makes git stage none of the list.
     if (added.exitCode !== 0) {
@@ -269,6 +283,11 @@ export const commitAndPush = async (
     return [];
   }
 
+  // Before the commit: a run stopped as it lands must leave the record.
+  const owed =
+    session.context.suite === undefined ?
+      undefined
+    : markSuiteOwed(session.context);
   const commit = await runBoundedAsync(
     session.context,
     COMMIT_TIMEOUT_SECONDS,
@@ -292,6 +311,8 @@ export const commitAndPush = async (
   if (commit.exitCode !== 0) {
     const output = (commit.stdout + commit.stderr).trim().slice(-300);
 
+    owed?.restore();
+
     throw new FixAbandoned(`commit refused: ${output}`, 'commit refused');
   }
 
@@ -299,7 +320,14 @@ export const commitAndPush = async (
   record.isCommitted = true;
   record.outcome = 'committed';
 
-  await pushFix(session, findings, record);
+  owed?.name(record);
+
+  try {
+    await pushFix(session, findings, record);
+  } finally {
+    // The refused push took its commit back.
+    if (record.after === record.before) owed?.restore();
+  }
 
   return staged;
 };

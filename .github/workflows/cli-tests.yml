@@ -27,32 +27,45 @@ concurrency:
 permissions: {}
 
 jobs:
+  # One leg per end of the supported Node range (engines.node is
+  # `^24.15.0 || >=26.0.0`): `pinned` runs every check on the Node that
+  # .node-version pins, `26` runs the Vitest suite alone. The `vitest` job below
+  # carries the required check name and needs both.
   cli-tests:
-    name: Vitest (.gaia/cli)
+    name: CLI suite (Node ${{ matrix.node }})
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    strategy:
+      # Each leg reports in full, so one failure does not hide the other's.
+      fail-fast: false
+      matrix:
+        node: [pinned, '26']
+    # Set by the leg whose key it is, only once every step of that leg passed or
+    # was filtered out: the `vitest` job records a tested commit when both are.
+    outputs:
+      tested_pinned: ${{ steps.tested.outputs.tested_pinned }}
+      tested_26: ${{ steps.tested.outputs.tested_26 }}
     runs-on: ubuntu-latest
-    # This job is a declared-required context, so a wedged install or a hung
+    # The required check waits on this job, so a wedged install or a hung
     # Vitest run would hold every PR at "Expected" for the 6-hour runner
     # default. Fail fast instead. The cap is sized for a wedged install rather
     # than for the observed runtime, which varies by several minutes run to run
-    # because the install step does; see the advisory-arm note further down,
-    # which turns on how little of this cap is actually spare at the worst
-    # observed prefix.
+    # because the install step does.
     timeout-minutes: 20
     # Checkout needs it to clone, and paths-filter and setup-node both default
     # their `token` input to `github.token` for the compare API and the
-    # node-versions download. Only the release fast-path step passes it on, to its composite action.
+    # node-versions download. The release fast-path step and the last-green lookup pass it on.
     # `pull-requests: read` is load-bearing for paths-filter, which resolves a
     # PR's changed files through the API (the same reasoning spelled out in
     # audit-ci-tests.yml). Omitting it works only while this repo is
     # public; the day it went private every run would 403 with "Resource not
-    # accessible by integration", and since this is a required context that
-    # would block every merge rather than redden one advisory check.
+    # accessible by integration", and since the required check waits on this job
+    # that would block every merge rather than redden one advisory check.
     permissions:
       contents: read
       pull-requests: read
       actions: read # the release fast path reads main's push runs
       issues: read # and its ci-red-main issues
+      checks: read # the lookup of the pull request's last green run, which also needs `actions`
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -67,15 +80,15 @@ jobs:
       # this required check green without installing or running anything.
       #
       # paths-filter resolves changed files from the pull-request context, which
-      # a `workflow_dispatch` run does not have, so the dispatch lane skips this
-      # step entirely and every step below falls back to running unconditionally.
+      # a `workflow_dispatch` run does not have, so a dispatch skips this step and
+      # the two that narrow it, and each check below admits the dispatch itself.
       # That is the intent of a manual re-run: it exists to produce a real green
       # on the dispatched HEAD, and a full run is the only thing that proves one.
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         if: github.event_name == 'pull_request' && steps.release.outputs.fast != 'true'
-        id: filter
+        id: whole-pull-request
         with:
-          filters: |
+          filters: &change-filters |
             code:
               - '.gaia/cli/**'
               # The CLI's resolved dependency tree lives in the root pair, not
@@ -90,6 +103,8 @@ jobs:
               - 'package.json'
               # The same guard reads the `apps/web` format script off this file.
               - 'apps/web/package.json'
+              # The CLI lint's Prettier rule reads its formatter settings here.
+              - '.editorconfig'
               # The composite action the Node setup step below `uses:`. It lives
               # outside .github/workflows/, so it matches nothing else here, and
               # without this line a pull request changing only the action -- its
@@ -148,6 +163,8 @@ jobs:
               - 'apps/web/.claude/skills/playwright-cli/**'
               - '.gaia/vendor/**'
               - '.gaia/scripts/verify-vendored-skills.sh'
+              # The CLI lint scripts run through this cache wrapper.
+              - '.gaia/scripts/eslint-keyed-cache.mjs'
               # src/test-signals/extract-test-signals.test.ts spawns the helper
               # in this directory to pin its title-handling carve-outs: a
               # `.each`, `.for`, or dynamic-title describe/test must emit no
@@ -214,6 +231,13 @@ jobs:
               # in this file as the audit does. A command the rewrite refuses
               # stops every audit once it is on the default branch.
               - '.claude/settings.json'
+            # What chooses the commit to compare with. A diff against a base one
+            # of these chose cannot be trusted, so a pull request changing one is
+            # compared whole.
+            base-selection:
+              - '.github/workflows/cli-tests.yml'
+              - '.gaia/tests/ci-change-base.sh'
+              - '.github/audit/resolve-check-base.sh'
             # Everything the fitness lint grades or reads: the harness files
             # themselves, the CLI that lints them, and the manifest, vendor
             # pins and ownership script that decide which files are GAIA's.
@@ -239,86 +263,137 @@ jobs:
               # Those checks also read paths the wiki and rules cite anywhere
               # in the tree, so deleting or renaming any file must run them.
               - deleted|renamed: '**'
-      - if: steps.filter.outputs.code == 'true' || steps.filter.outputs.fitness == 'true' || github.event_name == 'workflow_dispatch'
+      # A pull request tests what changed since the commit its last green
+      # `Vitest (.gaia/cli)` run tested, or the whole pull request without one.
+      # The fitness lint keeps its own base for the line-limit rules and the
+      # suppressions; this only decides whether it runs.
+      - name: Choose the commit to compare with
+        id: change
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+          HEAD_COMMIT: ${{ github.event.pull_request.head.sha }}
+          MERGE_COMMIT: ${{ github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SELECTION_CHANGED: ${{ steps.whole-pull-request.outputs.base-selection }}
+        run: |
+          if [ "$BASE_SELECTION_CHANGED" = true ]; then
+            echo "tested=" >> "$GITHUB_OUTPUT"
+            echo "comparing the whole pull request: it changes how the commit to compare with is chosen"
+            exit 0
+          fi
+          TESTED_COMMIT="$(timeout 60 bash .github/audit/resolve-check-base.sh --pull-request "$PULL_REQUEST" --head-commit "$HEAD_COMMIT" --print tested 'Vitest (.gaia/cli)')" || {
+            echo "the lookup of the last green run was stopped with exit status $? (124 means cut off after 60 seconds)"
+            TESTED_COMMIT=""
+          }
+          export TESTED_COMMIT
+          bash .gaia/tests/ci-change-base.sh "$GITHUB_OUTPUT"
+      # The same filters over the change since the last green run. An empty token
+      # makes the action diff `base` against the checkout, two-dot; with one it
+      # would read the whole pull request from GitHub and ignore `base`.
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        if: steps.whole-pull-request.conclusion == 'success' && steps.change.outputs.tested != ''
+        id: since-green
+        with:
+          token: ''
+          base: ${{ steps.change.outputs.tested }}
+          filters: *change-filters
+      # That change can include main's own, which the whole pull request does not
+      # test, so a filter arms only when the whole pull request arms it too.
+      - if: steps.whole-pull-request.conclusion == 'success'
+        name: Decide what this run tests
+        id: filter
+        env:
+          CODE: ${{ steps.whole-pull-request.outputs.code == 'true' && (steps.change.outputs.tested == '' || steps.since-green.outputs.code == 'true') }}
+          FITNESS: ${{ steps.whole-pull-request.outputs.fitness == 'true' && (steps.change.outputs.tested == '' || steps.since-green.outputs.fitness == 'true') }}
+        run: printf 'code=%s\nfitness=%s\n' "$CODE" "$FITNESS" | tee -a "$GITHUB_OUTPUT"
+      - if: steps.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch' || (matrix.node == 'pinned' && steps.filter.outputs.fitness == 'true')
         name: Setup Node and install the CLI member
         uses: ./.github/actions/gaia-setup-node
         with:
           install: cli
+          # Empty keeps the version .node-version pins.
+          node-version: ${{ matrix.node != 'pinned' && matrix.node || '' }}
           cache-dependency-path: 'pnpm-lock.yaml'
-      # The Lint step below runs eslint cold on every run, at about 80 seconds,
-      # which is most of this job. `.gaia/cli`'s lint script already writes a
-      # cache, but it writes it under node_modules, which `pnpm install` above
-      # recreates from the store each run, so nothing survives to be reused.
+      # The Lint step below takes about 80 seconds cold, which is most of this
+      # job. Its cache is under node_modules, which the install above recreates,
+      # so without this step nothing survives to be reused.
       #
-      # `--cache-strategy content` in that script is what makes this cache worth
-      # restoring, and it is a correctness requirement rather than a tuning knob:
-      # eslint's default `metadata` strategy keys an entry on the file's mtime
-      # and size, and actions/checkout writes every file fresh, so every restored
-      # entry looks stale. A cache added without it restores, reports a hit, and
-      # then misses on all of its own entries -- buying nothing while looking
-      # like it worked.
+      # `--cache-strategy content` in `.gaia/cli`'s lint script is what makes a restored cache
+      # worth having: eslint's default `metadata` strategy keys an entry on the
+      # file's mtime and size, and actions/checkout writes every file fresh, so
+      # every restored entry would look stale.
       #
-      # THE KEY IS EXACT-MATCH ON EVERY TYPE INPUT, AND THERE ARE NO
-      # restore-keys. That is the correctness constraint, not conservatism.
-      # `eslint --print-config` resolves `parserOptions.projectService: true`
-      # here, so type-aware rules run at error severity
-      # (`no-floating-promises`, `no-unnecessary-condition`, `await-thenable`,
-      # `no-misused-promises`, `no-unsafe-assignment`). Those rules decide a
-      # file's verdict from OTHER files' types, while eslint's cache keys each
-      # entry on that file's own content alone. So a partial-match restore can
-      # serve a byte-unchanged consumer its stale clean entry after its provider
-      # changed, and `Vitest (.gaia/cli)` is a declared-required context whose
-      # gating run is the last push -- precisely the warm one. Reproduced: a
-      # provider switched from `(): void` to `(): Promise<void>` leaves the
-      # consumer's floating promise reported by a cold run and MISSED by a warm
-      # one. This job is also the only place `pnpm -C .gaia/cli lint` runs
-      # anywhere in the repository, so nothing else would catch it.
+      # WHETHER A RESTORED ENTRY IS REUSED IS NOT DECIDED HERE. Type-aware
+      # rules judge a file by the types it imports, and eslint keys an entry on
+      # the file and its config alone. .gaia/scripts/eslint-keyed-cache.mjs, which the lint
+      # script runs, names the cache file by a hash of its inputs and drops
+      # every other one. So this step restores the newest cache and saves each
+      # run's own: a key that hashed files here would be a second list of those
+      # inputs, and an exact hit the wrapper then dropped would never be
+      # replaced, leaving every later run cold.
       #
-      # Hashing all of `src` alongside the configs, lockfile, and tsconfig makes
-      # a hit mean every input to every rule is byte-identical, which is the
-      # only condition under which a reused verdict is sound. A pull request
-      # that touches CLI source misses and lints cold, which is correct. The
-      # win is the rest: this job's `code:` filter also arms on
-      # `.github/workflows/**`, `.github/actions/**` and the root manifests,
-      # and a pull request touching only those gets a sound full hit.
-      #
-      # Scope, stated because it bounds the payoff further: GitHub scopes a
-      # cache to the branch that wrote it plus that branch's descendants, and
-      # the job in this workflow does not run on `push` to main (see its `if:`
-      # above), so main never writes one.
-      - if: steps.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch'
+      # Scope: GitHub scopes a cache to the branch that wrote it plus that
+      # branch's descendants, and the job in this workflow does not run on
+      # `push` to main (see its `if:` above), so main writes one only on a manual
+      # run.
+      - if: matrix.node == 'pinned' && (steps.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch')
         name: Restore the CLI eslint cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .gaia/cli/node_modules/.cache/eslint
-          key: eslint-cli-${{ runner.os }}-${{ hashFiles('.gaia/cli/src/**', '.gaia/cli/eslint.config.mjs', '.gaia/cli/prettier.config.mjs', '.gaia/cli/tsconfig.json', 'pnpm-lock.yaml') }}
-      - if: steps.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch'
+          key: eslint-cli-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: eslint-cli-${{ runner.os }}-
+      - if: matrix.node == 'pinned' && (steps.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch')
         name: Typecheck
         run: pnpm -C .gaia/cli typecheck
-      - if: steps.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch'
+      - if: matrix.node == 'pinned' && (steps.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch')
         name: Lint
         run: pnpm -C .gaia/cli lint
-      - if: steps.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch'
+      - if: matrix.node == 'pinned' && (steps.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch')
         name: Knip
         run: pnpm -C .gaia/cli knip
+      # src/audit/__tests__/check-sandbox.test.ts runs the real bubblewrap, and
+      # fails when it is missing or cannot start.
+      - if: steps.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch'
+        name: Restore the bubblewrap archive
+        id: apt-cache
+        uses: ./.github/actions/gaia-apt-cache
+        with:
+          name: bubblewrap
+          request: bubblewrap
+      - if: steps.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch'
+        name: Install bubblewrap and let it start
+        # Above 3 x (45 + 60) of apt, 30 of backoff and one warm install.
+        timeout-minutes: 7
+        env:
+          ARCHIVE_DIRECTORY: ${{ steps.apt-cache.outputs.directory }}
+        # Ubuntu's AppArmor denies an unprivileged process the user namespace
+        # bubblewrap is built on, unless this setting is off.
+        run: |
+          bash .github/actions/gaia-apt-cache/apt-cached-install.sh \
+            --archive-dir "$ARCHIVE_DIRECTORY" \
+            --update-seconds 45 --install-seconds 60 --attempts 3 \
+            -- apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - if: steps.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch'
         name: Run Vitest tests
         run: bash .gaia/tests/tmpdir-leak-check.sh pnpm -C .gaia/cli test --run
       # PR-time half of the bundle-freshness gate; release.yml runs the same
       # script at tag-push. A PR that edits .gaia/cli/src/** without rebuilding
       # the committed bundles would otherwise merge a stale binary that only the
-      # release cut later catches, and this job is a required check, so what it
-      # misses merges. Both callers run one script rather than a copy each,
+      # release cut later catches, and the required check rests on this job, so
+      # what it misses merges. Both callers run one script rather than a copy each,
       # which is what keeps them from drifting: a comment asking a human to hold
       # two copies in lockstep is not an enforcement mechanism. Full rationale
       # lives in the script's docblock.
-      - if: steps.filter.outputs.code == 'true' || steps.filter.outputs.fitness == 'true' || github.event_name == 'workflow_dispatch'
+      - if: matrix.node == 'pinned' && (steps.filter.outputs.code == 'true' || steps.filter.outputs.fitness == 'true' || github.event_name == 'workflow_dispatch')
         name: Verify committed CLI bundles are rebuilt from src
         run: bash .gaia/scripts/verify-cli-bundle-fresh.sh
       # The labels page's generated span against the registry it renders from.
       # It runs the committed maintainer bundle, which the step above has just
       # proven current, so it is the same check the pre-commit hook runs.
-      - if: steps.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch'
+      - if: matrix.node == 'pinned' && (steps.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch')
         name: Check the labels page is current with the registry
         run: ./.gaia/cli/gaia-maintainer labels docs --check
       # GAIA's own harness held to the lint adopters are graded on, over the
@@ -341,7 +416,7 @@ jobs:
       # request into the base branch), the base the merge was built on; the
       # branch's tip may have moved since. Off a pull request the base is HEAD
       # itself, so they report nothing.
-      - if: steps.filter.outputs.fitness == 'true' || github.event_name == 'workflow_dispatch'
+      - if: matrix.node == 'pinned' && (steps.filter.outputs.fitness == 'true' || github.event_name == 'workflow_dispatch')
         name: Fitness lint over GAIA's harness
         env:
           BASE_REF: ${{ github.base_ref }}
@@ -372,7 +447,7 @@ jobs:
           fi
           exit "$status"
       # The wiki CLI exits 0 whatever it finds, so the count decides.
-      - if: steps.filter.outputs.fitness == 'true' || github.event_name == 'workflow_dispatch'
+      - if: matrix.node == 'pinned' && (steps.filter.outputs.fitness == 'true' || github.event_name == 'workflow_dispatch')
         name: Fail on broken wikilinks
         run: |
           set -eu
@@ -386,20 +461,48 @@ jobs:
       # Offline byte-identity check over the vendored third-party skill folders
       # against the hashes their markers under .gaia/vendor record. It needs jq,
       # which ubuntu-latest carries, and never touches the network.
-      - if: steps.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch'
+      - if: matrix.node == 'pinned' && (steps.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch')
         name: Verify vendored skills are byte-identical to their markers
         run: bash .gaia/scripts/verify-vendored-skills.sh
-      # The other end of the supported Node range (engines.node is
-      # `^24.15.0 || >=26.0.0`): the pinned Node above is 24, so the same
-      # suite runs once more under Node 26 after a reinstall. It runs
-      # last so every other step stays on the pinned Node.
-      - if: steps.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch'
-        name: Setup Node 26 and install the CLI member
-        uses: ./.github/actions/gaia-setup-node
-        with:
-          install: cli
-          node-version: '26'
-          cache-dependency-path: 'pnpm-lock.yaml'
-      - if: steps.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch'
-        name: Run Vitest tests on Node 26
-        run: bash .gaia/tests/tmpdir-leak-check.sh pnpm -C .gaia/cli test --run
+      # Last, so a leg that failed anywhere sets nothing. A release fast path is
+      # green having tested nothing, so it sets nothing either.
+      - if: steps.release.outputs.fast != 'true'
+        name: Report that this leg tested the commit
+        id: tested
+        env:
+          NODE_LEG: ${{ matrix.node }}
+        run: echo "tested_${NODE_LEG}=true" >> "$GITHUB_OUTPUT"
+
+  # The declared-required check. `always()` keeps it from being skipped when a
+  # leg fails, and anything but `success` from the legs, `skipped` and
+  # `cancelled` included, fails it. A leg with nothing to test, or one a release
+  # fast path replaced, concludes `success`.
+  vitest:
+    name: Vitest (.gaia/cli)
+    needs: [cli-tests]
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Require both Node versions to have concluded success
+        env:
+          SUITES_RESULT: ${{ needs.cli-tests.result }}
+        run: |
+          # `cancelled` means no leg failed and at least one was cancelled, by a
+          # newer run or at its time limit. The GAIA audit reads this title so
+          # that it does not count this failure as a check that was red.
+          if [ "$SUITES_RESULT" = "cancelled" ]; then
+            echo "::notice title=Cancelled legs::$SUITES_RESULT"
+          fi
+          if [ "$SUITES_RESULT" != "success" ]; then
+            echo "::error::the CLI suite did not conclude success on both Node versions: $SUITES_RESULT" >&2
+            exit 1
+          fi
+      # What a later push to the pull request compares with;
+      # .github/audit/resolve-check-base.sh reads the notice by its title.
+      - name: Record the tested commit
+        if: needs.cli-tests.outputs.tested_pinned == 'true' && needs.cli-tests.outputs.tested_26 == 'true'
+        env:
+          TESTED_COMMIT: ${{ github.sha }}
+        run: echo "::notice title=Tested commit::${TESTED_COMMIT}"

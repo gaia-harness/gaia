@@ -1,15 +1,17 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import {confirmedFindings} from '../challenge.js';
-import {AuditStop} from '../model.js';
 import {runFlow} from '../run.js';
 import type {Finding} from '../state.js';
 import {isCriticalOrMajor} from '../state.js';
+import type {FakeEffects} from './fake-effects.js';
+import {ok} from './fake-effects.js';
 import {finding} from './fix-world.js';
 import type {Harness, ScriptedCi} from './run-harness.js';
 import {atCap, harness, MAJOR, MINOR, parksWith, raise} from './run-harness.js';
 
-// The first fix is abandoned with the hole's test discarded; the PR
-// review's fix round tries the Minor again and either proves it or not.
+// The first fix is abandoned with the hole's test discarded; the last round
+// tries the Minor again and either proves it or not.
 const abandoning = (
   isReproved: boolean,
   {
@@ -23,8 +25,8 @@ const abandoning = (
   run.context.isUnacceptedAuthored = () => true;
 
   run.steps.runFix = async (context, label, findings) => {
-    if (label !== 'review' && !(label === 'pr-review' && !isReproved)) {
-      if (label === 'pr-review') {
+    if (label !== 'review' && !(label === 'last-round' && !isReproved)) {
+      if (label === 'last-round') {
         for (const entry of context.state.findings) {
           delete entry.discardedTestTargets;
         }
@@ -83,6 +85,36 @@ describe('the light route', () => {
     expect(run.context.state.routeReason).toMatch(/switched to specialist/);
     expect(run.log).toContain('challenge review#1');
     expect(run.log).toContain('review fix-review-1 c0...c1');
+    expect(run.log.indexOf('pr review')).toBeLessThan(
+      run.log.indexOf('fix review')
+    );
+  });
+
+  test('hides an untracked file before the PR review it switches to', async () => {
+    const run = harness({reviews: {review: [MAJOR]}, route: 'light'});
+    const {context, steps} = run;
+    const effects = context.effects as FakeEffects;
+    const {files, run: runProcess} = effects;
+    const {runPrReview} = steps;
+    let excluded = '';
+
+    effects.run = (command, args, options) => {
+      if (args.includes('--others')) return ok('notes.txt\0');
+
+      return args.includes('info/exclude') ?
+          ok('/tree/.git/info/exclude\n')
+        : runProcess(command, args, options);
+    };
+
+    steps.runPrReview = async (reviewContext) => {
+      excluded = files.get('/tree/.git/info/exclude') ?? '';
+
+      return runPrReview(reviewContext);
+    };
+
+    await runFlow(context, steps);
+
+    expect(excluded).toContain('/notes.txt');
   });
 
   test('stays light when the only Major is one a person accepted', async () => {
@@ -117,12 +149,30 @@ describe('the specialist route', () => {
 
     expect(run.log).toEqual([
       'review review base...HEAD',
-      'challenge ',
-      'fix review',
       'pr review',
       'challenge ',
+      'fix review',
       ...tail,
     ]);
+  });
+
+  test('one fix round takes what both reviews found, after one challenge of both', async () => {
+    const run = harness({
+      prReview: [{...MAJOR, line: 40}],
+      reviews: {review: [MAJOR]},
+    });
+    const fixed: string[][] = [];
+    const {runFix} = run.steps;
+
+    run.steps.runFix = async (context, label, findings) => {
+      fixed.push(findings.map(({id}) => id));
+
+      return runFix(context, label, findings);
+    };
+    await runFlow(run.context, run.steps);
+
+    expect(run.log).toContain('challenge review#1,pr-review#1');
+    expect(fixed).toEqual([['review#1', 'pr-review#1']]);
   });
 
   test('a later prose pass left one check gets a second to reread its fix', async () => {
@@ -401,9 +451,10 @@ describe('the specialist route', () => {
       'review fix-review-1 c0...c2',
       'fix fix-review-1',
       'review fix-review-2 c2...c3',
-      // The last fix review's own waits for the PR review's fix.
-      'fix pr-review',
+      // The last fix review's own waits for the last round.
+      'fix last-round',
     ]);
+    expect(run.log).toContain('review last-round-fix-review c3...c4');
   });
 
   test('an authored Minor the default audit left untried is fixed with the review that raises it again, and one whose fix was abandoned is not', async () => {
@@ -511,7 +562,7 @@ describe('the specialist route', () => {
       expect(run.context.state.findings).toHaveLength(2);
     });
 
-    test('is retried as the one entry while its discarded security test is unproven', async () => {
+    test('by both reviews at once, is retried under both entries while its discarded security test is unproven', async () => {
       const run = abandoning(true, {prReview: [RAISED], review: RAISED});
       const fixed: string[][] = [];
       const {runFix} = run.steps;
@@ -523,19 +574,22 @@ describe('the specialist route', () => {
       };
       await runFlow(run.context, run.steps);
 
-      expect(fixed).toEqual([['review#1'], ['review#1']]);
+      expect(fixed).toEqual([
+        ['review#1', 'pr-review#1'],
+        ['review#1', 'pr-review#1'],
+      ]);
     });
   });
 
   describe('a Minor whose abandoned fix discarded a failing security test', () => {
-    test('is retried by the PR review fix round, and the run goes on once that clears the test', async () => {
+    test('is retried by the last round, and the run goes on once that clears the test', async () => {
       const run = abandoning(true);
 
       await runFlow(run.context, run.steps);
 
       expect(run.log.filter((line) => line.startsWith('fix '))).toEqual([
         'fix review',
-        'fix pr-review',
+        'fix last-round',
       ]);
       expect(
         run.context.state.findings.some(
@@ -550,7 +604,7 @@ describe('the specialist route', () => {
       await parksWith(run, /discarded a failing security test/);
       expect(run.log.filter((line) => line.startsWith('fix '))).toEqual([
         'fix review',
-        'fix pr-review',
+        'fix last-round',
       ]);
     });
   });
@@ -737,15 +791,15 @@ describe('the PR review', () => {
     };
     await runFlow(run.context, run.steps);
 
-    expect(run.log).toContain('fix pr-review');
-    expect(run.log).toContain('review pr-review-fix-review c0...c1');
+    expect(run.log).toContain('fix review');
+    expect(run.log).toContain('review fix-review-1 c0...c1');
     expect(run.context.state.findings.map(({outcome}) => outcome)).toEqual([
       'fixed',
       'recorded',
     ]);
   });
 
-  test('records its Minors off the own lines and PR-body findings, and fixes its Majors with one fix review', async () => {
+  test('records its Minors off the own lines and PR-body findings, and fixes its Majors in the first round', async () => {
     const run = harness({
       prReview: [MINOR, {...MAJOR, file: 'PR body'}, MAJOR],
     });
@@ -758,8 +812,8 @@ describe('the PR review', () => {
 
     expect(outcomes).toEqual(['recorded', 'recorded', 'fixed']);
     expect(run.log).toContain('challenge pr-review#1,pr-review#3');
-    expect(run.log).toContain('fix pr-review');
-    expect(run.log).toContain('review pr-review-fix-review c0...c1');
+    expect(run.log).toContain('fix review');
+    expect(run.log).toContain('review fix-review-1 c0...c1');
   });
 });
 

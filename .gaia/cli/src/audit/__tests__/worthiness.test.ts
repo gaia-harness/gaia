@@ -49,6 +49,8 @@ const setup = (options: {
   const effects = fakeEffects({
     onRun: (call: RunCall) => {
       if (call.command === 'git') {
+        if (call.args.includes('--show-current')) return ok('feat/x\n');
+
         return call.args.includes('HEAD') ? ok(`${head}\n`) : ok();
       }
 
@@ -83,6 +85,7 @@ const setup = (options: {
   const context: FlowContext = {
     auditFolder: '/audit',
     base: 'base',
+    branch: 'feat/x',
     briefFile: '/brief.md',
     call: async (spec) => {
       calls.push(spec);
@@ -132,6 +135,23 @@ describe('runWorthiness', () => {
     expect(calls[0]?.prompt).toContain('Test: a.test.ts › does a thing');
     expect(effects.files.has('/audit/worthiness/route.json')).toBe(true);
     expect(context.state.leftovers).toEqual([]);
+  });
+
+  test("a second try starts without the first one's verdict file", async () => {
+    const {calls, context, effects} = setup({
+      routes: [[element('evaluate')], [element('keep')]],
+    });
+
+    await runWorthiness(context);
+
+    const [call] = calls;
+    const verdictFile = /Verdict file: (\S+)/.exec(call?.prompt ?? '')?.[1];
+
+    expect(call?.prepareRetry?.()).toBe(call?.prompt);
+    expect(effects.runs.at(-1)).toMatchObject({
+      args: ['-f', '--', verdictFile],
+      command: 'rm',
+    });
   });
 
   test('parks when the evaluator changes the tree', async () => {

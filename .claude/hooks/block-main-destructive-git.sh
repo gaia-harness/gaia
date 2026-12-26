@@ -16,8 +16,8 @@
 # payload, read by lib/payload-agent.sh:
 #   - no `agent_id` key (the main thread): allowed;
 #   - any sub-agent, a fork included: a listed subcommand in this
-#     repository is denied, except in the linked worktree isolation made for
-#     that agent (lib/subagent-git-policy.sh); read-only git (`status`, `diff`, `log`,
+#     repository is denied, except the few lib/subagent-git-policy.sh allows
+#     in the linked worktree isolation made for that agent; read-only git (`status`, `diff`, `log`,
 #     `stash list`, `stash show`) and git aimed at another repository are
 #     allowed;
 #   - an `agent_id` key whose value is malformed, or an `agent_type` that is
@@ -136,8 +136,8 @@ set +e
 [ -n "$_hook_root" ] && [ -f "$_repo_scope_library" ] && . "$_repo_scope_library" 2>/dev/null
 set -e
 #
-# This verdict stands down every rule below except the command-config rule and
-# the hop guard.
+# This verdict stands down every rule below except the ambiguous-redirect deny,
+# the command-config rule and the hop guard.
 # The helper answers "same repository", and every linked worktree of THIS
 # repository is the same repository. The hop guard asks a narrower question,
 # whether the target is the main checkout itself, so it makes its own test.
@@ -515,15 +515,15 @@ while IFS= read -r segment; do
   # The two arms deny for different reasons and name different repairs, so
   # they are written separately: the first knows which checkout the commit
   # lands in, the second does not and denies because one it could reach is on
-  # main. Answering the known case first keeps the ordinary deny's message
-  # unchanged for the operator who is simply standing on main.
+  # main. The fallback checkout of an unreadable directory word is one of
+  # those, so its branch picks the second message, never the first.
   if [ "$git_subcommand" = commit ]; then
     branch=$(current_branch "$branch_directory")
-    if [[ "$branch" == "main" || "$branch" == "master" ]]; then
+    if [ "$segment_ambiguous" -eq 0 ] && [[ "$branch" == "main" || "$branch" == "master" ]]; then
       deny "Commits to '$branch' are forbidden (wiki/concepts/Git Workflow.md). Work reaches '$branch' only through a pull request, where the audit gate reviews it before it merges. Create a feature branch first."
     fi
     if [ "$segment_ambiguous" -eq 1 ]; then
-      ambiguous_branch=$(ambiguous_main_branch)
+      ambiguous_branch=$(ambiguous_main_branch "$branch")
       if [ -n "$ambiguous_branch" ]; then
         deny "This command names a directory this guard cannot read, so which checkout the commit lands in is unknown, and one it could reach is on '$ambiguous_branch'. Commits to '$ambiguous_branch' are forbidden (wiki/concepts/Git Workflow.md). Spell the directory literally so the guard can read it, or create a feature branch first. If this text only QUOTES a command rather than running one, the guard cannot tell the two apart: pass it through a file (--body-file, git commit -F) instead of an inline argument."
       fi
@@ -565,13 +565,13 @@ while IFS= read -r segment; do
     # unknown, so a candidate standing on main arms this rule the same way
     # reading main out of a known checkout does.
     #
-    # Computed last, and only where the two arms above have not already
-    # answered, because it is the only one that costs subprocesses: up to two
-    # `symbolic-ref` reads whose answer the deny chain below would discard
-    # whenever a cause it consults earlier holds.
+    # Computed last, and only where no arm above has already answered, because
+    # it is the only one that costs subprocesses: up to two `symbolic-ref` reads
+    # whose answer the deny chain below would discard whenever a cause it
+    # consults earlier holds.
     ambiguous_main=0
-    if [ "$segment_ambiguous" -eq 1 ] && [ "$on_main" -eq 0 ] && [ "$refspec_main" -eq 0 ]; then
-      ambiguous_branch=$(ambiguous_main_branch)
+    if [ "$segment_ambiguous" -eq 1 ] && [ "$refspec_main" -eq 0 ]; then
+      ambiguous_branch=$(ambiguous_main_branch "$branch")
       if [ -n "$ambiguous_branch" ]; then
         ambiguous_main=1
       fi
@@ -582,8 +582,9 @@ while IFS= read -r segment; do
     # which needs the refspec itself respelled. Order is by how much of the
     # verdict the message can stand behind.
     #
-    # On-main is answered first: an operator both standing on main and naming
-    # it reads the branch repair, which settles the refspec too.
+    # On-main in a checkout the guard could read is answered first: an operator
+    # both standing on main and naming it reads the branch repair, which
+    # settles the refspec too.
     #
     # The refspec is answered ahead of the ambiguity, because it holds whatever
     # checkout the push turns out to run from, and the ambiguity message's own
@@ -592,7 +593,7 @@ while IFS= read -r segment; do
     # spelling the directory literally only surfaces the refspec deny on the
     # next attempt. The ambiguity arm is last because it is the one that
     # reports an unanswered question rather than a settled cause.
-    if [ "$on_main" -eq 1 ]; then
+    if [ "$on_main" -eq 1 ] && [ "$segment_ambiguous" -eq 0 ]; then
       deny "Plain 'git push' from main/master is forbidden (wiki/concepts/Git Workflow.md). It lands local commits on the shared branch without the pull request and audit every change passes through. Create a feature branch and open a PR."
     elif [ "$refspec_main" -eq 1 ]; then
       deny "This push's refspec names main, master or HEAD, which is forbidden from any branch (wiki/concepts/Git Workflow.md). A main or master source lands that branch's commits on the remote without the pull request and audit every change passes through, and a bare HEAD source is whatever happens to be checked out, which this guard cannot vouch for. Push the feature branch by its own name, 'git push -u origin <branch-name>', and open a PR."

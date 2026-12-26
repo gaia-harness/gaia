@@ -42,12 +42,16 @@ When the job carries `parked`, an attended run is taking up a park. First read t
   3. Fix what failing required checks and the comments show, then follow `wiki/concepts/PR Merge Workflow.md` to the merge.
   4. When the audit ends with `audit parked`, the pull request is parked already: run no park command yourself. With a person present, ask that page's parked question (`#### Run it`) and follow the answer. With nobody there, or when they want no rerun, report the reason and end the job as a park.
 - **`debt-resume`**: run `/gaia-debt <issue>`. It resumes the fix on `<branch>`.
-- **`backlog`**: in a new folder, write the ordered backlog with the command in `.claude/skills/gaia/references/debt.md` (`## Read and order the backlog (deterministic, no LLM evaluator)`). Then run the two commands below, show the `gaia-next:` lines, and act on the `job` of the second: `debt` means run `/gaia-debt <issue>`, `none` means no work remains.
+- **`backlog`**: in a new folder, write the ordered backlog with the command in `.claude/skills/gaia/references/debt.md` (`## Read and order the backlog (deterministic, no LLM evaluator)`). Run `gh repo view --json visibility`: a failed or unknown reading counts as not private. Then run the two commands below. Show the first one's `debt-backlog:` line. Show the `gaia-next:` lines too, but on a repository that is not private only how many `gaia-next:` lines there are: a skipped issue was never screened.
 
   ```bash
-  bash .gaia/scripts/debt-backlog.sh --backlog <backlog file> > <report file>
+  bash .gaia/scripts/debt-backlog.sh --backlog <backlog file> --skip-handed-back > <report file>
   bash .gaia/scripts/gaia-next.sh debt --backlog <backlog file> --report <report file>
   ```
+
+  Act on the `job` of the second: `debt` means run `/gaia-debt <issue>`, `none` means no work remains. On a repository that is not private, first read a `debt` issue's body and labels in the backlog file and judge it by `.claude/skills/gaia/references/debt.md` (`## Fix-time security screen`). When it is security-class, add its number to the withheld list, write the report file again with the `--withheld` command in `debt.md` (`### Offer-time reads`), keeping `--skip-handed-back`, run the `debt` command above again, and judge the new pick the same way, until one passes or the job is `none`.
+
+  When anything was withheld, print the left-out line of `debt.md` (`### Offer-time reads`) with the count. On `none` after anything was withheld or handed back, say that no work remains that this run may take, not that none remains. Of a withheld issue say nothing else: no number, title, path or body.
 
 - **`pause`**: a usage window is at or past its line (`window`, `used_percentage`, `line`, `resets_label`, and for the wake `resume_minute`, `resume_hour`, `resume_day`, `resume_month`). Do `### Pause`.
 - **`handoff`**: this session's context is at or past the red band. Do `### Hand off`.
@@ -78,7 +82,7 @@ When 2 fails, or STATE.md cannot be written, report it and go on: the prompt is 
 A `ScheduleWakeup` below applies inside a self-paced `/loop` only. After a job, a fixed-interval `/loop` calls no `ScheduleWakeup` and its cron job keeps its interval, and a one-off `/gaia-next` calls no `ScheduleWakeup` and no `CronCreate`.
 
 - **The job finished or stopped partway**, and none of the endings below fits: end this run. In a self-paced `/loop`, call `ScheduleWakeup` with `delaySeconds` 60.
-- **A pr job that ended with its required checks still running**: park nothing and record nothing; the next pick offers it again. In a self-paced `/loop`, call `ScheduleWakeup` with `delaySeconds` 300. A check that never started (queued without a runner, or `Expected` with no run) is not running: take the next ending.
+- **A pr job that ended with its required checks still running**: park nothing and record nothing; the next pick offers it again. In a self-paced `/loop`, call `ScheduleWakeup` with `delaySeconds` 300. A check that never started (queued without a runner, or `Expected` with no run while no other GitHub Actions job runs on the head) is not running: take the next ending.
 - **A pr job that ended with no progress**: a required check failing on infrastructure the run cannot fix, a required check that never started, or a wait on a human review; no commit pushed, and the PR neither merged nor closed; and no required check still running. In this order:
   1. In an unattended run, park the PR first: `bash .gaia/scripts/autonomy-park.sh --reason question --pr <pr> --detail "<what it waits on>"`.
   2. Then, in every run and as the run's last action on the PR, record the give-up: `bash .gaia/scripts/gaia-next-give-up.sh --pr <pr> --branch <branch>`. On exit 127 the branch is older than the script: run the main checkout's copy instead, by its absolute path. This session then skips the PR until something new happens on it. Never write the record by hand.
@@ -88,5 +92,5 @@ A `ScheduleWakeup` below applies inside a self-paced `/loop` only. After a job, 
   A failed park is reported, and the writer still runs. A failed writer's stderr line is reported, and the park stands. A failed `ExitWorktree` is reported. None of them blocks the ending.
 - **A park:** `.gaia/scripts/autonomy-park.sh` prints what to do next; do it, and start no other job this run. In a self-paced `/loop`, then call `ScheduleWakeup` with `delaySeconds` 60, scheduling no work on the parked item.
 - **A failed pick or worktree, or a step 1 ending:** `gaia-next.sh pick` exited non-zero, or `gaia-next.sh worktree` exited non-zero in a pr job, or step 1 ended the run (a debt branch, a named branch with an open pull request, or a dirty checkout). In a self-paced `/loop`, call `ScheduleWakeup` with `stop: true`. A fixed-interval `/loop` makes no `CronDelete`, and its cron job keeps its interval.
-- **`none` or `handoff`:** end the loop: `ScheduleWakeup` with `stop: true` in a self-paced one, `CronDelete` of its job in a fixed-interval one. Outside a loop, say on `none` that no work remains.
+- **`none` or `handoff`:** end the loop: `ScheduleWakeup` with `stop: true` in a self-paced one, `CronDelete` of its job in a fixed-interval one. Outside a loop, report `none` in step 2's words.
 - **`pause`:** as `### Pause` says.

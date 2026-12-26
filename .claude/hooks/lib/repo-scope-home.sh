@@ -105,6 +105,8 @@ repo_slug_is_foreign() {
   # much as the slug does: the same OWNER/REPO served from another host is
   # another repository. Accept the qualifier only when it names the home host,
   # and decline otherwise rather than dropping it and comparing what is left.
+  # gaia_gh_repository_names_origin (.gaia/scripts/gh-repository-lib.sh) is
+  # looser under an origin host it cannot resolve; its header says why.
   case "$value" in
     */*/*)
       command_host=$(printf '%s' "${value%%/*}" | tr '[:upper:]' '[:lower:]')

@@ -9,7 +9,7 @@ import type {Effects} from '../effects.js';
 import {realEffects} from '../effects.js';
 import {MANIFEST} from '../fix-companions.js';
 import {runFix} from '../fix.js';
-import type {AuditState} from '../state.js';
+import type {AuditState, Finding} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import {fakeEffects, ok} from './fake-effects.js';
 import type {ScriptedCall} from './fix-world.js';
@@ -52,6 +52,8 @@ const answerVerifier = (
 
 /** What the scripted parts of a round answer; each defaults to passing. */
 export type RoundAnswers = {
+  /** The text of the run's maintainer-approved wording file. */
+  approved?: string;
   /** The harness round's exit and output, read at each gate run. */
   harness?: (root: string) => ProcessResult;
   /** Whether a run given `protectedPaths` stays attended. */
@@ -60,10 +62,20 @@ export type RoundAnswers = {
   isProtectedSetUnread?: boolean;
   /** Whether the machinery copy predates the line-limit split prompt. */
   isSplitPromptMissing?: boolean;
+  /** Findings the round fixes besides the target. */
+  others?: readonly Finding[];
+  /** What `pnpm` answers, by its arguments and stdin: the gate's lint step and the driver's own read of the CLI's lint. */
+  pnpm?: (
+    root: string,
+    args: readonly string[],
+    input: string | undefined
+  ) => ProcessResult;
   /** The paths the run's protected set holds; given, the run is unattended unless `isAttended`. */
   protectedPaths?: readonly string[];
   /** The text read as `.gaia/release-exclude`. */
   releaseExclude?: string;
+  /** What differs from a plain Major in the finding the round fixes. */
+  target?: Partial<Finding>;
   /** Signal paths; given, the run is a default audit whose specialist signal did not fire. */
   unofferedPaths?: readonly string[];
   /** The errors the fix verifier reports, read at each of its checks from the tree and the check's arguments. */
@@ -86,6 +98,7 @@ const partlyRealEffects = (
     harness = () => ok(),
     isProtectedSetUnread = false,
     isSplitPromptMissing = false,
+    pnpm = () => ok(),
     protectedPaths = [],
     releaseExclude,
     unofferedPaths = [],
@@ -137,7 +150,9 @@ const partlyRealEffects = (
       return harness(root);
     }
 
-    return ['.gaia/cli/gaia', 'pnpm'].includes(command) ? ok() : (
+    if (command === 'pnpm') return pnpm(root, args, options?.input);
+
+    return command === '.gaia/cli/gaia' ? ok() : (
         realEffects.runAsync(command, args, options)
       );
   },
@@ -147,16 +162,22 @@ const resultFileOf = (prompt: string): string =>
   /Write your result as JSON with the Write tool to (\S+?):/.exec(
     prompt
   )?.[1] ??
-  /then rewrite (\S+\.json)/.exec(prompt)?.[1] ??
+  /then rewrite (\S+\.json)/i.exec(prompt)?.[1] ??
   '';
 
 export const writeResult = (
   prompt: string,
   changed: string[],
   {
+    entries = [],
+    ids = ['review#1'],
     securityBehaviors = [],
     splitBlocked,
   }: {
+    /** More entries, written as they are. */
+    entries?: readonly Record<string, unknown>[];
+    /** The findings whose entries each claim every changed path. */
+    ids?: readonly string[];
     securityBehaviors?: readonly {behavior: string; kind: string}[];
     splitBlocked?: string;
   } = {}
@@ -166,11 +187,12 @@ export const writeResult = (
     JSON.stringify({
       changed_paths: changed,
       results: [
-        {
+        ...ids.map((id) => ({
           changed_paths: changed,
           disposition: 'fixed',
-          finding_class: 'defect/review#1',
-        },
+          finding_class: `defect/${id}`,
+        })),
+        ...entries,
       ],
       reverted_paths: [],
       schema: 1,
@@ -225,11 +247,18 @@ export const fixRound = async (
   mkdirSync(auditFolder, {recursive: true});
   mkdirSync(temporaryRoot, {recursive: true});
 
-  const before = git(root, 'rev-parse', 'HEAD').trim();
+  const approvedFile = path.join(auditFolder, 'approved.md');
+
+  writeFileSync(approvedFile, answers.approved ?? '');
+
+  // First, since it can commit what the run starts on.
   const {call, specs} = scriptedCalls(steps(root));
+  const before = git(root, 'rev-parse', 'HEAD').trim();
   const context = flowContext(fakeEffects(), call, {
+    approvedFile,
     auditFolder,
     base: before,
+    branch: 'main',
     briefFile: path.join(auditFolder, 'brief.md'),
     effects: partlyRealEffects(root, answers),
     isMaintainerRepo: true,
@@ -247,14 +276,37 @@ export const fixRound = async (
     },
     temporaryRoot,
   });
-  const target = finding({file, line: 1});
-  const outcome = await runFix(context, 'round-1', [target]);
+  const target = finding({file, line: 1, ...answers.target});
+  const outcome = await runFix(context, 'round-1', [
+    target,
+    ...(answers.others ?? []),
+  ]);
 
   // The log of the fix tier's `run`th pass.
   const gateLog = (run: number): string =>
     readFileSync(path.join(auditFolder, `gate-fix-1-${run}.log`), 'utf8');
 
-  return {before, gateLog, outcome, root, specs, target};
+  /** What the run's events of `kind` say in `field`. */
+  const eventField = (kind: string, field: string): unknown[] =>
+    readFileSync(path.join(auditFolder, 'events.jsonl'), 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((event) => event.kind === kind)
+      .map((event) => event[field]);
+
+  return {
+    auditFolder,
+    before,
+    eventField,
+    gateLog,
+    notes: context.state.tests,
+    outcome,
+    root,
+    specs,
+    state: context.state,
+    target,
+  };
 };
 
 export const committedFiles = (root: string, before: string): string[] =>

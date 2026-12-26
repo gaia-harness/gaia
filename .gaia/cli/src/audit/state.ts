@@ -8,11 +8,15 @@ import type {LeftoverEntry} from '../residue/leftovers.js';
 import type {Acceptance} from './accept.js';
 import type {BriefSources} from './brief.js';
 import type {Effects} from './effects.js';
+import type {DroppedFix} from './fix-patch.js';
 import type {Deferral} from './minor-rubric.js';
-import type {CallResult, CallSpec} from './model.js';
+import type {Beside, CallResult, CallSpec} from './model.js';
+import type {PreexistingProof} from './preexisting-check.js';
 import type {ProseBudget} from './prose-check.js';
 import type {SpecialistAuditSignal} from './signal.js';
+import type {SuiteState} from './suite.js';
 import type {TierPlan} from './tier.js';
+import type {WordingState} from './wording-beside.js';
 
 /** The verdicts a record carries; only `clean` is a passing verdict. */
 export const recordVerdicts = ['clean', 'interrupted', 'parked'] as const;
@@ -22,6 +26,16 @@ export const PR_BODY_FILE = 'PR body';
 
 /** The source every prose finding carries. */
 export const PROSE_SOURCE = 'prose-check';
+
+/** The source of the finding a failing full test suite raises: only a passing suite settles it. */
+export const SUITE_SOURCE = 'test-suite';
+
+/** How the reason of a park on a failing test suite starts; the comment says each blocks the merge. */
+export const suiteFailureReasons = {
+  changedTree: 'the test suite failed and changed the tree it ran in',
+  owed: 'the full test suite fails',
+  repaired: 'the full test suite still fails after its repair',
+} as const;
 
 /** Finding severities, most severe first. */
 export const severities = ['Critical', 'Major', 'Minor'] as const;
@@ -103,9 +117,9 @@ export type Finding = {
   /** Set with a judge's `direction`, until `checkDirection` has read it. */
   isDirectionUnchecked?: boolean;
   /**
-   * The reviewer's own security flag. `isSecurity` is this flag or this run's
-   * shared-file rule (`run-security.ts`), recomputed as findings are added, when the
-   * leftovers settle, and again before publishing.
+   * The reviewer's own security flag. `isSecurity` is this flag or the cover of
+   * this run's security set, by file or by words (`run-security.ts`), recomputed
+   * as findings are added, when the leftovers settle, and again before publishing.
    */
   isFlaggedSecurity?: boolean;
   /** Set when the judge directed a different repair of it. */
@@ -118,6 +132,8 @@ export type Finding = {
   isQuestionCarried?: boolean;
   /** A diverted security finding: its detail stays in the local record. */
   isSecurity: boolean;
+  /** Only another finding's words mark it security, not its own flag or its file; set with the mark. */
+  isSecurityByWords?: boolean;
   /** A review, a re-report or an earlier run's record says it repeats another finding's defect in unchanged code. */
   isSibling?: boolean;
   /** Set when a tracked-file listing fails, on every finding present then and every one `addFindings` adds in that call, so its file may not match the one another spelling names. */
@@ -126,6 +142,8 @@ export type Finding = {
   /** What each step said about it, oldest first; the judge reads them. */
   notes: string[];
   outcome: FindingOutcome;
+  /** The proof that the merge base already has it, when the run recorded it for that instead of parking. */
+  preexisting?: PreexistingProof;
   /** What a requirement would have to say to settle it, when none does. */
   question?: string;
   /** HEAD when it was raised: the commit `line` counts in. */
@@ -147,7 +165,7 @@ export type Leftover = LeftoverEntry;
 
 /** One supervised model call: priced into the run's cost and logged as a `model-call` event. */
 export type ModelCallRecord = {
-  /** The CLI's own figure, kept beside the ledger-priced one; 0 when it gave none. */
+  /** The call's share of the CLI's own figure, kept beside the ledger-priced one; 0 when it gave none. */
   cliCostUsd: number;
   exitCode: number;
   kind: string;
@@ -201,7 +219,11 @@ export const appendEvent = (
 export type AuditState = {
   /** A person's accepts that cleared this head's park, when they did. */
   accepted: Acceptance[];
+  /** The GitHub Actions runs the CI wait cancelled and has not started again. */
+  ciLeftCancelled?: string[];
   ciPreexisting: string[];
+  /** The fixes the run dropped, each saved as a local patch. */
+  droppedFixes?: readonly DroppedFix[];
   /**
    * The leftovers no finding raised that an earlier run's record holds, kept
    * apart from this run's own and joined to them when the run publishes
@@ -214,6 +236,8 @@ export type AuditState = {
   fixes: FixRecord[];
   /** This run's PR review finished, whether or not its head could be read. */
   hasPrReviewRun?: boolean;
+  /** Some fix of this run declared security behaviors or ran a test writer. */
+  hasSecurityWork?: boolean;
   /**
    * The accepts recorded on this head alone, the only ones that settle a
    * requirement conflict (`settlingAccepts`): an accept on an earlier head
@@ -221,7 +245,7 @@ export type AuditState = {
    * again. Absent when none can count.
    */
   headAccepts?: Acceptance[];
-  /** The branch changes what records an accept, so no accept counts for it. */
+  /** The branch changes what records an accept, so no accept counts for it (`withheldAccepts`). */
   isAcceptUnavailable?: boolean;
   /**
    * A requirement conflict parked the run from a challenge step, or on the
@@ -230,7 +254,8 @@ export type AuditState = {
   isConflictPark?: boolean;
   /**
    * The flow reached its end, so a park from here cut no stage short and a
-   * person's accepts may clear the head with nothing run again.
+   * person's accepts may clear the head with nothing run again. Unset when HEAD
+   * moved during the run (`withMovedHead`).
    */
   isEveryStageRun: boolean;
   /** Whether the pre-audit head's CI was waited out before the first push. */
@@ -256,6 +281,8 @@ export type AuditState = {
   leftovers: Leftover[];
   /** What the advisory oracles found, once they ran: surfaced high or critical advisories, and the oracles with no result. */
   oracles?: {advisories: number; unfinished: readonly string[]};
+  /** The commit whose full test suite an earlier run left owed, when this run started. */
+  owedSuiteCommit?: string;
   /**
    * The finding ids an accepted park's record holds or its sibling and stale
    * reference summaries name, and every head's accepts hold, on its rerun
@@ -263,14 +290,16 @@ export type AuditState = {
    * is told one, so none can raise a carried finding in place.
    */
   parkedIds?: readonly string[];
-  /** The head this run's PR review read, set once it finished. */
+  /** The head this run's PR review read, set once it finished; unset when HEAD moved during the run (`withMovedHead`). */
   prReviewedHead?: string;
   requirements: Requirement[];
   /**
-   * The head the run's first review read, set once it finished (in the prose
-   * tier, once the prose check that stands in for it passed): a later run
-   * may review only what changed since. A default run that escalates unsets it
-   * until the specialist review finishes.
+   * The head the run's first review read, set once it finished, unless the
+   * PR reviewer changed the tree beside it (in the prose tier, once the prose
+   * check that stands in for it passed): a later run may review only what
+   * changed since. A default run that escalates unsets it
+   * until the specialist review finishes, and a HEAD that moved during the run
+   * unsets it at the end (`withMovedHead`).
    */
   reviewedHead?: string;
   route: RecordRoute;
@@ -286,12 +315,26 @@ export type AuditState = {
   sources: BriefSources | undefined;
   /** Set by the default flow: whether the specialist audit is offered, and why. */
   specialistAuditSignal: SpecialistAuditSignal | undefined;
+  /** The last head this run's full test suite passed on. */
+  suitePassedHead?: string;
   /** Notes on tests the audit could not write or keep, one line each. */
   tests: string[];
   /** The worthiness pass's tally, or why it could not run. */
   testValue: TestValueRecord | undefined;
   /** The planned tier, set before the first review; absent runs in full. */
   tier?: TierPlan;
+  /**
+   * Every accept recorded on this pull request when none can count: they
+   * settle nothing, but a security one's words still stay out of the comment.
+   */
+  withheldAccepts?: Acceptance[];
+  /**
+   * Set on the rerun after an accepted park: how many unaccepted findings that
+   * park withheld as security, which this run holds only as a count, less one
+   * for each file and stated problem this run raised again and so counts as its
+   * own.
+   */
+  withheldDeferred?: number;
 };
 
 /** One fix as the run recorded it, for the judge and the comment. */
@@ -352,6 +395,10 @@ export type FlowContext = {
   auditFolder: string;
   /** The merge base every review range starts from. */
   base: string;
+  /** Set in the copy a reading call gets, for what runs beside it. */
+  beside?: Beside;
+  /** The audited branch. */
+  branch: string;
   /** Absolute path of `brief.md`, which every judging call reads. */
   briefFile: string;
   call: StepCall;
@@ -392,8 +439,15 @@ export type FlowContext = {
   /** Announces a stage that makes no model call; model calls announce their own. */
   stage?: (name: string) => void;
   state: AuditState;
+  /**
+   * Set in a flow that runs the full test suite beside its fix reviews, so its
+   * fixes' gate leaves the suite out; absent runs it before each commit.
+   */
+  suite?: SuiteState;
   /** The run's own temp root, removed when the run ends unless `--keep-temp` or a hook script still runs in it; every temp directory it makes lives inside. */
   temporaryRoot: string;
+  /** Set for the fix rounds whose fix reviews have a wording check beside them. */
+  wording?: WordingState;
 };
 
 /**

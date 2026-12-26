@@ -87,12 +87,13 @@ check_mode_one_publish() {
 # The post-merge cache bust
 # ---------------------------------------------------------------------------
 
-POST_MERGE_BUST_CALL='bash <main checkout path>/.gaia/scripts/update-check-bust.sh --cache <main checkout path>/.gaia/local/cache/shared/update-check.json --mode deps'
+POST_MERGE_BUST_CALL='bash <main checkout path>/.gaia/scripts/update-check-bust.sh --cache <main checkout path>/.gaia/local/cache/shared/update-check.json --mode recheck'
 
-# The decision-time bust lands before the bump reaches the main checkout, so
-# any writer that marks the cache stale before the merge lets a refresh
-# recount against the pre-merge tree. Only a bust after MERGED, once cleanup
-# has pulled the main checkout, leaves the cache true.
+# The decision-time bust lands before the bump reaches the main checkout, and
+# its hold ends after the TTL, so a later refresh can recount against the
+# pre-merge tree. A bust after MERGED, once cleanup has pulled the main
+# checkout, makes the next check recount. It zeroes nothing: a refresh since
+# the pull may already hold the true count.
 check_post_merge_bust() {
   local arm
   arm="$(grep -F -- '**`MERGED`**' "$PUBLISH")"

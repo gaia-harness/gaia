@@ -98,9 +98,22 @@ export const runTapeSchema = z.object({
 
 export type RunTape = z.infer<typeof runTapeSchema>;
 
-// Only `reviewed`, so a record in an older or newer shape than the driver
-// writes today still shows that its run was left unreviewed.
-const reviewedRecordSchema = z.looseObject({reviewed: z.boolean()});
+/**
+ * The `route_reason` the recording gives an escalated run that stopped before
+ * its specialist review finished: unreviewed. The reason does not tell whether
+ * the run raised a security finding. A tape recorded with the real security
+ * history carries the pull request's security-seen marker when an earlier run
+ * raised one, without saying which run. Committed tapes never carry it.
+ */
+export const UNFINISHED_ESCALATION =
+  'replayed: the specialist review never finished';
+
+// Only the fields read here, so a record in an older or newer shape than the
+// driver writes today still shows that its run was left unreviewed.
+const reviewedRecordSchema = z.looseObject({
+  reviewed: z.boolean(),
+  route_reason: z.unknown().optional(),
+});
 
 const unreviewedRecord = (
   file: string,
@@ -110,15 +123,19 @@ const unreviewedRecord = (
 
   if (!parsed.success) return `an unreadable record at ${file}`;
 
-  return parsed.data.reviewed ? undefined : `an unreviewed record at ${file}`;
+  const {reviewed, route_reason: routeReason} = parsed.data;
+
+  return reviewed || routeReason === UNFINISHED_ESCALATION ?
+      undefined
+    : `an unreviewed record at ${file}`;
 };
 
 /**
  * What in `tape` shows, or could hide, that its pull request raised a security
  * finding: the security-seen marker or security record named anywhere, an
- * earlier record left unreviewed, which the recording writes only for such a
- * run, a record that does not say, or the live driver's tier. Committed tapes
- * must have none.
+ * earlier record left unreviewed for no other recorded reason
+ * (`UNFINISHED_ESCALATION`), a record that does not say, or the live driver's
+ * tier. Committed tapes must have none.
  */
 export const securityTraces = (tape: RunTape): string[] => {
   const text = JSON.stringify(tape);
@@ -297,6 +314,7 @@ const ignore = (): undefined => undefined;
 const INERT_EFFECTS: Omit<Effects, 'readFile' | 'run'> = {
   appendFile: ignore,
   exclusively: () => refuse('exclusively'),
+  isGroupAlive: () => false,
   killGroup: () => refuse('killGroup'),
   mkdir: ignore,
   now: () => new Date('2026-12-15T00:00:00Z'),

@@ -16,7 +16,7 @@ import type {PathClassesResult} from '../path-classes.js';
 import type {AuditRecord} from '../record.js';
 import type {FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
-import {fullAuditReasons, instructionProseFor} from '../tier-paths.js';
+import {fullAuditNeeds, instructionProseFor} from '../tier-paths.js';
 import {planTier} from '../tier.js';
 import type {TierPlan} from '../tier.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
@@ -266,6 +266,7 @@ const plan = (
   const context: FlowContext = {
     auditFolder: '/f',
     base: BASE,
+    branch: 'feat/x',
     briefFile: '/f/brief.md',
     call: async () => {
       throw new Error('no model call');
@@ -484,7 +485,9 @@ test.each<ListedCase>([
       root,
     } as FlowContext;
 
-    expect(fullAuditReasons(context, [file])).toEqual(reasons);
+    expect(fullAuditNeeds(context, [file]).map(({reason}) => reason)).toEqual(
+      reasons
+    );
     expect(protectedPathStatus(context, file)).toBe(baseStatus);
     expect(existsSync(marker)).toBe(false);
   }
@@ -545,7 +548,7 @@ test.each(['+=', 'reassigned'])(
 test('no changed path reads no enforcement list', () => {
   const effects = fakeEffects();
 
-  expect(fullAuditReasons({effects} as unknown as FlowContext, [])).toEqual([]);
+  expect(fullAuditNeeds({effects} as unknown as FlowContext, [])).toEqual([]);
   expect(effects.runs).toEqual([]);
 });
 
@@ -731,6 +734,7 @@ describe('a narrow tier is planned', () => {
       ancestor: READ,
       priorFindings: [{summary: 'left standing'}],
       reason: `changes since ${READ.slice(0, 9)}`,
+      recordedAt: '2026-12-11T00:00:00.000Z',
       tier: 'delta',
     });
   });

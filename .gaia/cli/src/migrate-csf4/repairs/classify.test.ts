@@ -1,8 +1,7 @@
 import ts from 'typescript';
 import {describe, expect, test} from 'vitest';
+import {FILE} from './repairs-fixture.js';
 import {classifyStoryFile} from './index.js';
-
-const FILE = 'app/components/x/tests/index.stories.tsx';
 
 const classify = (source: string) => classifyStoryFile(ts, source, FILE);
 

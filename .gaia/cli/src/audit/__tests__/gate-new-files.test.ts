@@ -88,24 +88,21 @@ describe(
       expect(git(context.root, 'diff', '--cached', '--name-only')).toBe('');
     });
 
-    test.each([['split/'], ['split/*.ts']])(
-      'marks the untracked files the declared pathspec %s names',
-      async (declared) => {
-        const context = setup();
+    test('marks a new file whose name reads as a glob, and not the file that glob matches', async () => {
+      const context = setup();
 
-        write(context.root, 'split/a.ts', 'export {};\n');
+      write(context.root, 'split/[ab].md', 'one\n');
+      write(context.root, 'split/a.md', 'mine\n');
 
-        await runFixGate(context, 'fix-1-1', {
-          manifestStep: noManifestStep,
-          newFiles: [declared],
-        });
+      const seen = await withNewFilesMarked(
+        context,
+        ['./split/[ab].md'],
+        async () => git(context.root, 'ls-files')
+      );
 
-        expect(
-          readFileSync(path.join(context.root, 'seen.txt'), 'utf8')
-        ).toContain('split/a.ts');
-        expect(git(context.root, 'diff', '--cached', '--name-only')).toBe('');
-      }
-    );
+      expect(seen).toContain('split/[ab].md');
+      expect(seen).not.toContain('split/a.md');
+    });
 
     test('throws and logs an event when the marks cannot come off', async () => {
       const context = setup();
@@ -135,12 +132,11 @@ describe(
       write(context.root, 'declared.txt', 'kept\n');
       write(context.root, 'stray.txt', 'scratch\n');
 
-      await runFixGate(context, 'fix-1-1', {
-        manifestStep: noManifestStep,
-        newFiles: ['declared.txt'],
-      });
-
-      const seen = readFileSync(path.join(context.root, 'seen.txt'), 'utf8');
+      const seen = await withNewFilesMarked(
+        context,
+        ['declared.txt'],
+        async () => git(context.root, 'ls-files')
+      );
 
       expect(seen).toContain('declared.txt');
       expect(seen).not.toContain('stray.txt');
