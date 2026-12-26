@@ -1,5 +1,6 @@
 import {describe, expect, test, vi} from 'vitest';
 import {parseSpecialistQuestionArguments} from '../arguments.js';
+import {run as runAuditCommand} from '../index.js';
 import {PATH_CLASSES_FILE} from '../path-classes.js';
 import {
   runSpecialistQuestion,
@@ -103,6 +104,17 @@ describe('the specialist-question arguments', () => {
     });
     expect(parse('--pr', '7', '--answer', 'maybe')).toMatchObject({ok: false});
     expect(parse('--answer', 'no')).toMatchObject({ok: false});
+  });
+
+  test('`gaia audit` sends the subcommand to its own parser', async () => {
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+
+    await expect(
+      runAuditCommand(['specialist-question', '--pr', '7', '--answer', 'maybe'])
+    ).resolves.toBe(SPECIALIST_QUESTION_EXIT.refused);
+    expect(stderr.mock.calls.join('')).toContain('--answer needs yes or no');
+
+    stderr.mockRestore();
   });
 });
 
