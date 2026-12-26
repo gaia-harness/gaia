@@ -100,6 +100,11 @@ test.each<[string, () => void]>([
 ])(
   'parks a clean run after %s, names both places and moves nothing back',
   (_name, move) => {
+    Object.assign(session.state, {
+      isEveryStageRun: true,
+      prReviewedHead: left,
+      reviewedHead: left,
+    });
     move();
 
     const moved = headNow();
@@ -116,6 +121,12 @@ test.each<[string, () => void]>([
       /\b(?:call|copy|drop|other|reset|revert)\b/
     );
     expect(headNow()).toBe(moved);
+    // No later run may narrow from this one, or skip stages on its accepts.
+    expect(session.state).toMatchObject({
+      isEveryStageRun: false,
+      prReviewedHead: undefined,
+      reviewedHead: undefined,
+    });
   }
 );
 

@@ -98,6 +98,12 @@ export const withMovedHead = (
 
   appendEvent(effects, preflight.auditFolder, {kind: 'head-moved', note});
 
+  // The reviews read `<base>...HEAD`, so HEAD may have moved before they ran:
+  // this run must neither seed a later one nor let an accept skip the stages.
+  state.reviewedHead = undefined;
+  state.prReviewedHead = undefined;
+  state.isEveryStageRun = false;
+
   return {
     ...stop,
     ...(stop.verdict === 'clean' && {

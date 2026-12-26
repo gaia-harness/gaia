@@ -45558,6 +45558,9 @@ var withMovedHead = ({ effects, isInterrupted, options, preflight, state }, stop
   );
   if (note === void 0) return stop2;
   appendEvent(effects, preflight.auditFolder, { kind: "head-moved", note });
+  state.reviewedHead = void 0;
+  state.prReviewedHead = void 0;
+  state.isEveryStageRun = false;
   return {
     ...stop2,
     ...stop2.verdict === "clean" && {
