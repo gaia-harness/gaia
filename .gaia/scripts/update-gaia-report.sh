@@ -42,8 +42,9 @@ NL='
 '
 TAB="$(printf '\t')"
 RUN_DIR_SUFFIX='/.gaia/local/cache/shared/update-gaia/run'
-# The settings guard asks before a command that names this file. apply-auto's own
-# cp is invisible to it, so the file must never reach apply-auto.
+# The settings guard reads only the command Claude runs and asks when that command
+# writes this file. apply-auto's own cp is invisible to it, so the file must never
+# reach apply-auto.
 GUARDED_SETTINGS='.claude/settings.json'
 
 die() {

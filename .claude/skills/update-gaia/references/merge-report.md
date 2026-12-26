@@ -74,7 +74,7 @@ Contents: The report; File entries; Open items; Options; Summary rows.
 - `contradictory`: the changes pull in opposite directions.
 - `binary`: a binary file both changed.
 - `merge-error`: the merge command failed.
-- `write-denied`: A could take GAIA's change without a question, but the backup or the copy was refused, so A is unchanged. `adopterChange` is exactly "nothing" unless the user edited the file, and `reason` says that the copy was refused.
+- `write-denied`: A could take GAIA's change without a question, but the backup or the copy was refused, so A is unchanged. `adopterChange` is exactly "nothing" unless the user edited the file.
 - `absent-baseline`: the user's own, different file at a path new in this release, so there is no baseline copy. `gaiaChange` says what GAIA's file does, and `reason` instead names what in GAIA does not work while the user's file stays there, or says that nothing depends on it.
 - `version-pin`: a key conflict on a version.
 - `field-conflict`: a key conflict on anything else.
@@ -118,7 +118,7 @@ Contents: The report; File entries; Open items; Options; Summary rows.
 | `removal`, nothing references the file | `remove` | `remove, keep, defer` |
 | `removal`, a tracked file references it | `keep` | `keep, remove, defer` |
 
-**Candidates** are whole files in the run directory, at `<run dir>/candidates/<path>.<id>`. `gaia` is a copy of L. `combine` is your resolved combination, for `same-concern-gaia` GAIA's version of that concern with the user's other edits. A candidate never holds a conflict marker. When you cannot write one without, combining is not meaningful.
+**Candidates** are whole files in the run directory, at `<run dir>/candidates/<path>.<id>`. `gaia` is a copy of L. `combine` is your resolved combination, for `same-concern-gaia` GAIA's version of that concern with the user's other edits. A candidate never holds a conflict marker. When you cannot write one without, combining is not meaningful. When writing the `gaia` candidate of a `merge-error` item is refused, leave that option out and recommend `keep`.
 
 **The `gaia` option of a `write-denied` item** writes what the refused copy would have written:
 

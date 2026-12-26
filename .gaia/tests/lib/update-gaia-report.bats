@@ -202,6 +202,11 @@ assert_option_row() {
   run_validate
   assert_invalid 'oc-write-denied.md: item oc-write-denied.md options are not gaia, keep, defer'
 
+  report_case 'validate accepts a merge-error item that leaves out the gaia option its candidate was refused for'
+  edit_report '(.files[] | select(.path == "oc-merge-error.md")).items[0].options |= map(select(.id != "gaia"))'
+  run_validate
+  [ "$status" -eq 0 ]
+
   report_case 'validate rejects an autoCandidate on an open entry'
   edit_report '(.files[] | select(.path == "oc-text-conflict.md")).autoCandidate = "candidates/autoc.md.auto"'
   run_validate
