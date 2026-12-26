@@ -322,6 +322,7 @@
     ".gaia/scripts/cleanse/cross-file-candidates.mjs": "owned",
     ".gaia/scripts/context-any-age-lib.sh": "owned",
     ".gaia/scripts/context-checkpoint-lib.sh": "owned",
+    ".gaia/scripts/debt-backlog-lib.sh": "owned",
     ".gaia/scripts/debt-backlog.sh": "owned",
     ".gaia/scripts/debt-batch-budget-offer-lib.sh": "owned",
     ".gaia/scripts/debt-batch-budget.sh": "owned",
