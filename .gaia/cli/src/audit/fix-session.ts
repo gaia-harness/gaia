@@ -140,11 +140,6 @@ export const listTreeChanges = (
     : {error: listed.stderr.trim().slice(-300)};
 };
 
-export const resetTree = (context: FlowContext): void => {
-  git(context, 'reset', '-q', '--hard', 'HEAD');
-  git(context, 'clean', '-fdq');
-};
-
 /**
  * Copies the real index to `indexFile` and stages the working tree in the
  * copy, only `paths` when given; no ref and no real index changes. Returns

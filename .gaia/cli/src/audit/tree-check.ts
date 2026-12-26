@@ -51,6 +51,26 @@ const trackedOf = (entries: readonly string[]): string =>
   entries.filter((entry) => !entry.startsWith(UNTRACKED_PREFIX)).join('\0');
 
 /**
+ * Moves `files` from `root` into `folder`, each under its own path there.
+ * Returns the first one that could not be moved, with those after it left.
+ */
+export const moveFilesAside = (
+  {effects, root}: Pick<ModelContext, 'effects' | 'root'>,
+  {files, folder}: {files: readonly string[]; folder: string}
+): string | undefined =>
+  files.find((file) => {
+    const target = path.join(folder, file);
+
+    try {
+      effects.mkdir(path.dirname(target));
+    } catch {
+      return true;
+    }
+
+    return effects.run('mv', [path.join(root, file), target]).exitCode !== 0;
+  });
+
+/**
  * Moves the untracked files a reading call left into its call folder, since a
  * person may have made one meanwhile. One that was there before the call stays.
  * False when anything else changed too, or a file stays: the tree is then not
@@ -71,13 +91,7 @@ export const setAsideStrayFiles = (
     .map((entry) => entry.slice(UNTRACKED_PREFIX.length));
   const folder = path.join(auditFolder, 'calls', `${step}.stray`);
 
-  for (const file of files) {
-    const target = path.join(folder, file);
-
-    effects.mkdir(path.dirname(target));
-    effects.run('mv', [path.join(root, file), target]);
-  }
-
+  moveFilesAside({effects, root}, {files, folder});
   appendEvent(effects, auditFolder, {files, folder, kind: 'stray-files', step});
 
   return snapshotTree(effects, root) === before;

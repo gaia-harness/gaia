@@ -18,7 +18,7 @@ export const refuseStrayCommit = (
   if (headOf(context) !== after) {
     throw new FixAbandoned(
       'HEAD holds a commit the audit did not record',
-      'the branch has a commit the audit did not record'
+      'one of its calls made a commit'
     );
   }
 };
@@ -45,7 +45,12 @@ export const strayCommitStop = (
 
   if (head === after) return undefined;
 
-  logEvent(context, {expected: after, head, kind: 'stray-commit'});
+  logEvent(context, {
+    expected: after,
+    head,
+    kind: 'stray-commit',
+    why: error.message,
+  });
 
   const reason = `the branch has a commit the audit did not record (${head.slice(0, 9)}), so no review read it: keep, revert or drop it, push the branch, then run the audit again`;
 
@@ -58,5 +63,8 @@ export const strayCommitStop = (
         ),
         {isReasonShown: error.isReasonShown}
       )
-    : new AuditStop('parked', reason);
+    : new AuditStop(
+        'parked',
+        `a fix was abandoned (${error.shownReason}); ${reason}`
+      );
 };

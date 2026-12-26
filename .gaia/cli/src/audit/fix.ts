@@ -17,6 +17,7 @@ import {dropOverBudget, refuseRemadeDrops} from './fix-drop.js';
 import {callFixer, continueFixer, restartFixer} from './fix-fixer.js';
 import {gateWithRepairs, MAX_GATE_REPAIRS} from './fix-gate-repairs.js';
 import {openSession} from './fix-open.js';
+import {resetAfterFix} from './fix-reset.js';
 import {
   enforcementPromptList,
   readEnforcementPaths,
@@ -24,7 +25,7 @@ import {
 } from './fix-routing.js';
 import {runSecurityWriters} from './fix-security.js';
 import type {EarlierPathsOf, FixSession} from './fix-session.js';
-import {readResult, resetTree, trackedChanges} from './fix-session.js';
+import {readResult, trackedChanges} from './fix-session.js';
 import {settleAbandonedFix} from './fix-settle-abandoned.js';
 import {
   recordReportedSiblings,
@@ -251,7 +252,11 @@ export const runFix = async (
   } catch (error) {
     // Any stop mid-fix (an interrupt, a rate limit, a park) leaves the
     // fixer's uncommitted edits; the next run would start on them.
-    resetTree(context);
+    const ending = resetAfterFix(
+      context,
+      error,
+      `${session.folder}/left-files`
+    );
 
     // The reset discarded this round's security tests with its fixes, so the
     // record drops them before any stop, an interrupt's included, publishes it.
@@ -262,13 +267,13 @@ export const runFix = async (
     // Before the rethrow and the settle, which may park: no stop loses them.
     recordReportedSiblings(session, targets, record);
 
-    const strayStop = strayCommitStop(context, record, error);
+    const strayStop = strayCommitStop(context, record, ending);
 
     if (strayStop !== undefined) throw strayStop;
-    if (!(error instanceof FixAbandoned)) throw error;
+    if (!(ending instanceof FixAbandoned)) throw ending;
 
-    abandoned = error;
-    await settleAbandonedFix(session, {error, record, targets});
+    abandoned = ending;
+    await settleAbandonedFix(session, {error: ending, record, targets});
   }
 
   return {

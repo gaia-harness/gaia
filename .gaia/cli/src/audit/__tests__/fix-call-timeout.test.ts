@@ -1,6 +1,12 @@
 /** A fixer call stopped halfway: its edits are undone before the second try, and the verifier's own retry stays unspent. */
 import {afterEach, beforeEach, describe, expect, test} from 'vitest';
-import {existsSync, mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import type {CallSpec} from '../model.js';
@@ -105,6 +111,12 @@ describe(
       expect(specs).toHaveLength(2);
       expect(outcome.isCommitted).toBe(true);
       expect(git(root, 'show', `HEAD:${FILE}`)).toBe('second\n');
+      // Both calls left a file of one name; neither copy replaced the other.
+      expect(
+        readdirSync(path.join(scratch, 'audit/fix-1')).filter((entry) =>
+          existsSync(path.join(scratch, 'audit/fix-1', entry, 'app/stray.ts'))
+        )
+      ).toHaveLength(2);
       expect(read(root, 'app/b.ts')).toBe('export {};\n');
     });
 
@@ -185,6 +197,8 @@ describe(
         steps: (repository) => [
           () => {
             leaveHalfDone(repository);
+            // Staged, it is tracked, and a hard reset alone would delete it.
+            git(repository, 'add', 'app/stray.ts');
 
             return {isOk: false, isRetried: true, isTimedOut: true};
           },
@@ -193,16 +207,23 @@ describe(
 
       expect(specs).toHaveLength(1);
       expect(outcome).toMatchObject({
-        abandoned: {shownReason: 'the fixer ran out of time'},
+        abandoned: {
+          shownReason:
+            "the fixer ran out of time; the untracked files it left are in fix-1/left-files in the run's audit folder",
+        },
         isCommitted: false,
       });
       expect(git(root, 'status', '--porcelain')).toBe('');
+      expect(
+        read(path.join(scratch, 'audit/fix-1/left-files'), 'app/stray.ts')
+      ).toBe('half');
     });
 
-    test.each<[string, (prompt: string) => ReturnType<ScriptedCall>, string?]>([
+    test.each<[string, (prompt: string) => ReturnType<ScriptedCall>, string]>([
       [
         'that committed first',
         () => ({isOk: false, isRetried: true, isTimedOut: true}),
+        'the fixer ran out of time',
       ],
       [
         'that committed first and left a command running',
@@ -216,10 +237,11 @@ describe(
 
           return undefined;
         },
+        'one of its calls made a commit',
       ],
     ])(
       '%s parks the run, which names the commit and keeps it',
-      async (_, answer, otherReason = '') => {
+      async (_, answer, otherReason) => {
         let root = '';
         let stray = '';
         const failure: unknown = await fixRound(scratch, FILE, {

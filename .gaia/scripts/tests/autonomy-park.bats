@@ -470,6 +470,23 @@ HOOK
   [ "$output" = "autonomy-park: push refused: error: GH013: Repository rule violations found for refs/heads/feat/12-park-me." ]
 }
 
+@test "a push refused for an oversized file names the file, not the trace id or help link above it" {
+  cat > "$REMOTE/hooks/pre-receive" <<'HOOK'
+#!/bin/sh
+cat >&2 <<'MESSAGE'
+error: Trace: 2ca2a1f0c1a24f0b8f0f6d0a3b7f5c11
+error: See https://gh.io/lfs for more information.
+error: File big.zip is 120.00 MB; this exceeds GitHub's file size limit of 100.00 MB
+error: GH001: Large files detected. You may want to try Git Large File Storage - https://git-lfs.github.com.
+MESSAGE
+exit 1
+HOOK
+  chmod +x "$REMOTE/hooks/pre-receive"
+  park --reason merge-ready --pr 34
+  [ "$status" -eq 1 ]
+  [ "$output" = "autonomy-park: push refused: error: File big.zip is 120.00 MB; this exceeds GitHub's file size limit of 100.00 MB" ]
+}
+
 @test "a push refused by the pre-push hook names the failed check, not the summary or git's own lines after it" {
   mkdir -p "$WORK/.git/hooks"
   printf '#!/bin/sh\necho "FAIL  knip apps/web: fix the findings above"\necho "TOTAL 3s"\nexit 1\n' > "$WORK/.git/hooks/pre-push"

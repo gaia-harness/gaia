@@ -1,0 +1,100 @@
+/**
+ * Puts the tree back to HEAD after a fix or a call that ended early. A person
+ * may have saved a file there meanwhile, so what git does not track is moved
+ * into the run's audit folder first, never deleted.
+ */
+import path from 'node:path';
+import {FixAbandoned} from './fix-abandoned.js';
+import {AuditStop} from './model.js';
+import type {FlowContext} from './state.js';
+import {logEvent} from './state.js';
+import {git} from './step-helpers.js';
+import {listUntrackedPaths, moveFilesAside} from './tree-check.js';
+
+// Published, so a file's name stays out of it while a security finding exists.
+const notReset = (context: FlowContext, file?: string): AuditStop => {
+  const isNamed =
+    file !== undefined &&
+    !context.state.findings.some((finding) => finding.isSecurity);
+  const problem =
+    file === undefined ?
+      'git could not list the untracked files'
+    : `${isNamed ? file : 'an untracked file (recorded locally)'} could not be moved out of the checkout`;
+
+  return new AuditStop(
+    'parked',
+    `${problem}, so the edits of an unfinished fix are still there: save what you need, discard the rest, then run the audit again`
+  );
+};
+
+/**
+ * Resets the tree with its untracked files moved into `folder`, which no other
+ * reset may use. Returns the folder's path in the run's audit folder when it
+ * moved any. Parks with nothing deleted when one cannot be moved.
+ */
+export const resetTree = (
+  context: FlowContext,
+  folder: string
+): string | undefined => {
+  // A new file somebody staged is tracked, and the hard reset would delete it.
+  git(context, 'reset', '-q');
+
+  const listed = listUntrackedPaths(context);
+
+  if (listed === undefined) throw notReset(context);
+
+  // git lists a nested repository as a directory, and its clean skips one.
+  const files = listed.filter((file) => !file.endsWith('/'));
+  const unmoved = moveFilesAside(context, {files, folder});
+
+  if (files.length > 0) {
+    logEvent(context, {
+      files,
+      folder,
+      kind: 'left-files',
+      ...(unmoved !== undefined && {unmoved}),
+    });
+  }
+
+  if (unmoved !== undefined) throw notReset(context, unmoved);
+
+  git(context, 'reset', '-q', '--hard', 'HEAD');
+  git(context, 'clean', '-fdq');
+
+  return files.length === 0 ?
+      undefined
+    : path.relative(context.auditFolder, folder);
+};
+
+/**
+ * Resets the tree after a fix that `error` ended, and returns what ends it now:
+ * `error`, its reason naming the folder of any files moved, or the park of a
+ * reset that could not move one.
+ */
+export const resetAfterFix = (
+  context: FlowContext,
+  error: unknown,
+  folder: string
+): unknown => {
+  let moved: string | undefined;
+
+  try {
+    moved = resetTree(context, folder);
+  } catch (error_) {
+    logEvent(context, {
+      kind: 'reset-refused',
+      why: error instanceof Error ? error.message : String(error),
+    });
+
+    return error_;
+  }
+
+  if (moved === undefined) return error;
+
+  const note = `; the untracked files it left are in ${moved} in the run's audit folder`;
+
+  if (error instanceof FixAbandoned) error.shownReason += note;
+  else if (error instanceof AuditStop) error.message += note;
+
+  return error;
+};

@@ -5,7 +5,8 @@
  */
 import path from 'node:path';
 import {FixAbandoned} from './fix-abandoned.js';
-import {resetTree, writeWorkingTree} from './fix-session.js';
+import {resetTree} from './fix-reset.js';
+import {writeWorkingTree} from './fix-session.js';
 import type {CallResult, CallSpec} from './model.js';
 import {unfinishedPark} from './model.js';
 import type {FlowContext} from './state.js';
@@ -53,7 +54,7 @@ const undoableCall = (
   return () => {
     if ('error' in noted) throw notUndone(noted.error);
 
-    resetTree(context);
+    resetTree(context, path.join(folder, `left-files-${step}`));
 
     // Its default mode also removes each tracked file the noted tree lacks.
     const restored = git(

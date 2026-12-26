@@ -2,7 +2,6 @@
  * The files a fix added: marked intent-to-add while the fix tier's checks run,
  * and refused when the fixer's result does not declare them.
  */
-import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import type {GateStep} from './gate-steps.js';
@@ -101,158 +100,49 @@ const takeMarksOff = (
 
 export const UNDECLARED_FILES_STEP_NAME = 'undeclared-files';
 
-const abandonUnlisted = (exitCode: number): void => {
-  if (exitCode === 0) return;
-
-  const reason = 'git could not list the untracked files';
-
-  throw new FixAbandoned(`gate: ${reason}`, reason);
-};
-
-const SCRIPT_FILE = /\.[cm]?[jt]sx?$/u;
-const IMPORT_SPECIFIER =
-  /\b(?:from|import|require)\s*(?:\(\s*)?['"](?<specifier>[^'"\n]+)['"]/gu;
-const ALIAS_PREFIX = /^(?:~\/|@\/|#(?=\.))/u;
-
-// Whether `specifier`, written in `importer`, can name `file`. An alias or a
-// bare path is matched as a path suffix, since the tsconfig that maps it is not
-// read; a bare name with no slash is a package.
-const canName = (
-  importer: string,
-  specifier: string,
-  file: string
-): boolean => {
-  const [written = ''] = specifier.split('?');
-  const names = [file, file.replace(SCRIPT_FILE, '')];
-
-  names.push(...names.map((name) => name.replace(/\/index$/u, '')));
-
-  const wanted = [written, written.replace(SCRIPT_FILE, '')];
-
-  if (written.startsWith('.')) {
-    return wanted.some((name) =>
-      names.includes(path.posix.join(path.posix.dirname(importer), name))
-    );
-  }
-
-  if (!ALIAS_PREFIX.test(written) && !written.includes('/')) return false;
-
-  return wanted.some((name) => {
-    const suffix = name.replace(ALIAS_PREFIX, '');
-
-    return names.some(
-      (target) => target === suffix || target.endsWith(`/${suffix}`)
-    );
-  });
-};
-
-// The files this clone's `info/exclude` hides that a declared script imports.
-// Each fix writes every file untracked when it opens there, so the listing of
-// undeclared files never shows one, yet the checks read it and the commit leaves
-// it out. An import written any other way (a stylesheet's, a shell `source`, a
-// path built at run time) is not seen.
-const hiddenImports = (
-  context: GitContext,
-  declared: readonly string[]
-): string[] => {
-  if (declared.length === 0) return [];
-
-  const tracked = git(context, ...gitZArgs('ls-files', ['--', ...declared]));
-
-  abandonUnlisted(tracked.exitCode);
-
-  const imports = splitZStream(tracked.stdout)
-    .filter((file) => SCRIPT_FILE.test(file))
-    .flatMap((importer) => {
-      const text =
-        context.effects.readFile(path.join(context.root, importer)) ?? '';
-
-      return [...text.matchAll(IMPORT_SPECIFIER)].map(
-        (match) => [importer, match.groups?.specifier ?? ''] as const
-      );
-    });
-
-  if (imports.length === 0) return [];
-
-  const exclude = git(
-    context,
-    'rev-parse',
-    '--path-format=absolute',
-    '--git-path',
-    'info/exclude'
-  );
-
-  abandonUnlisted(exclude.exitCode);
-
-  const excludeFile = exclude.stdout.trim();
-
-  // git exits non-zero on a missing `--exclude-from` file, and a clone made
-  // without git's template has none, so nothing is hidden there.
-  if (context.effects.readFile(excludeFile) === undefined) return [];
-
-  const hidden = git(
-    context,
-    ...gitZArgs('ls-files', [
-      '--others',
-      '--ignored',
-      `--exclude-from=${excludeFile}`,
-    ])
-  );
-
-  abandonUnlisted(hidden.exitCode);
-
-  return splitZStream(hidden.stdout).filter((file) =>
-    imports.some(([importer, specifier]) => canName(importer, specifier, file))
-  );
-};
-
 /**
  * Fails on an untracked file the fix did not declare: the checks after it read
  * the file, and the commit leaves it out. `declared` has its marks on by then,
  * so git lists only the other files; it is still taken out by name, for a run
  * whose marks failed, and never in the arguments: the gate log holds those, and
  * a security writer's test named in the log takes the repair from the fixer.
- * It fails too on a locally excluded file a declared script imports.
+ * Known limit: git does not list a file the clone excludes locally, so a fix
+ * that imports one passes, and the commit leaves that file out.
  */
 export const undeclaredFilesStep = (
-  context: GitContext,
+  {root}: Pick<FlowContext, 'root'>,
   declared: readonly string[]
 ): GateStep => ({
   args: [
     '-C',
-    context.root,
+    root,
     ...gitZArgs('ls-files', ['--others', '--exclude-standard']),
   ],
   command: 'git',
   // A failed or timed-out listing prints nothing, which would read as no
   // undeclared file; no repair can fix it, so it abandons the fix.
   judge: ({exitCode, stdout}) => {
-    abandonUnlisted(exitCode);
+    if (exitCode !== 0) {
+      const reason = 'git could not list the untracked files';
+
+      throw new FixAbandoned(`gate: ${reason}`, reason);
+    }
 
     const undeclared = splitZStream(stdout).filter(
       (file) => !declared.includes(file)
     );
-    const hidden = hiddenImports(context, declared);
-    const log = [
-      ...(undeclared.length === 0 ?
-        []
-      : [
-          'Untracked files the result file does not declare, which the commit would leave out:',
-          ...undeclared.map((file) => `  ${file}`),
-          "For each: when the fix needs it and the entry's scope budget allows it, list it in `changed_paths`, at the top level and in that entry; otherwise delete it with `rm`, and move what the fix needs from it into a file within the budget.",
-          '',
-        ]),
-      ...(hidden.length === 0 ?
-        []
-      : [
-          'Imported files that git excludes locally, which the commit would leave out:',
-          ...hidden.map((file) => `  ${file}`),
-          "Each was not made by this fix or cannot be committed: do not delete, edit or declare it. Remove the import, and write what the fix needs into a new file within the entry's scope budget.",
-          '',
-        ]),
-    ].join('\n');
 
-    return {isFailing: log !== '', log};
+    return undeclared.length === 0 ?
+        {isFailing: false, log: ''}
+      : {
+          isFailing: true,
+          log: [
+            'Untracked files the result file does not declare, which the commit would leave out:',
+            ...undeclared.map((file) => `  ${file}`),
+            "For each: when the fix needs it and the entry's scope budget allows it, list it in `changed_paths`, at the top level and in that entry. Otherwise, when the fix or one of its checks made it, delete it with `rm`, and move what the fix needs from it into a file within the budget. Leave any other file alone: a person may have made it.",
+            '',
+          ].join('\n'),
+        };
   },
   name: UNDECLARED_FILES_STEP_NAME,
   timeoutSeconds: 60,

@@ -38,7 +38,7 @@ beforeEach(() => {
 });
 
 const resets = (effectsRuns: {args: readonly string[]}[]): number =>
-  effectsRuns.filter((call) => call.args.includes('reset')).length;
+  effectsRuns.filter((call) => call.args.includes('--hard')).length;
 
 describe('runFix', () => {
   test("a code fix hands the fixer the branch's neighbours list", async () => {
@@ -1080,7 +1080,7 @@ describe('the security writer', () => {
     expect(comment).not.toContain('for the fixes');
     expect(comment).not.toContain(testFile);
     expect(comment).toContain(
-      '- Fix round 1 was abandoned (gate failed at unit); none of its fixes was committed.'
+      "- Fix round 1 was abandoned (gate failed at unit; the untracked files it left are in fix-1/left-files in the run's audit folder); none of its fixes was committed."
     );
   });
 

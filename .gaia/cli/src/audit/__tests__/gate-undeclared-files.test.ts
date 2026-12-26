@@ -1,11 +1,9 @@
 import {afterEach, beforeEach, describe, expect, test} from 'vitest';
-import {existsSync, mkdtempSync, rmSync} from 'node:fs';
+import {existsSync, mkdtempSync, readFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {realEffects} from '../effects.js';
 import {MANIFEST} from '../fix-companions.js';
 import {runFix} from '../fix.js';
-import {undeclaredFilesStep} from '../gate-new-files.js';
 import {ok} from './fake-effects.js';
 import {
   answersManifest,
@@ -22,11 +20,7 @@ import {
   scriptedCalls,
   worldEffects,
 } from './fix-world.js';
-import {
-  git,
-  REAL_CLI_TIMEOUT_MILLISECONDS,
-  write,
-} from './gate-manifest-repo.js';
+import {REAL_CLI_TIMEOUT_MILLISECONDS, write} from './gate-manifest-repo.js';
 
 let scratch = '';
 
@@ -100,40 +94,7 @@ describe(
       expect(committedFiles(root, before)).toEqual([FIXED]);
     });
 
-    test('fails the gate on an import of a file that was untracked when the audit started', async () => {
-      const {before, gateLog, outcome, root} = await fixRound(scratch, FIXED, {
-        steps: (repositoryRoot) => {
-          // Written before the fix opens, so the audit excludes it.
-          write(repositoryRoot, HELPER, 'export const help = 1;\n');
-
-          return [
-            (spec) => {
-              write(
-                repositoryRoot,
-                FIXED,
-                "export {help} from './a-helper.js';\n"
-              );
-              writeResult(spec.prompt, [FIXED]);
-
-              return undefined;
-            },
-            (spec) => {
-              write(repositoryRoot, FIXED, 'export const help = 1;\n');
-              writeResult(spec.prompt, [FIXED]);
-
-              return undefined;
-            },
-          ];
-        },
-      });
-
-      expect(gateLog(1)).toContain(`would leave out:\n  ${HELPER}\n`);
-      expect(outcome.isCommitted).toBe(true);
-      expect(committedFiles(root, before)).toEqual([FIXED]);
-      expect(existsSync(path.join(root, HELPER))).toBe(true);
-    });
-
-    test('abandons the fix when the repair leaves it undeclared, so no commit imports a missing file', async () => {
+    test('abandons the fix when the repair leaves it undeclared, and keeps the file in the audit folder', async () => {
       const {outcome, root} = await fixRound(scratch, FIXED, {
         steps: (repositoryRoot) => [
           leavesHelperOut(repositoryRoot),
@@ -146,29 +107,41 @@ describe(
       );
       expect(outcome.isCommitted).toBe(false);
       expect(existsSync(path.join(root, HELPER))).toBe(false);
+      expect(outcome.abandoned?.shownReason).toContain('fix-1/left-files');
+      expect(
+        readFileSync(
+          path.join(scratch, 'audit/fix-1/left-files', HELPER),
+          'utf8'
+        )
+      ).toBe('export const help = 1;\n');
     });
-  }
-);
 
-test(
-  'passes a declared import in a clone that has no info/exclude file',
-  {timeout: REAL_CLI_TIMEOUT_MILLISECONDS},
-  () => {
-    const root = path.join(scratch, 'repo');
+    test('stops the run by name and deletes nothing when the file cannot be moved', async () => {
+      let root = '';
+      const stopped = fixRound(scratch, FIXED, {
+        steps: (repositoryRoot) => {
+          root = repositoryRoot;
 
-    // An empty template leaves the clone without `.git/info/exclude`.
-    git(scratch, 'init', '-q', '--template=', root);
-    write(root, 'src/a.ts', "export {b} from './b.js';\n");
-    write(root, 'src/b.ts', 'export const b = 1;\n');
-    git(root, 'add', '-A');
-    const step = undeclaredFilesStep(
-      {auditFolder: scratch, effects: realEffects, root},
-      ['src/a.ts']
-    );
-    const listed = realEffects.run(step.command, step.args);
+          return [
+            leavesHelperOut(repositoryRoot),
+            (spec) => {
+              // A file where the folder goes, so nothing can be moved there.
+              write(scratch, 'audit/fix-1/left-files', '');
 
-    expect(existsSync(path.join(root, '.git/info/exclude'))).toBe(false);
-    expect(step.judge?.(listed).isFailing).toBe(false);
+              return leavesHelperOut(repositoryRoot)(spec);
+            },
+          ];
+        },
+      });
+
+      await expect(stopped).rejects.toMatchObject({
+        message: expect.stringContaining(
+          `${HELPER} could not be moved`
+        ) as string,
+        verdict: 'parked',
+      });
+      expect(existsSync(path.join(root, HELPER))).toBe(true);
+    });
   }
 );
 
