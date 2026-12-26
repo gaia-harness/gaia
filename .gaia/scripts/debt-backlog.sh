@@ -33,12 +33,13 @@
 # Markdown marks and a trailing slash are dropped, and the legacy package root
 # maps to apps/web. In a tree that does not hold the path, the objects of the
 # files and directories whose path ends in it stand in, else `absent`; an issue
-# that cites none has null for all three. A body path that no tree and no
-# deletion in history names, or such a key path that is absolute or starts `~`,
-# is `unresolved`, which never matches. The record hides the issue only while the
-# updated time and both objects are unchanged, on the default branch and at the
-# main checkout's HEAD. A record that is missing, unreadable or malformed hides
-# nothing.
+# that cites none has null for all three. An absolute key path inside a checkout
+# of this repository is read relative to it. A body path that no tree and no
+# deletion in history names, or such a key path that is absolute outside every
+# checkout or starts `~`, is `unresolved`, which never matches. The record hides
+# the issue only while the updated time and both objects are unchanged, on the
+# default branch and at the main checkout's HEAD. A record that is missing,
+# unreadable or malformed hides nothing.
 #
 # The backlog is the array the ordering query emits, already in backlog order.
 # Fields read per issue: number, labels (name strings), key ({class, path, line}
@@ -106,7 +107,7 @@ command -v jq >/dev/null 2>&1 || die "jq is not installed; the backlog pass cann
 script_directory="${BASH_SOURCE[0]%/*}"
 [ "$script_directory" = "${BASH_SOURCE[0]}" ] && script_directory="."
 # The library sets these.
-path_definitions="" main_root="" reference=""
+path_definitions="" main_root="" reference="" worktree_roots=""
 # shellcheck source=/dev/null
 . "$script_directory/debt-backlog-lib.sh" || die "cannot load debt-backlog-lib.sh"
 
@@ -197,8 +198,9 @@ if [ -n "$record_number" ]; then
   build_record() {
     printf '%s' "$backlog" | jq -ce --argjson number "$record_number" --arg updated_at "$updated_at" \
       --rawfile tree "$tree_file" --rawfile checkout "$checkout_file" --rawfile screened "$screened_file" \
-      --rawfile changed "$changed_file" --rawfile deleted "$deleted_file" "$path_definitions"'
+      --rawfile changed "$changed_file" --rawfile deleted "$deleted_file" --arg roots "$worktree_roots" "$path_definitions"'
     map(select(.number == $number))[0] // empty
+    | repository_key($roots)
     | cluster_path as $path
     | tree_objects($screened) as $objects
     | tree_objects($tree) as $default_objects
@@ -206,7 +208,7 @@ if [ -n "$record_number" ]; then
        + (reduce ($deleted | split("\n")[] | select(. != "")) as $gone ({}; .[$gone] = true))) as $known
     # A body path no tree or deletion names is misread, not gone: it never matches.
     # A key path is a structured field, so with no match it is `absent`, unless it is
-    # absolute or starts `~`: then it is not repository-relative, so no tree names it.
+    # still absolute (outside every checkout) or starts `~`: then no tree can name it.
     | ($path != null
        and ((.key | type) != "object" or .key.path != $path or ($path | test("^[/~]")))
        and cited_name($known; $path) == null) as $unresolved
@@ -263,13 +265,15 @@ fi
 
 report="$(printf '%s' "$backlog" | jq -c --arg withheld "$withheld" --argjson records "$records" \
   --argjson skip "$skip_handed_back" --rawfile tree "$tree_file" --rawfile checkout "$checkout_file" \
+  --arg roots "$worktree_roots" \
   "$path_definitions"'
   tree_objects($tree) as $objects
   | tree_objects($checkout) as $checkout_objects
   | ($withheld | split(",") | map(select(. != "") | tonumber)) as $held
   | def label_names: (.labels // []) | map(if type == "object" then .name else . end);
   def handed_back:
-    cluster_path as $path
+    repository_key($roots)
+    | cluster_path as $path
     | $records[.number | tostring] as $record
     | $record != null
       # An issue that cites no file computes null for all three, which a

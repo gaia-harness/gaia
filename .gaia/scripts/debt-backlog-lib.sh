@@ -14,6 +14,15 @@ path_definitions='
     [ (.body // "") | match("([^" + stops + "]+):[0-9]+(?![0-9])"; "g") | .captures[0]
       | select(.string | contains("/") or contains(".")) ][0];
   def body_path: body_token | .string;
+  # An absolute key path under one of $roots (one directory per line) is read
+  # relative to the deepest, since a worktree can sit inside the main checkout.
+  def repository_key($roots):
+    if (.key | type) == "object" and (.key.path | type) == "string"
+    then .key.path as $path
+      | ([ $roots | split("\n")[] | select(. != "") | . + "/"
+           | select(. as $root | $path | startswith($root)) ] | max_by(length)) as $root
+      | if $root == null then . else .key.path = ($path | ltrimstr($root)) end
+    else . end;
   def cluster_path:
     if (.key | type) == "object" and (.key.path | type) == "string" and (.key.path | length) > 0
     then .key.path else body_path end;
@@ -54,12 +63,13 @@ path_definitions='
     end;
 '
 
-# load_main_checkout: sets main_root and reference (the default branch's ref),
-# and writes the default branch's tree to $tree_file and the main checkout's
-# HEAD tree to $checkout_file, one `<mode> <type> <object><tab><path>` line
-# each. Returns non-zero when either cannot be read.
+# load_main_checkout: sets main_root, reference (the default branch's ref) and
+# worktree_roots (every directory an absolute key path may start with), and
+# writes the default branch's tree to $tree_file and the main checkout's HEAD
+# tree to $checkout_file, one `<mode> <type> <object><tab><path>` line each.
+# Returns non-zero when either tree cannot be read.
 load_main_checkout() {
-  local script_directory="${BASH_SOURCE[0]%/*}" default_branch
+  local script_directory="${BASH_SOURCE[0]%/*}" default_branch from="${root_argument:-$PWD}" up
   [ "$script_directory" = "${BASH_SOURCE[0]}" ] && script_directory="."
   # shellcheck source=/dev/null
   . "$script_directory/main-root-lib.sh" || die "cannot load main-root-lib.sh"
@@ -72,6 +82,10 @@ load_main_checkout() {
   temporary_directory="$(mktemp -d "${TMPDIR:-/tmp}/debt-backlog.XXXXXX")" || die "cannot create a temporary folder"
   tree_file="$temporary_directory/tree"
   checkout_file="$temporary_directory/checkout"
+  # git prints physical paths; a key may spell this checkout through a symlink.
+  # shellcheck disable=SC2034 # read by the sourcing script.
+  worktree_roots="$(git -C "$main_root" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p'
+    up="$(git -C "$from" rev-parse --show-cdup 2>/dev/null)" && cd "$from/$up" 2>/dev/null && pwd)"
   git -C "$main_root" -c core.quotePath=false ls-tree -r -t --full-tree "$reference" >"$tree_file" 2>/dev/null &&
     git -C "$main_root" -c core.quotePath=false ls-tree -r -t --full-tree HEAD >"$checkout_file" 2>/dev/null
 }

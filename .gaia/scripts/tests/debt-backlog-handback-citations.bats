@@ -151,10 +151,14 @@ hand_back_body() {
   [ "$(field '.candidates')" = '[1]' ]
 }
 
-@test "a key path written as an absolute path hides nothing" {
+@test "a key path written as an absolute path stays hidden until the file changes" {
   handback_repository
   write_backlog "$(issue 1 c/a "$REPOSITORY/src/a.sh" | jq -c --arg at "$ISSUE_UPDATED_AT" '. + {updatedAt: $at}')"
   hand_back 1
+  skipping
+  [ "$(field '.candidates')" = '[]' ]
+  printf 'second\n' >"$REPOSITORY/src/a.sh"
+  commit_all
   skipping
   [ "$(field '.candidates')" = '[1]' ]
 }
