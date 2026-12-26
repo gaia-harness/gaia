@@ -46216,18 +46216,6 @@ var replyTo = (effects, options) => {
     unread: unread2
   };
 };
-var declinedPathsOf = (effects, options) => {
-  try {
-    const recorded = recordedAnswer(
-      effects,
-      answerFileOf(effects, options),
-      options.pr
-    );
-    return recorded?.answer === "no" ? recorded.paths : void 0;
-  } catch {
-    return void 0;
-  }
-};
 var runSpecialistQuestion = (effects, options, write2 = (text) => {
   process.stdout.write(text);
 }) => {
@@ -46236,9 +46224,6 @@ var runSpecialistQuestion = (effects, options, write2 = (text) => {
 `);
     return SPECIALIST_QUESTION_EXIT.ok;
   } catch (error62) {
-    const declined = declinedPathsOf(effects, options);
-    if (declined !== void 0) write2(`${JSON.stringify({ declined })}
-`);
     structuredError({
       code: "specialist_question_failed",
       message: error62 instanceof Error ? error62.message : String(error62)

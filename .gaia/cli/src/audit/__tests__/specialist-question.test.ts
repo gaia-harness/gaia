@@ -228,18 +228,6 @@ describe('the question before an audit run', () => {
     expect(questionOf(world)).toBe('ask');
   });
 
-  test('a failed check reports the paths a recorded no covers', () => {
-    const world = makeWorld([AUTH]);
-
-    ask(world, {answer: 'no'});
-    world.isGitHubDown = true;
-
-    expect(ask(world)).toEqual({
-      exitCode: SPECIALIST_QUESTION_EXIT.refused,
-      output: {declined: [AUTH]},
-    });
-  });
-
   test('a no never covers changed paths it could not read', () => {
     const world = makeWorld([AUTH]);
 

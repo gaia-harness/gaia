@@ -15,8 +15,7 @@ import {z} from 'zod';
  * yes holds whatever changed, so with one the paths are not read and both lists
  * are empty.
  *
- * Exit: 0, or 2 when it cannot say. On 2 with a recorded no for this pull
- * request, the JSON line is `{"declined": [<paths it covers>]}`.
+ * Exit: 0, or 2 when it cannot say.
  */
 import {tmpdir} from 'node:os';
 import path from 'node:path';
@@ -214,25 +213,6 @@ const replyTo = (effects: Effects, options: Options): Reply => {
   };
 };
 
-// The paths a recorded no covers, so a failed check can still report them.
-const declinedPathsOf = (
-  effects: Effects,
-  options: Options
-): string[] | undefined => {
-  try {
-    const recorded = recordedAnswer(
-      effects,
-      answerFileOf(effects, options),
-      options.pr
-    );
-
-    return recorded?.answer === 'no' ? recorded.paths : undefined;
-  } catch {
-    // No run folder, so no record to report.
-    return undefined;
-  }
-};
-
 /** Prints the reply, and records `answer` first when one is given. */
 export const runSpecialistQuestion = (
   effects: Effects,
@@ -246,10 +226,6 @@ export const runSpecialistQuestion = (
 
     return SPECIALIST_QUESTION_EXIT.ok;
   } catch (error: unknown) {
-    const declined = declinedPathsOf(effects, options);
-
-    if (declined !== undefined) write(`${JSON.stringify({declined})}\n`);
-
     structuredError({
       code: 'specialist_question_failed',
       message: error instanceof Error ? error.message : String(error),
