@@ -64,15 +64,10 @@ export const wordingWeight = (summary: string): number => {
 };
 
 /**
- * Whether what a person accepted of one prose finding covers another: both
- * quote the same text under the same criterion, since each check words the fix
- * anew. Never a contradiction: its other side is not named, so the same quote
- * can be a new defect.
+ * Whether two prose findings quote the same text under the same criterion,
+ * whatever fix each words.
  */
-export const isSameProseDefect = (
-  accepted: string,
-  raised: string
-): boolean => {
+export const isSameProseQuote = (accepted: string, raised: string): boolean => {
   const before = readProseSummary(accepted);
   const now = readProseSummary(raised);
 
@@ -83,7 +78,15 @@ export const isSameProseDefect = (
   return (
     quote !== '' &&
     quote === onOneLine(before.text) &&
-    now.criterion === before.criterion &&
-    now.criterion !== 'consistent'
+    now.criterion === before.criterion
   );
 };
+
+/**
+ * Whether what a person accepted of one prose finding covers another. Never a
+ * contradiction: its other side is not named, so the same quote can be a new
+ * defect.
+ */
+export const isSameProseDefect = (accepted: string, raised: string): boolean =>
+  readProseSummary(raised)?.criterion !== 'consistent' &&
+  isSameProseQuote(accepted, raised);

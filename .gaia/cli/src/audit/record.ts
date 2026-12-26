@@ -160,6 +160,18 @@ export const auditRecordSchema = z.strictObject({
    */
   replaced_findings: z.array(recordFindingSchema).optional(),
   /**
+   * When the newest clean code review among the records this one replaced at
+   * the same head was written: it still settles what other records left. Only
+   * the choice of the wiki wording route reads it.
+   */
+  replaced_review_at: z.iso.datetime().optional(),
+  /**
+   * A record this one replaced at the same head could not be read, so what it
+   * left is unknown until a code review ends clean. Only the choice of the
+   * wiki wording route reads it.
+   */
+  replaced_unreadable: z.literal(true).optional(),
+  /**
    * The run's first review finished, and so did the specialist review of a
    * default run that escalated, with no security finding raised and HEAD not
    * moved during the run: the pull request up to `reviewed_head` was reviewed
@@ -201,6 +213,22 @@ export const isWholeWordingRecord = ({
   base,
   tier,
 }: AuditRecord): boolean => tier === 'prose' && ancestor === base;
+
+const pullRequestSchema = z.object({pr: z.number()});
+
+/**
+ * Whether `json` is a record that does not parse and could be `pr`'s. A file
+ * naming another pull request is not, whatever else it holds: another driver's
+ * records may carry other fields.
+ */
+export const isUnreadableRecordOf = (json: unknown, pr: number): boolean => {
+  const named = pullRequestSchema.safeParse(json);
+
+  return (
+    !auditRecordSchema.safeParse(json).success &&
+    (!named.success || named.data.pr === pr)
+  );
+};
 
 /** `records`, the newest first. */
 export const newestFirst = (records: readonly AuditRecord[]): AuditRecord[] =>

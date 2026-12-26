@@ -79,21 +79,33 @@ const whyNotWikiWording = (
 
 /** Why an earlier run's record needs a code review, if it does. */
 const whyNotReread = (
-  {
+  own: AuditRecord,
+  records: readonly AuditRecord[]
+): string | undefined => {
+  const {
     findings,
     park,
     replaced_findings: replaced = park?.findings ?? [],
+    replaced_unreadable: isReplacedUnreadable,
     written_at: writtenAt,
-  }: AuditRecord,
-  records: readonly AuditRecord[]
-): string | undefined => {
+  } = own;
+
   if (findings === undefined) {
     return 'an earlier record does not say what it left standing';
   }
 
+  // A clean code review counts even after its record was replaced. The one
+  // this record replaced came before it, so it settles nothing this one holds.
   const reviewAges = records
-    .filter((record) => record.verdict === 'clean' && isCodeReviewed(record))
-    .map((record) => record.written_at.localeCompare(writtenAt));
+    .flatMap((record) => [
+      ...(record.verdict === 'clean' && isCodeReviewed(record) ?
+        [record.written_at]
+      : []),
+      ...(record === own || record.replaced_review_at === undefined ?
+        []
+      : [record.replaced_review_at]),
+    ])
+    .map((reviewedAt) => reviewedAt.localeCompare(writtenAt));
   // A `fixed` outcome is the fixer's claim, which counts once that run or a
   // later one reviewed code and ended clean. That proves what this record
   // replaced too.
@@ -101,6 +113,11 @@ const whyNotReread = (
   // A finding left standing needs a later review, whose own record names it
   // when it still stands.
   const isReviewedLater = reviewAges.some((age) => age > 0);
+
+  if (isReplacedUnreadable === true && !isProven) {
+    return 'an earlier record was replaced before it could be read';
+  }
+
   const unsettled = [
     ...findings.filter(({outcome}) =>
       outcome === 'fixed' ? !isProven : !isReviewedLater

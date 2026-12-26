@@ -24203,6 +24203,18 @@ var auditRecordSchema = external_exports.strictObject({
    */
   replaced_findings: external_exports.array(recordFindingSchema).optional(),
   /**
+   * When the newest clean code review among the records this one replaced at
+   * the same head was written: it still settles what other records left. Only
+   * the choice of the wiki wording route reads it.
+   */
+  replaced_review_at: external_exports.iso.datetime().optional(),
+  /**
+   * A record this one replaced at the same head could not be read, so what it
+   * left is unknown until a code review ends clean. Only the choice of the
+   * wiki wording route reads it.
+   */
+  replaced_unreadable: external_exports.literal(true).optional(),
+  /**
    * The run's first review finished, and so did the specialist review of a
    * default run that escalated, with no security finding raised and HEAD not
    * moved during the run: the pull request up to `reviewed_head` was reviewed
@@ -24234,6 +24246,11 @@ var isWholeWordingRecord = ({
   base,
   tier
 }) => tier === "prose" && ancestor === base;
+var pullRequestSchema = external_exports.object({ pr: external_exports.number() });
+var isUnreadableRecordOf = (json2, pr) => {
+  const named = pullRequestSchema.safeParse(json2);
+  return !auditRecordSchema.safeParse(json2).success && (!named.success || named.data.pr === pr);
+};
 var newestFirst = (records) => records.toSorted(
   (first, second) => second.written_at.localeCompare(first.written_at)
 );
@@ -30454,13 +30471,14 @@ var wordingWeight = (summary) => {
   }
   return STYLE_CRITERIA.has(criterion) ? WORDING_WEIGHT.never : WORDING_WEIGHT.ifAuthored;
 };
-var isSameProseDefect = (accepted, raised) => {
+var isSameProseQuote = (accepted, raised) => {
   const before = readProseSummary(accepted);
   const now = readProseSummary(raised);
   if (before === void 0 || now === void 0) return false;
   const quote = onOneLine(now.text);
-  return quote !== "" && quote === onOneLine(before.text) && now.criterion === before.criterion && now.criterion !== "consistent";
+  return quote !== "" && quote === onOneLine(before.text) && now.criterion === before.criterion;
 };
+var isSameProseDefect = (accepted, raised) => readProseSummary(raised)?.criterion !== "consistent" && isSameProseQuote(accepted, raised);
 
 // src/audit/accept.ts
 var stoppingFindingSchema = external_exports.object({
@@ -34590,18 +34608,26 @@ var whyNotWikiWording = (context, file2) => {
   if (file2 === STATE_FILE) return whyNotNewValues(before, after);
   return before === void 0 || after === void 0 ? `${file2} is added or deleted, or cannot be read` : whyNotProse({ after, before, file: file2, isUpdatedDateAllowed: true });
 };
-var whyNotReread = ({
-  findings,
-  park: park3,
-  replaced_findings: replaced = park3?.findings ?? [],
-  written_at: writtenAt
-}, records) => {
+var whyNotReread = (own2, records) => {
+  const {
+    findings,
+    park: park3,
+    replaced_findings: replaced = park3?.findings ?? [],
+    replaced_unreadable: isReplacedUnreadable,
+    written_at: writtenAt
+  } = own2;
   if (findings === void 0) {
     return "an earlier record does not say what it left standing";
   }
-  const reviewAges = records.filter((record2) => record2.verdict === "clean" && isCodeReviewed(record2)).map((record2) => record2.written_at.localeCompare(writtenAt));
+  const reviewAges = records.flatMap((record2) => [
+    ...record2.verdict === "clean" && isCodeReviewed(record2) ? [record2.written_at] : [],
+    ...record2 === own2 || record2.replaced_review_at === void 0 ? [] : [record2.replaced_review_at]
+  ]).map((reviewedAt) => reviewedAt.localeCompare(writtenAt));
   const isProven = reviewAges.some((age) => age >= 0);
   const isReviewedLater = reviewAges.some((age) => age > 0);
+  if (isReplacedUnreadable === true && !isProven) {
+    return "an earlier record was replaced before it could be read";
+  }
   const unsettled = [
     ...findings.filter(
       ({ outcome }) => outcome === "fixed" ? !isProven : !isReviewedLater
@@ -34736,7 +34762,6 @@ var whySecurityHistory = (context, names) => {
   return parsed.data.findings.length > 0 ? "the security record holds a finding" : void 0;
 };
 var isAncestor = (context, head) => git(context, "merge-base", "--is-ancestor", head, "HEAD").exitCode === 0;
-var pullRequestSchema = external_exports.object({ pr: external_exports.number() });
 var readRecords = (context, names) => {
   const directory = recordDirectory(context.mainRoot);
   const records = [];
@@ -34750,11 +34775,8 @@ var readRecords = (context, names) => {
     const parsed = auditRecordSchema.safeParse(json2);
     if (parsed.success) {
       if (parsed.data.pr === context.pr) records.push(parsed.data);
-    } else {
-      const named = pullRequestSchema.safeParse(json2);
-      if (!named.success || named.data.pr === context.pr) {
-        unreadable2.push(name);
-      }
+    } else if (isUnreadableRecordOf(json2, context.pr)) {
+      unreadable2.push(name);
     }
   }
   return { records, unreadable: unreadable2 };
@@ -42873,8 +42895,11 @@ var acceptedDefects = (accepts) => accepts.flatMap((accept2, index) => {
   );
   return accepts.indexOf(same[0] ?? accept2) === index ? [defectOf(accept2, same)] : [];
 });
+var isSameQuoteIn = (accepts, { file: file2, summary }) => file2 !== "" && accepts.some(
+  ({ finding }) => finding.file === file2 && isSameProseQuote(finding.summary, summary)
+);
 var findingsOn = ({ accept: accept2, accepts }, findings) => findings.filter(
-  (finding) => isSameContent(accept2.finding, finding) || isAcceptedFinding(accepts, finding)
+  (finding) => isSameContent(accept2.finding, finding) || isAcceptedFinding(accepts, finding) || readProseSummary(finding.summary)?.criterion === "consistent" && isSameQuoteIn(accepts, finding)
 );
 var findingsEnding = (defect, findings) => defect.count > 1 ? [] : findingsOn(defect, findings);
 
@@ -42882,16 +42907,15 @@ var findingsEnding = (defect, findings) => defect.count > 1 ? [] : findingsOn(de
 var isOnCode = (finding) => finding.id !== void 0 && finding.file !== PR_BODY_FILE;
 var isCarriedMinor = (finding) => isOnCode(finding) && !isCriticalOrMajor(finding) && (finding.outcome === "open" || finding.outcome === "deferred" || finding.outcome !== void 0 && LEFT_STANDING.includes(finding.outcome));
 var REFIXED = ["open", "polish", "recorded"];
+var textAtHead = (context) => context.effects.readFile(
+  path79.join(
+    recordDirectory(context.mainRoot),
+    `record-${context.preAuditHead}.json`
+  )
+);
 var recordAtHead = (context) => {
   const parsed = auditRecordSchema.safeParse(
-    parseJson(
-      context.effects.readFile(
-        path79.join(
-          recordDirectory(context.mainRoot),
-          `record-${context.preAuditHead}.json`
-        )
-      ) ?? ""
-    )
+    parseJson(textAtHead(context) ?? "")
   );
   return parsed.success && parsed.data.pr === context.pr && parsed.data.head === context.preAuditHead ? parsed.data : void 0;
 };
@@ -42905,13 +42929,33 @@ var isParkWordingUnread = (context) => {
   if (record2 === void 0) return false;
   return record2.park === void 0 ? isWordingUnread(record2) : record2.park.is_wording_unread === true;
 };
+var isUnreadableAtHead = (context) => {
+  const text = textAtHead(context);
+  return text !== void 0 && isUnreadableRecordOf(parseJson(text), context.pr);
+};
 var replacedFindings = (context) => {
   const record2 = recordAtHead(context);
-  if (record2 === void 0) return {};
-  const { findings = [], park: park3, replaced_findings: replaced, verdict } = record2;
-  const unsettled = verdict === "clean" && isCodeReviewed(record2) ? findings.filter(({ outcome }) => outcome !== "fixed") : [...findings, ...replaced ?? park3?.findings ?? []];
+  if (record2 === void 0) {
+    return isUnreadableAtHead(context) ? { replaced_unreadable: true } : {};
+  }
+  const {
+    findings = [],
+    park: park3,
+    replaced_findings: replaced,
+    replaced_review_at: replacedReviewAt,
+    replaced_unreadable: isReplacedUnreadable,
+    verdict,
+    written_at: writtenAt
+  } = record2;
+  const isCleanReview = verdict === "clean" && isCodeReviewed(record2);
+  const unsettled = isCleanReview ? findings.filter(({ outcome }) => outcome !== "fixed") : [...findings, ...replaced ?? park3?.findings ?? []];
   const kept = unsettled.filter(({ summary }) => !isProseSummary(summary));
-  return kept.length === 0 ? {} : { replaced_findings: kept };
+  const reviewedAt = isCleanReview ? writtenAt : replacedReviewAt;
+  return {
+    ...kept.length === 0 ? {} : { replaced_findings: kept },
+    ...reviewedAt === void 0 ? {} : { replaced_review_at: reviewedAt },
+    ...!isCleanReview && isReplacedUnreadable === true ? { replaced_unreadable: true } : {}
+  };
 };
 var replacedPark = (context) => {
   const record2 = recordAtHead(context);

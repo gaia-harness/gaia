@@ -6,6 +6,7 @@ import {proseSummary} from '../prose-summary.js';
 import {publishVerdict} from '../publish.js';
 import type {AuditRecord} from '../record.js';
 import type {Finding} from '../state.js';
+import {wholeBranchPlan} from '../tier-wiki.js';
 import type {TierPlan} from '../tier.js';
 import {fakeEffects} from './fake-effects.js';
 import type {FakeEffects} from './fake-effects.js';
@@ -107,6 +108,60 @@ describe('a run that writes its record over an earlier one at the same head', ()
     const record = recordOf(publishEach(runs));
 
     expect(plan({files: {[PAGE]: WORDING}, record}).tier).toBe(tier);
+  });
+
+  // The rule: replacing a clean code review's record keeps that the review
+  // happened, so it still settles what an earlier head left.
+  test.each<[string, Run]>([
+    [
+      'a wording check',
+      {
+        ...FULL_REVIEW,
+        tier: wholeBranchPlan(HEAD, {reason: 'wording'}),
+        verdict: 'clean',
+      },
+    ],
+    ['an interruption', interrupted],
+  ])(
+    'still counts a clean code review whose record %s replaces',
+    (_name, run) => {
+      const effects = publishEach([{...accepted, ...FULL_REVIEW}, run]);
+      const reviewed = recordOf(effects);
+      const earlier: Partial<AuditRecord> = {
+        findings: [
+          {
+            file: PAGE,
+            id: 'review#1',
+            outcome: 'open',
+            severity: 'Minor',
+            summary: 'it breaks',
+          },
+        ],
+        written_at: '2000-01-01T00:00:00.000Z',
+      };
+
+      expect(
+        plan({files: {[PAGE]: WORDING}, later: reviewed, record: earlier}).tier
+      ).toBe('prose');
+    }
+  );
+
+  // The rule: a record that could not be read may have left any finding, so it
+  // counts until a code review ends clean.
+  test.each<[string, Run[], TierPlan['tier']]>([
+    ['an interruption', [interrupted], 'full'],
+    ['an interruption, then another', [interrupted, interrupted], 'full'],
+    ['a clean code review', [{...accepted, ...FULL_REVIEW}], 'prose'],
+  ])('replaces an unreadable record with %s', (_name, runs, tier) => {
+    const effects = fakeEffects({onRun: github});
+
+    effects.files.set(RECORD, '{"pr": 12, "unknown": true}');
+
+    for (const run of runs) publishVerdict(contextFor(effects), summary(run));
+
+    expect(
+      plan({files: {[PAGE]: WORDING}, record: recordOf(effects)}).tier
+    ).toBe(tier);
   });
 
   test('keeps each finding once however many runs are interrupted', () => {

@@ -15,6 +15,7 @@ import {readPathClasses} from './path-classes.js';
 import type {PathClassesResult} from './path-classes.js';
 import {
   auditRecordSchema,
+  isUnreadableRecordOf,
   isWholeWordingRecord,
   listRecords,
   newestFirst,
@@ -148,12 +149,9 @@ const whySecurityHistory = (
 const isAncestor = (context: FlowContext, head: string): boolean =>
   git(context, 'merge-base', '--is-ancestor', head, 'HEAD').exitCode === 0;
 
-const pullRequestSchema = z.object({pr: z.number()});
-
 /**
  * The audit records of this pull request, and the files that cannot be read
- * and could be one of them. A file naming another pull request is not one,
- * whatever else it holds: another driver's records may carry other fields.
+ * and could be one of them (`isUnreadableRecordOf`).
  */
 const readRecords = (
   context: RecordsContext,
@@ -173,12 +171,8 @@ const readRecords = (
 
     if (parsed.success) {
       if (parsed.data.pr === context.pr) records.push(parsed.data);
-    } else {
-      const named = pullRequestSchema.safeParse(json);
-
-      if (!named.success || named.data.pr === context.pr) {
-        unreadable.push(name);
-      }
+    } else if (isUnreadableRecordOf(json, context.pr)) {
+      unreadable.push(name);
     }
   }
 

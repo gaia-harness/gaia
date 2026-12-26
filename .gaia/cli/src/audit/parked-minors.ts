@@ -12,6 +12,7 @@ import {carriedFields, keptQuestion} from './re-report.js';
 import {
   auditRecordSchema,
   isCodeReviewed,
+  isUnreadableRecordOf,
   isWholeWordingRecord,
   recordDirectory,
 } from './record.js';
@@ -50,17 +51,18 @@ type ParkedContext = Pick<
   'effects' | 'mainRoot' | 'pr' | 'preAuditHead'
 >;
 
+const textAtHead = (context: ParkedContext): string | undefined =>
+  context.effects.readFile(
+    path.join(
+      recordDirectory(context.mainRoot),
+      `record-${context.preAuditHead}.json`
+    )
+  );
+
 // The record at this head, when it is this pull request's.
 const recordAtHead = (context: ParkedContext): AuditRecord | undefined => {
   const parsed = auditRecordSchema.safeParse(
-    parseJson(
-      context.effects.readFile(
-        path.join(
-          recordDirectory(context.mainRoot),
-          `record-${context.preAuditHead}.json`
-        )
-      ) ?? ''
-    )
+    parseJson(textAtHead(context) ?? '')
   );
 
   return (
@@ -96,26 +98,56 @@ export const isParkWordingUnread = (context: ParkedContext): boolean => {
     : record.park.is_wording_unread === true;
 };
 
-/** The `replaced_findings` field of a record, from the record it replaces. */
-export const replacedFindings = (
-  context: ParkedContext
-): Pick<AuditRecord, 'replaced_findings'> => {
+type ReplacedFields = Pick<
+  AuditRecord,
+  'replaced_findings' | 'replaced_review_at' | 'replaced_unreadable'
+>;
+
+// A file at this head that does not parse and could be this pull request's.
+const isUnreadableAtHead = (context: ParkedContext): boolean => {
+  const text = textAtHead(context);
+
+  return (
+    text !== undefined && isUnreadableRecordOf(parseJson(text), context.pr)
+  );
+};
+
+/** What a record keeps of the one it replaces, for the wiki wording route. */
+export const replacedFindings = (context: ParkedContext): ReplacedFields => {
   const record = recordAtHead(context);
 
-  if (record === undefined) return {};
+  if (record === undefined) {
+    return isUnreadableAtHead(context) ? {replaced_unreadable: true} : {};
+  }
 
-  const {findings = [], park, replaced_findings: replaced, verdict} = record;
+  const {
+    findings = [],
+    park,
+    replaced_findings: replaced,
+    replaced_review_at: replacedReviewAt,
+    replaced_unreadable: isReplacedUnreadable,
+    verdict,
+    written_at: writtenAt,
+  } = record;
+  const isCleanReview = verdict === 'clean' && isCodeReviewed(record);
   // A clean code review settles its own fixes and all it replaced, but not
   // what it left standing.
   const unsettled =
-    verdict === 'clean' && isCodeReviewed(record) ?
+    isCleanReview ?
       findings.filter(({outcome}) => outcome !== 'fixed')
       // `park` holds what the interrupted run itself replaced, so a record
       // that names that already is not read twice.
     : [...findings, ...(replaced ?? park?.findings ?? [])];
   const kept = unsettled.filter(({summary}) => !isProseSummary(summary));
+  const reviewedAt = isCleanReview ? writtenAt : replacedReviewAt;
 
-  return kept.length === 0 ? {} : {replaced_findings: kept};
+  return {
+    ...(kept.length === 0 ? {} : {replaced_findings: kept}),
+    ...(reviewedAt === undefined ? {} : {replaced_review_at: reviewedAt}),
+    ...(!isCleanReview && isReplacedUnreadable === true ?
+      {replaced_unreadable: true}
+    : {}),
+  };
 };
 
 /** The `park` field of an interrupted run's record, from the record it replaces. */

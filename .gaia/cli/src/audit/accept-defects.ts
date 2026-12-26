@@ -13,6 +13,7 @@
  */
 import {isAcceptedFinding} from './accept.js';
 import type {Acceptance} from './accept.js';
+import {isSameProseQuote, readProseSummary} from './prose-summary.js';
 import type {Finding} from './state.js';
 import {severities} from './state.js';
 
@@ -84,10 +85,23 @@ export const acceptedDefects = (
       : [];
   });
 
+// A contradiction's quoted text settles nothing, but still says which row it is
+// about: without it a later fix never ends the row.
+const isSameQuoteIn = (
+  accepts: readonly Acceptance[],
+  {file, summary}: Finding
+): boolean =>
+  file !== '' &&
+  accepts.some(
+    ({finding}) =>
+      finding.file === file && isSameProseQuote(finding.summary, summary)
+  );
+
 /**
- * The findings on `defect`. The same content counts at any severity; an echoed
- * key, or a prose finding's quoted text, counts only as the driver settles by
- * it, since a review can echo a key on another defect.
+ * The findings on `defect`. The same content, or a contradiction quoting the
+ * same text in the same file, counts at any severity; an echoed key, or another
+ * prose finding's quoted text, counts only as the driver settles by it, since a
+ * review can echo a key on another defect.
  */
 export const findingsOn = (
   {accept, accepts}: AcceptedDefect,
@@ -96,7 +110,9 @@ export const findingsOn = (
   findings.filter(
     (finding) =>
       isSameContent(accept.finding, finding) ||
-      isAcceptedFinding(accepts, finding)
+      isAcceptedFinding(accepts, finding) ||
+      (readProseSummary(finding.summary)?.criterion === 'consistent' &&
+        isSameQuoteIn(accepts, finding))
   );
 
 /**
