@@ -413,7 +413,8 @@ export const planTier = (
 
     logEvent(context, {kind: 'wiki-wording-refused', why: wiki.why});
 
-    // A plan from a record would run the check or a delta the route refused.
+    // A plan from a record could still take the prose check the route refused,
+    // or a delta that leaves part of the branch unread.
     if (wiki.isWikiOnly === true) return full(wiki.why);
   }
 

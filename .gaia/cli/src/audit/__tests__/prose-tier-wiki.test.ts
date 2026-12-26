@@ -118,8 +118,8 @@ const stopOf = async (run: Promise<void>): Promise<unknown> =>
 
 // The rule: a wording finding stops the run when it was left unfixed, says a
 // sentence is false, and that sentence is on a line the pull request wrote or
-// cannot be placed. A contradiction can have its other side on such a line,
-// unless the pull request added none.
+// cannot be placed. A contradiction on an older line stops it too, unless the
+// pull request added no line but an `updated:` date.
 describe('the wording check of a whole branch', () => {
   test.each<[string, Report]>([
     ['an unfixed untrue sentence of its own', {}],
