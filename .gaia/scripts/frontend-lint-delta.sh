@@ -66,7 +66,7 @@ delta_file="$(mktemp)"
 trap 'rm -f "$delta_file"' EXIT
 
 if ! git -C "$root" diff --name-only -z --no-renames --diff-filter=d "${base}...HEAD" > "$delta_file" \
-  || ! changed_lines="$(git -C "$root" diff --name-only --no-renames "${base}...HEAD")"; then
+  || ! changed_lines="$(git -C "$root" diff --name-only -z --no-renames "${base}...HEAD" | tr '\0' '\n')"; then
   echo "frontend-lint-delta: could not read the diff from ${base}" >&2
   exit 2
 fi
