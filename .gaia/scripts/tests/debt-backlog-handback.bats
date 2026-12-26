@@ -112,6 +112,24 @@ skipping() {
   [ "$(field '.candidates')" = '[1,2]' ]
 }
 
+@test "a record missing its keys hides no issue that cites no file" {
+  handback_repository
+  write_backlog "$(issue 1 - - | jq -c --arg at "$ISSUE_UPDATED_AT" '. + {updatedAt: $at}')"
+  mkdir -p "${RECORD%/*}"
+  printf '{"updated_at":"%s"}' "$ISSUE_UPDATED_AT" >"$RECORD"
+  skipping
+  [ "$(field '.candidates')" = '[1]' ]
+}
+
+@test "a hand-back over an uncommitted edit inside a cited directory hides nothing" {
+  handback_repository
+  printf 'edited\n' >"$REPOSITORY/src/a.sh"
+  write_backlog "$(issue 1 c/a src | jq -c --arg at "$ISSUE_UPDATED_AT" '. + {updatedAt: $at}')"
+  hand_back 1
+  skipping
+  [ "$(field '.candidates')" = '[1]' ]
+}
+
 @test "a hand-back that cannot read the issue writes no record" {
   handback_repository
   two_issues "$ISSUE_UPDATED_AT"

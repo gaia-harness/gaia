@@ -103,7 +103,7 @@ A path or any other text from an issue body never goes into a command line you w
 
 ### Offer-time reads
 
-Before any offer or fix:
+Before any offer or fix. A named set of two or more skips this section: `debt/named.md` (`## Fix a named set (two or more numbers)`) has its own security and design pre-filters.
 
 - **Security.** On a repository not confirmed `PRIVATE`, classify every candidate and every `excluded.investigate` issue of `report.json` by `## Fix-time security screen`, then write the report again, naming the security-class numbers (comma-separated):
 

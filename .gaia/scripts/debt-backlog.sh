@@ -252,12 +252,13 @@ if [ -n "$record_number" ]; then
   deleted_file="$temporary_directory/deleted"
   { git -C "$screened_root" -c core.quotePath=false ls-tree -r -t --full-tree HEAD >"$screened_file" &&
     git -C "$screened_root" diff --name-only --no-renames --no-relative -z HEAD >"$changed_file" &&
-    git -C "$screened_root" -c core.quotePath=false log --diff-filter=D --no-renames --no-relative \
-      --name-only --format= HEAD "$reference" >"$deleted_file"; } ||
+    : >"$deleted_file"; } ||
     die "cannot read the checkout at $screened_root"
-  record="$(printf '%s' "$backlog" | jq -ce --argjson number "$record_number" --arg updated_at "$updated_at" \
-    --rawfile tree "$tree_file" --rawfile checkout "$checkout_file" --rawfile screened "$screened_file" \
-    --rawfile changed "$changed_file" --rawfile deleted "$deleted_file" "$path_definitions"'
+  # build_record: the record on stdout, from the trees and $deleted_file.
+  build_record() {
+    printf '%s' "$backlog" | jq -ce --argjson number "$record_number" --arg updated_at "$updated_at" \
+      --rawfile tree "$tree_file" --rawfile checkout "$checkout_file" --rawfile screened "$screened_file" \
+      --rawfile changed "$changed_file" --rawfile deleted "$deleted_file" "$path_definitions"'
     map(select(.number == $number))[0] // empty
     | cluster_path as $path
     | tree_objects($screened) as $objects
@@ -285,9 +286,19 @@ if [ -n "$record_number" ]; then
          (if $unresolved then "unresolved"
           elif $path != null and any($changed | split("\u0000")[] | select(. != "");
               . as $file
-              | if $objects | has($name) then $file == $name else $file | names($name) end)
-          then "uncommitted" else state_in($objects; $path) end)}')" ||
-    die "issue #$record_number is not in the backlog"
+              | if $objects | has($name) then $file == $name or ($file | startswith($name + "/"))
+                else $file | names($name) end)
+          then "uncommitted" else state_in($objects; $path) end)}'
+  }
+  record="$(build_record)" || die "issue #$record_number is not in the backlog"
+  # The history walk is slow on a long history, and deleted names change the
+  # record only when no tree names the cited path.
+  if printf '%s' "$record" | jq -e '.file_state == "unresolved"' >/dev/null; then
+    git -C "$screened_root" -c core.quotePath=false log --diff-filter=D --no-renames --no-relative \
+      --name-only --format= HEAD "$reference" >"$deleted_file" ||
+      die "cannot read the checkout at $screened_root"
+    record="$(build_record)" || die "jq could not build the record"
+  fi
   { mkdir -p "$main_root/$records_directory" &&
     printf '%s\n' "$record" >"$temporary_directory/record" &&
     mv -f "$temporary_directory/record" "$main_root/$records_directory/$record_number.json"; } ||
@@ -321,6 +332,10 @@ report="$(printf '%s' "$backlog" | jq -c --arg withheld "$withheld" --argjson re
     cluster_path as $path
     | $records[.number | tostring] as $record
     | $record != null
+      # An issue that cites no file computes null for all three, which a
+      # record missing those keys would otherwise equal.
+      and ($record | has("path") and has("file_state") and has("checkout_state"))
+      and $record.issue == .number
       and (.updatedAt | type) == "string" and $record.updated_at == .updatedAt
       and $record.path == $path
       and $record.file_state == state_in($objects; $path)
