@@ -187,6 +187,11 @@ assert_option_row() {
   run_validate
   assert_invalid 'oc-write-denied.md: item oc-write-denied.md option gaia needs a candidate'
 
+  report_case 'validate rejects a write-denied item without a candidate when the user edited the file'
+  edit_report '(.files[] | select(.path == "oc-write-denied.md")).items[0] |= (.adopterChange = "added two hooks" | .options[0] |= del(.candidate))'
+  run_validate
+  assert_invalid 'oc-write-denied.md: item oc-write-denied.md option gaia needs a candidate'
+
   report_case 'validate rejects a write-denied item that recommends keeping the file'
   edit_report '(.files[] | select(.path == "oc-write-denied.md")).items[0] |= (.recommended = "keep" | .options |= [.[1], .[0], .[2]])'
   run_validate

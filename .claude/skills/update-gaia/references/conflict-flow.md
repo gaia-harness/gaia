@@ -99,7 +99,7 @@ Ask the user about every item in every entry's `items`, up to four per `AskUserQ
 In the acting tree, one plain command per answer:
 
 - **An option with a `candidate`**: `cp <run dir>/<candidate> <acting tree>/<path>`.
-- **Take GAIA's without a `candidate`**, on a `write-denied` item: `cp <LATEST_DIR>/<path> <acting tree>/<path>`.
+- **Take GAIA's without a `candidate`**, only on a `write-denied` item whose `adopterChange` is "nothing": `cp <LATEST_DIR>/<path> <acting tree>/<path>`.
 - **An option with a `value`**: write it to the item's `key` with the Edit tool, keeping the file's formatting.
 - **Remove**: copy the file to the same path under `<acting tree>/<backupDir>/` first, then `rm` it.
 - **Keep mine and Decide later**: change nothing.

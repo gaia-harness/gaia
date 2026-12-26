@@ -74,7 +74,7 @@ Contents: The report; File entries; Open items; Options; Summary rows.
 - `contradictory`: the changes pull in opposite directions.
 - `binary`: a binary file both changed.
 - `merge-error`: the merge command failed.
-- `write-denied`: A could take GAIA's change without a question, but the backup or the copy was refused, so A is unchanged. `adopterChange` is "nothing" when A equals B, and `reason` says that the copy was refused.
+- `write-denied`: A could take GAIA's change without a question, but the backup or the copy was refused, so A is unchanged. `adopterChange` is exactly "nothing" unless the user edited the file, and `reason` says that the copy was refused.
 - `absent-baseline`: the user's own, different file at a path new in this release, so there is no baseline copy. `gaiaChange` says what GAIA's file does, and `reason` instead names what in GAIA does not work while the user's file stays there, or says that nothing depends on it.
 - `version-pin`: a key conflict on a version.
 - `field-conflict`: a key conflict on anything else.
@@ -95,7 +95,7 @@ Contents: The report; File entries; Open items; Options; Summary rows.
 |---|---|---|---|
 | `combine` | Combine both | `blend` | copies `candidates/<path>.combine` over the path |
 | `keep` | Keep mine | `keep` | leaves A as it is (a field-aware item writes the adopter's own value, already in A) |
-| `gaia` | Take GAIA's | `gaia` | copies `candidates/<path>.gaia` over the path, or writes the option's `value` on a field-aware item |
+| `gaia` | Take GAIA's | `gaia` | copies the option's `candidate` over the path, or writes the option's `value` on a field-aware item |
 | `higher` | Use the higher version | `gaia` when the value is GAIA's, `keep` when it is the adopter's | writes the option's `value` |
 | `remove` | Remove | `gaia` | deletes the file after a backup |
 | `defer` | Decide later | `deferred` | leaves A as it is and records the path for the next update |
@@ -122,8 +122,8 @@ Contents: The report; File entries; Open items; Options; Summary rows.
 
 **The `gaia` option of a `write-denied` item** writes what the refused copy would have written:
 
-- After a clean three-way merge, that is the merged file, which keeps the user's edits. Its `candidate` is the merged file's own path from the run directory, such as `work-1/<path>.merged`: never L, which would drop those edits.
-- Otherwise it is L, at `candidates/<path>.gaia`. When writing that candidate is refused too, leave `candidate` out and keep the option: the orchestrator then copies L itself.
+- After a clean three-way merge, that is the merged file, which keeps the user's edits. Its `candidate` is the merged file's own path from the run directory, such as `work-1/<path>.merged`: never L, which would drop those edits. Its `decision` is `blend`.
+- When `adopterChange` is "nothing", it is L, at `candidates/<path>.gaia`. When writing that candidate is refused too, leave `candidate` out and keep the option: the orchestrator then copies L itself.
 
 ## Summary rows
 

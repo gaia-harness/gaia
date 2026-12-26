@@ -340,7 +340,7 @@ STRUCTURE_PROGRAM='
                 (if $i.kind == "write-denied" and ($o | map(.id)) != ["gaia","keep","defer"] then $p + ": item " + $id + " options are not gaia, keep, defer" else empty end),
                 (if $o[-1].id != "defer" then $p + ": item " + $id + " last option is not defer" else empty end),
                 ($o[] | select(.candidate != null and (.candidate | type) != "string") | $p + ": item " + $id + " option " + (.id | tostring) + " candidate is not a string"),
-                (if $i.key == null then ($o[] | select((.id == "combine" or .id == "gaia" or .id == "higher") and (.candidate == null) and ($i.kind != "write-denied")) | $p + ": item " + $id + " option " + .id + " needs a candidate") else empty end)
+                (if $i.key == null then ($o[] | select((.id == "combine" or .id == "gaia" or .id == "higher") and (.candidate == null) and (($i.kind == "write-denied" and $i.adopterChange == "nothing") | not)) | $p + ": item " + $id + " option " + .id + " needs a candidate") else empty end)
               end)))
    end)
 '
