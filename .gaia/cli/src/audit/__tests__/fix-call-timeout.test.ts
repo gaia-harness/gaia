@@ -9,6 +9,7 @@ import type {ScriptedCall} from './fix-world.js';
 import {
   git,
   REAL_CLI_TIMEOUT_MILLISECONDS,
+  setAsideCopies,
   write,
 } from './gate-manifest-repo.js';
 
@@ -32,6 +33,14 @@ const leaveHalfDone = (root: string): void => {
   write(root, FILE, 'half');
   rmSync(path.join(root, 'app/b.ts'));
   write(root, 'app/stray.ts', 'half');
+};
+
+/** Commits an edit, as a fixer never should, and returns the commit. */
+const commitAll = (root: string): string => {
+  write(root, FILE, 'committed\n');
+  git(root, 'commit', '-q', '--no-verify', '-am', 'fixer commit');
+
+  return git(root, 'rev-parse', 'HEAD').trim();
 };
 
 const fixes =
@@ -97,7 +106,33 @@ describe(
       expect(specs).toHaveLength(2);
       expect(outcome.isCommitted).toBe(true);
       expect(git(root, 'show', `HEAD:${FILE}`)).toBe('second\n');
+      // Both calls left a file of one name; neither copy replaced the other.
+      expect(setAsideCopies(scratch, 'app/stray.ts')).toEqual(['half', 'half']);
       expect(read(root, 'app/b.ts')).toBe('export {};\n');
+    });
+
+    test('parks with every edit kept when a file it left cannot be moved', async () => {
+      let root = '';
+      const running = fixRound(scratch, FILE, {
+        steps: (repository) => {
+          root = repository;
+
+          return [
+            (spec: Omit<CallSpec, 'deadlineSeconds'>) => {
+              leaveHalfDone(repository);
+              // A file where the folder goes, so nothing can be moved there.
+              write(scratch, 'audit/set-aside', '');
+              spec.prepareRetry?.();
+
+              return {isRetried: true};
+            },
+          ];
+        },
+      });
+
+      await expect(running).rejects.toMatchObject({verdict: 'parked'});
+      expect(read(root, FILE)).toBe('half');
+      expect(read(root, 'app/stray.ts')).toBe('half');
     });
 
     test('parks the run when a command it started may still be running', async () => {
@@ -141,7 +176,7 @@ describe(
       const {outcome, specs} = await fixRound(scratch, FILE, {
         steps: (repository) => [
           (spec: Omit<CallSpec, 'deadlineSeconds'>) => {
-            // `git clean -fd` skips a nested repository.
+            // A reset leaves a nested repository where it is.
             write(repository, 'app/nested/file.ts', 'half');
             git(path.join(repository, 'app/nested'), 'init', '-q');
             git(
@@ -177,6 +212,8 @@ describe(
         steps: (repository) => [
           () => {
             leaveHalfDone(repository);
+            // Staged, it is tracked, and a hard reset alone would delete it.
+            git(repository, 'add', 'app/stray.ts');
 
             return {isOk: false, isRetried: true, isTimedOut: true};
           },
@@ -185,10 +222,55 @@ describe(
 
       expect(specs).toHaveLength(1);
       expect(outcome).toMatchObject({
-        abandoned: {shownReason: 'the fixer ran out of time'},
+        abandoned: {
+          shownReason: 'the fixer ran out of time',
+        },
         isCommitted: false,
       });
       expect(git(root, 'status', '--porcelain')).toBe('');
+      expect(setAsideCopies(scratch, 'app/stray.ts')).toEqual(['half']);
     });
+
+    test.each<[string, (prompt: string) => ReturnType<ScriptedCall>, string]>([
+      [
+        'that committed first',
+        () => ({isOk: false, isRetried: true, isTimedOut: true}),
+        'the fixer ran out of time',
+      ],
+      [
+        'that committed first and left a command running',
+        () => ({hasSurvivors: true, isOk: false, isTimedOut: true}),
+        'a command the fixer started may still be running',
+      ],
+      [
+        'that finished after committing its own work',
+        (prompt) => {
+          writeResult(prompt, [FILE]);
+
+          return undefined;
+        },
+        'HEAD moved while it ran',
+      ],
+    ])(
+      '%s parks the run and keeps the commit',
+      async (_, answer, otherReason) => {
+        let root = '';
+        let stray = '';
+        const failure: unknown = await fixRound(scratch, FILE, {
+          steps: (repository) => [
+            ({prompt}) => {
+              root = repository;
+              stray = commitAll(repository);
+
+              return answer(prompt);
+            },
+          ],
+        }).catch((error: unknown) => error);
+
+        expect(failure).toMatchObject({verdict: 'parked'});
+        expect((failure as Error).message).toContain(otherReason);
+        expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(stray);
+      }
+    );
   }
 );

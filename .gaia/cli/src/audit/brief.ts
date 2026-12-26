@@ -14,12 +14,12 @@ import {
   bodySection,
   DESIGN_CHOICES_HEADING,
 } from './approved-wording.js';
+import {AuditStop} from './audit-stop.js';
 import {readCaptureRows, readPullRequest} from './brief-sources.js';
 import {withoutContextOnlySources} from './context-only-requirements.js';
 import {fitDistillerInput, renderDistillerInput} from './distiller-input.js';
 import type {Effects} from './effects.js';
 import type {CallResult, CallSpec} from './model.js';
-import {AuditStop} from './model.js';
 import {REDACTED, redactSecrets, UNCHECKED_REDACTED} from './redact-secrets.js';
 import type {QuotedRequirement, QuoteDrop} from './requirement-quotes.js';
 import {

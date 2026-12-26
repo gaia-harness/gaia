@@ -45,9 +45,7 @@ export const undoSplit = (
     );
   }
 
-  for (const file of listed.paths) {
-    restoreFromTree(session, restorePoint.tree, file);
-  }
+  restoreFromTree(session, restorePoint.tree, listed.paths);
 
   context.effects.writeFile(resultFile, restorePoint.result);
   session.hasUsedVerifierRetry = restorePoint.hasUsedVerifierRetry;

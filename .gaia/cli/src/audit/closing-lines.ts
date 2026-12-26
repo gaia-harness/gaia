@@ -22,14 +22,20 @@ export const closingLines = (
   run: {effects: Effects; mainRoot: string; pr: number; root: string},
   state: AuditState,
   {
+    movedAside,
     securityRecord,
     summary,
-  }: {securityRecord: string | undefined; summary: AuditSummary}
+  }: {
+    movedAside: string | undefined;
+    securityRecord: string | undefined;
+    summary: AuditSummary;
+  }
 ): string[] =>
   [
     preexistingLine(run, state, securityRecord),
     ...droppedFixLines(state),
     exemptedLine(summary),
     owedSuiteLine(run, state),
+    movedAside,
     offerLine(state),
   ].filter((line) => line !== undefined);

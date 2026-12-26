@@ -5,16 +5,12 @@
  * the fix step records it.
  */
 import path from 'node:path';
+import {AuditStop, unfinishedPark} from './audit-stop.js';
 import {rerunStep} from './call-retry.js';
 import {guardDenialsFile} from './isolation.js';
 import {minorLimits} from './minor-limits.js';
 import type {CallResult} from './model.js';
-import {
-  AuditStop,
-  deadlineSecondsFor,
-  readPrompt,
-  unfinishedPark,
-} from './model.js';
+import {deadlineSecondsFor, readPrompt} from './model.js';
 import {buildBundle, DESIGN_CHOICES_COPY, script} from './pr-review-bundle.js';
 import type {PrReviewReport} from './pr-review-report.js';
 import {

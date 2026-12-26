@@ -1,8 +1,8 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import {runDefaultFlow} from '../default-flow.js';
 import {runFix} from '../fix.js';
 import {settleLeftovers} from '../leftover-settle.js';
-import {AuditStop} from '../model.js';
 import {
   finding,
   fixer,

@@ -15,6 +15,7 @@ import {declaredPaths} from './fix-session.js';
 import {changedSinceSplit, undoSplits} from './fix-split-undo.js';
 import {answerLength} from './fix-split.js';
 import {MANIFEST_STEP_NAME, releaseManifestStep} from './gate-manifest.js';
+import {UNDECLARED_FILES_STEP_NAME} from './gate-new-files.js';
 import type {GateResult} from './gate-steps.js';
 import {runFixGate} from './gate.js';
 
@@ -23,12 +24,16 @@ import {runFixGate} from './gate.js';
 // The release manifest step's repairs are not counted: every fix that adds or
 // deletes a shipped file fails it, since the fixer answers only after. Another
 // step's repair may add or delete one too, so each earns the manifest one more.
+// The undeclared-files repair is not counted either: the file may be a check's
+// own output, left by the gate run before it.
 // What answers a harness file's length is not counted either, and keeps the fix;
 // `exemptFromLimit` and `readLint` hold the exceptions. After a split only the
 // release manifest gets a repair, since any other could rewrite a new file,
 // which the scope budget skips and the pure-move check never rereads: a failure
 // that needs one undoes the split and keeps the fix.
 export const MAX_GATE_REPAIRS = 2;
+
+const UNCOUNTED_STEPS = [MANIFEST_STEP_NAME, UNDECLARED_FILES_STEP_NAME];
 
 const isRepairSpent = (
   repaired: ReadonlySet<string>,
@@ -37,9 +42,14 @@ const isRepairSpent = (
 ): boolean => {
   if (failedStep === MANIFEST_STEP_NAME) return isManifestRepaired;
 
-  const counted = repaired.size - (repaired.has(MANIFEST_STEP_NAME) ? 1 : 0);
+  const counted = [...repaired].filter(
+    (step) => !UNCOUNTED_STEPS.includes(step)
+  ).length;
 
-  return repaired.has(failedStep) || counted >= MAX_GATE_REPAIRS;
+  return (
+    repaired.has(failedStep) ||
+    (!UNCOUNTED_STEPS.includes(failedStep) && counted >= MAX_GATE_REPAIRS)
+  );
 };
 
 /**
@@ -169,9 +179,10 @@ const answerFailure = async (
  * (`answerLength`). The release
  * manifest step is repaired by the fixer, also outside that count: once in each
  * of those gates, once more after each other step's repair or split, and never
- * twice in a row within one. After a split, a failure that needs any other
- * repair undoes the split. `pass` keeps the rerun's logs apart from the first
- * gate's.
+ * twice in a row within one. The undeclared-files step's one repair is outside
+ * that count too. After a split, a failure that needs any repair but the
+ * manifest's undoes the split. `pass` keeps the rerun's logs apart from the
+ * first gate's.
  */
 export const gateWithRepairs = async (
   session: FixSession,

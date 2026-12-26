@@ -1,9 +1,9 @@
 import {describe, expect, test} from 'vitest';
+import {unfinishedPark} from '../audit-stop.js';
 import {readCaptureRows, stripGaiaSpans} from '../brief-sources.js';
 import {buildBrief, NO_REQUIREMENTS_LINE} from '../brief.js';
 import type {CaptureRow} from '../distiller-input.js';
 import {capRows} from '../distiller-input.js';
-import {unfinishedPark} from '../model.js';
 import {redactSecrets} from '../redact-secrets.js';
 import {
   callResult,

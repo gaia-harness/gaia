@@ -11,6 +11,7 @@
  * tail, since nobody is there to be offered it.
  */
 import {settleAcceptedConflicts} from './accept-settle.js';
+import {AuditStop} from './audit-stop.js';
 import {challengeFindings, confirmedFindings, publicName} from './challenge.js';
 import {waitForCi} from './ci.js';
 import {VERDICT_TEXT_LIMIT} from './citation.js';
@@ -22,7 +23,6 @@ import {runFix} from './fix.js';
 import {flowSteps} from './flow-steps.js';
 import {settleConflicts} from './judge.js';
 import {parkOnLeftovers, settleLeftovers} from './leftover-settle.js';
-import {AuditStop} from './model.js';
 import {recordPreexisting} from './preexisting-settle.js';
 import {runProseCheck} from './prose-check.js';
 import {fixRound} from './run-repair.js';

@@ -31,6 +31,7 @@ import type {ScriptedCall} from './fix-world.js';
 import {
   git,
   REAL_CLI_TIMEOUT_MILLISECONDS,
+  setAsideCopies,
   write,
 } from './gate-manifest-repo.js';
 
@@ -237,6 +238,24 @@ describe(
       expect(round.eventField('fix-split-undone', 'reason')).toEqual([
         'the gate failed at verify-harness after a split',
       ]);
+    });
+
+    test('is kept unsplit, a file no result declares moved aside, when one turns up after the split', async () => {
+      const round = await overLimitRound((repositoryRoot) => [
+        edits(repositoryRoot, SPLIT),
+        (spec) => {
+          write(repositoryRoot, 'notes.txt', 'mine');
+
+          return answersManifest(repositoryRoot, PARTS, [FILE, PARTS])(spec);
+        },
+      ]);
+
+      expect(round.specs).toHaveLength(3);
+      expectKeptUnsplit(round, FILE, GROWN[FILE]);
+      expect(round.eventField('fix-split-undone', 'reason')).toEqual([
+        'the gate failed at undeclared-files after a split',
+      ]);
+      expect(setAsideCopies(scratch, 'notes.txt')).toEqual(['mine']);
     });
 
     test('is kept unsplit when the release manifest repair rewrites a file the split made', async () => {

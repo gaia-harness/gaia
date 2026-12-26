@@ -230,6 +230,7 @@ export const auditFlow: AuditFlow = async (session) => {
     ...roots,
     approvedFile: brief.approvedFile,
     auditFolder: preflight.auditFolder,
+    branch: preflight.branch,
     briefFile: brief.briefFile,
     call,
     designChoicesFile: brief.designChoicesFile,

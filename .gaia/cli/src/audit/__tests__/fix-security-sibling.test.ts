@@ -305,8 +305,8 @@ test('an edit the writer reports no written test for is put back', async () => {
 
   expect(effects.runs).toContainEqual(
     expect.objectContaining({
-      args: ['-f', '--', `/tree/${STORY}`],
-      command: 'rm',
+      args: [`/tree/${STORY}`, expect.stringContaining('/set-aside/')],
+      command: 'mv',
     })
   );
 });

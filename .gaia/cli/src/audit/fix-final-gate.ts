@@ -1,9 +1,9 @@
+import {AuditStop} from './audit-stop.js';
 /** The final tier of the gate with its repairs, each a fix of its own. */
 import {MAX_GATE_REPAIRS} from './fix-gate-repairs.js';
 import type {FixOutcome} from './fix.js';
 import {runFix} from './fix.js';
 import {runGate} from './gate.js';
-import {AuditStop} from './model.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
 import {gitText} from './step-helpers.js';

@@ -3,9 +3,9 @@ import {execFileSync} from 'node:child_process';
 import {readdirSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import type {ProcessResult} from '../../util/run-process.js';
+import {AuditStop} from '../audit-stop.js';
 import {settleLeftovers} from '../leftover-settle.js';
 import type {CallResult, CallSpec} from '../model.js';
-import {AuditStop} from '../model.js';
 import type {RecordFinding} from '../record.js';
 import {addFindings} from '../review.js';
 import {runReview} from '../run-review.js';
@@ -102,6 +102,7 @@ const setup = ({
   const context: FlowContext = {
     auditFolder: '/main/.gaia/local/runs/feat/x/audit/t',
     base: 'base-sha',
+    branch: 'feat/x',
     briefFile: BRIEF,
     call: async (spec) => {
       specs.push(spec);

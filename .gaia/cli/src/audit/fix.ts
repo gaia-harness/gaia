@@ -18,6 +18,7 @@ import {gateWithRepairs} from './fix-gate-repairs.js';
 import {openSession} from './fix-open.js';
 import {saveDroppedFix} from './fix-patch.js';
 import {rerunTargets} from './fix-rerun.js';
+import {resetAfterFix} from './fix-reset.js';
 import {
   enforcementPromptList,
   readEnforcementPaths,
@@ -25,13 +26,14 @@ import {
 } from './fix-routing.js';
 import {runSecurityWriters} from './fix-security.js';
 import type {EarlierPathsOf, FixSession} from './fix-session.js';
-import {readResult, resetTree, trackedChanges} from './fix-session.js';
+import {readResult, trackedChanges} from './fix-session.js';
 import {settleAbandonedFix} from './fix-settle-abandoned.js';
 import {
   recordReportedSiblings,
   recordUnchangedSiblings,
 } from './fix-siblings.js';
 import {verifyWithRetry} from './fix-verify.js';
+import {parkOnMovedHead} from './head-check.js';
 import {isFixableMinor} from './minor-rubric.js';
 import {readPrompt} from './model.js';
 import {fixerNeighbours, listedFiles} from './neighbours.js';
@@ -182,6 +184,8 @@ const attemptFix = async (
     targets: readonly Finding[];
   }
 ): Promise<Attempt> => {
+  parkOnMovedHead(context, 'no further fix could start');
+
   const before = gitText(context, 'rev-parse', 'HEAD');
   const record: FixRecord = {
     after: before,
@@ -222,7 +226,8 @@ const attemptFix = async (
         (finding) => session.dropped?.findings.includes(finding) !== true
       )
     );
-    resetTree(context);
+
+    const ending = resetAfterFix(session, error);
 
     // The reset discarded this round's security tests with its fixes, so the
     // record drops them before any stop, an interrupt's included, publishes it.
@@ -233,12 +238,15 @@ const attemptFix = async (
     // Before the rethrow and the settle, which may park: no stop loses them.
     recordReportedSiblings(session, targets, record);
 
-    if (!(error instanceof FixAbandoned)) throw error;
+    if (!(ending instanceof FixAbandoned)) throw ending;
 
-    abandoned = error;
-    rerun = isRerunAllowed ? rerunTargets(error, targets) : [];
+    // Before a rerun is chosen: it would build on what no review read.
+    parkOnMovedHead(context, `a fix was abandoned (${ending.shownReason})`);
+
+    abandoned = ending;
+    rerun = isRerunAllowed ? rerunTargets(ending, targets) : [];
     await settleAbandonedFix(session, {
-      error,
+      error: ending,
       isRerunning: rerun.length > 0,
       record,
       targets,

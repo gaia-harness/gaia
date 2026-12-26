@@ -33,7 +33,8 @@
 # `-c` next, the shell still reads a heredoc of its own pipeline.
 # READ AS TEXT: quoted words, comments and every other heredoc body.
 # Accepted: text that nothing runs is still read as commands when it is fed to
-# `bash -c`, or its file is a script's `<` input or was run earlier on the line.
+# `bash -c`, or its file is a script's `<` input or was run earlier on the line,
+# or to a script in a lone variable with no argument (`bash "$SCRIPT" <<X`).
 #
 # NOT SEEN: a command that reaches a shell indirectly: as text (`bash -c`,
 # `eval`, a here-string), by a written file executed directly, piped to a shell
@@ -41,7 +42,8 @@
 # (`S=bash; $S <<X`), from another line or outside the `$( )` that holds the
 # shell, behind options such as `-oe pipefail` or a launcher end_word does not
 # list, or in another interpreter. A `)` of a `case` arm in `$( )` closes it
-# early.
+# early. Nor options a variable holds: `(bash $S) <<X`, `{ bash $S; } <<X`,
+# `if true; then bash $S; fi <<X`, `bash "$S" -x -s <<X`.
 #
 # One awk pass: cutting the text in the shell takes bash seconds at 60 KB.
 

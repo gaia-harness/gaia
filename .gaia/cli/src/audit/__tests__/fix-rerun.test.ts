@@ -1,6 +1,6 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import {runFix} from '../fix.js';
-import {AuditStop} from '../model.js';
 import type {Finding} from '../state.js';
 import {second, third, treeWorld} from './fix-drop-world.js';
 import type {World} from './fix-world.js';
@@ -50,11 +50,23 @@ const roundOf = (
     world: World,
     effects: Effects
   ) => Parameters<typeof scriptedCalls>[0],
-  otherEntries?: FixerEntry[]
+  {
+    duringFirst,
+    otherEntries,
+  }: {
+    /** Runs as the first round's fixer edits. */
+    duringFirst?: (world: World) => void;
+    otherEntries?: FixerEntry[];
+  } = {}
 ) => {
   const {effects, world} = treeWorld({pullRequestChanged: ['src/a.ts']});
+  const overruns = overrunsOnSharedFile(world, effects, otherEntries);
   const {call, specs} = scriptedCalls([
-    overrunsOnSharedFile(world, effects, otherEntries),
+    (spec) => {
+      duringFirst?.(world);
+
+      return overruns(spec);
+    },
     ...secondRound(world, effects),
   ]);
   const context = flowContext(effects, call);
@@ -114,13 +126,15 @@ describe('one fix past its budget in a file another fix changes', () => {
       (repository, files) => [
         fixer(repository, files, {changes: ['src/a.ts'], entries: [keptFix]}),
       ],
-      [
-        {
-          disposition: 'cannot_fix',
-          finding_class: 'defect/review#3',
-          reason: 'scope: needs a split',
-        },
-      ]
+      {
+        otherEntries: [
+          {
+            disposition: 'cannot_fix',
+            finding_class: 'defect/review#3',
+            reason: 'scope: needs a split',
+          },
+        ],
+      }
     );
 
     // The run parks later, at the leftover park, with this fix committed.
@@ -134,6 +148,20 @@ describe('one fix past its budget in a file another fix changes', () => {
     expect(effects.files.get('/audit/fix-2/dispositions.json')).not.toContain(
       'review#2'
     );
+  });
+
+  test('parks with no second round when HEAD moved during the first', async () => {
+    const {run, specs} = roundOf([finding(), second()], () => [], {
+      duringFirst: (world) => {
+        world.head = 'head-2';
+      },
+    });
+
+    await expect(run).rejects.toMatchObject({
+      message: expect.stringMatching(/^a fix was abandoned \(/) as string,
+      verdict: 'parked',
+    });
+    expect(specs).toHaveLength(1);
   });
 
   test('parks when the second round overruns too, with no third', async () => {

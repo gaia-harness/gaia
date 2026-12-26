@@ -1,6 +1,6 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import {runFix} from '../fix.js';
-import {AuditStop} from '../model.js';
 import {
   namingE,
   RAN_AGAIN,

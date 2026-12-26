@@ -1,10 +1,10 @@
 /** A specialist-flow run whose steps log what they did and raise the findings a test scripts. */
 import {expect} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import {checkDirection} from '../direction-check.js';
 import type {FixOutcome} from '../fix.js';
 import type {FlowSteps} from '../flow-steps.js';
 import type {JudgeRuling} from '../judge.js';
-import {AuditStop} from '../model.js';
 import {runFlow} from '../run.js';
 import type {Finding, FlowContext} from '../state.js';
 import {callResult, withPrompts} from './challenge-fixtures.js';

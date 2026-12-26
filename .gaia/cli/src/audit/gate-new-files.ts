@@ -1,7 +1,10 @@
 /**
- * Marks the files a fix added intent-to-add while the fix tier's checks run.
+ * The files a fix added: marked intent-to-add while the fix tier's checks run,
+ * and refused when the fixer's result does not declare them.
  */
 import {gitZArgs, splitZStream} from '../util/git-z.js';
+import {FixAbandoned} from './fix-abandoned.js';
+import type {GateStep} from './gate-steps.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {git, succeeded} from './step-helpers.js';
@@ -94,6 +97,56 @@ const takeMarksOff = (
   logFailure(context, 'reset');
   succeeded("git reset of the fix's new files", reset, cause);
 };
+
+export const UNDECLARED_FILES_STEP_NAME = 'undeclared-files';
+
+/**
+ * Fails on an untracked file the fix did not declare: the checks after it read
+ * the file, and the commit leaves it out. `declared` has its marks on by then,
+ * so git lists only the other files; it is still taken out by name, for a run
+ * whose marks failed, and never in the arguments: the gate log holds those, and
+ * a security writer's test named in the log takes the repair from the fixer.
+ * Known limit: git does not list a file the clone excludes locally, so a fix
+ * that imports one passes, and the commit leaves that file out.
+ */
+export const undeclaredFilesStep = (
+  {root}: Pick<FlowContext, 'root'>,
+  declared: readonly string[]
+): GateStep => ({
+  args: [
+    '-C',
+    root,
+    ...gitZArgs('ls-files', ['--others', '--exclude-standard']),
+  ],
+  command: 'git',
+  // A failed or timed-out listing prints nothing, which would read as no
+  // undeclared file; no repair can fix it, so it abandons the fix.
+  judge: ({exitCode, stdout}) => {
+    if (exitCode !== 0) {
+      const reason = 'git could not list the untracked files';
+
+      throw new FixAbandoned(`gate: ${reason}`, reason);
+    }
+
+    const undeclared = splitZStream(stdout).filter(
+      (file) => !declared.includes(file)
+    );
+
+    return undeclared.length === 0 ?
+        {isFailing: false, log: ''}
+      : {
+          isFailing: true,
+          log: [
+            'Untracked files the result file does not declare, which the commit would leave out:',
+            ...undeclared.map((file) => `  ${file}`),
+            "For each one that the fix or one of its checks made: when the fix needs it and the entry's scope budget allows it, list it in `changed_paths`, at the top level and in that entry; otherwise delete it with `rm`, and move what the fix needs from it into a file within the budget. Neither list nor delete any other file: a person may have made it.",
+            '',
+          ].join('\n'),
+        };
+  },
+  name: UNDECLARED_FILES_STEP_NAME,
+  timeoutSeconds: 60,
+});
 
 /** Runs `checks` with the untracked files `newFiles` names marked intent-to-add, and takes the marks off after; throws when they cannot come off. */
 export const withNewFilesMarked = async <Result>(

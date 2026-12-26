@@ -116,6 +116,7 @@ const setup = (
     context: {
       auditFolder,
       base: 'HEAD',
+      branch: 'feat/x',
       briefFile: path.join(scratch, 'brief.md'),
       call: async (spec) => callModel(model, {...spec, deadlineSeconds: 60}),
       effects,

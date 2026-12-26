@@ -132,6 +132,29 @@ no_side_effects() {
   grep -qx -- '- Reason: audit (an audit that did not clear this PR)' "$RUN_DIRECTORY/STATE.md"
 }
 
+@test "--unpushed-branch parks that branch at its own commit, detached or on another branch, and pushes nothing" {
+  local place
+  for place in '--detach' '-b other'; do
+    # shellcheck disable=SC2086 # two words for the second one
+    git -C "$WORK" checkout -q $place
+    git -C "$WORK" commit -q --allow-empty -m unreviewed
+    rm -f "$MARKER"
+    park --reason audit --pr 34 --detail "HEAD moved" --unpushed-branch feat/12-park-me
+    [ "$status" -eq 0 ]
+    [ "$(git -C "$REMOTE" for-each-ref --format='%(refname)')" = refs/heads/main ]
+    jq -e --arg head "$(git -C "$WORK" rev-parse refs/heads/feat/12-park-me)" \
+      '.branch == "feat/12-park-me" and .head == $head' "$MARKER"
+    grep -qx 'HEAD moved' "$GH_BODY"
+    grep -qx -- '- Push: skipped, HEAD moved during the audit' "$RUN_DIRECTORY/STATE.md"
+  done
+}
+
+@test "--unpushed-branch refuses a branch the clone does not have" {
+  park --reason audit --pr 34 --detail "HEAD moved" --unpushed-branch feat/none
+  [ "$status" -eq 2 ]
+  no_side_effects
+}
+
 @test "question with no PR: pushes and parks without a comment; the detail lands in the state" {
   park --reason question --detail "Which name should the flag take?"
   [ "$status" -eq 0 ]
@@ -446,9 +469,122 @@ no_side_effects() {
   chmod +x "$REMOTE/hooks/pre-receive"
   park --reason merge-ready --pr 34
   [ "$status" -eq 1 ]
-  [[ "$output" == "autonomy-park: push refused:"* ]]
+  [ "$output" = "autonomy-park: push refused: rejected by policy" ]
   [ ! -e "$MARKER" ]
   [ ! -e "$GH_LOG" ]
+}
+
+@test "a push refused by a repository rule names the rule, not the heading above it or the URL that ends it" {
+  cat > "$REMOTE/hooks/pre-receive" <<'HOOK'
+#!/bin/sh
+cat >&2 <<'MESSAGE'
+error: GH013: Repository rule violations found for refs/heads/feat/12-park-me.
+
+- GITHUB PUSH PROTECTION
+  —————————————————————————————————————————
+    Resolve the following violations before pushing again
+
+    - Push cannot contain secrets
+
+
+     (?) Learn how to resolve a blocked push
+     https://docs.github.com/code-security/secret-scanning/working-with-secret-scanning-and-push-protection/working-with-push-protection-from-the-command-line#resolving-a-blocked-push
+
+
+      —— OpenAI API Key ————————————————————————————————————
+       locations:
+         - commit: eb9da399b4214ec904ccf700237f4baf3cc238d8
+           path: test.py:3
+
+       (?) To push, remove secret from commit(s) or follow this URL to allow the secret.
+       https://github.com/o/r/security/secret-scanning/unblock-secret/abc
+
+MESSAGE
+exit 1
+HOOK
+  chmod +x "$REMOTE/hooks/pre-receive"
+  park --reason merge-ready --pr 34
+  [ "$status" -eq 1 ]
+  [ "$output" = "autonomy-park: push refused: error: GH013: Repository rule violations found for refs/heads/feat/12-park-me. Push cannot contain secrets" ]
+}
+
+@test "a push refused by branch protection names the rule after the headline" {
+  cat > "$REMOTE/hooks/pre-receive" <<'HOOK'
+#!/bin/sh
+cat >&2 <<'MESSAGE'
+error: GH006: Protected branch update failed for refs/heads/feat/12-park-me.
+error: Changes must be made through a pull request.
+MESSAGE
+exit 1
+HOOK
+  chmod +x "$REMOTE/hooks/pre-receive"
+  park --reason merge-ready --pr 34
+  [ "$status" -eq 1 ]
+  [ "$output" = "autonomy-park: push refused: error: GH006: Protected branch update failed for refs/heads/feat/12-park-me. Changes must be made through a pull request." ]
+}
+
+@test "a push refused for an oversized file names the file, not the trace id or help link above it" {
+  cat > "$REMOTE/hooks/pre-receive" <<'HOOK'
+#!/bin/sh
+cat >&2 <<'MESSAGE'
+error: Trace: 2ca2a1f0c1a24f0b8f0f6d0a3b7f5c11
+error: See https://gh.io/lfs for more information.
+error: File big.zip is 120.00 MB; this exceeds GitHub's file size limit of 100.00 MB
+error: GH001: Large files detected. You may want to try Git Large File Storage - https://git-lfs.github.com.
+MESSAGE
+exit 1
+HOOK
+  chmod +x "$REMOTE/hooks/pre-receive"
+  park --reason merge-ready --pr 34
+  [ "$status" -eq 1 ]
+  [ "$output" = "autonomy-park: push refused: error: File big.zip is 120.00 MB; this exceeds GitHub's file size limit of 100.00 MB" ]
+}
+
+@test "a push refused by the pre-push hook names the failed check, not the summary or git's own lines after it" {
+  mkdir -p "$WORK/.git/hooks"
+  printf '#!/bin/sh\necho "FAIL  knip apps/web: fix the findings above"\necho "TOTAL 3s"\nexit 1\n' > "$WORK/.git/hooks/pre-push"
+  chmod +x "$WORK/.git/hooks/pre-push"
+  park --reason merge-ready --pr 34
+  [ "$status" -eq 1 ]
+  [ "$output" = "autonomy-park: push refused: FAIL  knip apps/web: fix the findings above" ]
+}
+
+@test "a push refused as not a fast-forward names git's rejection, not the passing hook's output" {
+  mkdir -p "$WORK/.git/hooks"
+  printf '#!/bin/sh\necho "PASS  knip apps/web"\n' > "$WORK/.git/hooks/pre-push"
+  chmod +x "$WORK/.git/hooks/pre-push"
+  git -C "$WORK" push -q origin feat/12-park-me
+  git -C "$WORK" commit -q --amend --allow-empty -m rewritten
+  park --reason merge-ready --pr 34
+  [ "$status" -eq 1 ]
+  [[ "$output" == "autonomy-park: push refused: ! [rejected]"*"(non-fast-forward)" ]]
+}
+
+@test "a push whose ssh cannot connect names ssh's own line, not git's advice after it" {
+  git -C "$WORK" remote set-url --push origin git@example.invalid:o/r.git
+  printf '#!/bin/sh\necho "ssh: could not resolve the host" >&2\nexit 255\n' > "$BATS_TEST_TMPDIR/failing-ssh"
+  chmod +x "$BATS_TEST_TMPDIR/failing-ssh"
+  GIT_SSH_COMMAND="$BATS_TEST_TMPDIR/failing-ssh" park --reason merge-ready --pr 34
+  [ "$status" -eq 1 ]
+  [ "$output" = "autonomy-park: push refused: ssh: could not resolve the host" ]
+}
+
+@test "an HTTPS push that fails partway names the RPC error, not git's closing line" {
+  mkdir -p "$WORK/.git/hooks"
+  cat > "$WORK/.git/hooks/pre-push" <<'HOOK'
+#!/bin/sh
+cat >&2 <<'MESSAGE'
+error: RPC failed; HTTP 413 curl 22 The requested URL returned error: 413
+send-pack: unexpected disconnect while reading sideband packet
+fatal: the remote end hung up unexpectedly
+Everything up-to-date
+MESSAGE
+exit 1
+HOOK
+  chmod +x "$WORK/.git/hooks/pre-push"
+  park --reason merge-ready --pr 34
+  [ "$status" -eq 1 ]
+  [ "$output" = "autonomy-park: push refused: error: RPC failed; HTTP 413 curl 22 The requested URL returned error: 413" ]
 }
 
 # bats test_tags=protected
