@@ -80,38 +80,48 @@ export const ownSpend = (
 
   const spends = reportedSpends.get(run) ?? new Map<string, Spend>();
   const earlier = resumed === undefined ? undefined : spends.get(resumed);
-  const totals =
-    hasTokens ? reported : (
-      {
-        cliCostUsd: reported.cliCostUsd,
-        usageByModel: earlier?.usageByModel ?? {},
-      }
-    );
-
-  reportedSpends.set(run, spends.set(resumed ?? sessionId, totals));
-
-  if (earlier === undefined) return reported;
-
-  const cliCostUsd = Math.max(0, reported.cliCostUsd - earlier.cliCostUsd);
-
-  if (!hasTokens) return {cliCostUsd, usageByModel: reported.usageByModel};
-
   const usageByModel = Object.fromEntries(
     Object.entries(reported.usageByModel).map(([model, buckets]) => [
       model,
-      subtractBuckets(buckets, earlier.usageByModel[model]),
+      subtractBuckets(buckets, earlier?.usageByModel[model]),
     ])
   );
   // A session that reports fewer tokens than before started its totals again.
   // Only tokens are compared, so totals that start again with no count below
   // the earlier ones are under-counted.
   const isRestarted =
-    Object.keys(earlier.usageByModel).some(
+    hasTokens &&
+    (Object.keys(earlier?.usageByModel ?? {}).some(
       (model) => !(model in usageByModel)
     ) ||
-    Object.values(usageByModel).some((buckets) =>
-      Object.values(buckets).some((count) => count < 0)
-    );
+      Object.values(usageByModel).some((buckets) =>
+        Object.values(buckets).some((count) => count < 0)
+      ));
+  // A call can report tokens and no cost: the session's earlier cost is still
+  // recorded, unless its totals started again.
+  const sessionCostUsd =
+    reported.cliCostUsd <= 0 && !isRestarted ?
+      (earlier?.cliCostUsd ?? 0)
+    : reported.cliCostUsd;
 
-  return isRestarted ? reported : {cliCostUsd, usageByModel};
+  reportedSpends.set(
+    run,
+    spends.set(resumed ?? sessionId, {
+      cliCostUsd: sessionCostUsd,
+      usageByModel:
+        hasTokens ? reported.usageByModel : (earlier?.usageByModel ?? {}),
+    })
+  );
+
+  const cliCostUsd =
+    earlier === undefined ?
+      reported.cliCostUsd
+    : Math.max(0, reported.cliCostUsd - earlier.cliCostUsd);
+
+  // Zeroed model entries would be priced at $0 in place of the CLI's figure.
+  if (!hasTokens) return {cliCostUsd, usageByModel: {}};
+
+  return earlier === undefined || isRestarted ?
+      reported
+    : {cliCostUsd, usageByModel};
 };

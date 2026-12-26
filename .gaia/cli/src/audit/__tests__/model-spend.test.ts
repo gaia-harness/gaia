@@ -121,19 +121,42 @@ test.each([
   }
 );
 
-test('a resumed call that reports a cost and no tokens records only its share of the cost', async () => {
+test.each([
+  ['no model entries', {}],
+  ['zeroed model entries', {[HAIKU]: totals(0, 0)}],
+])(
+  'a resumed call that reports a cost and %s records only its share of the cost',
+  async (_name, modelUsage) => {
+    const records = await recordsOf([
+      {output: printed('s-1', 0.5, {[HAIKU]: totals(100, 10)})},
+      {output: printed('s-1', 0.6, modelUsage), resume: 's-1'},
+      {
+        output: printed('s-1', 1, {[HAIKU]: totals(300, 30)}),
+        resume: 's-1',
+      },
+    ]);
+
+    expect(records[1]?.cliCostUsd).toBeCloseTo(0.1);
+    expect(records[1]?.usageByModel).toEqual({});
+    expect(records[2]?.cliCostUsd).toBeCloseTo(0.4);
+    expect(records[2]?.usageByModel).toEqual({[HAIKU]: buckets(200, 20)});
+  }
+);
+
+test('a resumed call that reports tokens and no cost leaves the earlier cost counted once', async () => {
   const records = await recordsOf([
     {output: printed('s-1', 0.5, {[HAIKU]: totals(100, 10)})},
-    {output: printed('s-1', 0.6, {}), resume: 's-1'},
     {
-      output: printed('s-1', 1, {[HAIKU]: totals(300, 30)}),
+      output: printed('s-1', 0, {[HAIKU]: totals(200, 20)}),
+      resume: 's-1',
+    },
+    {
+      output: printed('s-1', 1.5, {[HAIKU]: totals(300, 30)}),
       resume: 's-1',
     },
   ]);
 
-  expect(records[1]?.cliCostUsd).toBeCloseTo(0.1);
-  expect(records[2]?.cliCostUsd).toBeCloseTo(0.4);
-  expect(records[2]?.usageByModel).toEqual({[HAIKU]: buckets(200, 20)});
+  expect(records.map(({cliCostUsd}) => cliCostUsd)).toEqual([0.5, 0, 1]);
 });
 
 test('a session whose totals start again is counted from there', async () => {

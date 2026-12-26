@@ -29639,26 +29639,28 @@ var ownSpend = (run84, reported, { resumed, sessionId }) => {
   if (!hasTokens && reported.cliCostUsd <= 0) return reported;
   const spends = reportedSpends.get(run84) ?? /* @__PURE__ */ new Map();
   const earlier = resumed === void 0 ? void 0 : spends.get(resumed);
-  const totals = hasTokens ? reported : {
-    cliCostUsd: reported.cliCostUsd,
-    usageByModel: earlier?.usageByModel ?? {}
-  };
-  reportedSpends.set(run84, spends.set(resumed ?? sessionId, totals));
-  if (earlier === void 0) return reported;
-  const cliCostUsd = Math.max(0, reported.cliCostUsd - earlier.cliCostUsd);
-  if (!hasTokens) return { cliCostUsd, usageByModel: reported.usageByModel };
   const usageByModel = Object.fromEntries(
     Object.entries(reported.usageByModel).map(([model, buckets]) => [
       model,
-      subtractBuckets(buckets, earlier.usageByModel[model])
+      subtractBuckets(buckets, earlier?.usageByModel[model])
     ])
   );
-  const isRestarted = Object.keys(earlier.usageByModel).some(
+  const isRestarted = hasTokens && (Object.keys(earlier?.usageByModel ?? {}).some(
     (model) => !(model in usageByModel)
   ) || Object.values(usageByModel).some(
     (buckets) => Object.values(buckets).some((count) => count < 0)
+  ));
+  const sessionCostUsd = reported.cliCostUsd <= 0 && !isRestarted ? earlier?.cliCostUsd ?? 0 : reported.cliCostUsd;
+  reportedSpends.set(
+    run84,
+    spends.set(resumed ?? sessionId, {
+      cliCostUsd: sessionCostUsd,
+      usageByModel: hasTokens ? reported.usageByModel : earlier?.usageByModel ?? {}
+    })
   );
-  return isRestarted ? reported : { cliCostUsd, usageByModel };
+  const cliCostUsd = earlier === void 0 ? reported.cliCostUsd : Math.max(0, reported.cliCostUsd - earlier.cliCostUsd);
+  if (!hasTokens) return { cliCostUsd, usageByModel: {} };
+  return earlier === void 0 || isRestarted ? reported : { cliCostUsd, usageByModel };
 };
 
 // src/audit/supervise.ts
