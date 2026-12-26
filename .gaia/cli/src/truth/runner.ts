@@ -5,9 +5,9 @@
  */
 import path from 'node:path';
 import type {Effects} from '../audit/effects.js';
-import {snapshotTree} from '../audit/model.js';
 import {killLiveChildren} from '../audit/supervise.js';
 import type {ChildRegistry} from '../audit/supervise.js';
+import {snapshotTree} from '../audit/tree-check.js';
 import {
   answeredSoFar,
   dropCounts,
@@ -15,12 +15,18 @@ import {
   keepAccepted,
   rowsToAskAgain,
 } from './batch-answers.js';
-import {admitCall, projectRunFinding} from './budget.js';
+import {admitCall, projectionStop} from './budget.js';
 import {callModel} from './call.js';
 import type {Model} from './call.js';
-import {holdForUsage, refusedStop, stopRun} from './progress.js';
+import {
+  countFailure,
+  holdForUsage,
+  nextRelease,
+  refusedStop,
+  releaseMoney,
+  stopRun,
+} from './progress.js';
 import type {Progress, Stop} from './progress.js';
-import type {Spend} from './run-store.js';
 import {
   chargeUnfinishedCalls,
   newCallFolder,
@@ -69,30 +75,6 @@ const MOST_CALLS_AT_ONCE = 3;
 
 /** One retry: a second failure is the batch's fault, not chance. */
 const MOST_ATTEMPTS = 2;
-
-// Three batches in a row failing both attempts is a broken setup, not bad luck.
-const MOST_FAILED_IN_A_ROW = 3;
-
-const projectionStop = (
-  {isPastProjection, limitUsd, stages}: RunContext,
-  spend: Spend
-): Stop | undefined => {
-  if (isPastProjection) return undefined;
-
-  // Asked before every call, so a run started again does not get past a stop
-  // without the flag.
-  // Settling and hand charges stay out: counted here, they would stop a resumed
-  // run short of the settling its own limit still has room for. Admission counts
-  // them, and its `budget` stop goes on to settling.
-  const projectedUsd = projectRunFinding(stages(), spend);
-
-  return projectedUsd > limitUsd ?
-      {
-        detail: `finding would cost $${projectedUsd}, past the $${limitUsd} limit`,
-        reason: 'projection',
-      }
-    : undefined;
-};
 
 type Attempt = {asked: readonly unknown[]; reserveUsd: number};
 
@@ -194,6 +176,13 @@ const admit = async (
     stage: batch.stage,
   });
 
+  // What the calls in flight have reserved is mostly given back.
+  if (!isAdmitted && progress.reservedUsd > 0) {
+    await nextRelease(progress);
+
+    return admit(context, progress, batch);
+  }
+
   if (!isAdmitted) {
     return {
       detail: `$${spend.totalUsd.toFixed(2)} is spent and the next call could pass the $${context.limitUsd} limit`,
@@ -224,9 +213,13 @@ const callOnce = async (
 
   if (typeof reserveUsd !== 'number') return reserveUsd;
 
-  const attempted = await runAttempt(context, batch, {asked, reserveUsd});
+  let attempted: Attempted | Stop;
 
-  progress.reservedUsd -= reserveUsd;
+  try {
+    attempted = await runAttempt(context, batch, {asked, reserveUsd});
+  } finally {
+    releaseMoney(progress, reserveUsd);
+  }
 
   if ('reason' in attempted || attempted.fiveHourReset === undefined) {
     return attempted;
@@ -237,17 +230,6 @@ const callOnce = async (
   fillFiveHourWindow(context, attempted.fiveHourReset);
 
   return callOnce(context, progress, {asked, batch, hasWaited: true});
-};
-
-const countFailure = (progress: Progress, batch: Batch): void => {
-  progress.failedInARow += 1;
-
-  if (progress.failedInARow >= MOST_FAILED_IN_A_ROW) {
-    stopRun(progress, {
-      detail: `${MOST_FAILED_IN_A_ROW} batches in a row failed twice, last ${batch.id}`,
-      reason: 'failures',
-    });
-  }
 };
 
 /** Closes a batch after its last call, or leaves what it still owes for the next run. */
@@ -282,7 +264,7 @@ const settleBatch = (
 
   // An all-emptied extraction counts as a failure, though it closes.
   if (left.length === 0 || isProgress) progress.failedInARow = 0;
-  else countFailure(progress, batch);
+  else countFailure(progress, batch.id);
 
   // The stored answer names the rows still owed; with none stored, all are.
   if (
@@ -362,6 +344,7 @@ export const runBatches = async (
   const progress: Progress = {
     failedInARow: 0,
     missing: [],
+    releases: new Set(),
     reservedUsd: 0,
     waits: new Set(),
   };

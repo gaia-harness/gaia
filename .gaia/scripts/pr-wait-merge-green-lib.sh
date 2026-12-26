@@ -6,7 +6,8 @@
 # the base_branch each attempt's view read sets; it owns DECLARED_REQUIRED and
 # GREEN_BLOCKER, which the parent initializes, reporting GREEN_BLOCKER on
 # TIMEOUT, and DECLARED_OTHER_THAN_AUDIT, which it sets alongside
-# DECLARED_REQUIRED.
+# DECLARED_REQUIRED. required-ci-checks.sh sources it for
+# resolve_declared_required alone, with REPO set and no PR.
 #
 # Bash 3.2 compatible. Never `cd`.
 
@@ -50,8 +51,8 @@ read_api() {
 # both, and DECLARED_OTHER_THAN_AUDIT to those names other than GAIA-Audit,
 # comma-separated, and returns 0. On a failed read it sets GREEN_BLOCKER and
 # returns 1, so the caller retries on the next attempt. It never records an
-# unread set as `[]`, which the parent would hold for the rest of the bound and
-# report as no required check declared. Both endpoints answer with read access,
+# unread set as `[]`, on which the parent ends the wait, reporting that no
+# required check is declared. Both endpoints answer with read access,
 # unlike the protection endpoint proper, which needs admin.
 resolve_declared_required() {
   local base="$1" protection rulesets names name bare
@@ -77,11 +78,11 @@ EOF
 }
 
 # 0 when every declared required context is present and passed or skipped. A
-# missing or pending context, an empty declared set and an unreadable answer
-# all keep the wait going, with GREEN_BLOCKER saying which: green has to be
-# proved, and a repository with no required check times out here rather than
-# reporting a green nothing established. The answer is read even when gh exits
-# non-zero, as it does while a check is pending.
+# missing or pending context and an unreadable answer keep the wait going, and
+# an empty declared set makes the parent end it at once as TIMEOUT, with
+# GREEN_BLOCKER saying which: green has to be proved, never reported when
+# nothing established it. The answer is read even when gh exits non-zero, as it
+# does while a check is pending.
 required_checks_green() {
   local answer standard_error_file filter="$DECLARED_REQUIRED as \$declared | $GREEN_JQ"
   standard_error_file=$(mktemp "${TMPDIR:-/tmp}/pr-wait-merge.XXXXXX")

@@ -2,11 +2,16 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {
+  STORYBOOK_READY_PATH,
+  STORYBOOK_SERVER_MARKER,
+} from '../dev-ports-reuse';
 
 // Serves the built Storybook (`pnpm build-storybook`) for the Storybook specs.
 // A missing build still starts the server, so the other specs run; every
 // Storybook spec fails, naming the build command. `/__ready` answers 200
-// regardless, so Playwright's readiness probe never depends on the build.
+// regardless, so Playwright's readiness probe never depends on the build. Its
+// body tells `storybook-run.ts` this server apart from `pnpm storybook`.
 
 const MIME_TYPES: Record<string, string> = {
   '.css': 'text/css; charset=utf-8',
@@ -37,8 +42,8 @@ if (!Number.isInteger(port) || port < 1) {
 const server = http.createServer((request, response) => {
   const {pathname} = new URL(request.url ?? '/', 'http://localhost');
 
-  if (pathname === '/__ready') {
-    response.writeHead(200).end('ok');
+  if (pathname === STORYBOOK_READY_PATH) {
+    response.writeHead(200).end(STORYBOOK_SERVER_MARKER);
 
     return;
   }

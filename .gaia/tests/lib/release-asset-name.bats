@@ -10,8 +10,8 @@
 # The suite covers the asset name in release.yml against the /update-gaia
 # pattern (read from the update-gaia-preflight.sh verify-bundles code), the 1.x
 # baseline refusal (update-gaia-preflight.sh refuse-1x) with its printed
-# download-and-verify command, and the release body (the extracted CHANGELOG
-# section, with nothing composed in front of it).
+# download-and-verify command, and the release body (release-notes.md, taken
+# from the CHANGELOG section, with no 1.6.1 routing block in front of it).
 #
 # Assertion style per .claude/rules/bats-assertions.md: no bare mid-test
 # [[ ... ]]; POSIX [ ] and grep, `case` for glob matching.
@@ -188,10 +188,9 @@ write_fixture_release() {
   [ -d "$tampered/.gaia/local/cache/shared/migrate-2/v2.0.0/tree" ]
 }
 
-# 0 when workflow file `$1` publishes the extracted CHANGELOG section,
-# release-notes.md, as the release body: the build job hands it to the publish
-# job, `gh release create` reads it as the notes file, and no step composes a
-# separate body.
+# 0 when workflow file `$1` publishes release-notes.md as the release body: the
+# build job hands it to the publish job, `gh release create` reads it as the
+# notes file, and no step composes a separate body file.
 release_body_is_notes() {
   grep -qE -- '--notes-file release-notes\.md$' "$1" || return 1
   awk '/name: release-assets/ { armed = 1 } armed && /^[[:space:]]*release-notes\.md$/ { found = 1 } END { exit !found }' "$1" || return 1
@@ -199,7 +198,7 @@ release_body_is_notes() {
   return 0
 }
 
-@test "the release body is the CHANGELOG section, with no 1.6.1 routing block" {
+@test "the release body is release-notes.md, with no 1.6.1 routing block" {
   release_body_is_notes "$RELEASE_YML"
   [ ! -e "$REPO_ROOT/.gaia/scripts/compose-release-body.sh" ]
 }

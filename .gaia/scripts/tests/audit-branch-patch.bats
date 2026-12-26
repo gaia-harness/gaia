@@ -50,13 +50,16 @@ paths_of() {
   printf '%s\n' "$1" | awk -F '\t' 'NF { print $2 }'
 }
 
-# mutate <name> <sed program>: a scratch copy of the library with one guard
-# disabled; fails when the mutation changed nothing, so a stale pattern can
-# never pass for a disabled guard.
+# mutate <name> <sed program>: a scratch copy of the library and its records
+# sibling with one guard disabled in whichever holds it; fails when the mutation
+# changed neither, so a stale pattern can never pass for a disabled guard.
 mutate() {
-  local copy="$BATS_TEST_TMPDIR/$1.sh"
+  local directory="$BATS_TEST_TMPDIR/$1" copy sibling="${LIBRARY%.sh}-records.sh"
+  copy="$directory/${LIBRARY##*/}"
+  mkdir -p "$directory"
   sed -e "$2" "$LIBRARY" >"$copy"
-  if cmp -s "$copy" "$LIBRARY"; then
+  sed -e "$2" "$sibling" >"$directory/${sibling##*/}"
+  if cmp -s "$copy" "$LIBRARY" && cmp -s "$directory/${sibling##*/}" "$sibling"; then
     printf 'mutation %s changed nothing\n' "$1" >&2
     return 1
   fi

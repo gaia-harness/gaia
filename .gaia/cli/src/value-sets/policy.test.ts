@@ -59,25 +59,29 @@ afterEach(() => {
 
 describe('value-sets scope policy', () => {
   test("the fixed directories and the config's globs, committed or named by --config, are left out, and a malformed or missing config exits 2", () => {
-    for (const directory of [
-      'node_modules/pkg',
-      'dist',
-      'build',
-      '.react-router',
-      'storybook-static',
-      'coverage',
-      'fixtures',
-      'test-fixtures',
-      'scripts/__snapshots__',
-    ]) {
-      const root = makeTree(duplicateIn(directory));
+    // One tree holds them all: a directory that is not left out makes a finding.
+    const fixedRoot = makeTree(
+      Object.assign(
+        {},
+        ...[
+          'node_modules/pkg',
+          'dist',
+          'build',
+          '.react-router',
+          'storybook-static',
+          'coverage',
+          'fixtures',
+          'test-fixtures',
+          'scripts/__snapshots__',
+        ].map(duplicateIn)
+      ) as Record<string, string>
+    );
 
-      expect(run(root, [])).toEqual({
-        code: 0,
-        stderr: '',
-        stdout: CLEAN_OUTPUT,
-      });
-    }
+    expect(run(fixedRoot, [])).toEqual({
+      code: 0,
+      stderr: '',
+      stdout: CLEAN_OUTPUT,
+    });
 
     const controlRoot = makeTree(duplicateIn('other'));
 
@@ -129,12 +133,9 @@ describe('value-sets scope policy', () => {
     ];
 
     for (const [text, reason] of malformedCases) {
-      const root = makeTree({
-        ...duplicateIn('legacy'),
-        '.gaia/value-sets.json': text,
-      });
+      writeFileSync(path.join(committedRoot, '.gaia/value-sets.json'), text);
 
-      expect(run(root, [])).toEqual({
+      expect(run(committedRoot, [])).toEqual({
         code: 2,
         stderr: `value-sets: cannot run: ${reason}\n`,
         stdout: '',

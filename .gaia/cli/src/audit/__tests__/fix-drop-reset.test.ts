@@ -1,6 +1,6 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import {runFix} from '../fix.js';
-import {AuditStop} from '../model.js';
 import {namingE, second, treeWorld} from './fix-drop-world.js';
 import {
   commits,
@@ -72,6 +72,38 @@ describe('a fix no finding’s drop can isolate resets the whole round', () => {
 
     await expect(run).rejects.toBeInstanceOf(AuditStop);
     expect(commits(world)).toHaveLength(0);
+  });
+
+  test('but one marked security only by its words is dropped or kept like any other', async () => {
+    const {effects, world} = treeWorld();
+    const worded = finding({isFlaggedSecurity: false, isSecurity: true});
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        changes: ['src/a.ts', 'src/d.ts', 'src/c.ts'],
+        entries: [
+          {changed_paths: ['src/a.ts'], disposition: 'fixed'},
+          {
+            changed_paths: ['src/d.ts', 'src/c.ts'],
+            disposition: 'fixed',
+            finding_class: 'defect/review#2',
+          },
+        ],
+      }),
+    ]);
+    const context = flowContext(effects, call);
+    const targets = [worded, second()];
+
+    context.state.findings = [
+      finding({file: 'src/flagged.ts', id: 'review#9', isSecurity: true}),
+      ...targets,
+    ];
+    await runFix(context, 'round-1', targets);
+
+    expect(commits(world)).toHaveLength(1);
+    expect(targets.map(({outcome}) => outcome)).toEqual([
+      'fixed',
+      'scope-exceeded',
+    ]);
   });
 
   test('with a shared path a dropped entry also lists', async () => {

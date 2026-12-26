@@ -82,10 +82,10 @@ fi
 
 # The scanner comes with repo-scope.sh, which verb-arming.sh loads lazily; load
 # it here in case the arming decision never needed it.
-if ! type gaia_scan_first_command >/dev/null 2>&1; then
+if ! type gaia_walk_next >/dev/null 2>&1; then
   # shellcheck source=/dev/null
   "${BASH:-bash}" -n "$_hook_library_directory/repo-scope.sh" 2>/dev/null && . "$_hook_library_directory/repo-scope.sh" 2>/dev/null
-  type gaia_scan_first_command >/dev/null 2>&1 || exit 0
+  type gaia_walk_next >/dev/null 2>&1 || exit 0
 fi
 
 # The data-masked view keeps byte offsets, so it scans like the original.
@@ -158,17 +158,8 @@ deny_unless_private() {
   deny_without_draft
 }
 
-newline=$'\n'
-offset=0
-scan_guard=0
-# The scan returns 1 for a command holding no words (a bare comment line), so
-# the walk continues on its status and stops only when the offset stops
-# advancing. 64 commands bounds a pathological input.
-while [ "$scan_guard" -lt 64 ] && [ "$offset" -lt "${#scan_text}" ]; do
-  scan_guard=$((scan_guard + 1))
-  GAIA_FIRST_COMMAND_WORDS=()
-  gaia_scan_first_command "$scan_text" "$offset" || true
-  next_offset="$GAIA_FIRST_COMMAND_END"
+gaia_walk_start "$scan_text"
+while gaia_walk_next; do
   if [ "${#GAIA_FIRST_COMMAND_WORDS[@]}" -ge 3 ] &&
     [ "${GAIA_FIRST_COMMAND_WORDS[0]}" = gh ] &&
     gaia_gh_subcommand_index &&
@@ -192,15 +183,6 @@ while [ "$scan_guard" -lt 64 ] && [ "$offset" -lt "${#scan_text}" ]; do
       esac
     fi
   fi
-  # A comment closed the command: skip to the end of its line.
-  if [ "$next_offset" -gt 0 ] && [ "${scan_text:$((next_offset - 1)):1}" = '#' ]; then
-    rest="${scan_text:$next_offset}"
-    after_newline="${rest#*"$newline"}"
-    [ "$after_newline" != "$rest" ] || break
-    next_offset=$((next_offset + ${#rest} - ${#after_newline}))
-  fi
-  [ "$next_offset" -gt "$offset" ] || break
-  offset="$next_offset"
 done
 
 exit 0

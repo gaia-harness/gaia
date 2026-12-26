@@ -3,33 +3,21 @@
 #
 # pr-merge-audit-check.sh sources it from its own directory; it is never run on
 # its own. It reads the parent's globals ($command_line, $sha, $root,
-# $gate_arm_note), the libraries the parent loaded, and resolve_pr_record from
-# the bypass sibling. $root is the main checkout, which the parent derives
-# through main-root-lib.sh (gaia_resolve_main_root); the record lives there,
-# never in the acting worktree.
+# $gate_arm_note), the libraries the parent loaded, gate_gh_failure_hint from
+# the github sibling and resolve_pr_record from the bypass sibling. $root is
+# the main checkout, which the parent derives through main-root-lib.sh
+# (gaia_resolve_main_root); the record lives there, never in the acting worktree.
 #
 # .gaia/scripts/pr-review-gate.sh sources it too, only to run
 # gate_require_clean_record: it stubs gate_merge_command_readable,
 # gate_merge_flags_bind_head, gate_gh_failure_hint, gate_emit_deny and
-# resolve_pr_record, and sets that function's globals itself. A rename of any
-# of them, or a new parent global the record check reads, breaks that caller.
+# resolve_pr_record, and it sets that function's globals and loads
+# audit-scope.sh itself. A rename of any of them, or a new parent global or
+# library the record check uses, breaks that caller.
 #
 # Bash 3.2 compatible (macOS-default bash).
 
 # shellcheck disable=SC2034,SC2154  # the gate globals cross files: the parent and the other siblings set and read them
-
-# gate_gh_failure_hint: the one sentence a deny on a failed gh answer adds: the
-# spent gh budget once $SECONDS reaches it, else a check of gh. The parent's gh wrapper refuses every call once the hook has spent
-# $gate_gh_budget_seconds, and the pull-request record and head lookups drop
-# gh's stderr, so without this a spent budget would read as an auth or network
-# failure.
-gate_gh_failure_hint() {
-  if [ "$SECONDS" -ge "$gate_gh_budget_seconds" ]; then
-    printf 'This hook spent its %ss gh time budget, so gh did not run.' "$gate_gh_budget_seconds"
-  else
-    printf '%s' "Check gh (\`gh auth status\`, the network)."
-  fi
-}
 
 # gate_merge_command_readable: can this gate read the merge command exactly?
 #
@@ -159,6 +147,39 @@ ${gate_spelling_help}"
   return 0
 }
 
+# gate_require_readable_path_classes <number> <head> <base>: deny when the pull
+# request's own copy of the path classes does not read, since every later pull
+# request would then lose both bypasses and, for a copy that is there but
+# invalid, fail the audit's preflight. The copy comes from <head>, never the
+# acting tree: a merge named by number can run from a checkout on another
+# branch. It is held to the reader it merges with: the class keys come from
+# <head>'s audit-scope.sh, read as text and never run. A <head> whose read rules
+# differ from the loaded ones, or whose keys are not on one line, is not judged. A head that carries no copy
+# denies only when <base>, the merge base the audit reviewed from, has one, so a
+# branch older than the file still merges. A head this checkout does not hold is
+# not read. The caller has loaded audit-scope.sh.
+gate_require_readable_path_classes() {
+  local number="$1" head="$2" base="$3" classes_path=.gaia/audit/path-classes.json classes_copy reader_text reader_keys="" reason=""
+  git -C "$root" cat-file -e "${head}^{commit}" 2>/dev/null || return 0
+  if git -C "$root" cat-file -e "${head}:${classes_path}" 2>/dev/null; then
+    if reader_text="$(git -C "$root" show "${head}:.claude/hooks/lib/audit-scope.sh" 2>/dev/null)"; then
+      case "$reader_text" in *"$_AUDIT_SCOPE_CLASSES_JQ"*) ;; *) return 0 ;; esac
+      reader_keys="$(sed -n 's/^_AUDIT_SCOPE_CLASS_KEYS=(\(.*\))$/\1/p' <<<"$reader_text")"
+      [ -n "$reader_keys" ] || return 0
+    fi
+    classes_copy="$(mktemp "${TMPDIR:-/tmp}/pr-merge-gate-classes.XXXXXX")" || gate_emit_deny "PR merge gate: cannot create a temporary file to check pull request ${number}'s ${classes_path}, so it denies. Retry."
+    git -C "$root" show "${head}:${classes_path}" >"$classes_copy" 2>/dev/null
+    reason="$(
+      [ -z "$reader_keys" ] || IFS=' ' read -r -a _AUDIT_SCOPE_CLASS_KEYS <<<"$reader_keys"
+      audit_scope_read_classes "$classes_copy" "$classes_path" 2>&1 >/dev/null | head -n 1
+    )"
+    rm -f "$classes_copy"
+  elif git -C "$root" cat-file -e "${base}:${classes_path}" 2>/dev/null; then
+    reason="the branch removes ${classes_path}; restore it from its base branch"
+  fi
+  [ -z "$reason" ] || gate_emit_deny "PR merge gate: pull request ${number} would merge path classes that do not read: ${reason}. Once merged, every later pull request loses both audit bypasses, and an invalid file also fails the audit's preflight. Fix the file on the branch, push, and run the audit again."
+}
+
 # gate_require_clean_record: return when the audit driver's record for the
 # named pull request's current head says clean; otherwise print the deny and
 # exit. The head comes from GitHub (`gh pr view <n>`), never local HEAD: the
@@ -171,6 +192,8 @@ ${gate_spelling_help}"
 # a branch's changed driver, run from its worktree, does not clear a merge.
 # The driver refuses to run from any other bundle; a process that forges the
 # field still gets past this check, which reads only what the record says.
+# A clean record still denies when the head's path classes do not read
+# (gate_require_readable_path_classes).
 gate_require_clean_record() {
   local number head base_ref pr_answer record_file record_pr record_head record_base record_verdict record_reason
   local record_driver main_driver
@@ -260,6 +283,7 @@ ${run_hint}"
 ${run_hint}"
   fi
   gate_merge_flags_bind_head "$number" "$head"
+  gate_require_readable_path_classes "$number" "$head" "$record_base"
   return 0
 }
 

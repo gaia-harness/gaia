@@ -1,7 +1,7 @@
 /** Whether a finding sits on lines the pull request wrote. */
 import {isCarried, isCarriedDeferred} from './re-report.js';
 import type {Finding, FlowContext} from './state.js';
-import {PR_BODY_FILE} from './state.js';
+import {PR_BODY_FILE, SUITE_SOURCE} from './state.js';
 import {git} from './step-helpers.js';
 
 type LineRange = {first: number; last: number};
@@ -29,7 +29,7 @@ type FileDiff = undefined | {isChanged: boolean; ranges: LineRange[]};
  * without that head reads at the head the earlier run reviewed (the narrow
  * plan's `ancestor`). Any other unset one reads HEAD. A finding with no
  * line, or line 0, is authored when its file changed, and one with no file is
- * authored unless it is a final-gate repair. A sibling (a repeat in
+ * authored unless it is a final-gate or test suite repair. A sibling (a repeat in
  * unchanged code) and a PR-body finding are never authored. When the diff
  * cannot be read the finding counts as authored: that direction can only make
  * the audit fix, defer or park on something it could have left untracked,
@@ -86,7 +86,9 @@ export const authoredLines = (
 
     if (finding.file === PR_BODY_FILE) return false;
 
-    if (finding.file === '') return finding.source !== 'final-gate';
+    if (finding.file === '') {
+      return finding.source !== 'final-gate' && finding.source !== SUITE_SOURCE;
+    }
 
     // Deferred only because it was authored. An older record keeps no head
     // for its line, which may count after that run's fix commits where the

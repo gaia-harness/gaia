@@ -9,7 +9,7 @@
 import {z} from 'zod';
 import path from 'node:path';
 import {readPathClasses} from './path-classes.js';
-import {auditRecordSchema, recordDirectory} from './record.js';
+import {auditRecordSchema, listRecords, recordDirectory} from './record.js';
 import type {AuditRecord, RecordFinding} from './record.js';
 import {securityRecordName} from './security-record.js';
 import {securitySeenName} from './security-seen.js';
@@ -38,6 +38,8 @@ export type NarrowPlan = {
   /** The head the seed's chain last ran a PR review on, when one did. */
   prReviewedHead?: string;
   reason: string;
+  /** When the seed's record was written; absent, no accept counts as given before it. */
+  recordedAt?: string;
   tier: 'delta' | 'prose';
 };
 
@@ -69,18 +71,6 @@ const prReviewRecordSchema = z.object({
 });
 
 type RecordsContext = Pick<FlowContext, 'effects' | 'mainRoot' | 'pr'>;
-
-/** The protected audit folder's file names; undefined when it cannot be listed. */
-const listRecords = (context: RecordsContext): string[] | undefined => {
-  const listed = context.effects.run('ls', [
-    '-1',
-    recordDirectory(context.mainRoot),
-  ]);
-
-  return listed.exitCode === 0 ?
-      listed.stdout.split('\n').filter((name) => name !== '')
-    : undefined;
-};
 
 /** Why the PR review's record forbids a narrow run, if it does. */
 const whyPrReviewHistory = (context: FlowContext): string | undefined => {
@@ -350,6 +340,7 @@ export const planTier = (
     ...(seed.leftovers === undefined ? {} : {leftovers: seed.leftovers}),
     paths,
     priorFindings: seed.findings,
+    recordedAt: seed.written_at,
     ...(seed.pr_reviewed_head === undefined ?
       {}
     : {prReviewedHead: seed.pr_reviewed_head}),

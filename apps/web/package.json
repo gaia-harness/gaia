@@ -1,6 +1,6 @@
 {
   "name": "web",
-  "version": "2.4.1",
+  "version": "2.4.2",
   "private": true,
   "type": "module",
   "sideEffects": false,
@@ -23,11 +23,11 @@
     "test": "vitest",
     "test:ci": "vitest --run --passWithNoTests --coverage --bail 1",
     "test:lint-staged": "vitest --run --changed --passWithNoTests --bail 1",
-    "pw": "pnpm build-storybook && pnpm exec playwright test",
-    "pw-ui": "pnpm build-storybook && pnpm exec playwright test --ui",
+    "pw": "tsx .playwright/storybook-run.ts test",
+    "pw-ui": "tsx .playwright/storybook-run.ts test --ui",
     "chromatic": "pnpm exec chromatic --auto-accept-changes 'main' --storybook-build-dir 'storybook-static' --only-changed --exit-once-uploaded --exit-zero-on-changes --skip '@(renovate/**|dependabot/**)'",
     "storybook": "bash ../../.gaia/scripts/storybook-launch.sh",
-    "build-storybook": "storybook build --test"
+    "build-storybook": "tsx .playwright/storybook-run.ts build"
   },
   "dependencies": {
     "@base-ui/react": "1.10.0",

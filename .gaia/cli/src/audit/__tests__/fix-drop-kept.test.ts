@@ -1,6 +1,6 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import {runFix} from '../fix.js';
-import {AuditStop} from '../model.js';
 import {second, treeWorld} from './fix-drop-world.js';
 import {
   commits,
@@ -10,33 +10,76 @@ import {
   scriptedCalls,
 } from './fix-world.js';
 
-describe("a drop's strays and the kept findings beside it", () => {
-  test('takes out an untracked file the dropped fix made and declared nowhere', async () => {
-    const {effects, world} = treeWorld();
-    const targets = [finding(), second()];
-    const overrun = fixer(world, effects, {
-      changes: ['src/a.ts', 'src/d.ts', 'src/c.ts'],
-      entries: [
-        {changed_paths: ['src/a.ts'], disposition: 'fixed'},
-        {
-          changed_paths: ['src/d.ts', 'src/c.ts'],
-          disposition: 'fixed',
-          finding_class: 'defect/review#2',
-        },
-      ],
-    });
-    const {call} = scriptedCalls([
-      (spec) => {
-        world.untracked.push('src/d-helper.ts');
+// A round that drops the second fix, with a file no result declares in the tree.
+// `failing` is a command that fails.
+const dropsWithHelper = (failing?: string) => {
+  const {effects, restored, world} = treeWorld();
+  const {files, run} = effects;
+  let helper = '';
 
-        return overrun(spec);
+  effects.run = (command, args, options) =>
+    command === failing ?
+      {exitCode: 1, stderr: '', stdout: ''}
+    : run(command, args, options);
+
+  const overrun = fixer(world, effects, {
+    changes: ['src/a.ts', 'src/d.ts', 'src/c.ts'],
+    entries: [
+      {changed_paths: ['src/a.ts'], disposition: 'fixed'},
+      {
+        changed_paths: ['src/d.ts', 'src/c.ts'],
+        disposition: 'fixed',
+        finding_class: 'defect/review#2',
       },
-    ]);
+    ],
+  });
+  const {call} = scriptedCalls([
+    (spec) => {
+      world.untracked.push('src/d-helper.ts');
+      files.set(helper, 'mine');
 
-    await expect(
-      runFix(flowContext(effects, call), 'round-1', targets)
-    ).resolves.toMatchObject({isCommitted: true});
-    expect(world.gone).toContain('src/d-helper.ts');
+      return overrun(spec);
+    },
+  ]);
+  const context = flowContext(effects, call);
+  const {auditFolder, root} = context;
+
+  helper = `${root}/src/d-helper.ts`;
+
+  return {
+    auditFolder,
+    files,
+    fixing: runFix(context, 'round-1', [finding(), second()]),
+    helper,
+    movedTo: `${auditFolder}/set-aside/XXXXXX/src/d-helper.ts`,
+    restored,
+    world,
+  };
+};
+
+describe("a drop's strays and the kept findings beside it", () => {
+  test('moves an untracked file declared nowhere into the audit folder, and the kept fix commits', async () => {
+    const {auditFolder, files, fixing, helper, movedTo, world} =
+      dropsWithHelper();
+
+    await expect(fixing).resolves.toMatchObject({isCommitted: true});
+    expect(files.get(helper)).toBeUndefined();
+    expect(files.get(movedTo)).toBe('mine');
+    expect(files.get(`${auditFolder}/events.jsonl`)).toContain(
+      '"files":["src/d-helper.ts"],"folder":'
+    );
+    expect(commits(world)).toHaveLength(1);
+  });
+
+  test('stops the run with nothing taken out when such a file cannot be moved', async () => {
+    const {files, fixing, helper, restored, world} = dropsWithHelper('mv');
+
+    await expect(fixing).rejects.toThrow(
+      'src/d-helper.ts could not be moved out of the checkout'
+    );
+    expect(files.get(helper)).toBe('mine');
+    expect(restored).toEqual([]);
+    expect(commits(world)).toHaveLength(0);
   });
 
   test('keeps a disputed entry that lists a path the drop puts back, so its dispute is settled', async () => {
