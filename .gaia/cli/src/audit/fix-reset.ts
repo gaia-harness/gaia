@@ -1,7 +1,7 @@
 /**
  * Puts the tree back to HEAD after a fix or a call that ended early. A person
  * may have saved a file there meanwhile, so what git does not track is moved
- * into the run's audit folder first, never deleted.
+ * into the run's audit folder, never deleted.
  */
 import path from 'node:path';
 import {FixAbandoned} from './fix-abandoned.js';
@@ -11,7 +11,7 @@ import {logEvent} from './state.js';
 import {git} from './step-helpers.js';
 import {listUntrackedPaths, moveFilesAside} from './tree-check.js';
 
-/** A reset stopped with an untracked file still in the checkout. */
+/** A reset stopped because the checkout may still hold a file it would lose. */
 class ResetRefused extends AuditStop {}
 
 // Published, so a file's name stays out of it while a security finding exists.
@@ -91,7 +91,7 @@ export const resetAfterFix = (
   error: unknown,
   folder: string
 ): unknown => {
-  // The checkout still holds what a call's undo could not move.
+  // A call's undo already stopped here: the checkout may hold a file to save.
   if (error instanceof ResetRefused) return error;
 
   let moved: string | undefined;

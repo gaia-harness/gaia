@@ -118,7 +118,7 @@ describe(
         )
       ).toHaveLength(2);
       // Published, so the folder, which can hold a security test's name, stays out.
-      expect(notes).toEqual([expect.stringContaining('tried again')]);
+      expect(notes).toEqual([expect.stringContaining('did not finish')]);
       expect(notes[0]).not.toContain('left-files');
       expect(read(root, 'app/b.ts')).toBe('export {};\n');
     });

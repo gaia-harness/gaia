@@ -37587,7 +37587,7 @@ var undoableCall = (context, { prompt, resume, step }, { folder, reportFile }) =
       context,
       path55.join(auditFolder, "calls", `${step}.left-files`)
     );
-    const note = "A call did not finish and was tried again; the untracked files in the tree at that point were saved in the run's audit folder, where `events.jsonl` lists them.";
+    const note = "A call did not finish; the untracked files in the tree at that point were saved in the run's audit folder, where `events.jsonl` lists them.";
     if (moved !== void 0 && !state.tests.includes(note)) {
       state.tests.push(note);
     }
