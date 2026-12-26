@@ -15,7 +15,7 @@ import http from 'node:http';
 import type {AddressInfo} from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import {DatabaseSync} from 'node:sqlite';
+import {Worker} from 'node:worker_threads';
 import {loadStory} from '../.playwright/storybook';
 import {needsStorybookBuild} from '../.playwright/storybook-selection';
 import {findFreePort} from '../.playwright/worker-server';
@@ -189,6 +189,28 @@ setInterval(() => {
 }, 20);
 `;
 
+// Holds a shared lock on the lock file, letting go for an instant at a time. It
+// runs on a thread of its own, so a stall in the test's event loop cannot keep
+// the lock held for longer than a run waits.
+const READER_SCRIPT = `
+const {DatabaseSync} = require('node:sqlite');
+const {parentPort, workerData} = require('node:worker_threads');
+const reader = new DatabaseSync(workerData, {timeout: 0});
+const interval = setInterval(() => {
+  try {
+    if (reader.isTransaction) reader.exec('COMMIT');
+    reader.exec('BEGIN; SELECT * FROM sqlite_schema;');
+  } catch {
+    // A run holds the whole lock.
+    if (reader.isTransaction) reader.exec('ROLLBACK');
+  }
+}, 40);
+parentPort.once('message', () => {
+  clearInterval(interval);
+  reader.close();
+});
+`;
+
 const WAIT = {interval: 50, timeout: 10_000};
 
 const createCheckout = async () => {
@@ -288,25 +310,19 @@ const createCheckout = async () => {
     fs.rmSync(directory, {force: true, maxRetries: 3, recursive: true});
   });
 
-  const holdFirstLockStage = () => {
+  const holdFirstLockStage = async () => {
     const cache = path.join(directory, 'node_modules/.cache');
     fs.mkdirSync(cache, {recursive: true});
-    const reader = new DatabaseSync(path.join(cache, 'gaia-storybook.lock'), {
-      timeout: 0,
+    const reader = new Worker(READER_SCRIPT, {
+      eval: true,
+      workerData: path.join(cache, 'gaia-storybook.lock'),
     });
-    const interval = setInterval(() => {
-      try {
-        if (reader.isTransaction) reader.exec('COMMIT');
-        reader.exec('BEGIN; SELECT * FROM sqlite_schema;');
-      } catch {
-        // A run holds the whole lock.
-        if (reader.isTransaction) reader.exec('ROLLBACK');
-      }
-    }, 40);
-    onTestFinished(() => {
-      clearInterval(interval);
-      reader.close();
+    const exited = once(reader, 'exit');
+    onTestFinished(async () => {
+      reader.postMessage('stop');
+      await exited;
     });
+    await once(reader, 'online');
   };
 
   const hasBuild = () =>
@@ -354,7 +370,7 @@ describe('one Storybook build or run per checkout', () => {
   // that stage most of the time here, so the runs need not start in step.
   test('of runs started together one goes on and the others are refused', async () => {
     const {finish, holdFirstLockStage, readLog, start} = await createCheckout();
-    holdFirstLockStage();
+    await holdFirstLockStage();
     const runs = Array.from({length: 4}, () => start('build'));
     const endings: {errorOutput: string; exitCode: null | number}[] = [];
 
@@ -443,8 +459,8 @@ const createSpec = (body: string) =>
 
 // A Playwright config of an adopter's own: a project for each server, and two
 // whose address cannot be told. Its `app.spec.ts` names neither Storybook nor a
-// port.
-const createProjects = () => {
+// port. `preamble` is code above the config, and `settings` more of its keys.
+const createProjects = ({preamble = '', settings = ''} = {}) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'gaia-projects-'));
   const {devPort, storybookPort} = requireDevPorts(packageDirectory);
   const files = {
@@ -453,10 +469,18 @@ const createProjects = () => {
       "const name = 'plain'; await import(`./${name}`);"
     ),
     'computed-require.spec.ts': createSpec("require('./' + 'plain');"),
+    'declared-import.spec.ts': createSpec("await import('./declared.mjs');"),
+    'declared.d.mts': 'export declare const plain: boolean;',
+    'declared.mjs': "export const folder = 'storybook-static';",
     'package.json': '{"type": "module"}',
+    'packages/helpers/index.ts': "export const folder = 'storybook-static';",
+    'packages/helpers/package.json':
+      '{"name": "@acme/helpers", "type": "module", "exports": "./index.ts"}',
     'plain-import.spec.ts': createSpec("await import('./plain');"),
     'plain.ts': 'export const plain = true;',
-    'playwright.config.ts': `export default {
+    'playwright.config.ts': `${preamble}
+export default {
+  ${settings}
   projects: [
     {name: 'app', use: {baseURL: 'http://localhost:${devPort}'}},
     {name: 'stories', use: {baseURL: 'http://127.0.0.1:${storybookPort}'}},
@@ -464,15 +488,24 @@ const createProjects = () => {
     {name: 'computed', use: {baseURL: async ({}, use) => use('http://localhost:${devPort}')}},
   ],
 };`,
+    'setup.ts': 'export default () => {};',
     'stories.ts': "export const folder = 'storybook-static';",
     'storybook-require.spec.ts': createSpec("require('./stories');"),
+    'workspace-import.spec.ts': createSpec("await import('@acme/helpers');"),
   };
-  fs.mkdirSync(path.join(directory, 'node_modules/@playwright'), {
-    recursive: true,
-  });
+
+  for (const scope of ['@acme', '@playwright', '../packages/helpers']) {
+    fs.mkdirSync(path.join(directory, 'node_modules', scope), {
+      recursive: true,
+    });
+  }
   fs.symlinkSync(
     path.join(packageDirectory, 'node_modules/@playwright/test'),
     path.join(directory, 'node_modules/@playwright/test')
+  );
+  fs.symlinkSync(
+    path.join(directory, 'packages/helpers'),
+    path.join(directory, 'node_modules/@acme/helpers')
   );
 
   for (const [name, text] of Object.entries(files)) {
@@ -521,6 +554,8 @@ describe('building Storybook only for a run that uses it', () => {
     ['app', 'computed-import.spec', true],
     ['app', 'computed-require.spec', true],
     ['app', 'storybook-require.spec', true],
+    ['app', 'workspace-import.spec', true],
+    ['app', 'declared-import.spec', true],
   ])(
     'project %s, %s: builds %s',
     (project, spec, expected) => {
@@ -529,6 +564,44 @@ describe('building Storybook only for a run that uses it', () => {
           spec,
           '--config',
           createProjects(),
+          '--project',
+          project,
+        ])
+      ).toBe(expected);
+    },
+    30_000
+  );
+
+  // Playwright shows the reporter one file of a setup list, and a line the config
+  // prints is all that is left when the reporter cannot tell.
+  test.each([
+    ['app', {settings: "globalSetup: './setup.ts',"}, false],
+    ['app', {settings: "globalSetup: ['./setup.ts', './setup.ts'],"}, true],
+    [
+      'app',
+      {
+        settings:
+          "// globalSetup: './setup.ts'\n  globalSetup: ['./setup.ts', './setup.ts'],",
+      },
+      true,
+    ],
+    [
+      'app',
+      {
+        preamble: "const teardown = './setup.ts';",
+        settings: 'globalTeardown: teardown,',
+      },
+      true,
+    ],
+    ['unset', {preamble: 'console.log(5173);'}, true],
+  ])(
+    'project %s with %j: builds %s',
+    (project, config, expected) => {
+      expect(
+        needsStorybookBuild(packageDirectory, [
+          'app.spec',
+          '--config',
+          createProjects(config),
           '--project',
           project,
         ])

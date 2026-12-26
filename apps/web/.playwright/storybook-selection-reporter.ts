@@ -1,4 +1,5 @@
 import type {FullConfig, Reporter, Suite} from '@playwright/test/reporter';
+import ts from 'typescript';
 import fs from 'node:fs';
 
 // Runs inside Playwright, which alone knows each project's resolved options;
@@ -20,12 +21,24 @@ export type TestSelection = {
 const isOnlyFile = (
   key: 'globalSetup' | 'globalTeardown',
   config: FullConfig
-): boolean =>
-  config[key] === null ||
-  (config.configFile !== undefined &&
-    new RegExp(String.raw`\b${key}\s*:\s*['"]`).test(
-      fs.readFileSync(config.configFile, 'utf8')
-    ));
+): boolean => {
+  if (config[key] === null) return true;
+  if (config.configFile === undefined) return false;
+
+  // A commented-out quoted path must not pass for the value in use.
+  const source = ts.transpileModule(
+    fs.readFileSync(config.configFile, 'utf8'),
+    {
+      compilerOptions: {
+        module: ts.ModuleKind.ESNext,
+        removeComments: true,
+        target: ts.ScriptTarget.ESNext,
+      },
+    }
+  ).outputText;
+
+  return new RegExp(String.raw`\b${key}\s*:\s*['"]`).test(source);
+};
 
 export default class StorybookSelectionReporter implements Reporter {
   private isUnclear = false;

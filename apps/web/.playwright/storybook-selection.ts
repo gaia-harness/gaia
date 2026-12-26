@@ -41,7 +41,20 @@ const readSelection = (
     }
   );
 
-  return JSON.parse(output.trimEnd().split('\n').at(-1)!) as TestSelection;
+  const selection = JSON.parse(
+    output.trimEnd().split('\n').at(-1)!
+  ) as null | Partial<TestSelection>;
+
+  // With an unclear selection the reporter prints nothing, so the last line is
+  // whatever the config printed, which can parse.
+  if (
+    !Array.isArray(selection?.files) ||
+    !Array.isArray(selection.projectOptions)
+  ) {
+    throw new TypeError('Playwright reported no selection');
+  }
+
+  return selection as TestSelection;
 };
 
 const readCompilerOptions = (packageDirectory: string): ts.CompilerOptions => {
@@ -77,9 +90,14 @@ const findImportedFiles = (
         throw new Error(`Cannot find ${fileName}, imported by ${file}`);
       }
 
-      return resolvedModule.isExternalLibraryImport === true ?
+      const {resolvedFileName} = resolvedModule;
+
+      // Not `isExternalLibraryImport`, which is also set for a workspace package
+      // linked into `node_modules`. A declaration stands for the JavaScript
+      // beside it, which is what runs; with none there, reading it throws.
+      return resolvedFileName.includes('/node_modules/') ?
           []
-        : [resolvedModule.resolvedFileName];
+        : [resolvedFileName.replace(/\.d\.([cm]?)ts$/, '.$1js')];
     });
 
 /** Whether a file, or any project file it imports, uses the built Storybook. */
