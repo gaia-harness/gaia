@@ -3,6 +3,7 @@ import type {FlowSteps} from '../flow-steps.js';
 import {runProseCheck} from '../prose-check.js';
 import {runProseTier} from '../prose-tier.js';
 import type {FlowContext} from '../state.js';
+import {PROSE_SOURCE} from '../state.js';
 import {ok} from './fake-effects.js';
 import type {ScriptedCall, World} from './fix-world.js';
 import {
@@ -30,7 +31,7 @@ type Attempt = {
 };
 
 // The real prose check, fix and gate of a whole-branch wording run, whose
-// fixer edits `file` on its first call and on its one repair.
+// fixer edits `file`, and edits it again when the gate sends it back.
 const wordingRun = async ({
   criterion = 'truthful',
   file,
@@ -51,8 +52,22 @@ const wordingRun = async ({
       findings: [{criterion, file, fix: 'say it so', line: 3, text: 'A claim'}],
     },
   });
-  const fixes = fixer(world, effects, {changes: [file]});
-  const {call} = scriptedCalls([finds, fixes, fixes, findsNothing]);
+  const fixes = fixer(world, effects, {
+    changes: [file],
+    entries: [
+      {
+        changed_paths: [file],
+        disposition: 'fixed',
+        finding_class: `defect/${PROSE_SOURCE}#1`,
+      },
+    ],
+  });
+  const {call} = scriptedCalls([
+    finds,
+    fixes,
+    ...(gate.knip !== undefined || untracked !== '' ? [fixes] : []),
+    findsNothing,
+  ]);
   const context = flowContext(effects, call);
 
   context.state.tier = {
@@ -119,6 +134,8 @@ test('knip runs for a wording fix that edits a code file, and not for one that e
   const code = await wordingRun({file: CODE});
   const page = await wordingRun({file: PAGE});
 
+  expect(code.stop).toBeUndefined();
+  expect(page.stop).toBeUndefined();
   expect(ranGateSteps(code.world)).toContain('knip');
   expect(ranGateSteps(page.world)).not.toContain('knip');
   expect(commits(code.world)).toHaveLength(1);
