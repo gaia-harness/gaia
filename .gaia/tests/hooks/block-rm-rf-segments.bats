@@ -192,7 +192,7 @@ setup() {
     expect_rm_verdict "$before" deny "$before; rm -rf \";\" ." "of cwd ('.') is forbidden." || failed=1
   done
   expect_rm_verdict "inside the glob operand" deny 'rm -rf !(#*) "a&b" ~' || failed=1
-  # After the parenthesis of a subshell or a substitution, # still starts one.
+  # After the parenthesis of a subshell, a substitution or an array, # still starts one.
   for before in '(' 'x=$(' 'cat <(' 'tee >(' 'a=('; do
     expect_rm_verdict "a comment after $before" deny \
       "$before# don't"$'\n'"); rm -rf \";\" ." "of cwd ('.') is forbidden." || failed=1
