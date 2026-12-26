@@ -46,7 +46,7 @@ export const findRunInProgressMessage = async ({
 
   const processNote = owner.kind === 'own' ? ` (PID ${owner.pid})` : '';
 
-  return `GAIA: a Playwright run is in progress in this tree: its Storybook server is on port ${port}${processNote}, and a new build would delete the files it is serving. Wait for that run to end, then run this again. If no run is going, that server was started by hand: ask the user before stopping it${processNote}.`;
+  return `GAIA: a Playwright run is in progress in this tree: its Storybook server is on port ${port}${processNote}, and a new build would delete the files it is serving. Wait for that run to end, then run this again. If no run is going, a run that was killed left that server behind or someone started it by hand: ask the user before stopping it${processNote}.`;
 };
 
 /**

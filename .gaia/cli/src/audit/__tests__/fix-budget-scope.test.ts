@@ -1,7 +1,7 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import {MANIFEST} from '../fix-companions.js';
 import {runFix} from '../fix.js';
-import {AuditStop} from '../model.js';
 import type {Finding} from '../state.js';
 import type {World} from './fix-world.js';
 import {

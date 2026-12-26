@@ -6,7 +6,7 @@ import path from 'node:path';
 import {FixAbandoned} from './fix-abandoned.js';
 import {continueFixer} from './fix-fixer.js';
 import type {FixSession} from './fix-session.js';
-import {readJson} from './fix-session.js';
+import {readJson, undeclaredUntracked} from './fix-session.js';
 import {runBoundedAsync} from './gate.js';
 import {logEvent, timeStage} from './state.js';
 import {isRecord, stringOrEmpty} from './step-helpers.js';
@@ -27,7 +27,7 @@ const VERIFIER_TIMEOUT_SECONDS = 600;
  */
 const verify = async (
   session: FixSession,
-  extraDeclared: readonly string[]
+  alsoDeclared: readonly string[]
 ): Promise<{errors: string[]; isPassing: boolean}> => {
   const raw = readJson(session, session.resultFile);
 
@@ -43,6 +43,13 @@ const verify = async (
     `${JSON.stringify({...raw, attempt: session.attempts, round: session.round})}\n`
   );
 
+  // While its one retry is unspent, the verifier refuses an undeclared new file,
+  // so the fixer can declare its own. One still undeclared after that may be a
+  // person's, so from then on the gate judges it, not the verifier.
+  const extraDeclared =
+    session.hasUsedVerifierRetry ?
+      [...alsoDeclared, ...undeclaredUntracked(session)]
+    : alsoDeclared;
   const out = path.join(session.folder, `verifier-${session.attempts}.json`);
   const args = [
     session.verifierScript,

@@ -83,6 +83,7 @@ const setup = (options: {
   const context: FlowContext = {
     auditFolder: '/audit',
     base: 'base',
+    branch: 'feat/x',
     briefFile: '/brief.md',
     call: async (spec) => {
       calls.push(spec);

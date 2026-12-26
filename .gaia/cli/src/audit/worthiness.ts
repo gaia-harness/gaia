@@ -8,7 +8,8 @@
 import {z} from 'zod';
 import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
-import {readPrompt, unfinishedPark} from './model.js';
+import {unfinishedPark} from './audit-stop.js';
+import {readPrompt} from './model.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {git, parseJson} from './step-helpers.js';

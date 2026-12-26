@@ -3,6 +3,7 @@ import {
   settleAcceptedOverBudget,
   settlingAccepts,
 } from './accept-settle.js';
+import {AuditStop} from './audit-stop.js';
 import {confirmedFindings} from './challenge.js';
 import type {EarlierPathsOf} from './fix-session.js';
 import {
@@ -17,7 +18,6 @@ import {
   isLoopAuthoredMinor,
   PAST_REACH_NOTE,
 } from './minor-rubric.js';
-import {AuditStop} from './model.js';
 import {changedPaths} from './path-classes.js';
 import {dropRecordedReRaised} from './preexisting-settle.js';
 import {recordLeft} from './prose-check.js';

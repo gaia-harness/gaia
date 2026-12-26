@@ -3,6 +3,7 @@
  * still standing is refuted, redirected to one more fix, recorded as already on the
  * merge base (`recordPreexisting`), or parks the run.
  */
+import {explainedPark} from './audit-stop.js';
 import {confirmedFindings, publicName, publicStem} from './challenge.js';
 import {firstSentence} from './comment-format.js';
 import {redirectFinding} from './direction-check.js';
@@ -10,7 +11,6 @@ import {parkOnDiscardedTest} from './discarded-test.js';
 import {isProtectedCritical, parkProtectedCritical} from './leftover-settle.js';
 import {authoredOpenMinors, deferByDriver} from './minor-rubric.js';
 import type {RaisedIn} from './minor-rubric.js';
-import {explainedPark} from './model.js';
 import {confirmedForRepair, fixAndHold, park, reviewFix} from './run-repair.js';
 import type {Flow} from './run-repair.js';
 import {isRecordedPreexisting} from './security-record.js';

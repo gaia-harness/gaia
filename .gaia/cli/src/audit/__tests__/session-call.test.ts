@@ -1,4 +1,4 @@
-/** The tree a read-only call, and its second try, are held to. */
+/** The tree a read-only call, and its second try, are held to, and an interrupt while a call waits out a rate limit. */
 import {expect, test} from 'vitest';
 import {callInSession} from '../session-call.js';
 import {runUntilSignal} from '../session.js';

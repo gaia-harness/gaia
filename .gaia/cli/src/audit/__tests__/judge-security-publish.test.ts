@@ -1,10 +1,10 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import {challengeFindings, settleDispute} from '../challenge.js';
 import type {AuditSummary} from '../comment.js';
 import type {FlowSteps} from '../flow-steps.js';
 import {judgeFinding, settleConflicts} from '../judge.js';
 import {acceptableStopping, settleLeftovers} from '../leftover-settle.js';
-import {AuditStop} from '../model.js';
 import {publishVerdict} from '../publish.js';
 import {publicCalls} from '../run-security.js';
 import {runFlow} from '../run.js';

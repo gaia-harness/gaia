@@ -3,6 +3,7 @@
  * and the brief; a dispute settles a fixer's refusal from the brief alone.
  */
 import path from 'node:path';
+import {AuditStop} from './audit-stop.js';
 import {findVerdict, verdictDetail} from './challenge-verdict.js';
 import {callChallenger} from './challenger-call.js';
 import {
@@ -11,7 +12,7 @@ import {
   VERDICT_TEXT_LIMIT,
 } from './citation.js';
 import {threatModelFile} from './machinery.js';
-import {AuditStop, readPrompt} from './model.js';
+import {readPrompt} from './model.js';
 import type {Finding, FlowContext, Severity} from './state.js';
 import {isCriticalOrMajor, logEvent, severities} from './state.js';
 import {snapshotTree} from './tree-check.js';

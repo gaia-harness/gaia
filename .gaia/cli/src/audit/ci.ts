@@ -4,6 +4,7 @@
  * fix; one that was already red then is listed and never blamed on it.
  */
 import path from 'node:path';
+import {AuditStop, unfinishedPark} from './audit-stop.js';
 import type {CheckRow} from './ci-checks.js';
 import {
   isUnfinished,
@@ -15,10 +16,10 @@ import {
   wasRed,
 } from './ci-checks.js';
 import {gatheredBy, tailPerJob} from './ci-log-tail.js';
+import type {CiReadContext} from './ci-required.js';
+import {readDeclaredNames, readRequiredNames} from './ci-required.js';
 import {rerunStuckChecks} from './ci-rerun.js';
 import {TIMED_OUT_EXIT} from './effects.js';
-import {runBounded} from './gate.js';
-import {AuditStop, unfinishedPark} from './model.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
@@ -43,67 +44,6 @@ const WAIT_DEADLINE_SECONDS = (WAIT_BOUND_MINUTES + 15) * 60;
 
 // Both waits take this stage name, so progress and the stage-time events show them as one stage.
 const CI_WAIT_STAGE = 'Waiting for CI';
-
-// The audit's own status is not a CI check: the driver's publish step posts
-// it after the flow ends.
-const AUDIT_STATUS = 'GAIA-Audit';
-
-/** What the CI reads need, which the preflight has before any flow starts. */
-type CiReadContext = Pick<
-  FlowContext,
-  'effects' | 'machineryRoot' | 'pr' | 'root'
->;
-
-/**
- * The required contexts the base branch declares, read by the wait script's
- * own library so the set has one reader.
- */
-const readRequiredNames = (context: CiReadContext): string[] | undefined => {
-  const base = context.effects.run(
-    'gh',
-    [
-      'pr',
-      'view',
-      String(context.pr),
-      '--json',
-      'baseRefName',
-      '--jq',
-      '.baseRefName',
-    ],
-    {cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS}
-  );
-  const baseBranch = base.stdout.trim();
-
-  if (base.exitCode !== 0 || baseBranch === '') return undefined;
-
-  // The script's gh runs as a grandchild, so only a group stop bounds it.
-  const declared = runBounded(context, GH_TIMEOUT_SECONDS, [
-    'bash',
-    '-c',
-    'REPO=""; . "$1" && resolve_declared_required "$2" && printf "%s" "$DECLARED_REQUIRED"',
-    'read-required',
-    path.join(
-      context.machineryRoot,
-      '.gaia/scripts/pr-wait-merge-green-lib.sh'
-    ),
-    baseBranch,
-  ]);
-
-  if (declared.exitCode !== 0) return undefined;
-
-  try {
-    const parsed: unknown = JSON.parse(declared.stdout);
-
-    return Array.isArray(parsed) ?
-        parsed.filter(
-          (name): name is string =>
-            typeof name === 'string' && name !== AUDIT_STATUS
-        )
-      : undefined;
-  } catch {
-    return undefined;
-  }
-};
 
 // Checks from one workflow run share its log: `runs` holds each run's log and
 // job times, fetched once.
@@ -376,8 +316,19 @@ const waitOnce = async (context: FlowContext): Promise<CiWait> => {
   }
   if (waited.exitCode === 4) return classifyFailures(context);
 
+  const isUnfinishedWait =
+    waited.exitCode === 5 || waited.exitCode === TIMED_OUT_EXIT;
+
+  // The script also exits 5 when the base branch requires nothing, where no
+  // wait can prove CI green, and a rerun or another audit would end the same.
+  if (isUnfinishedWait && readDeclaredNames(context)?.length === 0) {
+    throw unfinishedPark(
+      'the base branch requires no check, so CI cannot be shown to have passed: a repository admin runs /setup-gaia to register GAIA-Audit as a required check on the default branch, or adds it by hand on any other base branch, then the audit runs again'
+    );
+  }
+
   // The deadline's own exit is the same outcome as the script's bound.
-  if (waited.exitCode === 5 || waited.exitCode === TIMED_OUT_EXIT) {
+  if (isUnfinishedWait) {
     return {kind: 'unfinished'};
   }
 
@@ -397,7 +348,8 @@ const waitOnce = async (context: FlowContext): Promise<CiWait> => {
 /**
  * Waits for CI after the last push. Checks still unfinished at the bound are
  * rerun once and waited for again. Parks when they do not finish then either,
- * and on a conflict, a closed pull request or a refusal.
+ * and on a conflict, a closed pull request, a refusal or a base branch that
+ * requires no check, where nothing is rerun.
  */
 export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
   const first = await waitOnce(context);

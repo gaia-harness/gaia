@@ -8,10 +8,11 @@ import path from 'node:path';
 import {splitFrontmatter} from '../fitness/markdown.js';
 import {recordedAccepts} from './accept-settle.js';
 import {isAcceptKey} from './accept.js';
+import {unfinishedPark} from './audit-stop.js';
 import {lastFindingNumber} from './finding-numbers.js';
 import {threatModelFile} from './machinery.js';
 import {minorLimits} from './minor-limits.js';
-import {readPrompt, unfinishedPark} from './model.js';
+import {readPrompt} from './model.js';
 import {absorbReReport, citedLine, namedSeverity} from './re-report.js';
 import {
   branchFiles,

@@ -73,6 +73,7 @@ const contextFor = (
   return {
     auditFolder: FOLDER,
     base: BASE,
+    branch: 'feat/x',
     briefFile: `${FOLDER}/brief.md`,
     call: async () => {
       throw new Error('no model call');

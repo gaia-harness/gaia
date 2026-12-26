@@ -1,10 +1,10 @@
 import {describe, expect, test} from 'vitest';
 import type {StoppingFinding} from '../accept.js';
 import {numberStopping} from '../accept.js';
+import {AuditStop} from '../audit-stop.js';
 import {challengeFindings} from '../challenge.js';
 import {VERDICT_TEXT_LIMIT} from '../citation.js';
 import {runDefaultFlow} from '../default-flow.js';
-import {AuditStop} from '../model.js';
 import {replyingCall} from './challenge-fixtures.js';
 import type {Script} from './default-flow-harness.js';
 import {protectedMajor} from './default-flow-harness.js';

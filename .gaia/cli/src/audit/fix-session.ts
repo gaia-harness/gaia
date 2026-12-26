@@ -7,9 +7,14 @@ import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import type {Writer} from './fix-writer.js';
+import {withholdsNames} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {git, isRecord, stringOrEmpty} from './step-helpers.js';
-import {listUntrackedPaths} from './tree-check.js';
+import {
+  listUntrackedPaths,
+  moveFilesAside,
+  untrackedEdits,
+} from './tree-check.js';
 
 /**
  * The files the round's earlier fixes changed, which a finding's repair may be
@@ -50,7 +55,7 @@ export type FixSession = {
   dropped?: {
     findings: Finding[];
     paths: string[];
-    /** The undeclared untracked files a drop deleted. */
+    /** The undeclared untracked files a drop moved aside. */
     stray: string[];
   };
   /**
@@ -74,7 +79,7 @@ export type FixSession = {
   listedFiles?: ReadonlyMap<string, readonly string[]>;
   /** The release manifest drift the round opened with; undefined when the check gave no report or did not run. */
   manifestBaseline?: ReadonlySet<string>;
-  /** Files no longer the fix's to stage: a restore removed them because its tree never held them, or an earlier fix of the round deleted them. */
+  /** Files no longer the fix's to stage: its tree never held them, so a restore moved them aside or, when HEAD ignores them, left them, or an earlier fix of the round deleted them. */
   removedPaths?: Set<string>;
   /** The gate steps repaired so far, across this fix's gate and its rerun after a drop. */
   repairedSteps: Set<string>;
@@ -138,11 +143,6 @@ export const listTreeChanges = (
   return listed.exitCode === 0 ?
       {paths: splitZStream(listed.stdout)}
     : {error: listed.stderr.trim().slice(-300)};
-};
-
-export const resetTree = (context: FlowContext): void => {
-  git(context, 'reset', '-q', '--hard', 'HEAD');
-  git(context, 'clean', '-fdq');
 };
 
 /**
@@ -222,46 +222,6 @@ export const workingTreeId = (session: FixSession, name: string): string => {
   return written.tree;
 };
 
-/**
- * Puts `file` back as it was in `tree`, or removes it when `tree` lacks it. A
- * failure abandons the fix: the edit left behind would commit with it.
- */
-export const restoreFromTree = (
-  session: FixSession,
-  tree: string,
-  file: string
-): void => {
-  const isHeld =
-    git(session.context, 'cat-file', '-e', `${tree}:${file}`).exitCode === 0;
-  const restored =
-    isHeld ?
-      git(
-        session.context,
-        'restore',
-        `--source=${tree}`,
-        '--worktree',
-        '--',
-        file
-      )
-    : session.context.effects.run('rm', [
-        '-f',
-        '--',
-        path.join(session.context.root, file),
-      ]);
-
-  if (restored.exitCode !== 0) {
-    throw new FixAbandoned(
-      `revert: ${file} was not restored: ${restored.stderr.trim().slice(-300)}`,
-      'an edit to revert could not be restored'
-    );
-  }
-
-  if (!isHeld) {
-    session.removedPaths ??= new Set();
-    session.removedPaths.add(file);
-  }
-};
-
 export const sha256 = (text: string): string =>
   createHash('sha256').update(text).digest('hex');
 
@@ -295,7 +255,7 @@ export const readResult = (session: FixSession): FixerResult | undefined => {
 
   if (!isRecord(raw)) return undefined;
 
-  return {
+  const result = {
     changedPaths: strings(raw.changed_paths),
     entries: (Array.isArray(raw.results) ? raw.results : [])
       .filter(isRecord)
@@ -324,6 +284,67 @@ export const readResult = (session: FixSession): FixerResult | undefined => {
       }))
       .filter((entry) => entry.behavior !== ''),
   };
+
+  // Latched for the run: the park reason of a later fix or call still names no unmoved file.
+  if (result.securityBehaviors.length > 0) {
+    session.context.state.hasSecurityWork = true;
+  }
+
+  return result;
+};
+
+/** Whether this fix did security work, so its files' names stay out of what is published. */
+export const didSecurityWork = (session: FixSession): boolean =>
+  session.securityPaths.length > 0 ||
+  session.hasSecurityWork === true ||
+  // A later repair can declare what the first result, which sets the flag, did not.
+  (readResult(session)?.securityBehaviors ?? []).length > 0;
+
+/** Whether the run holds a security finding or any fix of it did security work: a published park reason then names no unmoved file and quotes no refused push. */
+export const isSecurityRun = (session: FixSession): boolean =>
+  withholdsNames(session.context.state) || didSecurityWork(session);
+
+/**
+ * Puts `files` back as they were in `tree`. Those it lacks and each
+ * `untrackedEdits` one are moved aside first, since that can stop the run. A
+ * failed restore abandons the fix: the edit left behind would commit with it.
+ */
+export const restoreFromTree = (
+  session: FixSession,
+  tree: string,
+  files: readonly string[]
+): void => {
+  const {context, removedPaths, round} = session;
+  const lacking = files.filter(
+    (file) => git(context, 'cat-file', '-e', `${tree}:${file}`).exitCode !== 0
+  );
+
+  const present = files.filter((other) => !lacking.includes(other));
+
+  moveFilesAside(context, {
+    files: [...lacking, ...untrackedEdits(context, tree, present)],
+    isFileNamed: !isSecurityRun(session),
+    step: `fix-${round}`,
+  });
+  session.removedPaths = new Set([...(removedPaths ?? []), ...lacking]);
+
+  for (const file of present) {
+    const restored = git(
+      context,
+      'restore',
+      `--source=${tree}`,
+      '--worktree',
+      '--',
+      file
+    );
+
+    if (restored.exitCode !== 0) {
+      throw new FixAbandoned(
+        `revert: ${file} was not restored: ${restored.stderr.trim().slice(-300)}`,
+        'an edit to revert could not be restored'
+      );
+    }
+  }
 };
 
 /** Every path the fixer declared, plus the security writer's tests. */
@@ -341,8 +362,36 @@ export const declaredPaths = (session: FixSession): string[] => {
     (file) =>
       session.removedPaths?.has(file) !== true ||
       // A later repair or writer can create a removed file again.
-      session.context.effects.readFile(
-        path.join(session.context.root, file)
-      ) !== undefined
+      // One the checkout ignores is no such file: `moveFilesAside` left it.
+      git(
+        session.context,
+        'ls-files',
+        '--cached',
+        '--others',
+        '--exclude-standard',
+        '--',
+        `:(literal)${file}`
+      ).stdout !== ''
   );
+};
+
+/**
+ * The untracked files nobody declared, which a person may have made. One that a
+ * declared folder or glob covers is left out: the commit would stage it, but the
+ * budget check charges only exact paths, so the verifier must still refuse it.
+ */
+export const undeclaredUntracked = (session: FixSession): string[] => {
+  const untracked = untrackedPaths(session.context);
+  const declared = declaredPaths(session);
+
+  if (declared.length === 0) return untracked;
+
+  const covered = listUntrackedPaths(session.context, declared);
+
+  // Unlisted, none is known to be uncovered, so the verifier judges them all.
+  if (covered === undefined) return [];
+
+  const staged = new Set(covered);
+
+  return untracked.filter((file) => !staged.has(file));
 };

@@ -1,9 +1,9 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import {refutedSection} from '../comment-attention.js';
 import {renderComment} from '../comment.js';
 import {runDefaultFlow} from '../default-flow.js';
 import {settleConflicts} from '../judge.js';
-import {AuditStop} from '../model.js';
 import {addFindings} from '../review.js';
 import {summary} from './comment-fixtures.js';
 import {harness, protectedMajor} from './default-flow-harness.js';

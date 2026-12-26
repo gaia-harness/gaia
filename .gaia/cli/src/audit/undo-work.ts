@@ -4,10 +4,12 @@
  * built on.
  */
 import path from 'node:path';
+import {unfinishedPark} from './audit-stop.js';
 import {FixAbandoned} from './fix-abandoned.js';
-import {resetTree, writeWorkingTree} from './fix-session.js';
+import {resetTree} from './fix-reset.js';
+import {writeWorkingTree} from './fix-session.js';
 import type {CallResult, CallSpec} from './model.js';
-import {unfinishedPark} from './model.js';
+import {withholdsNames} from './run-security.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {callStep, git} from './step-helpers.js';
@@ -15,6 +17,8 @@ import {callStep, git} from './step-helpers.js';
 type Editor = {
   /** Where the copy of the index goes. */
   folder: string;
+  /** Whether it does security work, so no published reason names its files. */
+  isSecurityWork: boolean;
   reportFile: string;
   /** What a person reads it is called. */
   title: string;
@@ -40,9 +44,9 @@ const notUndone = (detail: string): FixAbandoned =>
 const undoableCall = (
   context: FlowContext,
   {prompt, resume, step}: Pick<StepSpec, 'prompt' | 'resume' | 'step'>,
-  {folder, reportFile}: Pick<Editor, 'folder' | 'reportFile'>
+  {folder, isSecurityWork, reportFile}: Omit<Editor, 'title'>
 ): (() => string) => {
-  const {effects} = context;
+  const {effects, state} = context;
   // A failure matters only once there is something to undo.
   const noted = writeWorkingTree(
     context,
@@ -53,7 +57,10 @@ const undoableCall = (
   return () => {
     if ('error' in noted) throw notUndone(noted.error);
 
-    resetTree(context);
+    resetTree(context, {
+      isFileNamed: !isSecurityWork && !withholdsNames(state),
+      step,
+    });
 
     // Its default mode also removes each tracked file the noted tree lacks.
     const restored = git(
@@ -67,8 +74,8 @@ const undoableCall = (
 
     if (restored.exitCode !== 0) throw notUndone(restored.stderr);
 
-    // The reset and clean report nothing, and `git clean` skips a nested
-    // repository, so only the tree itself says the call is undone.
+    // The reset reports nothing and leaves a nested repository, so only the
+    // tree itself says the call is undone.
     const undone = writeWorkingTree(
       context,
       path.join(folder, `index-undone-${step}`)

@@ -26,6 +26,7 @@ import {
   contextFor,
   DRIVER,
   FOLDER,
+  githubAt,
   HEAD,
   isGh,
   parkDetail,
@@ -732,16 +733,6 @@ test('statusDescription stays under the GitHub limit', () => {
     })
   ).toHaveLength(139);
 });
-
-const githubAt = (prHead: string) => (call: RunCall) => {
-  if (isGh(call, 'repo', 'view')) return ok('o/r\n');
-
-  if (isGh(call, 'pr', 'view') && call.args.includes('headRefOid')) {
-    return ok(`${prHead}\n`);
-  }
-
-  return undefined;
-};
 
 describe('publishVerdict', () => {
   test('clean: record, comment, status success and ready; no park', () => {

@@ -1,7 +1,7 @@
 /** A run folder, its recorded rows and the records beside it, for the test-value row tests. */
 import {expect} from 'vitest';
 import {auditInRoot} from '../audit-in-root.js';
-import {AuditStop} from '../model.js';
+import {AuditStop} from '../audit-stop.js';
 import type {AuditFlow} from '../session.js';
 import type {Leftover} from '../state.js';
 import type {NarrowPlan} from '../tier.js';

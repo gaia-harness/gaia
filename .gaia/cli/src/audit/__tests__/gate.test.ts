@@ -3,16 +3,8 @@ import {GATE_PATH_PATTERN} from '../gate-path-pattern.js';
 import {runFixGate, runGate, runOracles} from '../gate.js';
 import {argvOf, ok} from './fake-effects.js';
 import {AUDIT, ranGateSteps} from './fix-world.js';
+import {readEvents} from './gate-events.js';
 import {gateIn} from './gate-world.js';
-
-const readEvents = (
-  files: ReadonlyMap<string, string>,
-  auditFolder: string
-): {kind: string; name?: string}[] =>
-  (files.get(`${auditFolder}/events.jsonl`) ?? '')
-    .split('\n')
-    .filter((line) => line !== '')
-    .map((line) => JSON.parse(line) as {kind: string; name?: string});
 
 const stageNames = (
   files: ReadonlyMap<string, string>,
@@ -41,6 +33,7 @@ describe('runGate fix tier', () => {
       'lint',
       'value-sets',
       'typecheck',
+      'knip',
       'unit',
     ]);
   });
@@ -113,6 +106,7 @@ describe('runGate fix tier', () => {
       'lint',
       'value-sets',
       'typecheck',
+      'knip',
       'verify-harness',
       'unit',
     ]);
@@ -184,11 +178,13 @@ describe('runGate fix tier', () => {
       .filter((run) => run.isAsync)
       .map((run) => [run.command, ...run.args].join(' '));
 
-    expect(order.slice(0, 5)).toEqual([
+    // The undeclared-files listing opens the tier.
+    expect(order.slice(1, 7)).toEqual([
       'pnpm lint',
       '.gaia/cli/gaia value-sets',
       'node manifest-check',
       'pnpm typecheck',
+      'bash .gaia/scripts/push-knip.sh --working-tree .',
       'bash .gaia/tests/verify-harness.sh round',
     ]);
   });
@@ -268,6 +264,24 @@ describe('runGate fix tier', () => {
     expect(ranGateSteps(world)).toEqual(['value-sets', 'verify-harness']);
   });
 
+  // A security writer's test named in the log takes the repair from the fixer.
+  test('a failing step is logged without naming the declared files', async () => {
+    const {context, effects} = gateIn(['src/a.ts'], {gate: {typecheck: [1]}});
+
+    const {failedStep, logFile} = await runFixGate(context, 'fix-1-1', {
+      manifestStep: () => ({
+        args: [],
+        command: 'true',
+        name: 'manifest',
+        timeoutSeconds: 1,
+      }),
+      newFiles: ['src/a.ts', 'test/auth.test.ts'],
+    });
+
+    expect(failedStep).toBe('typecheck');
+    expect(effects.files.get(logFile)).not.toContain('test/auth.test.ts');
+  });
+
   test('the first failing step stops the gate and is logged under its header', async () => {
     const {context, effects, world} = gateIn(['src/a.ts'], {gate: {lint: [1]}});
     const result = await runGate(context, 'fix', 'fix-1-1');
@@ -291,7 +305,7 @@ describe('runGate fix tier', () => {
 
     const bounded = effects.runs.filter((run) => run.isAsync);
 
-    expect(bounded).toHaveLength(4);
+    expect(bounded).toHaveLength(5);
     expect(bounded.every((run) => (run.options?.timeoutSeconds ?? 0) > 0)).toBe(
       true
     );

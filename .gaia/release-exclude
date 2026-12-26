@@ -220,7 +220,6 @@ apps/web/test/dev-ports-reuse.test.ts
 apps/web/test/story-a11y-opt-outs.test.ts
 apps/web/test/playwright-story-index.test.ts
 apps/web/test/storybook-build-guard.test.ts
-apps/web/test/storybook-lock.test.ts
 apps/web/test/routes-plus-folder-guard.test.ts
 apps/web/test/storybook-default-locale.test.tsx
 # Storybook creates this record on a project's first local run, with that run's
