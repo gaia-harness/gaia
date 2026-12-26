@@ -52,7 +52,7 @@ const stoppingFileSchema = z.object({
   head: z.string(),
   /** A requirement conflict parked the run, so `findings` holds only the conflicts. */
   isConflictPark: z.boolean().optional(),
-  /** False when the park cut a stage short or HEAD moved during the run. */
+  /** The run cut no stage short but at most the CI wait; see `AuditState`. */
   isEveryStageRun: z.boolean(),
   /**
    * The findings of an accepted park that a later run at this head left in
@@ -305,7 +305,7 @@ export const isAcceptedFinding = (
   finding: Finding
 ): boolean => matchingAccept(accepts, finding) !== undefined;
 
-/** Whether the park the PR's stopping file holds cut no stage short, with HEAD never moved during its run. */
+/** Whether the park the PR's stopping file holds cut no stage short but at most the CI wait; see `AuditState`. */
 export const didParkRunEveryStage = (context: AcceptContext): boolean =>
   readStopping(context)?.isEveryStageRun === true;
 

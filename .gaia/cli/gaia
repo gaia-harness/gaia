@@ -30439,7 +30439,7 @@ var stoppingFileSchema = external_exports.object({
   head: external_exports.string(),
   /** A requirement conflict parked the run, so `findings` holds only the conflicts. */
   isConflictPark: external_exports.boolean().optional(),
-  /** False when the park cut a stage short or HEAD moved during the run. */
+  /** The run cut no stage short but at most the CI wait; see `AuditState`. */
   isEveryStageRun: external_exports.boolean(),
   /**
    * The findings of an accepted park that a later run at this head left in
