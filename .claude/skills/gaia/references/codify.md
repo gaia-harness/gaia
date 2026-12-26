@@ -90,18 +90,18 @@ When none of them changed the file, the fix is in another file: read the patches
 **For any other `outcome`**, read the file as it was at `head`, the commit the audit ended on, never in today's checkout:
 
 ```bash
-gh api "repos/{owner}/{repo}/git/trees/<head>?recursive=1" > .gaia/local/codify/example-tree.json
+gh api "repos/{owner}/{repo}/git/trees/<head>?recursive=1" > .gaia/local/codify/example-tree-<head>.json
 ```
 
 ```bash
-jq -r --slurpfile tally .gaia/local/codify/review-tally.json '$tally[0].<list>[<i>].example.path as $path | .tree[] | select(.type == "blob" and (.path | gsub("\\s+"; "-")) == $path) | .sha' .gaia/local/codify/example-tree.json
+jq -r --slurpfile tally .gaia/local/codify/review-tally.json '$tally[0].<list>[<i>].example.path as $path | .tree[] | select(.type == "blob" and (.path | gsub("\\s+"; "-")) == $path) | .sha' .gaia/local/codify/example-tree-<head>.json
 ```
 
 ```bash
-gh api -H "Accept: application/vnd.github.raw+json" "repos/{owner}/{repo}/git/blobs/<sha>" > .gaia/local/codify/example-file.txt
+gh api -H "Accept: application/vnd.github.raw+json" "repos/{owner}/{repo}/git/blobs/<sha>" > .gaia/local/codify/example-file-<sha>.txt
 ```
 
-Read `example-file.txt` at `line`, or whole when `line` is `null`.
+Read `example-file-<sha>.txt` at `line`, or whole when `line` is `null`. A fix from the same audit may have moved the code since `line` was recorded: when that line does not show the problem the class names, look for it in the whole file, and when it is not there, say that the example no longer shows it.
 
 Tell the user that the audited code could not be read, and never show today's code in its place, when a command fails, when a value does not have its form, when `fixed` lists no commit, or when any other outcome has a `null` `head` or no match.
 
