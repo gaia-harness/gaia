@@ -1,5 +1,8 @@
 import {afterEach, describe, expect, test, vi} from 'vitest';
-import {finding as fixtureFinding} from '../../audit/__tests__/comment-fixtures.js';
+import {
+  finding as fixtureFinding,
+  summary,
+} from '../../audit/__tests__/comment-fixtures.js';
 import type * as runProcess from '../../util/run-process.js';
 import {runTally, summaryBody} from './tally-fixtures.js';
 
@@ -50,6 +53,7 @@ describe('codify-tally run over findings that name a project class', () => {
     expect(printed.candidates).toMatchObject([
       {
         example: {
+          head: summary().head,
           line: 7,
           outcome: 'fixed',
           path: 'src/fixed.ts',
@@ -58,6 +62,20 @@ describe('codify-tally run over findings that name a project class', () => {
         finding_class: 'team/flaky-import',
       },
     ]);
+  });
+
+  test('an example names no commit when the run line holds no commit id', () => {
+    const window = windowOf({11: [{}], 12: [{}], 13: [{}]});
+    const {printed} = runTally(
+      {
+        ...window,
+        stdout: window.stdout.replaceAll(summary().head, 'main;id'),
+      },
+      window,
+      ['team/flaky-import']
+    );
+
+    expect(printed.candidates).toMatchObject([{example: {head: null}}]);
   });
 
   test('a class whose findings name no file has no example', () => {

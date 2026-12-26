@@ -48593,6 +48593,7 @@ var AUDIT_FINDING_LINE_PATTERN = new RegExp(
   String.raw`^${FINDING_LINE_PREFIX} v1 severity=(?<severity>\S+) outcome=(?<outcome>\S+) category=(?<category>\S+) source=\S+ path=(?<path>\S+) line=(?<line>\d+)(?: [a-z_]+=\S+)* -->$`,
   "u"
 );
+var AUDIT_RUN_LINE_PATTERN = /^<!-- gaia-audit-run: v1 audit=\S+ verdict=\S+ head=(?<head>[0-9a-f]{40}|[0-9a-f]{64}) /mu;
 var auditAreaTag = (filePath) => {
   const segments = filePath.split("/");
   const [first = "", second] = segments;
@@ -48604,15 +48605,15 @@ var FILELESS_PATHS = /* @__PURE__ */ new Set([
   EMPTY_FIELD_VALUE,
   PR_BODY_FILE.replaceAll(" ", "-")
 ]);
-var findingLocation2 = (groups) => {
+var findingLocation2 = (groups, head) => {
   const { line, path: path205 } = groups;
   const outcome = findingOutcomes.find((known) => known === groups.outcome);
   if (path205 === void 0 || outcome === void 0 || FILELESS_PATHS.has(path205)) {
     return void 0;
   }
-  return { line: Number(line) || null, outcome, path: path205 };
+  return { head, line: Number(line) || null, outcome, path: path205 };
 };
-var parseAuditFindingLine = (line, onReject) => {
+var parseAuditFindingLine = (line, head, onReject) => {
   const groups = AUDIT_FINDING_LINE_PATTERN.exec(line)?.groups;
   if (groups?.severity === void 0 || groups.outcome === void 0 || groups.category === void 0 || groups.path === void 0) {
     onReject("shape", line);
@@ -48627,7 +48628,7 @@ var parseAuditFindingLine = (line, onReject) => {
   return {
     area_tags: groups.path === EMPTY_FIELD_VALUE ? [] : [auditAreaTag(groups.path)],
     finding_class: auditFindingClass(groups.category),
-    location: findingLocation2(groups),
+    location: findingLocation2(groups, head),
     severity: severity.toLowerCase()
   };
 };
@@ -48638,10 +48639,12 @@ var parseAuditFindings = (body, onReject = defaultOnReject) => {
   const endIndex = body.indexOf(FINDINGS_END, startIndex);
   if (endIndex === -1) return null;
   const findings = [];
-  for (const rawLine of body.slice(startIndex + FINDINGS_START.length, endIndex).split("\n")) {
+  const span = body.slice(startIndex + FINDINGS_START.length, endIndex);
+  const head = AUDIT_RUN_LINE_PATTERN.exec(span)?.groups?.head ?? null;
+  for (const rawLine of span.split("\n")) {
     const line = rawLine.trim();
     if (line.startsWith(FINDING_LINE_PREFIX)) {
-      const finding = parseAuditFindingLine(line, onReject);
+      const finding = parseAuditFindingLine(line, head, onReject);
       if (finding !== null) findings.push(finding);
     }
   }

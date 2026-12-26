@@ -11,6 +11,8 @@ export type ClassInventoryEntry = {
 
 /** Where an audit finding was, and what the audit did with it. */
 export type FindingLocation = {
+  /** The commit that audit ended on; `null` when its run line names none. */
+  head: null | string;
   line: null | number;
   outcome: FindingOutcome;
   /** As the finding line writes it: `-` for each run of spaces. */

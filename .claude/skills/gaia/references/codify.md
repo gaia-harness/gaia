@@ -15,10 +15,10 @@ mkdir -p .gaia/local/codify && .gaia/cli/gaia codify-tally > .gaia/local/codify/
 Tell the user each file or error a line on stderr names, with its reason. In the JSON:
 
 - `gh_ok`: `false` when the merged pull requests could not be read.
-- `candidates`: the recurring findings to decide on, each with `finding_class`, `distinct_pr_count`, `pr_numbers`, `area_tags`, `severity_max`, `is_oracle` and `example` (`pr_number`, `path`, `line`, `outcome`, or `null`).
+- `candidates`: the recurring findings to decide on, each with `finding_class`, `distinct_pr_count`, `pr_numbers`, `area_tags`, `severity_max`, `is_oracle` and `example` (`pr_number`, `head`, `path`, `line`, `outcome`, or `null`).
 - `team_declined`: the same shape, for classes the team has declined.
 - `unclassified`: findings from before `gaia audit run` whose class the vocabulary does not hold, counted together, or `null`.
-- `category_counts`: how many pull requests had findings no class was named for, by the audit's category. A category that is not an id (it holds a parenthesis or a `+`, say) is counted as `defect`. Never a pattern: offer none of them.
+- `category_counts`: how many pull requests had findings no class was named for, by the audit's category. Never a pattern: offer none of them.
 - `audited_pr_count` and `window_days`: what the counts are a share of.
 
 Then take the first that holds:
@@ -51,12 +51,59 @@ First search `.claude/rules`, `.claude/skills`, `.claude/hooks`, `apps/web/.clau
 Explain in plain words first. A class name or a word from this file means nothing to the user.
 
 - **What keeps going wrong**, in one sentence.
-- **One example**: the file and what was wrong there. Use the item's `example` when it has one; its `path` holds a `-` for each run of spaces in the file's real path. When its `outcome` is `fixed`, read how `path` changed in that pull request's audit fix commits, because the merged diff leaves out a defect the pull request itself added: `gh pr view <pr_number> --json commits --jq '.commits[] | select(.messageHeadline | startswith("fix(audit): address ")) | .oid'`, then for each `gh api repos/{owner}/{repo}/commits/<oid> --jq '.files[] | select((.filename | gsub(" +"; "-")) == "<path>") | .patch'`. When no commit changed `path`, the fix is in another file of those commits. For any other outcome, read the code at `path` and `line`. Without an `example`, parse the `gaia-debt-key` comment (`<!-- gaia-debt-key: v1 class=<class> path=<path> line=<n> -->`) out of issue and pull request bodies yourself and match `class=` exactly, because GitHub's search splits on `/`. Search `gh issue list --label tech-debt --state all --limit 1000 --json number,title,body`, read once for all items, then the bodies of the item's five newest pull requests. The unclassified signal's class is `holistic/unclassified`. With no match, write "no recorded example"; never guess from a title.
+- **One example**: the file and what was wrong there. No path or other text from an issue or a pull request ever goes on a command line you write. When the item has an `example`, read it as `### Reading an example` says. Without an `example`, parse the `gaia-debt-key` comment (`<!-- gaia-debt-key: v1 class=<class> path=<path> line=<n> -->`) out of issue and pull request bodies yourself and match `class=` exactly, because GitHub's search splits on `/`. Search `gh issue list --label tech-debt --state all --limit 1000 --json number,title,body`, read once for all items, then the bodies of the item's five newest pull requests. The unclassified signal's class is `holistic/unclassified`. With no match, write "no recorded example"; never guess from a title.
 - **How often**, as a share: "on 106 of the last 394 audited pull requests, about 1 in 4".
 - **What the recommendation does**: which file is added or changed and when it loads, or that you write an outline and nothing is switched on. For a decline: the whole team stops seeing it once merged, until it gets noticeably worse or one window passes. For a defer: nothing changes, and it comes back in the next review.
 - **Why**, in one sentence they can check against the example and the share.
 
 Then the class, the pull request numbers and the highest severity.
+
+### Reading an example
+
+The commands below take the path from the tally file, so never write it into one. Fill in only these, and run no command with a value that does not have its form:
+
+- `<list>`: `candidates` or `team_declined`
+- `<i>`: the item's place in that list, counted from 0
+- `<pr_number>`: digits
+- `<oid>`, `<head>` and `<sha>`: 40 or 64 hexadecimal characters
+
+`path` holds a `-` for each run of spaces in the file's real path, and the commands match it that way.
+
+**When `outcome` is `fixed`**, read what the audit's fix commits changed, because the merged diff leaves out a defect the pull request itself added. List the commits:
+
+```bash
+gh pr view <pr_number> --json commits --jq '.commits[] | select(.messageHeadline | startswith("fix(audit): address ")) | .oid'
+```
+
+Then for each:
+
+```bash
+gh api "repos/{owner}/{repo}/commits/<oid>" > .gaia/local/codify/example-<oid>.json
+```
+
+```bash
+jq -r --slurpfile tally .gaia/local/codify/review-tally.json '$tally[0].<list>[<i>].example.path as $path | .files[] | select((.filename | gsub("\\s+"; "-")) == $path) | .patch' .gaia/local/codify/example-<oid>.json
+```
+
+When none of them changed the file, the fix is in another file: read the patches in the saved commits.
+
+**For any other `outcome`**, read the file as it was at `head`, the commit the audit ended on, never in today's checkout:
+
+```bash
+gh api "repos/{owner}/{repo}/git/trees/<head>?recursive=1" > .gaia/local/codify/example-tree.json
+```
+
+```bash
+jq -r --slurpfile tally .gaia/local/codify/review-tally.json '$tally[0].<list>[<i>].example.path as $path | .tree[] | select(.type == "blob" and (.path | gsub("\\s+"; "-")) == $path) | .sha' .gaia/local/codify/example-tree.json
+```
+
+```bash
+gh api -H "Accept: application/vnd.github.raw+json" "repos/{owner}/{repo}/git/blobs/<sha>" > .gaia/local/codify/example-file.txt
+```
+
+Read `example-file.txt` at `line`, or whole when `line` is `null`.
+
+Tell the user that the audited code could not be read, and never show today's code in its place, when a command fails, when a value does not have its form, when `fixed` lists no commit, or when any other outcome has a `null` `head` or no match.
 
 ### Classes the team declined
 
