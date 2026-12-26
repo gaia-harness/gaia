@@ -6,14 +6,19 @@ import {z} from 'zod';
  * finding a fix left standing is recorded for a person.
  */
 import path from 'node:path';
-import {DRIVER_PROSE_PREFIX} from '../residue/left-row.js';
+import {PROSE_CHECK_PREFIX} from '../residue/left-row.js';
 import {AuditStop, unfinishedPark} from './audit-stop.js';
 import {runFix} from './fix.js';
 import type {FixOutcome} from './fix.js';
 import {runGate} from './gate.js';
 import {readPrompt} from './model.js';
 import {listNeighbours} from './neighbours.js';
-import {foldRepeats, NO_FIX_LANDED} from './prose-repeats.js';
+import {
+  FIX_COMMITTED_NOTHING,
+  foldRepeats,
+  NO_FIX_LANDED,
+} from './prose-repeats.js';
+import {proseSummary} from './prose-summary.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, PROSE_SOURCE} from './state.js';
@@ -210,7 +215,7 @@ export const recordProse = (
       file,
       line,
       severity: 'Minor',
-      summary: `${DRIVER_PROSE_PREFIX} (${criterion}): "${text}" Fix: ${fix}`,
+      summary: proseSummary({criterion, fix, text}),
     },
     fix,
   }));
@@ -241,8 +246,9 @@ export const recordProse = (
 };
 
 /**
- * Records what a prose fix left: the findings are on prose the driver wrote,
- * so after one fix attempt they are recorded for a person instead of parking the run.
+ * Records what a prose fix left: after one fix attempt a finding is recorded
+ * for a person instead of parking here. A whole-branch wording run then parks
+ * on a false one (`parkOnFalseWording`).
  */
 export const recordLeft = (
   context: FlowContext,
@@ -253,7 +259,7 @@ export const recordLeft = (
 
   for (const finding of left) {
     finding.outcome = 'recorded';
-    finding.notes.push(`${DRIVER_PROSE_PREFIX}: recorded, ${why}`);
+    finding.notes.push(`${PROSE_CHECK_PREFIX}: recorded, ${why}`);
   }
 
   if (left.length > 0) {
@@ -335,7 +341,7 @@ const proseLoop = async (
     );
 
     if (!fix.isCommitted) {
-      recordLeft(context, found, 'its fix committed nothing');
+      recordLeft(context, found, FIX_COMMITTED_NOTHING);
 
       return span;
     }
@@ -362,9 +368,10 @@ const proseLoop = async (
 };
 
 /**
- * The in-run prose loop over what the driver committed since `since`, gated
- * by the final tier, since a prose fix can reword text an end-to-end test or
- * the build reads. Returns the fixes' span, which the specialist flow reviews.
+ * The in-run prose loop over the commits since `since`, the driver's own or, on
+ * the prose tier, the pull request's, gated by the final tier, since a prose
+ * fix can reword text an end-to-end test or the build reads. Returns the fixes'
+ * span; `proseCheck` sends it to a fix review.
  */
 export const runProseCheck = async (
   context: FlowContext,

@@ -393,7 +393,7 @@ describe('the fix budget covers the scope the coding guidelines give a change', 
       ],
       [
         'an earlier fix in a prose-check quote holding quotes',
-        'prose on a driver hunk (stale): "It says "x". Fix: correct the fixer prompt." Fix: delete it.',
+        'prose check (stale): "It says "x". Fix: correct the fixer prompt." Fix: delete it.',
         FIXER,
         {},
       ],

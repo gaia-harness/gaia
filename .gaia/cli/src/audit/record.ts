@@ -119,7 +119,7 @@ export const auditRecordSchema = z.strictObject({
       })
     )
     .optional(),
-  /** The earlier head a delta or prose run planned from. */
+  /** The earlier head, or the merge base, a delta or prose run planned from. */
   ancestor: sha.optional(),
   audit_folder: z.string(),
   base: z.string(),
@@ -155,7 +155,8 @@ export const auditRecordSchema = z.strictObject({
    * The run's first review finished, and so did the specialist review of a
    * default run that escalated, with no security finding raised and HEAD not
    * moved during the run: the pull request up to `reviewed_head` was reviewed
-   * and a later run may start there.
+   * and a later run may start there, unless this run was a wording check of the
+   * whole branch.
    */
   reviewed: z.boolean().optional(),
   reviewed_head: sha.optional(),
@@ -178,6 +179,12 @@ export const auditRecordSchema = z.strictObject({
 });
 
 export type AuditRecord = z.infer<typeof auditRecordSchema>;
+
+/** `records`, the newest first. */
+export const newestFirst = (records: readonly AuditRecord[]): AuditRecord[] =>
+  records.toSorted((first, second) =>
+    second.written_at.localeCompare(first.written_at)
+  );
 
 /** The directory of records, which Claude's tools cannot write. */
 export const recordDirectory = (mainRoot: string): string =>

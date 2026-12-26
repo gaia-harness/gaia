@@ -253,9 +253,11 @@ export type AuditState = {
    */
   isConflictPark?: boolean;
   /**
-   * The flow reached its end, so a park from here cut no stage short and a
-   * person's accepts may clear the head with nothing run again. Unset when HEAD
-   * moved during the run (`withMovedHead`).
+   * The run cut no stage short but at most the CI wait, so a person's accepts
+   * may clear the head with nothing run again. Set at the flow's end
+   * (`settleLeftovers`), and by a park on leftovers or false wording
+   * (`parkOnLeftovers`, `parkOnFalseWording`), which can come before that wait.
+   * Unset when HEAD moved during the run (`withMovedHead`).
    */
   isEveryStageRun: boolean;
   /** Whether the pre-audit head's CI was waited out before the first push. */

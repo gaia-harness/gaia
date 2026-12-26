@@ -905,7 +905,7 @@ describe('the full audit is planned', () => {
     ],
     [
       'the seed is for another pull request',
-      {records: [{pr: 13}]},
+      {changed: ['src/a.ts'], records: [{pr: 13}]},
       'no earlier reviewed record on this branch',
     ],
     [

@@ -124,7 +124,12 @@ describe('the trusted machinery set', () => {
   // every trusted path. The shell classifier itself decides, so this test
   // cannot drift from how labels are made.
   test('every trusted path is audited by the shipped path classes and owner-read globs', () => {
-    const {maintainerAudited, maintainerSpecialist, ...shipped} = JSON.parse(
+    const {
+      maintainerAudited,
+      maintainerExecutedWiki,
+      maintainerSpecialist,
+      ...shipped
+    } = JSON.parse(
       readFileSync(path.join(REPOSITORY_ROOT, PATH_CLASSES_FILE), 'utf8')
     ) as Record<string, unknown>;
     const folder = mkdtempSync(path.join(tmpdir(), 'shipped-classes-'));
@@ -149,6 +154,7 @@ describe('the trusted machinery set', () => {
         .filter((line) => line !== '');
 
       expect(maintainerAudited).toBeDefined();
+      expect(maintainerExecutedWiki).toBeDefined();
       expect(maintainerSpecialist).toBeDefined();
       expect(labels).toEqual(probes.map((probe) => `${probe}\taudited`));
     } finally {

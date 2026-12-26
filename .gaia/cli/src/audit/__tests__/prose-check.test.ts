@@ -203,10 +203,10 @@ describe('runProseCheck', () => {
       'recorded',
     ]);
     expect(context.state.findings[0]?.notes).toEqual([
-      'prose on a driver hunk: recorded, its fix left it',
+      'prose check: recorded, its fix left it',
     ]);
     expect(context.state.findings[2]?.notes).toEqual([
-      'prose on a driver hunk: recorded, still found on the last prose check',
+      'prose check: recorded, still found on the last prose check',
     ]);
   });
 
@@ -263,7 +263,7 @@ describe('runProseCheck', () => {
 
     expect(left?.outcome).toBe('recorded');
     expect(left?.notes).toEqual([
-      'prose on a driver hunk: recorded, its fix committed nothing',
+      'prose check: recorded, its fix committed nothing',
     ]);
     expect(JSON.stringify(context.state)).not.toContain('SECRET-HOOK-OUTPUT');
   });
@@ -350,7 +350,7 @@ describe('runProseCheck', () => {
 
       expect(notes).toEqual([
         `fix 1 failed: ${label}`,
-        'prose on a driver hunk: recorded, its fix committed nothing',
+        'prose check: recorded, its fix committed nothing',
       ]);
 
       const comment = renderComment({

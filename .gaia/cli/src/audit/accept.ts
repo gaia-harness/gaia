@@ -16,6 +16,11 @@ import path from 'node:path';
 import {recordedImpacts} from './accept-history.js';
 import {findingLocation} from './challenge.js';
 import type {Effects} from './effects.js';
+import {
+  isSameProseDefect,
+  WORDING_WEIGHT,
+  wordingWeight,
+} from './prose-summary.js';
 import {recordDirectory} from './record.js';
 import {isHeldAsSecurity} from './run-security.js';
 import type {Finding} from './state.js';
@@ -52,7 +57,7 @@ const stoppingFileSchema = z.object({
   head: z.string(),
   /** A requirement conflict parked the run, so `findings` holds only the conflicts. */
   isConflictPark: z.boolean().optional(),
-  /** False when the park cut a stage short or HEAD moved during the run. */
+  /** The run cut no stage short but at most the CI wait; see `AuditState`. */
   isEveryStageRun: z.boolean(),
   /**
    * The findings of an accepted park that a later run at this head left in
@@ -276,14 +281,30 @@ export const isAcceptKey = (
 // The accept that settles a finding, by the rule `isAcceptedFinding` states.
 export const matchingAccept = (
   accepts: readonly Acceptance[],
-  {file, id, isFlaggedSecurity, isSecurity, severity, summary}: Finding
+  {
+    file,
+    id,
+    isFlaggedSecurity,
+    isSecurity,
+    raisedAt,
+    severity,
+    summary,
+  }: Finding
 ): Acceptance | undefined =>
   accepts.find((accept) => {
-    const {finding} = accept;
+    const {finding, head} = accept;
     const isEchoed =
       !isSecurity && isFlaggedSecurity !== true && acceptKey(accept) === id;
+    // The other side of a contradiction is not named and can be new on another
+    // head, so the quoted text alone does not carry an accept there.
+    const isSameQuote =
+      file !== '' &&
+      isSameProseDefect(finding.summary, summary) &&
+      (wordingWeight(summary) < WORDING_WEIGHT.always ||
+        (head !== undefined && head === raisedAt));
     const isSameContent =
-      (file !== '' || finding.id === id) && finding.summary === summary;
+      (file !== '' || finding.id === id) &&
+      (finding.summary === summary || isSameQuote);
 
     return (
       finding.file === file &&
@@ -296,7 +317,9 @@ export const matchingAccept = (
  * Whether one of `accepts` settles `finding`, at a severity no lower than the
  * finding's now, so a raise is put to the person again. It matches the key a
  * review echoed on the same file, never for a security finding, or else the
- * same file and summary. A carried finding keeps its summary, and a review that
+ * same file and summary. A prose finding also matches on the text it quotes
+ * (`isSameProseDefect`), one that may name a contradiction only on the head it
+ * was accepted at. A carried finding keeps its summary, and a review that
  * raises the defect again may give it another id. A finding that names no file
  * also needs the id, since its summary does not say which defect it is.
  */
@@ -305,7 +328,7 @@ export const isAcceptedFinding = (
   finding: Finding
 ): boolean => matchingAccept(accepts, finding) !== undefined;
 
-/** Whether the park the PR's stopping file holds cut no stage short, with HEAD never moved during its run. */
+/** Whether the park the PR's stopping file holds cut no stage short but at most the CI wait; see `AuditState`. */
 export const didParkRunEveryStage = (context: AcceptContext): boolean =>
   readStopping(context)?.isEveryStageRun === true;
 

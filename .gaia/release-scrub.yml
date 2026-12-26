@@ -120,6 +120,7 @@ transforms:
       - ".gaia/audit/path-classes.json"
     keys:
       - "maintainerAudited"
+      - "maintainerExecutedWiki"
       - "maintainerSpecialist"
 
   # The protected set's maintainer-only entries, over paths only GAIA's repo

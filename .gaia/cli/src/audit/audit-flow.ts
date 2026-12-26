@@ -37,6 +37,7 @@ import {appendEvent} from './state.js';
 import {isMaintainerRepository} from './step-helpers.js';
 import {owedCommit} from './suite-owed.js';
 import {requireOwedSuite} from './suite.js';
+import {acceptedWordingPlan} from './tier-wiki.js';
 import {planTier} from './tier.js';
 import type {TierPlan} from './tier.js';
 import type {AuditFlow} from './index.js';
@@ -100,8 +101,8 @@ export const auditFlow: AuditFlow = async (session) => {
   state.owedSuiteCommit = owedCommit(suiteContext);
   state.isAcceptUnavailable = isRecorderChanged(roots, preflight.preAuditHead);
 
-  // After a park that ran every stage, preflight decides whether an accept ends
-  // the run: one recorded since its read had no required check held to have a run,
+  // After a park with `isEveryStageRun` set, preflight decides whether an accept
+  // ends the run: one recorded since its read had no required check held to have a run,
   // so it settles nothing here and the run audits again.
   const accepted =
     (
@@ -115,9 +116,9 @@ export const auditFlow: AuditFlow = async (session) => {
       );
 
   // The same head and merge base the last run parked on, every stopping
-  // finding accepted by a person. After a park that ran every stage there is
-  // nothing to judge again, so no model call; a park that cut stages short
-  // still owes them.
+  // finding accepted by a person. After a park with `isEveryStageRun` set there
+  // is nothing to judge again, so no model call; after any other, the later
+  // stages run.
   if (accepted !== undefined) {
     // Every accept on this head, so one an earlier park of it collected still
     // reaches the record and the comment.
@@ -179,6 +180,8 @@ export const auditFlow: AuditFlow = async (session) => {
       // No stage runs to raise the parked run's other leftovers again, and
       // the comment is edited in place, so they come from its record.
       state.leftovers.push(...parkedLeftovers(parked));
+      // Set last: what reads the plan above reads it as a rerun with none.
+      state.tier = acceptedWordingPlan(parked, preflight.preAuditHead);
       await requireOwedSuite(suiteContext);
 
       return;
