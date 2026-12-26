@@ -183,6 +183,107 @@ describe('codify-tally run over findings that name a project class', () => {
     }
   );
 
+  test.each(['fixed', 'disputed'] as const)(
+    'a %s finding stays the example when a newer run refutes another of its class in the file',
+    (outcome) => {
+      const other = {file: 'src/other.ts', outcome} as const;
+      const window = windowOf({11: [other], 12: [other]});
+      const twoAccounts = {
+        body: '',
+        comments: [
+          commentOf('2026-01-01T00:00:00Z', {
+            file: 'src/rerun.ts',
+            line: 10,
+            outcome,
+          }),
+          commentOf('2026-01-02T00:00:00Z', {
+            file: 'src/rerun.ts',
+            line: 80,
+            outcome: 'refuted',
+          }),
+        ],
+        number: 13,
+      };
+      const {printed} = runTally(
+        {
+          ...window,
+          stdout: JSON.stringify([
+            ...(JSON.parse(window.stdout) as unknown[]),
+            twoAccounts,
+          ]),
+        },
+        window,
+        ['team/flaky-import']
+      );
+
+      expect(printed.candidates).toMatchObject([
+        {example: {line: 10, outcome, path: 'src/rerun.ts', pr_number: 13}},
+      ]);
+    }
+  );
+
+  test('summary comments are ordered by their last edit, not their creation', () => {
+    const disputed = bodyOf({file: 'src/rerun.ts', outcome: 'disputed'});
+    const parked = bodyOf({file: 'src/rerun.ts', outcome: 'open'});
+    const recorded = {file: 'src/recorded.ts', outcome: 'recorded'} as const;
+    const window = windowOf({11: [recorded], 12: [recorded]});
+    const twoAccounts = {
+      body: '',
+      comments: [
+        {
+          authorAssociation: 'MEMBER',
+          body: disputed,
+          createdAt: '2026-01-01T00:00:00Z',
+          id: 'IC_13',
+          includesCreatedEdit: true,
+        },
+        {
+          authorAssociation: 'MEMBER',
+          body: parked,
+          createdAt: '2026-01-02T00:00:00Z',
+        },
+      ],
+      number: 13,
+    };
+    const {gh, printed} = runTally(
+      {
+        ...window,
+        stdout: JSON.stringify([
+          ...(JSON.parse(window.stdout) as unknown[]),
+          twoAccounts,
+        ]),
+      },
+      {
+        ...window,
+        stdout: JSON.stringify({
+          data: {
+            nodes: [
+              {
+                id: 'IC_13',
+                userContentEdits: {
+                  nodes: [
+                    {diff: disputed, editedAt: '2026-01-03T00:00:00Z'},
+                    {diff: parked, editedAt: '2026-01-01T00:00:00Z'},
+                  ],
+                },
+              },
+            ],
+          },
+        }),
+      },
+      ['team/flaky-import']
+    );
+
+    // The mocked history answers whatever is asked, so the request is checked.
+    expect(gh).toHaveBeenCalledWith(
+      expect.arrayContaining([expect.stringContaining('editedAt')]),
+      expect.anything()
+    );
+    expect(printed.candidates).toMatchObject([
+      {example: {outcome: 'recorded', pr_number: 12}},
+    ]);
+  });
+
   test('an example names no commit when the run line holds no commit id', () => {
     const window = windowOf({11: [{}], 12: [{}], 13: [{}]});
     const {printed} = runTally(

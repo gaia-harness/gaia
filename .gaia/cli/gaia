@@ -48762,18 +48762,22 @@ var withoutDisposed = (findings, disposed) => {
 };
 var placeOf = (findingClass2, filePath = "") => `${findingClass2} ${filePath}`;
 var driverFindings = (blocks) => {
-  const overruled = /* @__PURE__ */ new Set();
+  const disputed = /* @__PURE__ */ new Set();
+  const refutedPlaces = /* @__PURE__ */ new Set();
   return blocks.flatMap(({ findings, refuted = [] }) => {
-    const kept = findings.map(
-      (finding) => overruled.has(placeOf(finding.finding_class, finding.location?.path)) ? { ...finding, location: void 0 } : finding
-    );
+    const kept = findings.map((finding) => {
+      const place = placeOf(finding.finding_class, finding.location?.path);
+      const outcome = finding.location?.outcome;
+      const isSettled = outcome === "fixed" || outcome === "disputed";
+      return disputed.has(place) || !isSettled && refutedPlaces.has(place) ? { ...finding, location: void 0 } : finding;
+    });
     for (const { finding_class: findingClass2, location: location2 } of findings) {
       if (location2?.outcome === "disputed") {
-        overruled.add(placeOf(findingClass2, location2.path));
+        disputed.add(placeOf(findingClass2, location2.path));
       }
     }
     for (const { finding_class: findingClass2, path: path205 } of refuted) {
-      overruled.add(placeOf(findingClass2, path205));
+      refutedPlaces.add(placeOf(findingClass2, path205));
     }
     return kept;
   });

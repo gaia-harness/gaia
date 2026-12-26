@@ -200,30 +200,37 @@ const withoutDisposed = (
 const placeOf = (findingClass: string, filePath = ''): string =>
   `${findingClass} ${filePath}`;
 
-// The findings of a driver PR's blocks, newest run first. Once a run disputed or
-// refuted a class in a file, older entries for the same pair still count but
-// lose their location, so none becomes an example under the outcome the later
-// ruling replaced.
+// The findings of a driver PR's blocks, newest run first. Once a run disputed a
+// class in a file, older entries for the same pair still count but lose their
+// location, so none becomes an example under the outcome the later ruling
+// replaced. A refutation names one finding of the pair, not all of them, so it
+// takes the location only from older entries nothing settled: a fixed or
+// disputed one stays.
 const driverFindings = (
   blocks: readonly ParsedFindingsBlock[]
 ): TallyPrRecord['findings'] => {
-  const overruled = new Set<string>();
+  const disputed = new Set<string>();
+  const refutedPlaces = new Set<string>();
 
   return blocks.flatMap(({findings, refuted = []}) => {
-    const kept = findings.map((finding) =>
-      overruled.has(placeOf(finding.finding_class, finding.location?.path)) ?
-        {...finding, location: undefined}
-      : finding
-    );
+    const kept = findings.map((finding) => {
+      const place = placeOf(finding.finding_class, finding.location?.path);
+      const outcome = finding.location?.outcome;
+      const isSettled = outcome === 'fixed' || outcome === 'disputed';
+
+      return disputed.has(place) || (!isSettled && refutedPlaces.has(place)) ?
+          {...finding, location: undefined}
+        : finding;
+    });
 
     for (const {finding_class: findingClass, location} of findings) {
       if (location?.outcome === 'disputed') {
-        overruled.add(placeOf(findingClass, location.path));
+        disputed.add(placeOf(findingClass, location.path));
       }
     }
 
     for (const {finding_class: findingClass, path} of refuted) {
-      overruled.add(placeOf(findingClass, path));
+      refutedPlaces.add(placeOf(findingClass, path));
     }
 
     return kept;
