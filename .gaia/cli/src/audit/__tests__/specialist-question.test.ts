@@ -1,4 +1,4 @@
-import {describe, expect, test} from 'vitest';
+import {describe, expect, test, vi} from 'vitest';
 import {PATH_CLASSES_FILE} from '../path-classes.js';
 import {
   runSpecialistQuestion,
@@ -162,6 +162,95 @@ describe('the question before an audit run', () => {
     ask(world, {answer: 'yes'});
 
     expect(questionOf(world)).toBe('yes');
+  });
+
+  test('a no replaces a recorded yes while the pull request cannot be read', () => {
+    const world = makeWorld([AUTH]);
+
+    ask(world, {answer: 'yes'});
+    world.isGitHubDown = true;
+
+    expect(ask(world, {answer: 'no'}).exitCode).toBe(
+      SPECIALIST_QUESTION_EXIT.refused
+    );
+
+    world.isGitHubDown = false;
+
+    expect(questionOf(world)).toBe('ask');
+  });
+
+  test('a no covers the enforcement list it could not read', () => {
+    const world = makeWorld([AUTH]);
+
+    world.enforcement = 'unreadable';
+
+    expect(ask(world, {answer: 'no'}).output).toMatchObject({question: 'no'});
+    expect(questionOf(world)).toBe('no');
+  });
+
+  test('a no never covers changed paths it could not read', () => {
+    const world = makeWorld([AUTH]);
+
+    world.changed = 'unreadable';
+    ask(world, {answer: 'no'});
+
+    expect(questionOf(world)).toBe('ask');
+  });
+
+  test('reads the path rules from the merge base', () => {
+    const world = makeWorld([AUTH]);
+
+    ask(world);
+
+    const archive = world.effects.runs.find(({args}) =>
+      args.some((argument) => argument.includes(' archive '))
+    );
+
+    expect(archive?.args).toContain('base-sha');
+  });
+
+  test('holds a signal listener while its temp folder exists', () => {
+    const world = makeWorld([AUTH]);
+    const {onSignal, run} = world.effects;
+    let listeners = 0;
+    const listenersAt: Record<string, number> = {};
+
+    world.effects.onSignal = (handler) => {
+      const release = onSignal(handler);
+
+      listeners += 1;
+
+      return () => {
+        listeners -= 1;
+        release();
+      };
+    };
+
+    world.effects.run = (command, args, options) => {
+      listenersAt[command] = listeners;
+
+      return run(command, args, options);
+    };
+
+    ask(world);
+
+    expect([listenersAt.mktemp, listenersAt.rm, listeners]).toEqual([1, 1, 0]);
+  });
+
+  test('says when it cannot remove its temp folder', () => {
+    const world = makeWorld([AUTH]);
+    const {run} = world.effects;
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+
+    world.effects.run = (command, args, options) =>
+      command === 'rm' ? fail('busy') : run(command, args, options);
+    ask(world);
+
+    expect(stderr).toHaveBeenCalledWith(
+      `gaia audit: could not remove temp folder ${FOLDER}\n`
+    );
+
+    stderr.mockRestore();
   });
 
   test.each([

@@ -46102,7 +46102,9 @@ var answerSchema = external_exports.object({
   // The paths a no covers: they never raise the question again.
   paths: external_exports.array(external_exports.string()),
   pr: external_exports.number(),
-  schema: external_exports.literal(1)
+  schema: external_exports.literal(1),
+  // The unread inputs a no covers.
+  unread: external_exports.array(external_exports.string())
 });
 var baseSchema = external_exports.object({ baseRefName: external_exports.string().min(1) });
 var mergeBaseOf = (effects, { pr, root }) => {
@@ -46133,27 +46135,38 @@ var answerFileOf = (effects, { mainRoot, root }) => {
 var readPathSignal = (effects, options) => {
   const { root } = options;
   const base = mergeBaseOf(effects, options);
-  const folder = mktempDirectory(
-    effects,
-    path90.join(tmpdir(), "gaia-specialist-question.XXXXXXXX")
-  );
-  if (folder === void 0) throw new Error("could not make a temp folder");
+  const releaseSignals = effects.onSignal(() => {
+  });
   try {
-    const machinery = materializeMachinery(effects, {
-      auditFolder: folder,
-      base,
-      root
-    });
-    if (!machinery.ok) throw new Error(machinery.message);
-    return specialistPathSignal({
-      auditFolder: folder,
-      base,
+    const folder = mktempDirectory(
       effects,
-      machineryRoot: machinery.machineryRoot,
-      root
-    });
+      path90.join(tmpdir(), "gaia-specialist-question.XXXXXXXX")
+    );
+    if (folder === void 0) throw new Error("could not make a temp folder");
+    try {
+      const machinery = materializeMachinery(effects, {
+        auditFolder: folder,
+        base,
+        root
+      });
+      if (!machinery.ok) throw new Error(machinery.message);
+      return specialistPathSignal({
+        auditFolder: folder,
+        base,
+        effects,
+        machineryRoot: machinery.machineryRoot,
+        root
+      });
+    } finally {
+      if (effects.run("rm", ["-rf", folder]).exitCode !== 0) {
+        process.stderr.write(
+          `gaia audit: could not remove temp folder ${folder}
+`
+        );
+      }
+    }
   } finally {
-    effects.run("rm", ["-rf", folder]);
+    releaseSignals();
   }
 };
 var recordedAnswer = (effects, file2, pr) => {
@@ -46167,26 +46180,32 @@ var replyTo = (effects, options) => {
   const file2 = answerFileOf(effects, options);
   const recorded = recordedAnswer(effects, file2, pr);
   const declined = recorded?.paths ?? [];
-  const record2 = (paths2) => {
+  const declinedUnread = recorded?.unread ?? [];
+  const record2 = (paths2, unread3) => {
     if (answer === void 0) return;
     effects.mkdir(path90.dirname(file2));
     effects.writeFile(
       file2,
-      `${JSON.stringify({ answer, paths: paths2, pr, schema: 1 })}
+      `${JSON.stringify({ answer, paths: paths2, pr, schema: 1, unread: unread3 })}
 `
     );
   };
   if ((answer ?? recorded?.answer) === "yes") {
-    record2(declined);
+    record2(declined, declinedUnread);
     return { paths: [], question: "yes", unread: [] };
   }
-  const { firedPaths = [], unread: unread2 } = readPathSignal(effects, options);
+  record2(declined, declinedUnread);
+  const { firedPaths, unread: unread2 } = readPathSignal(effects, options);
+  const isNo = answer === "no";
   const covered = new Set(
-    answer === "no" ? [...declined, ...firedPaths] : declined
+    isNo ? [...declined, ...firedPaths ?? []] : declined
   );
-  record2([...covered]);
-  const paths = firedPaths.filter((fired) => !covered.has(fired));
-  if (paths.length > 0 || unread2.length > 0) {
+  const coveredUnread = new Set(
+    isNo ? [...declinedUnread, ...unread2] : declinedUnread
+  );
+  record2([...covered], [...coveredUnread]);
+  const paths = (firedPaths ?? []).filter((fired) => !covered.has(fired));
+  if (paths.length > 0 || firedPaths === void 0 || unread2.some((input2) => !coveredUnread.has(input2))) {
     return { paths, question: "ask", unread: unread2 };
   }
   return {

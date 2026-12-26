@@ -9,7 +9,8 @@ import {z} from 'zod';
  * Prints one JSON line. `question` is `ask`; `yes` or `no`, a recorded answer
  * that still holds; or `none`, nothing fired and nothing is recorded. `paths`
  * lists the fired paths no recorded no covers, and `unread` the inputs that
- * could not be read, which ask again after a no. A yes holds whatever changed,
+ * could not be read, which ask again after a no that did not cover them, and
+ * always when the changed paths are among them. A yes holds whatever changed,
  * so with one the paths are not read and both lists are empty.
  *
  * Exit: 0, or 2 when it cannot say.
@@ -43,6 +44,8 @@ const answerSchema = z.object({
   paths: z.array(z.string()),
   pr: z.number(),
   schema: z.literal(1),
+  // The unread inputs a no covers.
+  unread: z.array(z.string()),
 });
 
 type Answer = z.infer<typeof answerSchema>;
@@ -90,31 +93,43 @@ const answerFileOf = (effects: Effects, {mainRoot, root}: Options): string => {
 const readPathSignal = (effects: Effects, options: Options): PathSignal => {
   const {root} = options;
   const base = mergeBaseOf(effects, options);
-  const folder = mktempDirectory(
-    effects,
-    path.join(tmpdir(), 'gaia-specialist-question.XXXXXXXX')
-  );
-
-  if (folder === undefined) throw new Error('could not make a temp folder');
+  // With no listener, SIGINT or SIGTERM exits Node without running the
+  // `finally` blocks below, which would leave the folder behind.
+  const releaseSignals = effects.onSignal(() => {});
 
   try {
-    const machinery = materializeMachinery(effects, {
-      auditFolder: folder,
-      base,
-      root,
-    });
-
-    if (!machinery.ok) throw new Error(machinery.message);
-
-    return specialistPathSignal({
-      auditFolder: folder,
-      base,
+    const folder = mktempDirectory(
       effects,
-      machineryRoot: machinery.machineryRoot,
-      root,
-    });
+      path.join(tmpdir(), 'gaia-specialist-question.XXXXXXXX')
+    );
+
+    if (folder === undefined) throw new Error('could not make a temp folder');
+
+    try {
+      const machinery = materializeMachinery(effects, {
+        auditFolder: folder,
+        base,
+        root,
+      });
+
+      if (!machinery.ok) throw new Error(machinery.message);
+
+      return specialistPathSignal({
+        auditFolder: folder,
+        base,
+        effects,
+        machineryRoot: machinery.machineryRoot,
+        root,
+      });
+    } finally {
+      if (effects.run('rm', ['-rf', folder]).exitCode !== 0) {
+        process.stderr.write(
+          `gaia audit: could not remove temp folder ${folder}\n`
+        );
+      }
+    }
   } finally {
-    effects.run('rm', ['-rf', folder]);
+    releaseSignals();
   }
 };
 
@@ -143,34 +158,47 @@ const replyTo = (effects: Effects, options: Options): Reply => {
   const file = answerFileOf(effects, options);
   const recorded = recordedAnswer(effects, file, pr);
   const declined = recorded?.paths ?? [];
+  const declinedUnread = recorded?.unread ?? [];
 
-  const record = (paths: string[]): void => {
+  const record = (paths: string[], unread: string[]): void => {
     if (answer === undefined) return;
 
     effects.mkdir(path.dirname(file));
     effects.writeFile(
       file,
-      `${JSON.stringify({answer, paths, pr, schema: 1} satisfies Answer)}\n`
+      `${JSON.stringify({answer, paths, pr, schema: 1, unread} satisfies Answer)}\n`
     );
   };
 
   // Before the paths are read, so a failed read never loses a yes.
   if ((answer ?? recorded?.answer) === 'yes') {
-    record(declined);
+    record(declined, declinedUnread);
 
     return {paths: [], question: 'yes', unread: []};
   }
 
-  const {firedPaths = [], unread} = readPathSignal(effects, options);
+  // Also before the read, so a failed one never leaves an earlier yes in force.
+  record(declined, declinedUnread);
+
+  const {firedPaths, unread} = readPathSignal(effects, options);
+  const isNo = answer === 'no';
   const covered = new Set(
-    answer === 'no' ? [...declined, ...firedPaths] : declined
+    isNo ? [...declined, ...(firedPaths ?? [])] : declined
+  );
+  const coveredUnread = new Set(
+    isNo ? [...declinedUnread, ...unread] : declinedUnread
   );
 
-  record([...covered]);
+  record([...covered], [...coveredUnread]);
 
-  const paths = firedPaths.filter((fired) => !covered.has(fired));
+  const paths = (firedPaths ?? []).filter((fired) => !covered.has(fired));
 
-  if (paths.length > 0 || unread.length > 0) {
+  // An unreadable diff can hide a new path, so no earlier no covers it.
+  if (
+    paths.length > 0 ||
+    firedPaths === undefined ||
+    unread.some((input) => !coveredUnread.has(input))
+  ) {
     return {paths, question: 'ask', unread};
   }
 
