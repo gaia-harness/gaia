@@ -35116,9 +35116,19 @@ var words = (folded) => {
   let composed = "";
   for (const { index, segment } of GRAPHEMES2.segment(folded)) {
     const composedSegment = segment.normalize("NFC");
-    const mapped = composedSegment === segment ? segment.length : 1;
-    for (let unit = 0; unit < mapped; unit += 1) {
-      foldedOffsets.set(composed.length + unit, index + unit);
+    if (composedSegment === segment) {
+      for (let unit = 0; unit < segment.length; unit += 1) {
+        foldedOffsets.set(composed.length + unit, index + unit);
+      }
+    } else {
+      foldedOffsets.set(composed.length, index);
+      for (const { index: inside } of segment.matchAll(new RegExp("\\P{M}", "gu"))) {
+        const before = segment.slice(0, inside).normalize("NFC");
+        const after = segment.slice(inside).normalize("NFC");
+        if (before + after === composedSegment) {
+          foldedOffsets.set(composed.length + before.length, index + inside);
+        }
+      }
     }
     composed += composedSegment;
   }
@@ -35137,6 +35147,11 @@ var foldedText = (text) => {
   return {
     ...folding,
     ends: new Set(found.map(({ end }) => end)),
+    interiors: new Set(
+      found.flatMap(
+        ({ end, start }) => Array.from({ length: end - start - 1 }, (_, unit) => start + unit + 1)
+      )
+    ),
     starts: new Set(found.map(({ start }) => start))
   };
 };
@@ -35152,31 +35167,50 @@ var canBeCut = (source, at, lastPhantom) => {
   const runStart = Math.max(source.runStarts[at] ?? raw, lastPhantom);
   return raw - runStart >= MINIMUM_CUT_PIECE_CODE_POINTS;
 };
-var alignedEnd = (source, quote, start) => {
+var quotePieces = (quote) => quote.match(new RegExp("(?<!\\p{M})\\p{M}+ \\p{M}+|[\\s\\S]", "gu")) ?? [];
+var alignedEnd = (source, pieces, start) => {
   let lastPhantom = 0;
   let at = start;
-  for (const character of quote) {
-    if (source.text.startsWith(character, at)) {
-      at += character.length;
-    } else if (character === " " && canBeCut(source, at, lastPhantom)) {
-      lastPhantom = source.rawOffsets[at] ?? 0;
+  for (const piece of pieces) {
+    if (source.text.startsWith(piece, at)) {
+      at += piece.length;
+    } else if (piece.includes(" ")) {
+      const [before = "", after = ""] = piece.split(" ");
+      const stack = `${before}${after}`.normalize("NFD");
+      const cut = at + before.length;
+      if (!source.text.startsWith(stack, at) || !canBeCut(source, cut, lastPhantom)) {
+        return void 0;
+      }
+      lastPhantom = source.rawOffsets[cut] ?? 0;
+      at += stack.length;
     } else {
       return void 0;
     }
   }
   return at;
 };
+var ENDS_IN_SPLIT_MARKS = / [\p{M}\p{Cf}]+$/u;
+var STARTS_WITH_MARK = /^[\p{M}\p{Cf}]/u;
+var STARTS_WITH_COMBINING_MARK = new RegExp("^\\p{M}", "u");
+var endsWithWord = (text) => words(text).at(-1)?.end === text.length;
 var wholeSpan = (source, quote) => {
-  const quoteWords = words(quote);
-  const startsWithWord = quoteWords[0]?.start === 0;
-  const endsWithWord = quoteWords.at(-1)?.end === quote.length;
+  const startsWithWord = words(quote)[0]?.start === 0;
+  const quoteEndsWithWord = endsWithWord(quote);
+  const endsInSplitMarks = ENDS_IN_SPLIT_MARKS.test(quote);
+  const pieces = quotePieces(quote);
   const first = quote.codePointAt(0);
   if (first === void 0) return void 0;
   const firstCharacter = String.fromCodePoint(first);
   for (let start = source.text.indexOf(firstCharacter); start !== -1; start = source.text.indexOf(firstCharacter, start + 1)) {
-    const end = alignedEnd(source, quote, start);
-    const isWhole = end !== void 0 && (!startsWithWord || source.starts.has(start)) && (!endsWithWord || source.ends.has(end));
-    if (isWhole) return source.text.slice(start, end);
+    const end = alignedEnd(source, pieces, start);
+    if (end !== void 0) {
+      const span = source.text.slice(start, end);
+      const mustEndWord = quoteEndsWithWord || endsInSplitMarks && endsWithWord(span);
+      const isStartWhole = source.starts.has(start) || (STARTS_WITH_MARK.test(quote) ? start === 0 || source.text[start - 1] === " " : !startsWithWord);
+      const isWhole = isStartWhole && !source.interiors.has(start) && !source.interiors.has(end) && // A mark left behind changes its character: folded `≠` is `=` and a stroke.
+      !STARTS_WITH_COMBINING_MARK.test(source.text.slice(end, end + 2)) && (!mustEndWord || source.ends.has(end));
+      if (isWhole) return span;
+    }
   }
   return void 0;
 };
@@ -35253,7 +35287,9 @@ var withQuotedSources = (requirements, sources) => {
       if (span !== void 0) break;
     }
     if (span === void 0) return "quote not in its source";
-    const isLongEnough = words(span).length >= MINIMUM_QUOTE_WORDS || texts.some((text) => alignedEnd(text, folded, 0) === text.text.length);
+    const isLongEnough = words(span).length >= MINIMUM_QUOTE_WORDS || texts.some(
+      (text) => alignedEnd(text, quotePieces(folded), 0) === text.text.length
+    );
     return isLongEnough ? void 0 : "quote too short";
   };
   const kept = [];
@@ -38703,8 +38739,9 @@ var routeAudit = (context) => {
 var ROUTE_TEST = /^(?:app\/route-tests\/.*\.test\.ts|test\/.*\.server\.test\.ts)$/u;
 var PLAYWRIGHT_SPEC = /^\.playwright\/.*\.spec\.ts$/u;
 var SENDS_REQUEST = /\b(?:\w+R|r)equest\.\w+\(/u;
-var OPENS_PAGE = /page\s*[(),.:}]/iu;
-var RESPONSE_READ = /\bpage\.(?:body|headers|headersArray|json|ok|status|statusText|text)\(\)/gu;
+var OPENS_PAGE = /page\s*[(),.:}]|\.\s*(?:blur|check|click|dblclick|dispatchEvent|dragTo|evaluate|fill|focus|frameLocator|getBy\w+|go(?:Back|Forward|to)|hover|all(?:InnerTexts|TextContents)|inner(?:HTML|Text)|inputValue|is(?:Checked|Disabled|Editable|Enabled|Hidden|Visible)|locator|press(?:Sequentially)?|reload|screenshot|scrollIntoViewIfNeeded|selectOption|selectText|set(?:Checked|Content|InputFiles|ViewportSize)|tap|textContent|title|to(?:Be(?:Attached|Checked|Disabled|Editable|Empty|Enabled|Focused|Hidden|InViewport|Visible)|Contain(?:Class|Text)|Have(?:Accessible\w+|Attribute|Class|Count|CSS|Id|JSProperty|Role|Screenshot|Text|Title|URL|Values?)|MatchAriaSnapshot)|type|uncheck|waitFor(?:Event|Function|LoadState|Request|Response|Selector|URL)?)\s*\(/iu;
+var AWAITED_ATTRIBUTE = /\bawait\s+[\w$]+(?:\s*\??\.\s*[\w$]+(?:\((?:[^()]|\([^()]*\))*\))?|\[[^\]]*\])*\s*\??\.\s*getAttribute\s*\(/u;
+var RESPONSE_READ = /\b\w*page\.(?:body|headers|headersArray|json|ok|status|statusText|text)\(\)|\bexpect(?:\.soft)?\(\s*\w*page\s*(?:,[^()]*)?\)(?:\s*\.\s*not)?\s*\.\s*toBeOK\(\)/giu;
 var TABLE = String.raw`\.(?:each|for)\b(?:(?!^[ \t]*(?:test|it|describe)\b)[\s\S])*?[)\x60]`;
 var SKIPS = [
   // A modifier.
@@ -38731,7 +38768,7 @@ var declaresTest = (text, title) => {
 var isRequestTest = (file2, text) => {
   if (!file2.startsWith(WEB_APP_PREFIX)) return false;
   const inPackage = file2.slice(WEB_APP_PREFIX.length);
-  return ROUTE_TEST.test(inPackage) || PLAYWRIGHT_SPEC.test(inPackage) && SENDS_REQUEST.test(text) && !OPENS_PAGE.test(text.replaceAll(RESPONSE_READ, ""));
+  return ROUTE_TEST.test(inPackage) || PLAYWRIGHT_SPEC.test(inPackage) && SENDS_REQUEST.test(text) && !OPENS_PAGE.test(text.replaceAll(RESPONSE_READ, "")) && !AWAITED_ATTRIBUTE.test(text);
 };
 var siblingLine = ({ context }, { behavior, kind, sibling }) => {
   if (kind !== "forgery") return "";
