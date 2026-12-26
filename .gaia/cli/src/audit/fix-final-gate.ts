@@ -1,5 +1,5 @@
-import {AuditStop} from './audit-stop.js';
 /** The final tier of the gate with its repairs, each a fix of its own. */
+import {AuditStop} from './audit-stop.js';
 import {MAX_GATE_REPAIRS} from './fix-gate-repairs.js';
 import type {FixOutcome} from './fix.js';
 import {runFix} from './fix.js';

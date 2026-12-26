@@ -30954,7 +30954,14 @@ var stageIndexCopy = (context, indexFile, paths) => {
   if (paths?.length === 0) return { isStaged: true, stderr: "" };
   const added = context.effects.run(
     "git",
-    ["-C", context.root, "add", "-A", ...paths ? ["--", ...paths] : []],
+    [
+      "-C",
+      context.root,
+      "--literal-pathspecs",
+      "add",
+      "-A",
+      ...paths ? ["--", ...paths] : []
+    ],
     { env: { ...process.env, GIT_INDEX_FILE: indexFile } }
   );
   return { isStaged: added.exitCode === 0, stderr: added.stderr };
@@ -31188,14 +31195,16 @@ var stageablePaths = (session) => {
     return matched.length === 0 || matched.includes(path22.relative(root, path22.resolve(root, file2)));
   });
 };
+var commitPaths = (session) => [
+  .../* @__PURE__ */ new Set([...stageablePaths(session), ...trackedChanges(session.context)])
+];
 var undeclaredUntracked = (session) => {
   const untracked = untrackedPaths(session.context);
   const declared = declaredPaths(session);
   if (declared.length === 0) return untracked;
   const covered = listUntrackedPaths(session.context, declared);
   if (covered === void 0) return [];
-  const staged = new Set(covered);
-  return untracked.filter((file2) => !staged.has(file2));
+  return untracked.filter((file2) => !covered.includes(file2));
 };
 
 // src/audit/fix-push.ts
@@ -32242,11 +32251,8 @@ var applyDispositions = async (session, findings, committedPaths) => {
 };
 var commitAndPush = async (session, findings, { label, record: record2 }) => {
   refuseMovedHead(session.context);
-  const paths = /* @__PURE__ */ new Set([
-    ...stageablePaths(session),
-    ...trackedChanges(session.context)
-  ]);
-  if (paths.size > 0) {
+  const paths = commitPaths(session);
+  if (paths.length > 0) {
     const added = git(
       session.context,
       "--literal-pathspecs",
@@ -33539,9 +33545,7 @@ var needingAnswers = (context, stagePaths) => {
 var releaseManifestStep = (session) => {
   const { context, folder, manifestBaseline } = session;
   const indexFile = path38.join(folder, "index-gate");
-  const stagePaths = [
-    .../* @__PURE__ */ new Set([...declaredPaths(session), ...trackedChanges(context)])
-  ];
+  const stagePaths = commitPaths(session);
   const { isStaged, stderr } = stageIndexCopy(context, indexFile, stagePaths);
   if (!isStaged) {
     throw new FixAbandoned(
@@ -36729,6 +36733,12 @@ var settledRows = async (context, head, baseline) => {
   }
 };
 var auditedCommit = ({ preAuditHead, state }) => leftHead(state.fixes, preAuditHead);
+var withoutCancelled = (context, rows, required2) => {
+  if (!isHeadMoved(context)) return rows;
+  const read = stopCancelledLegs(context, rows, required2);
+  if (read === void 0) throw unreadable();
+  return read.filter(({ state }) => state !== "stopped");
+};
 var classifyFailures = async (context) => {
   const required2 = readRequiredNames(context);
   const head = auditedCommit(context);
@@ -36738,8 +36748,9 @@ var classifyFailures = async (context) => {
   }
   const before = stopCancelledLegs(context, rows, required2);
   if (before === void 0) throw unreadable();
-  const now = await settledRows(context, head, { before, required: required2 });
-  if (now === void 0) return { kind: "unfinished" };
+  const settled = await settledRows(context, head, { before, required: required2 });
+  if (settled === void 0) return { kind: "unfinished" };
+  const now = withoutCancelled(context, settled, required2);
   const failing2 = required2.filter((name) => stateOf(now, name) === "fail");
   const blamed = failing2.filter((name) => !wasRed(before, name));
   const preexisting = failing2.filter((name) => wasRed(before, name));
@@ -36749,7 +36760,17 @@ var classifyFailures = async (context) => {
     }
   }
   logEvent(context, { blamed, kind: "ci", preexisting });
-  if (blamed.length === 0) return { kind: "green" };
+  if (blamed.length === 0) {
+    if (required2.some(
+      (name) => stateOf(settled, name) === "fail" && stateOf(now, name) !== "fail"
+    )) {
+      throw new AuditStop(
+        "parked",
+        "CI checks were cancelled on the commit the audit left"
+      );
+    }
+    return { kind: "green" };
+  }
   const runs = /* @__PURE__ */ new Map();
   const raw = blamed.map((name) => ({
     category: "ci",

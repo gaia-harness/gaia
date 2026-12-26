@@ -1,6 +1,6 @@
 /**
  * The files a fix added: marked intent-to-add while the fix tier's checks run,
- * and refused when the fixer's result does not declare them.
+ * and refused when the fixer's result does not declare them by their own paths.
  */
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {FixAbandoned} from './fix-abandoned.js';
@@ -100,8 +100,8 @@ const takeMarksOff = (
 export const UNDECLARED_FILES_STEP_NAME = 'undeclared-files';
 
 /**
- * Fails on an untracked file the fix did not declare: the checks after it read
- * the file, and the commit leaves it out. `declared` has its marks on by then,
+ * Fails on an untracked file the fix did not declare by its own path: the checks
+ * after it read the file, and the commit leaves it out. `declared` has its marks on by then,
  * so git lists only the other files; it is still taken out by name, for a run
  * whose marks failed.
  * Known limit: git does not list a file the clone excludes locally, so a fix

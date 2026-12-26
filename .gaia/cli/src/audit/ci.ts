@@ -20,7 +20,7 @@ import type {CiReadContext} from './ci-required.js';
 import {readDeclaredNames, readRequiredNames} from './ci-required.js';
 import {rerunStuckChecks} from './ci-rerun.js';
 import {TIMED_OUT_EXIT} from './effects.js';
-import {leftHead} from './head-check.js';
+import {isHeadMoved, leftHead} from './head-check.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
@@ -181,6 +181,23 @@ const settledRows = async (
 const auditedCommit = ({preAuditHead, state}: FlowContext): string =>
   leftHead(state.fixes, preAuditHead);
 
+// Once HEAD has moved, a person's push may have cancelled the checks on the
+// commit the run left, which is no verdict on its fix. Until then a cancelled
+// check counts as failed.
+const withoutCancelled = (
+  context: FlowContext,
+  rows: CheckRow[],
+  required: readonly string[]
+): CheckRow[] => {
+  if (!isHeadMoved(context)) return rows;
+
+  const read = stopCancelledLegs(context, rows, required);
+
+  if (read === undefined) throw unreadable();
+
+  return read.filter(({state}) => state !== 'stopped');
+};
+
 const classifyFailures = async (context: FlowContext): Promise<CiWait> => {
   const required = readRequiredNames(context);
   const head = auditedCommit(context);
@@ -194,9 +211,11 @@ const classifyFailures = async (context: FlowContext): Promise<CiWait> => {
 
   if (before === undefined) throw unreadable();
 
-  const now = await settledRows(context, head, {before, required});
+  const settled = await settledRows(context, head, {before, required});
 
-  if (now === undefined) return {kind: 'unfinished'};
+  if (settled === undefined) return {kind: 'unfinished'};
+
+  const now = withoutCancelled(context, settled, required);
 
   const failing = required.filter((name) => stateOf(now, name) === 'fail');
   const blamed = failing.filter((name) => !wasRed(before, name));
@@ -210,7 +229,22 @@ const classifyFailures = async (context: FlowContext): Promise<CiWait> => {
 
   logEvent(context, {blamed, kind: 'ci', preexisting});
 
-  if (blamed.length === 0) return {kind: 'green'};
+  if (blamed.length === 0) {
+    // Nobody saw these pass, so the run must not end clean even if HEAD moves back.
+    if (
+      required.some(
+        (name) =>
+          stateOf(settled, name) === 'fail' && stateOf(now, name) !== 'fail'
+      )
+    ) {
+      throw new AuditStop(
+        'parked',
+        'CI checks were cancelled on the commit the audit left'
+      );
+    }
+
+    return {kind: 'green'};
+  }
 
   const runs = new Map<string, {jobTimes: string; log: string}>();
   const raw = blamed.map((name) => ({

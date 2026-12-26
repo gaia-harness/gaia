@@ -173,7 +173,7 @@ export const listTreeChanges = (
 
 /**
  * Copies the real index to `indexFile` and stages the working tree in the
- * copy, only `paths` when given; no ref and no real index changes. Returns
+ * copy, only `paths`, each read literally, when given; no ref and no real index changes. Returns
  * git's error output on failure.
  */
 export const stageIndexCopy = (
@@ -205,7 +205,14 @@ export const stageIndexCopy = (
 
   const added = context.effects.run(
     'git',
-    ['-C', context.root, 'add', '-A', ...(paths ? ['--', ...paths] : [])],
+    [
+      '-C',
+      context.root,
+      '--literal-pathspecs',
+      'add',
+      '-A',
+      ...(paths ? ['--', ...paths] : []),
+    ],
     {env: {...process.env, GIT_INDEX_FILE: indexFile}}
   );
 

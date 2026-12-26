@@ -5,10 +5,10 @@
 import path from 'node:path';
 import {settleDispute} from './challenge.js';
 import {FixAbandoned} from './fix-abandoned.js';
-import {stageablePaths} from './fix-declared.js';
+import {commitPaths} from './fix-declared.js';
 import {pushFix} from './fix-push.js';
 import type {FixerEntry, FixSession} from './fix-session.js';
-import {readResult, trackedChanges} from './fix-session.js';
+import {readResult} from './fix-session.js';
 import {runBoundedAsync} from './gate.js';
 import {refuseMovedHead} from './head-check.js';
 import {hunksBetween, shiftedLine} from './line-shift.js';
@@ -255,12 +255,9 @@ export const commitAndPush = async (
 ): Promise<string[]> => {
   refuseMovedHead(session.context);
 
-  const paths = new Set([
-    ...stageablePaths(session),
-    ...trackedChanges(session.context),
-  ]);
+  const paths = commitPaths(session);
 
-  if (paths.size > 0) {
+  if (paths.length > 0) {
     const added = git(
       session.context,
       '--literal-pathspecs',

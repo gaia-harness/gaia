@@ -3,7 +3,7 @@ import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import type {FixSession} from './fix-session.js';
-import {declaredPaths, untrackedPaths} from './fix-session.js';
+import {declaredPaths, trackedChanges, untrackedPaths} from './fix-session.js';
 import {git} from './step-helpers.js';
 import {listUntrackedPaths} from './tree-check.js';
 
@@ -45,6 +45,11 @@ export const stageablePaths = (session: FixSession): string[] => {
   });
 };
 
+/** Every path the fix's commit stages, each read literally. */
+export const commitPaths = (session: FixSession): string[] => [
+  ...new Set([...stageablePaths(session), ...trackedChanges(session.context)]),
+];
+
 /**
  * The untracked files nobody declared, which a person may have made. One that a
  * declared folder or glob covers is left out: the fixer laid claim to it, so the
@@ -61,7 +66,5 @@ export const undeclaredUntracked = (session: FixSession): string[] => {
   // Unlisted, none is known to be uncovered, so the verifier judges them all.
   if (covered === undefined) return [];
 
-  const staged = new Set(covered);
-
-  return untracked.filter((file) => !staged.has(file));
+  return untracked.filter((file) => !covered.includes(file));
 };

@@ -66,6 +66,17 @@ const leavesHelperOut =
     return undefined;
   };
 
+// The same fix with the helper made too, declaring what `declared` lists.
+const declares =
+  (root: string, declared: string[]): ScriptedCall =>
+  (spec) => {
+    write(root, FIXED, "export {help} from './a-helper.js';\n");
+    write(root, HELPER, 'export const help = 1;\n');
+    writeResult(spec.prompt, declared);
+
+    return undefined;
+  };
+
 describe(
   'an untracked file the fixer did not declare',
   {timeout: REAL_CLI_TIMEOUT_MILLISECONDS},
@@ -217,19 +228,10 @@ describe(
     test('that only a declared folder covers is still refused after the retry', async () => {
       const refusals: boolean[] = [];
 
-      const declaresFolder =
-        (root: string): ScriptedCall =>
-        (spec) => {
-          write(root, FIXED, 'export const help = 1;\n');
-          write(root, HELPER, 'export const help = 1;\n');
-          writeResult(spec.prompt, [FIXED, 'app/']);
-
-          return undefined;
-        };
       const {outcome} = await fixRound(scratch, FIXED, {
         steps: (repositoryRoot) => [
-          declaresFolder(repositoryRoot),
-          declaresFolder(repositoryRoot),
+          declares(repositoryRoot, [FIXED, 'app/']),
+          declares(repositoryRoot, [FIXED, 'app/']),
         ],
         verifierErrors: (_root, argv) => {
           if (argv.includes('baseline')) return [];
@@ -247,15 +249,6 @@ describe(
     });
 
     test('that only a declared folder covers fails the gate until a repair declares it by name', async () => {
-      const declares =
-        (root: string, declared: string[]): ScriptedCall =>
-        (spec) => {
-          write(root, FIXED, "export {help} from './a-helper.js';\n");
-          write(root, HELPER, 'export const help = 1;\n');
-          writeResult(spec.prompt, declared);
-
-          return undefined;
-        };
       const {before, gateLog, outcome, root} = await fixRound(scratch, FIXED, {
         steps: (repositoryRoot) => [
           declares(repositoryRoot, [FIXED, 'app/']),
