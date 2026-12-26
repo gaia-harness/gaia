@@ -22,6 +22,14 @@ blocking_commands() {
 
 script_of() { grep -oE '[a-z-]+\.sh' <<<"$1" | head -1; }
 
+# entering_commands <settings file>: the blocking PreToolUse commands whose matcher covers EnterWorktree.
+entering_commands() {
+  jq -r '.hooks.PreToolUse[]
+    | (.matcher // "") as $matcher
+    | select($matcher == "" or $matcher == "*" or ("EnterWorktree" | test("^(?:" + $matcher + ")$")))
+    | .hooks[] | select(.onFailure == "block") | .command' "$1"
+}
+
 # run_registered <command> <payload>: as Claude Code runs it, from inside the checkout.
 run_registered() {
   STATUS=0
@@ -36,6 +44,7 @@ refused_with_the_way_out() { # <script> <case>
   grep -qF 'its branch is not merged' <<<"$OUT" || { echo "FAIL $1, $2: sent back into a merged worktree: $OUT"; return 1; }
 }
 
+# bats test_tags=protected
 @test "a blocking hook whose script is missing refuses the call and gives the way out" {
   local file command count
   for file in "${SETTINGS_FILES[@]}"; do
@@ -49,24 +58,29 @@ refused_with_the_way_out() { # <script> <case>
   done
 }
 
-@test "with the sweep's script missing, only EnterWorktree and ToolSearch go through, by the payload's own tool_name" {
-  local file command payload
+@test "with the script of a hook that matches EnterWorktree missing, only EnterWorktree and ToolSearch go through, by the payload's own tool_name" {
+  local file command script payload count
   for file in "${SETTINGS_FILES[@]}"; do
-    command=$(blocking_commands "$file" | grep -F autonomy-sweep.sh)
-    for payload in \
-      '{"tool_name":"EnterWorktree","tool_input":{"path":"/x"}}' \
-      '{"tool_name":"ToolSearch","tool_input":{"query":"select:EnterWorktree"}}'; do
-      run_registered "$command" "$payload"
-      [ "$STATUS" -eq 0 ] || { echo "FAIL: payload [$payload] exited $STATUS: $OUT"; return 1; }
-    done
-    for payload in \
-      '{"tool_name":"mcp__x__y","tool_input":{"tool_name":"EnterWorktree"}}' \
-      '{"tool_name":"EnterWorktree"' \
-      '{"tool_name":"EnterWorktree"} trailing' \
-      ''; do
-      run_registered "$command" "$payload"
-      refused_with_the_way_out autonomy-sweep.sh "payload [$payload]" || return 1
-    done
+    count=0
+    while IFS= read -r command; do
+      count=$((count + 1))
+      script="$(script_of "$command")"
+      for payload in \
+        '{"tool_name":"EnterWorktree","tool_input":{"path":"/x"}}' \
+        '{"tool_name":"ToolSearch","tool_input":{"query":"select:EnterWorktree"}}'; do
+        run_registered "$command" "$payload"
+        [ "$STATUS" -eq 0 ] || { echo "FAIL $script: payload [$payload] exited $STATUS: $OUT"; return 1; }
+      done
+      for payload in \
+        '{"tool_name":"mcp__x__y","tool_input":{"tool_name":"EnterWorktree"}}' \
+        '{"tool_name":"EnterWorktree"' \
+        '{"tool_name":"EnterWorktree"} trailing' \
+        ''; do
+        run_registered "$command" "$payload"
+        refused_with_the_way_out "$script" "payload [$payload]" || return 1
+      done
+    done < <(entering_commands "$file")
+    [ "$count" -gt 0 ] || { echo "FAIL: no blocking registration matching EnterWorktree in $file"; return 1; }
   done
 }
 
