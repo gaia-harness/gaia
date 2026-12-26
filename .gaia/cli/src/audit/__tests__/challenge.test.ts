@@ -1,4 +1,5 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import {
   applyChallengerReply,
   challengeFindings,
@@ -7,7 +8,6 @@ import {
 import {renderComment} from '../comment.js';
 import {acceptableStopping} from '../leftover-settle.js';
 import type {CallResult} from '../model.js';
-import {AuditStop} from '../model.js';
 import type {Spec} from './challenge-fixtures.js';
 import {
   callResult,
@@ -332,43 +332,6 @@ describe('challengeFindings', () => {
     expect(peak()).toBe(6);
   });
 
-  test('a rate-limited challenger is retried once after a minute', async () => {
-    const effects = withPrompts(fakeEffects());
-    const specs: Spec[] = [];
-    const results = [
-      callResult({isOk: false, isRateLimited: true}),
-      callResult({result: 'REFUTED: test at src/a.test.ts:4'}),
-    ];
-
-    const call = async (spec: Spec): Promise<CallResult> => {
-      specs.push(spec);
-
-      return results.shift() ?? callResult({});
-    };
-
-    const target = finding('r#1', 'Major');
-    const running = challengeFindings(
-      flowContext(call, effects),
-      [target],
-      unruled
-    );
-
-    await flush();
-    effects.advance(59_999);
-    await flush();
-
-    expect(specs).toHaveLength(1);
-
-    effects.advance(1);
-    await running;
-
-    expect(specs.map((spec) => spec.step)).toEqual([
-      'challenge-r-1',
-      'challenge-r-1-retry',
-    ]);
-    expect(target.outcome).toBe('refuted');
-  });
-
   test("a failed challenger call is retried once and the retry's verdict applies", async () => {
     const specs: Spec[] = [];
     const results = [
@@ -397,6 +360,58 @@ describe('challengeFindings', () => {
     });
   });
 
+  test('challengers running at once are held to one clean tree', async () => {
+    const effects = withPrompts(fakeEffects());
+    const {run} = effects;
+    const seen: (string | undefined)[] = [];
+    let status = '';
+
+    effects.run = (command, args, options) => {
+      const answer = run(command, args, options);
+
+      return args.includes('--porcelain') ?
+          {...answer, stdout: status}
+        : answer;
+    };
+
+    await challengeFindings(
+      flowContext(async ({treeBefore}) => {
+        seen.push(treeBefore);
+        status = '?? left-by-another\n';
+
+        return callResult({result: 'STANDS'});
+      }, effects),
+      [finding('r#1', 'Major'), finding('r#2', 'Major')],
+      unruled
+    );
+
+    expect(seen).toHaveLength(2);
+    expect(seen[0]).toBeDefined();
+    expect(seen[1]).toBe(seen[0]);
+    expect(seen[1]).not.toContain('left-by-another');
+  });
+
+  test('a challenger call whose own retry failed too is not tried again', async () => {
+    const steps: string[] = [];
+    const target = finding('r#1', 'Major');
+
+    await challengeFindings(
+      flowContext(async ({step}) => {
+        steps.push(step);
+
+        return callResult({isOk: false, isRetried: true, isTimedOut: true});
+      }),
+      [target],
+      unruled
+    );
+
+    expect(steps).toEqual(['challenge-r-1']);
+    expect(target).toMatchObject({
+      challenger: 'not-challenged',
+      outcome: 'open',
+    });
+  });
+
   test('a challenger call that fails twice leaves the finding open, marked not challenged', async () => {
     const results = [
       callResult({isOk: false, result: 'REFUTED: guard at src/a.ts:9'}),
@@ -419,19 +434,14 @@ describe('challengeFindings', () => {
     expect(confirmedFindings([target])).toEqual([target]);
   });
 
-  test('a second rate limit interrupts the audit', async () => {
-    const effects = withPrompts(fakeEffects());
-
-    const running = challengeFindings(
-      flowContext(rateLimitedCall, effects),
-      [finding('r#1', 'Major')],
-      unruled
-    );
-
-    await flush();
-    effects.advance(60_000);
-
-    await expect(running).rejects.toMatchObject({
+  test('a challenger still refused by a rate limit interrupts the audit', async () => {
+    await expect(
+      challengeFindings(
+        flowContext(rateLimitedCall),
+        [finding('r#1', 'Major')],
+        unruled
+      )
+    ).rejects.toMatchObject({
       message: 'challenge-r-1 hit a rate limit',
       verdict: 'interrupted',
     });

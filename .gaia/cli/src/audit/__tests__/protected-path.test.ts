@@ -60,13 +60,15 @@ describe('isProtectedPath', () => {
     expect(spawnSync('jq', ['--version']).status).toBe(0);
   });
 
+  // Materializing the machinery runs a git process per trusted path, which
+  // passes the default timeout on a loaded machine.
   test('confirms a hook under the protected set from the machinery copy', () => {
     const context = contextWithMachinery(materializedMachinery());
 
     expect(isProtectedPath(context, '.claude/hooks/autonomy-gate.sh')).toBe(
       true
     );
-  });
+  }, 30_000);
 
   test('a library that fails to load reads as unprotected, with a trace', () => {
     const context = contextWithMachinery('/nonexistent-machinery');

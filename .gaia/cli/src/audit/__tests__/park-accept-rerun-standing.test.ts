@@ -1,28 +1,22 @@
 /** What a rerun that a person's accepts end carries from the parked run's record. */
 import {describe, expect, test} from 'vitest';
-import {auditFlow} from '../audit-flow.js';
 import {renderComment} from '../comment.js';
 import type {AuditSummary} from '../comment.js';
 import {publishVerdict} from '../publish.js';
 import {REASON_TAGS} from '../reason-tags.js';
 import type {RecordFinding} from '../record.js';
 import type {AuditState, Leftover} from '../state.js';
-import {emptyAuditState, PR_BODY_FILE} from '../state.js';
+import {PR_BODY_FILE} from '../state.js';
 import {summary} from './comment-fixtures.js';
 import {
-  BASE,
   finding,
   parked,
   published,
   RECORDS,
+  rerunAcceptedPark,
   seedAccepts,
 } from './park-accept-world.js';
-import {
-  contextFor,
-  FOLDER,
-  HEAD,
-  summary as runSummary,
-} from './publish-world.js';
+import {contextFor, HEAD, summary as runSummary} from './publish-world.js';
 
 const LEFTOVER: Leftover = {
   class: 'worthiness/deletion',
@@ -79,31 +73,7 @@ const rerunOnAccepts = async (
 
   seedAccepts(effects, HEAD, [1, 2]);
 
-  const state = emptyAuditState();
-
-  await auditFlow({
-    call: () => {
-      throw new Error('no model call may run');
-    },
-    effects,
-    options: {
-      isSpecialist: false,
-      mainRoot: '/main',
-      pr: 12,
-      root: '/main/.claude/worktrees/x',
-    },
-    preflight: {
-      auditFolder: FOLDER,
-      base: BASE,
-      isEndedByAccept: true,
-      machineryRoot: '/machinery',
-      preAuditHead: HEAD,
-      runFolder: '/main/.gaia/local/runs/feat/x',
-    },
-    state,
-  } as unknown as Parameters<typeof auditFlow>[0]);
-
-  return state;
+  return rerunAcceptedPark(effects);
 };
 
 const SIBLING: RecordFinding = {

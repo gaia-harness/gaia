@@ -1,10 +1,10 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import {challengeFindings, settleDispute} from '../challenge.js';
 import type {AuditSummary} from '../comment.js';
 import type {FlowSteps} from '../flow-steps.js';
 import {judgeFinding, settleConflicts} from '../judge.js';
 import {acceptableStopping, settleLeftovers} from '../leftover-settle.js';
-import {AuditStop} from '../model.js';
 import {publishVerdict} from '../publish.js';
 import {publicCalls} from '../run-security.js';
 import {runFlow} from '../run.js';
@@ -20,10 +20,12 @@ import {
   finding,
   flowContext,
   newWorld,
+  proveNothing,
   scriptedCalls,
   worldEffects,
 } from './fix-world.js';
 import {withFilesAtHead} from './head-files.js';
+import {sideBySideSteps} from './side-by-side-steps.js';
 
 const HEAD = 'a'.repeat(40);
 const FILE = 'app/sessions/token-check.server.ts';
@@ -116,6 +118,7 @@ const auditSecurityFinding = async (
   );
   const reasonings: string[] = [];
   const steps: FlowSteps = {
+    ...sideBySideSteps(() => steps),
     challengeFindings: async () => {},
     checkDirection: async () => {},
     judgeFinding: async (...input) => {
@@ -125,6 +128,7 @@ const auditSecurityFinding = async (
 
       return ruling;
     },
+    recordPreexisting: proveNothing,
     repairFinalGate: async () => ({
       after: 'c1',
       before: 'c1',

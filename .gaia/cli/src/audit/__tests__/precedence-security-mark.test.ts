@@ -1,6 +1,6 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import {acceptableStopping, parkOnLeftovers} from '../leftover-settle.js';
-import {AuditStop} from '../model.js';
 import {markRunSecurity, runSecuritySet} from '../run-security.js';
 import type {Finding} from '../state.js';
 import {

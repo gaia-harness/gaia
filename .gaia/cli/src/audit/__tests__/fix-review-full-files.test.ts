@@ -2,7 +2,7 @@ import {expect, test} from 'vitest';
 import {chmodSync, readFileSync, rmSync, symlinkSync} from 'node:fs';
 import path from 'node:path';
 import {CLI_BUNDLE_CHECK} from '../machinery.js';
-import {runReview} from '../review.js';
+import {runReview} from '../run-review.js';
 import {
   auditWorld,
   BUNDLE,

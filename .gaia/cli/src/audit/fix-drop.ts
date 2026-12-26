@@ -5,7 +5,7 @@
  * leftover park; an authored Minor is recorded, or deferred in the full loop),
  * and the other fixes go on to the gate and commit. A fix that does not separate
  * abandons the whole round, which parks when a Critical or Major is past its
- * budget.
+ * budget. Neither parks on a finding `recordPreexisting` records.
  */
 import {publicName} from './challenge.js';
 import {FixAbandoned} from './fix-abandoned.js';
@@ -18,12 +18,13 @@ import type {FixSession} from './fix-session.js';
 import {
   declaredPaths,
   listTrackedChanges,
-  listUntrackedPaths,
   readResult,
   restoreFromTree,
 } from './fix-session.js';
+import {isHeldAsSecurity} from './run-security.js';
 import type {Finding} from './state.js';
 import {logEvent} from './state.js';
+import {listUntrackedPaths} from './tree-check.js';
 
 /** What a separable drop takes out of the tree. */
 type Drop = {
@@ -72,7 +73,7 @@ const strayPaths = (session: FixSession): string[] => {
 
 /**
  * The drop, or undefined when the fix cannot go alone and the whole round
- * must: a security target or security behaviors, whose changes no entry owns;
+ * must: a target the security handling holds (`isHeldAsSecurity`) or security behaviors, whose changes no entry owns;
  * a line-limit split, whose new file holds code of a file that would go back;
  * an overrun no finding claims among several; an overrun that charges no
  * finding, such as a CLI bundle alone that no in-budget source rebuilt; a
@@ -91,7 +92,7 @@ const planDrop = (
   targets: readonly Finding[],
   overrun: BudgetOverrun
 ): Drop | undefined => {
-  const {hasSecurityWork, split, writers} = session;
+  const {context, hasSecurityWork, split, writers} = session;
   const {generated, overruns, paths, tooWide} = overrun;
 
   // A bundle no in-budget source rebuilt is charged as an overrun, often to
@@ -99,7 +100,9 @@ const planDrop = (
   const charged = overruns.filter((over) => !generated.includes(over.file));
 
   if (
-    targets.some((finding) => finding.isSecurity) ||
+    targets.some((finding) =>
+      isHeldAsSecurity(context.state.findings, finding)
+    ) ||
     hasSecurityWork === true ||
     writers.size > 0 ||
     (split?.created.size ?? 0) > 0 ||
@@ -267,9 +270,11 @@ export const dropOverBudget = (
 
   if (drop === undefined || kept.length === 0) throw overrun.error;
 
-  for (const file of [...drop.reverted, ...drop.generated, ...drop.stray]) {
-    restoreFromTree(session, 'HEAD', file);
-  }
+  restoreFromTree(session, 'HEAD', [
+    ...drop.stray,
+    ...drop.reverted,
+    ...drop.generated,
+  ]);
 
   // A kept fix that leaned on a dropped budget, or a manifest answer left for
   // a file the drop removed, is the dropped fix not separating: the round
@@ -288,9 +293,9 @@ export const dropOverBudget = (
     chained: [...drop.chained].map((finding) => finding.id).join(', '),
     dropped: [...drop.dropped].map((finding) => finding.id).join(', '),
     kind: 'fix-dropped',
-    removed: drop.stray.length,
     reverted: drop.reverted.length + drop.generated.length,
     round: session.round,
+    setAside: drop.stray.length,
   });
 
   return kept;

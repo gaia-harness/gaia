@@ -25,7 +25,11 @@ import {
   listText,
   totalCost,
 } from './comment-format.js';
-import {keptSecurityLines, leftSection} from './comment-left.js';
+import {
+  keptSecurityLines,
+  leftSection,
+  withheldRowCount,
+} from './comment-left.js';
 import {offeredFields} from './comment-offer.js';
 import {
   costLines,
@@ -35,11 +39,11 @@ import {
 } from './comment-opening.js';
 import {emptyBriefLine} from './comment-sources.js';
 import {testsLines} from './comment-tables.js';
+import {publicCarried} from './comment-withheld.js';
 import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
 import {oracleLine} from './oracle-notice.js';
 import type {PricedCall} from './price-calls.js';
-import {carriedFindings} from './record-tier-fields.js';
 import {isStandingSecurity} from './security-record.js';
 import type {SpecialistAuditSignal} from './signal.js';
 import type {
@@ -52,7 +56,7 @@ import type {
   SecurityTestRecord,
   TestValueRecord,
 } from './state.js';
-import {appendEvent} from './state.js';
+import {appendEvent, SUITE_SOURCE, suiteFailureReasons} from './state.js';
 import type {TierPlan} from './tier.js';
 
 export {SUMMARY_MARKER};
@@ -96,7 +100,7 @@ export type AuditSummary = {
   leftovers: readonly Leftover[];
   /** Where the rows' titles link; absent, they are plain text. */
   links?: RowLinks;
-  /** That the pull request's head is not the audited one, or could not be read; see `movedHead`. */
+  /** That HEAD is not where the run left it (`movedHeadReason`), or that the pull request's head is not the audited one or could not be read (`movedHead`). */
   movedHeadNote?: string;
   /** The advisory oracles' outcome; see `AuditState`. */
   oracles?: {advisories: number; unfinished: readonly string[]};
@@ -121,21 +125,35 @@ export type AuditSummary = {
   testValue: TestValueRecord | undefined;
   /** The planned tier; absent runs in full. */
   tier?: TierPlan;
+  /** The audited branch, set when HEAD is not where the run left it: the park then pushes nothing. */
+  unpushedBranch?: string;
   verdict: RecordVerdict;
   wallSeconds: number;
+  /** The accepts that only withhold text; see `AuditState`. */
+  withheldAccepts?: readonly Acceptance[];
+  /** Security findings an accepted park withheld; see `AuditState`. */
+  withheldDeferred?: number;
 };
 
 /** The step a finding came from, as a finding line's `source` field names it. */
 const sourceLabel = (source: string): string => {
   if (source.includes('fix-review')) return 'Fix review';
-  if (source === 'pr-review') return 'PR review';
+  if (source.startsWith('pr-review')) return 'PR review';
   if (source === 'ci') return 'CI';
   if (source === 'final-gate') return 'Final gate';
+  if (source === SUITE_SOURCE) return 'Test suite';
   if (source.startsWith('security-test')) return 'Security test';
   if (source.endsWith('review')) return 'Review';
 
   return source;
 };
+
+// A suite failure can park with no finding listed, so nothing else says it
+// holds up the merge.
+const suiteBlocks = ({reason}: AuditSummary): string[] =>
+  Object.values(suiteFailureReasons).some((start) => reason.startsWith(start)) ?
+    ['The failing test suite blocks the merge.']
+  : [];
 
 const bulletSection = (heading: string, items: readonly string[]): string[] =>
   items.length === 0 ?
@@ -158,10 +176,15 @@ const keyValue = (text: string): string =>
 const runLine = (summary: AuditSummary): string =>
   `<!-- gaia-audit-run: v1 audit=${auditLabel(summary)} verdict=${summary.verdict} head=${summary.head} ${offeredFields(summary)} cost_usd=${totalCost(summary).toFixed(2)} wall_seconds=${summary.wallSeconds} calls=${summary.calls.length} findings=${summary.findings.length} -->`;
 
-/** The keyed findings span: the run's totals, then one line per visible finding. */
+// The problems the comment only counts: this run's security findings and the
+// rows it withholds that no finding of this run counts.
+const divertedCount = (summary: AuditSummary): number =>
+  summary.findings.filter((finding) => finding.isSecurity).length +
+  withheldRowCount(summary);
+
+/** The keyed findings span: the run's totals, one line per visible finding, then the diverted count. */
 export const renderFindingsBlock = (summary: AuditSummary): string => {
   const visible = summary.findings.filter((finding) => !finding.isSecurity);
-  const diverted = summary.findings.length - visible.length;
 
   return [
     FINDINGS_START,
@@ -170,7 +193,7 @@ export const renderFindingsBlock = (summary: AuditSummary): string => {
       (finding) =>
         `${FINDING_LINE_PREFIX} v1 severity=${finding.severity} outcome=${finding.outcome} category=${keyValue(finding.category)} source=${keyValue(sourceLabel(finding.source).toLowerCase())} path=${keyValue(finding.file)} line=${finding.line ?? 0}${auditLabel(summary) === 'loop' ? loopFindingFields(finding) : ''}${deferralField(finding)} -->`
     ),
-    `<!-- gaia-audit-diverted: ${diverted} -->`,
+    `<!-- gaia-audit-diverted: ${divertedCount(summary)} -->`,
     FINDINGS_END,
   ].join('\n');
 };
@@ -196,23 +219,24 @@ export const renderComment = (
   steps: readonly string[] = []
 ): string => {
   const isClean = summary.verdict === 'clean';
-  const diverted = summary.findings.filter(
-    (finding) => finding.isSecurity
-  ).length;
-  const unfixedCount = summary.findings.filter(isStandingSecurity).length;
+  const carried = publicCarried(summary);
+  const diverted = divertedCount(summary);
+  const unfixedCount =
+    summary.findings.filter(isStandingSecurity).length +
+    withheldRowCount(summary);
   const unfixed = unfixedCount === 0 ? '' : `, ${unfixedCount} not fixed`;
-  const left = leftSection(summary, carriedFindings(summary));
+  const left = leftSection(summary, carried);
   const lines = [
     SUMMARY_MARKER,
     verdictHeading(summary),
     '',
-    openingSentence(summary, left.counts),
+    [openingSentence(summary, left.counts), ...suiteBlocks(summary)].join(' '),
     '',
     ...lineBlock(exceptionLine(summary)),
     ...lineBlock(emptyBriefLine(summary)),
     ...lineBlock(oracleLine(summary)),
     ...(isClean ?
-      descriptionSection(summary, carriedFindings(summary))
+      descriptionSection(summary, carried)
     : [
         ...blockingQuestionsSection(summary),
         ...unfixedSections(summary, {isWithSteps: steps.length > 0}),

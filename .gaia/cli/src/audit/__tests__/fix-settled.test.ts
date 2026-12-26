@@ -1,10 +1,10 @@
 import {describe, expect, test} from 'vitest';
 import {settleAcceptedOverBudget} from '../accept-settle.js';
 import {acceptKey, acceptRulings, numberStopping} from '../accept.js';
+import {AuditStop} from '../audit-stop.js';
 import {renderComment} from '../comment.js';
 import {runFix} from '../fix.js';
 import {acceptableStopping, settleLeftovers} from '../leftover-settle.js';
-import {AuditStop} from '../model.js';
 import {namesFile} from '../names-file.js';
 import {addFindings} from '../review.js';
 import {summary as auditSummary} from './comment-fixtures.js';
@@ -264,6 +264,24 @@ describe('what a stopped fix still records', () => {
       expect.objectContaining({file: 'src/d.ts', outcome: 'recorded'}),
     ]);
   });
+});
+
+test("a failing suite's entry records no sibling", async () => {
+  const {context, run} = fixOnce(newWorld({headFiles: HEAD_FILES}), {
+    changes: ['src/a.ts'],
+    entries: [
+      {
+        changed_paths: ['src/a.ts'],
+        disposition: 'fixed',
+        finding_class: 'defect/test-suite#1',
+        siblings: ['src/d.ts'],
+      },
+    ],
+    target: finding({file: '', id: 'test-suite#1', source: 'test-suite'}),
+  });
+
+  await expect(run).resolves.toMatchObject({isCommitted: true});
+  expect(context.state.findings).toEqual([]);
 });
 
 describe('a finding that names no file', () => {

@@ -2,8 +2,8 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034 # the GAIA_SAFE_* results are read by the callers
 #
-# In-shell splits and strips of text. They run with no file, pipe or fork,
-# which is faster than a here-string read loop.
+# In-shell splits and strips of text. Except where one says otherwise, they run
+# with no file, pipe or fork, which is faster than a here-string read loop.
 #
 #   gaia_safe_read_words <text>
 #       Fills GAIA_SAFE_WORDS with the words of the text's first line, split at
@@ -33,6 +33,11 @@
 #   gaia_safe_splice_continuations <text>
 #       Sets GAIA_SAFE_STRIPPED to the text with every backslash-newline
 #       removed, as bash removes a line continuation.
+#   gaia_safe_join_wrapped_lines <text>
+#       Prints the text with each line that a backslash continues joined to the
+#       next. A line that ends in an escaped backslash or in a comment ends there
+#       for bash too, so it stays apart. It pipes the text through one awk. What
+#       it misjudges is in block-sensitive-read.sh's HONEST LIMITS.
 #   gaia_safe_read_lines <text>
 #       Fills GAIA_SAFE_LINES with the text's lines as a `while IFS= read -r`
 #       loop over a here-string of it reads them: empty lines kept, and always
@@ -127,6 +132,56 @@ gaia_safe_strip_quote_bytes_or_refuse() {
 gaia_safe_splice_continuations() {
   local LC_ALL=C
   GAIA_SAFE_STRIPPED=${1//\\$'\n'/}
+}
+
+gaia_safe_join_wrapped_lines() {
+  # One split into characters, because macOS awk rescans the whole line on each
+  # length() or substr().
+  printf '%s\n' "$1" | LC_ALL=C awk '
+    function reaches_comment(line,    characters, count, position, character) {
+      count = split(line, characters, "")
+      for (position = 1; position <= count; position++) {
+        character = characters[position]
+        if (character == "\\" && backslash_escapes) {
+          position++
+          character = "x"
+        } else if (closing_quote != "") {
+          if (character == closing_quote) {
+            closing_quote = ""
+            backslash_escapes = 1
+          }
+        } else if (character == "\"" || character == single_quote) {
+          closing_quote = character
+          backslash_escapes = (character == "\"" || previous == "$")
+        } else if (character == "#" && index(" \t;&|(", previous) > 0) {
+          return 1
+        } else if (character == "$" && previous == "$") {
+          character = "x"
+        }
+        previous = character
+      }
+      return 0
+    }
+    function start_line() {
+      closing_quote = ""
+      backslash_escapes = 1
+      previous = " "
+    }
+    BEGIN {
+      single_quote = sprintf("%c", 39)
+      start_line()
+    }
+    {
+      if (match($0, /\\+$/) && RLENGTH % 2 == 1) {
+        kept = substr($0, 1, length($0) - 1)
+        if (!reaches_comment(kept)) {
+          printf "%s", kept
+          next
+        }
+      }
+      print
+      start_line()
+    }'
 }
 
 gaia_safe_read_lines() {

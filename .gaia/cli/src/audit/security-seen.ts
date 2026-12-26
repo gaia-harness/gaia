@@ -1,8 +1,8 @@
 /**
  * The pull request's sticky record that some run raised a security finding.
  * Once it exists every later run audits in full: a narrower run would have to
- * carry security findings forward, and nothing carried survives a run that
- * skips or narrows its own review. It sits in the protected audit folder,
+ * carry security findings forward, and the findings a run's record hands to
+ * the next never include one. It sits in the protected audit folder,
  * which Claude's own tools cannot write or delete, and nothing in the driver
  * removes it.
  */

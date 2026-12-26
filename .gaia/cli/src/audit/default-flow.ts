@@ -11,6 +11,7 @@
  * tail, since nobody is there to be offered it.
  */
 import {settleAcceptedConflicts} from './accept-settle.js';
+import {AuditStop} from './audit-stop.js';
 import {challengeFindings, confirmedFindings, publicName} from './challenge.js';
 import {waitForCi} from './ci.js';
 import {VERDICT_TEXT_LIMIT} from './citation.js';
@@ -21,10 +22,11 @@ import {repairFinalGate, runFix} from './fix.js';
 import {flowSteps} from './flow-steps.js';
 import {settleConflicts} from './judge.js';
 import {parkOnLeftovers, settleLeftovers} from './leftover-settle.js';
-import {AuditStop} from './model.js';
+import {recordPreexisting} from './preexisting-settle.js';
 import {runProseCheck} from './prose-check.js';
-import {runReview} from './review.js';
 import {fixRound} from './run-repair.js';
+import {runReview} from './run-review.js';
+import {isHeldAsSecurity} from './run-security.js';
 import {runFlow} from './run.js';
 import {firstReviewRange} from './scoped-review.js';
 import {specialistAuditSignal} from './signal.js';
@@ -38,6 +40,7 @@ export type DefaultFlowSteps = {
   challengeFindings: typeof challengeFindings;
   checkDirection: typeof checkDirection;
   isProtectedPath: typeof isProtectedPath;
+  recordPreexisting: typeof recordPreexisting;
   repairFinalGate: typeof repairFinalGate;
   runFix: typeof runFix;
   runProseCheck: typeof runProseCheck;
@@ -52,6 +55,7 @@ const defaultFlowSteps: DefaultFlowSteps = {
   challengeFindings,
   checkDirection,
   isProtectedPath,
+  recordPreexisting,
   repairFinalGate,
   runFix,
   runProseCheck,
@@ -86,6 +90,7 @@ const defaultCi = async (
   context: FlowContext,
   steps: DefaultFlowSteps
 ): Promise<void> => {
+  await steps.recordPreexisting(context, context.state.findings);
   parkOnLeftovers(context);
 
   const first = await steps.waitForCi(context);
@@ -116,7 +121,7 @@ const challengeProtectedMajors = async (
 ): Promise<void> => {
   const protectedMajors = confirmedFindings(context.state.findings).filter(
     (finding) =>
-      !finding.isSecurity &&
+      !isHeldAsSecurity(context.state.findings, finding) &&
       finding.severity === 'Major' &&
       steps.isProtectedPath(context, finding.file)
   );
@@ -149,7 +154,7 @@ const parkOnRedirect = (context: FlowContext): void => {
 
   throw new AuditStop(
     'parked',
-    `the judge redirected the ${first.severity} finding ${publicName(first)}, which the audit fixes only once: ${(first.direction ?? '').slice(0, VERDICT_TEXT_LIMIT)}`,
+    `the judge redirected the ${first.severity} finding ${publicName(first)}, which the audit fixes only once: ${first.isSecurity ? 'the repair is recorded locally' : (first.direction ?? '').slice(0, VERDICT_TEXT_LIMIT)}`,
     redirected
   );
 };
@@ -219,5 +224,6 @@ export const runDefaultFlow = async (
   parkOnDiscardedTest(context);
   await steps.runWorthiness(context);
   await defaultCi(context, steps);
+  await steps.recordPreexisting(context, context.state.findings);
   settleLeftovers(context);
 };

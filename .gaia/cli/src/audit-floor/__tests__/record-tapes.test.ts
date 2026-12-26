@@ -282,6 +282,8 @@ beforeAll(() => {
   heads.push(commit('a rebuilt bundle'));
   writeBundles('three', 'stale');
   heads.push(commit('a stale bundle'));
+  write('docs/notes.md', 'Notes.\n');
+  heads.push(commit('a prose change'));
 });
 
 afterAll(() => {
@@ -397,6 +399,7 @@ describe('recording the replay tapes', {timeout: recordings(1)}, () => {
       const rows = [
         row('in-changed-function', 16, {step: 'pr-review'}),
         row('in-unchanged-function', 3, {step: 'pr-review-2'}),
+        row('found-on-a-rerun', 3, {step: 'pr-review-1-rerun'}),
         row('handed-to-the-first-review-only', 3, {
           handedOn: 'run-1#0',
           step: 'pr-review',
@@ -419,6 +422,7 @@ describe('recording the replay tapes', {timeout: recordings(1)}, () => {
 
       expect(droppedFrom(build([first, second]))).toEqual([
         'in-unchanged-function',
+        'found-on-a-rerun',
         'handed-to-the-first-review-only',
       ]);
       expect(droppedFrom(build([runRow(1), second]))).toEqual([]);
@@ -427,6 +431,24 @@ describe('recording the replay tapes', {timeout: recordings(1)}, () => {
       ).toEqual([]);
     }
   );
+
+  test('no review counts as reading a line under a prose plan, the second pull request review included', () => {
+    const tapes = build([
+      runRow(7, {verdict: 'clean'}),
+      runRow(8, {request: 'default', route: 'default'}),
+    ]);
+
+    expect(
+      tapes.map((tape) => replayRun(tape, 'driver', repository).plan.tier)
+    ).toEqual(['full', 'prose']);
+    expect(
+      score(tapes, [
+        row('first-review', 3, {run: 'run-8'}),
+        row('second-pr-review', 3, {run: 'run-8', step: 'pr-review-whole'}),
+        row('its-rerun', 3, {run: 'run-8', step: 'pr-review-whole-1-rerun'}),
+      ]).dropped
+    ).toEqual(['first-review', 'second-pr-review', 'its-rerun']);
+  });
 
   test(
     "an escalated run's second review is scored at the head it read, and in full over a seed no specialist read",

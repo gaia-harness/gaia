@@ -10,7 +10,15 @@ import {readResult} from './fix-session.js';
 import {isCarried} from './re-report.js';
 import {repoRelative} from './repo-relative.js';
 import {addFindings} from './review.js';
+import {isHeldAsSecurity} from './run-security.js';
+import {
+  sameDefectOrigin,
+  sameDefectPrefix,
+  staleReferenceOrigin,
+  staleReferenceSummary,
+} from './same-defect.js';
 import type {Finding, FlowContext} from './state.js';
+import {SUITE_SOURCE} from './state.js';
 import {git} from './step-helpers.js';
 
 /**
@@ -77,7 +85,7 @@ export const changedByFixes = (context: FlowContext): string[] | undefined => {
 };
 
 /**
- * `findings` without the siblings a fix of this run reported: those only park.
+ * `findings` without the siblings a fix of this run reported.
  * One an earlier run carried is this run's to fix when the pull request
  * changes its file (`recordUnchangedSiblings`).
  */
@@ -122,50 +130,37 @@ export const recordUnchangedSiblings = (
   }
 };
 
-const STALE_PREFIX = 'a reference the fix for ';
-const STALE_SUFFIX = ' left stale';
-const SAME_DEFECT_PREFIX = 'the same defect as ';
-const SAME_DEFECT_SUFFIX = ':';
-
-// The two summaries the builders below write, read back for their origin's id.
-const ORIGIN_ID = new RegExp(
-  String.raw`^(?:${SAME_DEFECT_PREFIX}(?<sibling>\S+)${SAME_DEFECT_SUFFIX}|${STALE_PREFIX}(?<stale>\S+)${STALE_SUFFIX}$)`
-);
-
 /** The id of the finding a sibling's or stale reference's summary names, if it names one. */
-export const originIdOf = (summary: string): string | undefined => {
-  const named = ORIGIN_ID.exec(summary)?.groups;
-
-  return named?.sibling ?? named?.stale;
-};
+export const originIdOf = (summary: string): string | undefined =>
+  sameDefectOrigin(summary) ?? staleReferenceOrigin(summary);
 
 // A stale line carries none of the origin's defect, so it takes its own wording
 // and the lowest severity. It stays a security finding when the origin is one:
 // the path alone can point at the hole.
-const staleReference = (origin: Finding, file: string) => {
-  const summary = `${STALE_PREFIX}${origin.id}${STALE_SUFFIX}`;
+const staleReference = (origin: Finding, file: string, security: boolean) => {
+  const summary = staleReferenceSummary(origin.id);
 
   return {
     prefix: summary,
     raw: {
       failure_scenario: `it names what the fix for ${origin.id} changed, and was left unedited outside that finding's scope budget`,
       file,
-      security: origin.isSecurity,
+      security,
       severity: 'Minor',
       summary,
     },
   };
 };
 
-const sameDefect = (origin: Finding, file: string) => {
-  const prefix = `${SAME_DEFECT_PREFIX}${origin.id}${SAME_DEFECT_SUFFIX}`;
+const sameDefect = (origin: Finding, file: string, security: boolean) => {
+  const prefix = sameDefectPrefix(origin.id);
 
   return {
     prefix,
     raw: {
       failure_scenario: origin.failureScenario,
       file,
-      security: origin.isSecurity,
+      security,
       severity: origin.severity,
       summary: `${prefix} ${origin.summary}`,
     },
@@ -202,7 +197,7 @@ export const editedSiblings = (
         (finding) =>
           finding.outcome === 'recorded' &&
           (finding.isSibling === true || finding.source === 'sibling') &&
-          !finding.summary.startsWith(STALE_PREFIX)
+          staleReferenceOrigin(finding.summary) === undefined
       )
       .map((finding) => finding.trackedFile ?? finding.file),
   ]);
@@ -238,6 +233,11 @@ export const recordReportedSiblings = (
 
     if (origin === undefined) return [];
 
+    // An origin marked only for sharing a security finding's words gives these
+    // no flag: a flag holds the whole file, and their words already mark them
+    // (`runSecuritySet`).
+    const isFlagPassedOn = isHeldAsSecurity(context.state.findings, origin);
+
     // An abandoned or dropped fix changed nothing, so it left nothing stale.
     const stale =
       (
@@ -248,11 +248,15 @@ export const recordReportedSiblings = (
         entry.staleReferences
       : [];
 
+    // A failing suite has no twin elsewhere: a sibling would copy its failure
+    // into a finding that outlives the suite's pass.
+    const siblings = origin.source === SUITE_SOURCE ? [] : entry.siblings;
+
     return [
-      ...entry.siblings
+      ...siblings
         .map((cited) => spelled(context, cited))
         .map((file) => ({
-          ...sameDefect(origin, file),
+          ...sameDefect(origin, file, isFlagPassedOn),
           file,
           isStale: false,
           origin,
@@ -260,7 +264,7 @@ export const recordReportedSiblings = (
       ...stale
         .map((cited) => spelled(context, cited))
         .map((file) => ({
-          ...staleReference(origin, file),
+          ...staleReference(origin, file, isFlagPassedOn),
           file,
           isStale: true,
           origin,

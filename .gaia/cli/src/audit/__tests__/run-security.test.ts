@@ -36,6 +36,7 @@ const flowContext = (): FlowContext & {effects: FakeEffects} => {
   return {
     auditFolder: FOLDER,
     base: 'b'.repeat(40),
+    branch: 'feat/x',
     briefFile: `${FOLDER}/brief.md`,
     call: async () => {
       throw new Error('no model call');
@@ -619,8 +620,18 @@ describe('a security finding added after a ruling on a finding in its file', () 
 
   test('leaves an id that only starts with a security finding id unredacted', () => {
     const findings = [
-      {file: 'src/a.ts', id: 'review#1', isSecurity: true},
-      {file: 'src/b.ts', id: 'review#10', isSecurity: false},
+      {
+        file: 'src/a.ts',
+        id: 'review#1',
+        isSecurity: true,
+        summary: 'flagged',
+      },
+      {
+        file: 'src/b.ts',
+        id: 'review#10',
+        isSecurity: false,
+        summary: 'plain',
+      },
     ] as unknown as Finding[];
     const calls = [{label: 'Second look: review#10'}] as ModelCallRecord[];
 

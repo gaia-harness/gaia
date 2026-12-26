@@ -31,7 +31,7 @@ Non-security labels are committed in `labels.json` beside the rubric. Security r
 
 ## Replay
 
-A tape (`.gaia/cli/test-fixtures/audit-floor/tapes/<pr>-<n>.json.gz`, gzipped so the git output it records never reads as live text to the repository's whole-tree guards) holds every answer the tier plan received while planning one recorded re-run, once per scope rule in `scopeRuleSeeds` (`.gaia/cli/src/audit-floor/replay.ts`). Replaying it runs the current `planTier` with no git history and no model call. The replay scores the three reviews a tier narrows, each at the head it read:
+A tape (`.gaia/cli/test-fixtures/audit-floor/tapes/<pr>-<n>.json.gz`, gzipped so the git output it records never reads as live text to the repository's whole-tree guards) holds every answer the tier plan received while planning one recorded re-run, once per scope rule in `scopeRuleSeeds` (`.gaia/cli/src/audit-floor/replay.ts`). Replaying it runs the current `planTier` with no git history and no model call. The replay scores the second pull request review a narrowed run makes after its first review raises a security finding as covering everything, or nothing under a prose plan, and the three reviews a tier narrows, each at the head it read:
 
 - the first review;
 - the specialist review a default run escalated to, which covers everything when the record it starts from is not a specialist one;

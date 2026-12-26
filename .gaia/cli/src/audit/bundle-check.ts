@@ -1,10 +1,10 @@
 /** The rebuild check that lets a review skip the whole branch for a changed CLI bundle. */
 import path from 'node:path';
 import {porcelainZPaths} from '../util/git-status.js';
+import {unfinishedPark} from './audit-stop.js';
 import {runBounded} from './bounded-run.js';
 import {MANIFEST_CLI} from './gate-manifest.js';
 import {CLI_BUNDLE_CHECK} from './machinery.js';
-import {unfinishedPark} from './model.js';
 import {logEvent} from './state.js';
 import type {FlowContext} from './state.js';
 import {git, lines} from './step-helpers.js';

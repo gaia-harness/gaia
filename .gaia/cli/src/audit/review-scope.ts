@@ -3,7 +3,7 @@ import path from 'node:path';
 import {unsettledQuestion} from './finding-notes.js';
 import type {RecordFinding} from './record.js';
 import type {Finding, FlowContext} from './state.js';
-import {isFixerNote, logEvent} from './state.js';
+import {isFixerNote, logEvent, SUITE_SOURCE} from './state.js';
 import {git} from './step-helpers.js';
 
 export type ReviewScope = FullFilesScope | WrittenScope;
@@ -332,10 +332,15 @@ const toRecordFinding = ({
  */
 export type PriorFinding = RecordFinding;
 
+// A security finding is never handed on, nor is a failing test suite, which no
+// review can settle.
+const isHandedOn = (finding: Finding): boolean =>
+  !finding.isSecurity && finding.source !== SUITE_SOURCE;
+
 // Open findings, and fixed ones: a `fixed` outcome is only the fixer's claim,
-// which a review is there to test. A security finding is never handed on.
+// which a review is there to test.
 const isRecheckable = (finding: Finding): boolean =>
-  !finding.isSecurity &&
+  isHandedOn(finding) &&
   (finding.outcome === 'open' || finding.outcome === 'fixed');
 
 // What a run leaves standing once it has settled its open findings. A narrow
@@ -354,23 +359,23 @@ export const recheckFindings = (
   findings: readonly Finding[]
 ): RecordFinding[] =>
   findings
+    .filter(isHandedOn)
     .filter(
       (finding) =>
         isRecheckable(finding) ||
-        (!finding.isSecurity &&
-          (LEFT_STANDING.includes(finding.outcome) ||
-            finding.outcome === 'deferred'))
+        LEFT_STANDING.includes(finding.outcome) ||
+        finding.outcome === 'deferred'
     )
     .map(toRecordFinding);
 
 /**
- * Every non-security finding the run holds, settled ones included, with its id:
- * a fix review that re-reads the code they are in would otherwise raise each
- * again as new. `absorbReReport` (re-report.ts) decides what a re-report by id
- * reopens.
+ * Every non-security finding the run holds but a failing test suite's, settled
+ * ones included, with its id: a fix review that re-reads the code they are in
+ * would otherwise raise each again as new. `absorbReReport` (re-report.ts)
+ * decides what a re-report by id reopens.
  */
 export const heldRunFindings = (findings: readonly Finding[]): PriorFinding[] =>
-  findings.filter((finding) => !finding.isSecurity).map(toRecordFinding);
+  findings.filter(isHandedOn).map(toRecordFinding);
 
 /** The findings a scoped review in this run re-checks, with their ids. */
 export const recheckRunFindings = (

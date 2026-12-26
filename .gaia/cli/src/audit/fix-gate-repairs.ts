@@ -12,6 +12,7 @@ import {declaredPaths} from './fix-session.js';
 import {filesToSplit, withoutDeferredSplit} from './fix-split-files.js';
 import {checkSplitKept, splitOverLimit} from './fix-split.js';
 import {MANIFEST_STEP_NAME, releaseManifestStep} from './gate-manifest.js';
+import {UNDECLARED_FILES_STEP_NAME} from './gate-new-files.js';
 import {runFixGate} from './gate.js';
 
 // One repair per failing step, two per fix across steps: a third failure is
@@ -26,7 +27,11 @@ import {runFixGate} from './gate.js';
 // since a repair could rewrite a new file, which the scope budget skips and the
 // pure-move check never rereads. `checkSplitKept` holds the manifest's own
 // repair to that.
+// The undeclared-files repair is not counted either: the file may be a check's
+// own output, left by the gate run before it.
 export const MAX_GATE_REPAIRS = 2;
+
+const UNCOUNTED_STEPS = [MANIFEST_STEP_NAME, UNDECLARED_FILES_STEP_NAME];
 
 const isRepairSpent = (
   repaired: ReadonlySet<string>,
@@ -35,21 +40,34 @@ const isRepairSpent = (
 ): boolean => {
   if (failedStep === MANIFEST_STEP_NAME) return isManifestRepaired;
 
-  const counted = repaired.size - (repaired.has(MANIFEST_STEP_NAME) ? 1 : 0);
+  const counted = [...repaired].filter(
+    (step) => !UNCOUNTED_STEPS.includes(step)
+  ).length;
 
-  return repaired.has(failedStep) || counted >= MAX_GATE_REPAIRS;
+  return (
+    repaired.has(failedStep) ||
+    (!UNCOUNTED_STEPS.includes(failedStep) && counted >= MAX_GATE_REPAIRS)
+  );
 };
 
 /**
- * Sends an ordinary failure to the security writers whose tests the log names,
- * else to the fixer. While a split waits on this repair, both read a copy of the
- * log that leaves the line-limit failure out (`withoutDeferredSplit`).
+ * Sends an ordinary failure to the security writers whose tests the failed
+ * step's output names, else to the fixer: a step that failed beside it has its
+ * repair when the tier reruns. While a split waits on this repair, both read a
+ * copy of the log that leaves the line-limit failure out
+ * (`withoutDeferredSplit`).
  */
 const repairStep = async (
   session: FixSession,
-  {failedStep, log, logFile}: {failedStep: string; log: string; logFile: string}
+  {
+    failedLog,
+    failedStep,
+    log,
+    logFile,
+  }: {failedLog: string; failedStep: string; log: string; logFile: string}
 ): Promise<void> => {
   const shown = withoutDeferredSplit(session, failedStep, log);
+  const failedShown = withoutDeferredSplit(session, failedStep, failedLog);
   const shownFile =
     shown === log ? logFile : logFile.replace(/\.log$/, '-shown.log');
 
@@ -61,7 +79,7 @@ const repairStep = async (
     (file) =>
       failedStep !== MANIFEST_STEP_NAME &&
       session.writers.has(file) &&
-      shown.includes(file)
+      failedShown.includes(file)
   );
 
   for (const file of writerFiles) {
@@ -85,6 +103,7 @@ const repairStep = async (
  * release manifest's abandons the fix. The release manifest step is repaired by
  * the fixer, also outside that count: once in each of those gates, once more
  * after each other step's repair or split, and never twice in a row within one.
+ * The undeclared-files step's one repair is outside that count too.
  * `pass` keeps the rerun's logs apart from the first gate's.
  */
 export const gateWithRepairs = async (
@@ -103,7 +122,7 @@ export const gateWithRepairs = async (
   let isManifestRepaired = false;
 
   while (!gate.isPassing) {
-    const {failedStep = 'unknown', logFile} = gate;
+    const {failedLog = '', failedStep = 'unknown', logFile} = gate;
     const log = session.context.effects.readFile(logFile) ?? '';
     // A security writer's test included: its writer may edit no other file, so
     // only the fixer can split it.
@@ -131,7 +150,7 @@ export const gateWithRepairs = async (
 
       repaired.add(failedStep);
       // eslint-disable-next-line no-await-in-loop -- a repair waits on the gate run before it
-      await repairStep(session, {failedStep, log, logFile});
+      await repairStep(session, {failedLog, failedStep, log, logFile});
       checkSplitKept(session);
     }
 

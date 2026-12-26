@@ -1,12 +1,14 @@
 import {numberStopping} from '../accept.js';
 import type {StoppingFinding} from '../accept.js';
+import {auditFlow} from '../audit-flow.js';
 import type {AuditSummary} from '../comment.js';
 import {PARK_COMMENT_MARKER} from '../publish-comments.js';
 import {publishVerdict} from '../publish.js';
-import type {Finding} from '../state.js';
+import {emptyAuditState} from '../state.js';
+import type {AuditState, Finding} from '../state.js';
 import {argvOf, fail, fakeEffects, ok} from './fake-effects.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
-import {contextFor, HEAD, isGh, summary} from './publish-world.js';
+import {contextFor, FOLDER, HEAD, isGh, summary} from './publish-world.js';
 
 export const RECORDS = '/main/.gaia/local/protected/audit';
 
@@ -162,4 +164,34 @@ export const seedAccepts = (
     head,
     numbers.flatMap((number) => stopping[number - 1] ?? [])
   );
+};
+
+/** What an audit at `HEAD` over the park and accepts in `effects` holds. One the accepts do not end throws, with `state` filled so far. */
+export const rerunAcceptedPark = async (
+  effects: FakeEffects,
+  state: AuditState = emptyAuditState()
+): Promise<AuditState> => {
+  await auditFlow({
+    call: () => {
+      throw new Error('no model call may run');
+    },
+    effects,
+    options: {
+      isSpecialist: false,
+      mainRoot: '/main',
+      pr: 12,
+      root: '/main/.claude/worktrees/x',
+    },
+    preflight: {
+      auditFolder: FOLDER,
+      base: BASE,
+      isEndedByAccept: true,
+      machineryRoot: '/machinery',
+      preAuditHead: HEAD,
+      runFolder: '/main/.gaia/local/runs/feat/x',
+    },
+    state,
+  } as unknown as Parameters<typeof auditFlow>[0]);
+
+  return state;
 };

@@ -19,7 +19,7 @@ Reports unused files, exports, types, and dependencies across the codebase. Devt
 - Blocks merge: the Tests workflow runs `pnpm knip` after lint on every pull request that changes app code, and any finding fails the check. A pull request is the finished state, so the in-progress noise concern below doesn't apply.
 - Runs pre-merge too, as one of the specialist audit's advisory oracles ([[Audit Driver#Routes]]) alongside `react-doctor`; its findings are advisory there and sort into the buckets below.
 - Not part of the [[Quality Gate]] (pre-commit): in-progress work routinely flags exports that haven't been wired up yet, which drowns the signal.
-- Runs before each push instead: the pre-push hook ([[Pre-commit Hooks#The pre-push hook]]) runs it when the pushed branch changes `apps/web/`, so a finding the merge base does not already have fails the push before CI spends a run on it.
+- Runs before each push instead: the pre-push hook ([[Pre-commit Hooks#The pre-push hook]]) runs it when the pushed branch changes `apps/web/`, so a finding the merge base does not already have fails the push before CI spends a run on it. `gaia audit run` makes the same check on each of its fixes before committing it ([[Audit Driver#The checks after a fix]]).
 <!-- gaia:maintainer-only:start -->
 - The CLI has its own config, `.gaia/cli/knip.config.ts`, run by `pnpm -C .gaia/cli knip`, before a push that changes `.gaia/cli/`, and as a blocking step in the `GAIA: CLI Tests` workflow.
 <!-- gaia:maintainer-only:end -->
