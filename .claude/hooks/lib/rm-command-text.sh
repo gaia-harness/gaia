@@ -75,7 +75,7 @@ _rm_escaped_separator_ends() {
 # toggles on each quote byte reads a comment there and loses the quotes after it.
 # So the walk keeps a stack of what it is inside, one letter for each level:
 #   d "..."    s '...'    a $'...'    k a comment    b `...`
-#   p $(...), <(...), >(...), =(...)    u a plain (...)    P a regex or extended glob (...)
+#   p $(...), <(...), >(...), =(...)    u a plain (...)    P a regex or extended glob (...), or any other `(` that continues a word, as in `name()`
 #   c ${...}   C ${...} inside double quotes, where a single quote is literal
 # An empty stack, p, u, b and P are command text, where a heredoc starts, and a
 # comment in all but P. Separators are rewritten in d, s, a, c and C.
