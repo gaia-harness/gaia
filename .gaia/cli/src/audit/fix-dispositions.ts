@@ -1,5 +1,5 @@
-import {isFixerNote} from './finding-notes.js';
 /** The dispositions file a fix hands the fixer and the verifier. */
+import {isFixerNote} from './finding-notes.js';
 import {findingClass} from './fix-entry.js';
 import type {EarlierPathsOf} from './fix-session.js';
 import {sha256} from './fix-session.js';

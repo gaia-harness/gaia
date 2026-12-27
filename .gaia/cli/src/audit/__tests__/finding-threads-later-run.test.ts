@@ -6,6 +6,7 @@ import {
   settleFixed,
   threadsWorld,
 } from './finding-threads-world.js';
+import type {RefusedCall} from './threads-github-world.js';
 
 const OTHER_PROBLEM = 'The header is read twice.';
 const opening = '🔴 **Major** · The total skips the last row.';
@@ -51,6 +52,12 @@ describe('a later run', () => {
     expect(world.shown()[0]?.texts.at(-1)).toBe(
       `The audit raised this again.\n\n🔴 **Major** · ${OTHER_PROBLEM}`
     );
+
+    // The thread gives those words now, so a third raise need not.
+    await run.close();
+    await world.nextRun({findings: [raise({summary: OTHER_PROBLEM})]}).sync();
+
+    expect(world.shown()[0]?.texts.at(-1)).toBe('The audit raised this again.');
   });
 
   test('answers a finding a person accepted since, raised again or not', async () => {
@@ -67,6 +74,62 @@ describe('a later run', () => {
         },
       ]);
     }
+  });
+
+  test('answers one accepted in the words the parked run last gave it', async () => {
+    const world = await parked();
+    const restated = raise({summary: OTHER_PROBLEM});
+
+    await world.nextRun({findings: [restated]}).sync();
+    await world
+      .nextRun({
+        everyAccept: [{...accept, finding: {...restated, number: 1}}],
+      })
+      .sync();
+
+    expect(world.shown()[0]?.texts.at(-1)).toBe(
+      'Accepted as by design: the last row is a footer.'
+    );
+  });
+
+  test('says a finding carried from the parked record is left, not gone', async () => {
+    const world = await parked();
+    const run = world.nextRun({
+      findings: [raise({outcome: 'recorded', trackedFile: undefined})],
+    });
+
+    await run.close();
+
+    expect(world.shown()).toEqual([
+      {isResolved: true, texts: [opening, 'Left in the code.']},
+    ]);
+  });
+
+  test.each<[string, RefusedCall]>([
+    ['whose answer was lost', 'answer'],
+    ['GitHub refused', 'post'],
+  ])('shows a finding once after a post %s', async (_name, refused) => {
+    const world = threadsWorld();
+
+    world.github.refused.add(refused);
+    await world.nextRun({findings: [raise()]}).sync();
+    world.github.refused.clear();
+
+    const run = world.nextRun({findings: [raise()]});
+
+    // Nothing is posted while GitHub cannot say whether the post landed.
+    world.github.refused.add('read');
+    await run.sync();
+
+    expect(world.github.calls).toEqual(['post', 'read']);
+
+    world.github.refused.clear();
+    await run.sync();
+    await run.close();
+
+    expect(world.shown()).toEqual([
+      {isResolved: true, texts: [opening, 'Left in the code.']},
+    ]);
   });
 
   const delta = {
@@ -108,6 +171,17 @@ describe('a later run', () => {
       'a wording check that still holds the finding',
       {tier: {...delta, priorFindings: [prior], tier: 'prose'}},
       'Left in the code.',
+    ],
+    [
+      'a wording check that holds it as fixed',
+      {
+        tier: {
+          ...delta,
+          priorFindings: [{...prior, outcome: 'fixed'}],
+          tier: 'prose',
+        },
+      },
+      'Fixed in an earlier run of the audit.',
     ],
     [
       'a whole PR review after a wording plan',

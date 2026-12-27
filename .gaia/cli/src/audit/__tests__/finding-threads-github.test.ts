@@ -47,33 +47,37 @@ const batch = {
 };
 
 const opened = async (github: ThreadsGitHub): Promise<string[]> => {
-  const review = await postReview(github, 'PR', batch);
-  const threads = await readOpenedThreads(github, 'PR', new Set([review ?? 0]));
+  await postReview(github, 'PR', batch);
+  const threads = await readOpenedThreads(github, 'PR');
 
   return (threads ?? []).map(({threadId}) => threadId);
 };
 
 test('findings arrive as one review and are found again by the key they hide', async () => {
   const {failures, github, world} = setup();
-  const review = await postReview(github, 'PR', batch);
+  await postReview(github, 'PR', batch);
 
-  // A person's thread that quotes a key is not the audit's.
-  world.threads.push({
-    comments: [{body: keyedMarker('k1'), review: 1}],
+  const [first, second] = world.threads.map(({id}) => id);
+
+  const copy = (key: string, id: string): FakeGitHub['threads'][number] => ({
+    comments: [{body: keyedMarker(key), review: 1}],
     commit: COMMIT,
-    id: 'T9',
+    id,
     isResolved: false,
     line: 1,
     path: 'src/a.ts',
   });
 
+  // A person's later thread that quotes a key is not the audit's, wherever
+  // GitHub lists it.
+  world.threads.unshift(copy('k1', 'T998'));
+  world.threads.push(copy('k2', 'T999'));
+
   expect(world.reviews).toHaveLength(1);
-  expect(world.threads[0]).toMatchObject({commit: COMMIT, line: 1});
-  expect(
-    await readOpenedThreads(github, 'PR', new Set([review ?? 0]))
-  ).toMatchObject([
-    {key: 'k1', threadId: world.threads[0]?.id},
-    {key: 'k2', threadId: world.threads[1]?.id},
+  expect(world.threads[1]).toMatchObject({commit: COMMIT, line: 1});
+  expect(await readOpenedThreads(github, 'PR')).toMatchObject([
+    {key: 'k1', threadId: first},
+    {key: 'k2', threadId: second},
   ]);
   expect(failures).toEqual([]);
 });

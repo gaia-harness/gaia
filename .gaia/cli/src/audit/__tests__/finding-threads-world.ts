@@ -1,4 +1,4 @@
-/** A pull request whose findings get threads: the run's state, a GitHub in memory, and a diff of lines 1 to 50 of each file. */
+/** A pull request whose findings get threads: the run's state, a GitHub in memory, and a diff of lines 1 to 50 of each file, one of them in a real top-level `a/` folder. */
 import type {AuditSummary} from '../comment.js';
 import type {FindingThreads} from '../finding-threads.js';
 import {createFindingThreads} from '../finding-threads.js';
@@ -15,7 +15,7 @@ const RAISED_AT = 'a'.repeat(40);
 
 export const FIX = 'f'.repeat(40);
 
-export const PULL_REQUEST_DIFF = ['src/a.ts', 'src/b.ts']
+export const PULL_REQUEST_DIFF = ['a/server.ts', 'src/a.ts', 'src/b.ts']
   .map(
     (file) =>
       `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -0,0 +1,50 @@\n${'+x\n'.repeat(50)}`

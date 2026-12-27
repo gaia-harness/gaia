@@ -26,6 +26,7 @@ const thread = (overrides: Partial<FindingThread> = {}): FindingThread => ({
   raisedAt: OLD,
   reviewId: 1,
   said: 'found',
+  shownProblem: statedProblem('The total skips the last row.'),
   ...overrides,
 });
 
@@ -67,6 +68,18 @@ test.each<[string, Partial<FindingThread>, Partial<Finding>, boolean]>([
     'other words on a line a fix rewrote',
     {line: 9},
     {line: 11, summary: OTHER_WORDS},
+    false,
+  ],
+  [
+    'the same words and no tracked file, as a record gives it',
+    {file: 'a/own.ts'},
+    {file: 'a/own.ts', trackedFile: undefined},
+    true,
+  ],
+  [
+    'the same words in a file of the same name outside the folder',
+    {file: 'a/own.ts'},
+    {file: 'own.ts', trackedFile: undefined},
     false,
   ],
   ['the same words in another file', {}, {trackedFile: 'src/b.ts'}, false],

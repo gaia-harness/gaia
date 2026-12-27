@@ -8,38 +8,30 @@ import type {Acceptance} from './accept.js';
 import {publicCarried} from './comment-withheld.js';
 import type {AuditSummary} from './comment.js';
 import type {ThreadsRun} from './finding-threads-run.js';
+import {isAbout} from './finding-threads-store.js';
 import type {FindingThread} from './finding-threads-store.js';
 import {
   acceptedText,
   declinedText,
+  FIXED_EARLIER_TEXT,
   fixedText,
   GONE_TEXT,
   leftText,
   raisedAgainText,
 } from './finding-threads-text.js';
 import {asPriorFinding} from './parked-minors.js';
-import {comparableFile, statedProblem} from './run-security.js';
 import type {Finding} from './state.js';
 
 /** What a thread is to say, and whether it is then resolved. */
 export type Due = {
   isResolved: boolean;
-  /** The problem the thread states once `text` is on it. */
-  problem: string;
   said: FindingThread['said'];
   /** Posted only when the thread last said something else. */
   text: string;
   thread: FindingThread;
 };
 
-type Owed = Omit<Due, 'problem' | 'thread'> & {problem?: string};
-
-const isAbout = (
-  thread: FindingThread,
-  {file, summary}: Pick<Finding, 'file' | 'summary'>
-): boolean =>
-  comparableFile(file) === thread.file &&
-  statedProblem(summary) === thread.problem;
+type Owed = Omit<Due, 'thread'>;
 
 const acceptedAs = ({reason}: Acceptance): Owed => ({
   isResolved: true,
@@ -123,12 +115,8 @@ const owedForFinding = (
 
   return {
     isResolved: false,
-    problem: statedProblem(finding.summary),
     said: 'raised-again',
-    text: raisedAgainText(
-      finding,
-      statedProblem(finding.summary) !== thread.problem
-    ),
+    text: raisedAgainText(finding, thread.problem !== thread.shownProblem),
   };
 };
 
@@ -150,6 +138,11 @@ const owedForEarlier = (
     isAbout(thread, prior)
   );
 
+  // Its fix was never answered, and the record does not name the commit.
+  if (carried?.outcome === 'fixed') {
+    return {isResolved: true, said: 'fixed', text: FIXED_EARLIER_TEXT};
+  }
+
   if (carried !== undefined) return leftAs(asPriorFinding(carried), published);
 
   return isReviewed(published, thread) ?
@@ -159,8 +152,9 @@ const owedForEarlier = (
 
 /**
  * What each thread is owed now. `published` is the clean verdict's summary,
- * once there is one: only then is a finding left in the code answered, a thread
- * of an earlier run settled, and a security finding's resolved without a word.
+ * once there is one: only then is a finding left in the code answered, an
+ * earlier run's finding that no accept covers answered, and a security
+ * finding's thread resolved without a word.
  */
 export const threadsDue = (
   {
@@ -197,6 +191,6 @@ export const threadsDue = (
           (owed.said === thread.said && owed.isResolved === thread.isResolved)
       ) ?
         []
-      : [{problem: thread.problem, ...owed, thread}];
+      : [{...owed, thread}];
   });
 };

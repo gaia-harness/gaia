@@ -5,7 +5,12 @@ import type {DiffLines} from './finding-threads-anchor.js';
 import type {ThreadsGitHub} from './finding-threads-api.js';
 import {matchThreads, writeThreads} from './finding-threads-store.js';
 import type {FindingThread} from './finding-threads-store.js';
-import {isCoveredBy, isFlagged, runSecuritySet} from './run-security.js';
+import {
+  isCoveredBy,
+  isFlagged,
+  runSecuritySet,
+  statedProblem,
+} from './run-security.js';
 import type {Finding, FlowContext, ModelCallRecord} from './state.js';
 
 export type ThreadsContext = Pick<
@@ -33,8 +38,6 @@ export type ThreadsRun = {
   known: Map<Finding, FindingThread>;
   /** The lines of the pull request's diff at each commit read so far. */
   linesAt: Map<string, DiffLines | undefined>;
-  /** The findings of a review with no answer, which may still be on the pull request: none is posted twice. */
-  refused: Set<Finding>;
   threads: FindingThread[];
 };
 
@@ -93,9 +96,11 @@ export const refreshThreads = (
   run.known = matched;
 
   for (const [finding, thread] of matched) {
-    const {line, raisedAt} = finding;
+    const {line, raisedAt, summary} = finding;
 
     if (isSecurityNow(finding)) thread.isSecurity = true;
+
+    thread.problem = statedProblem(summary);
 
     if (line !== undefined && raisedAt !== undefined) {
       Object.assign(thread, {line, raisedAt});
@@ -103,9 +108,11 @@ export const refreshThreads = (
   }
 
   for (const thread of threads) {
-    const {file, isSecurity, problem: summary} = thread;
+    const {file, isSecurity, problem, shownProblem} = thread;
 
-    thread.isSecurity = isSecurityNow({file, isSecurity, summary});
+    thread.isSecurity = [problem, shownProblem].some((summary) =>
+      isSecurityNow({file, isSecurity, summary, trackedFile: file})
+    );
   }
 
   noteFixes(run);

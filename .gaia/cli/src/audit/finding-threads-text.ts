@@ -63,13 +63,15 @@ export const reviewText = ({
   isFirst: boolean;
   models: readonly string[];
 }): string => {
-  const found = `${isFirst ? '' : 'another '}${plural(count, 'finding')}`;
+  const found = plural(count, isFirst ? 'finding' : 'more finding');
   const by = models.length > 0 ? ` with ${listAnd(models)}` : '';
 
-  return `**The GAIA audit is still running.** It found ${found} on lines of this pull request${by} and now goes on to fix what it can. It answers each thread as it settles the finding. The verdict comes in its summary comment.`;
+  return `**The GAIA audit is still running.** It found ${found} on lines of this pull request${by} and fixes what it can. It answers each thread as it settles the finding. The verdict comes in its summary comment.`;
 };
 
 export const fixedText = (commit: string): string => `Fixed in ${commit}.`;
+
+export const FIXED_EARLIER_TEXT = 'Fixed in an earlier run of the audit.';
 
 export const declinedText = (finding: Finding): string =>
   `Not changed. ${refutationNote(finding)}`;

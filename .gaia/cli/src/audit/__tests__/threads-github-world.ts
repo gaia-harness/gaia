@@ -20,9 +20,16 @@ export type FakeGitHub = {
   threads: FakeThread[];
 };
 
-/** The calls a test can make GitHub refuse. */
+/** The calls a test can make GitHub refuse; `answer` and `submit-answer` take a post or a submit and lose its answer. */
 export type RefusedCall =
-  'post' | 'read' | 'reply' | 'resolve' | 'start' | 'submit';
+  | 'answer'
+  | 'post'
+  | 'read'
+  | 'reply'
+  | 'resolve'
+  | 'start'
+  | 'submit'
+  | 'submit-answer';
 
 type FakeReview = {
   body: string;
@@ -130,7 +137,9 @@ export const fakeGitHub = (): FakeGitHub => {
       }))
     );
 
-    return ok(JSON.stringify({id}));
+    return world.refused.has('answer') ?
+        fail('timed out')
+      : ok(JSON.stringify({id}));
   };
 
   const start = ({body}: Variables): ProcessResult => {
@@ -162,7 +171,9 @@ export const fakeGitHub = (): FakeGitHub => {
       entry.id === id ? {...entry, isPending: false} : entry
     );
 
-    return fields({submitPullRequestReview: {pullRequestReview: {id: review}}});
+    return world.refused.has('submit-answer') ?
+        fail('timed out')
+      : fields({submitPullRequestReview: {pullRequestReview: {id: review}}});
   };
 
   const graphql = (input: string): ProcessResult => {
@@ -178,6 +189,7 @@ export const fakeGitHub = (): FakeGitHub => {
         ['addPullRequestReview', 'start'],
         ['esolveReviewThread', 'resolve'],
         ['reviewThreads', 'read'],
+        ['on PullRequestReview{state}', 'state'],
         ['reviews(states:PENDING', 'drafts'],
       ] as const
     ).find(([text]) => query.includes(text))?.[1];
@@ -259,6 +271,16 @@ export const fakeGitHub = (): FakeGitHub => {
 
       case 'start': {
         return start(variables);
+      }
+
+      case 'state': {
+        const review = world.reviews.find(
+          ({id}) => id === Number(variables.review)
+        );
+
+        return fields({
+          node: {state: review?.isPending === true ? 'PENDING' : 'COMMENTED'},
+        });
       }
 
       case 'submit': {

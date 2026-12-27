@@ -8,7 +8,7 @@ import {z} from 'zod';
 import path from 'node:path';
 import {lineAt} from './line-shift.js';
 import {isAbsent, recordDirectory} from './record.js';
-import {statedProblem} from './run-security.js';
+import {comparableFile, statedProblem} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {parseJson} from './step-helpers.js';
 
@@ -34,13 +34,15 @@ const threadSchema = z.object({
   /** The random key the opening comment hides, which matches it to this entry. */
   key: z.string(),
   line: z.number().int(),
-  /** The problem as findings compare it (`statedProblem`). */
+  /** The problem as its finding last stated it, in the form findings compare (`statedProblem`). */
   problem: z.string(),
   /** The commit `line` counts in. */
   raisedAt: z.string(),
-  /** The REST id of the review that opened it. */
-  reviewId: z.number().int(),
+  /** The REST id of the review that opened it; none until GitHub is known to hold it. */
+  reviewId: z.number().int().optional(),
   said: z.literal(threadStatements),
+  /** The problem as the thread's own text states it. */
+  shownProblem: z.string(),
   /** The GraphQL id replies and resolving take, once GitHub's threads were read. */
   threadId: z.string().optional(),
 });
@@ -92,8 +94,24 @@ export const writeThreads = (
   );
 };
 
-const isSameProblem = (thread: FindingThread, finding: Finding): boolean =>
-  thread.problem !== '' && thread.problem === statedProblem(finding.summary);
+// A finding taken from a record or an accept has only the path it cites. The
+// thread's is a tracked one, whose own `a/` or `b/` folder is never cut.
+const isInFile = (
+  {file}: FindingThread,
+  {file: cited, trackedFile}: Pick<Finding, 'file' | 'trackedFile'>
+): boolean =>
+  trackedFile === undefined ?
+    cited === file || comparableFile(cited) === file
+  : trackedFile === file;
+
+/** Whether `finding` states the thread's problem in the thread's file. */
+export const isAbout = (
+  thread: FindingThread,
+  finding: Pick<Finding, 'file' | 'summary' | 'trackedFile'>
+): boolean =>
+  isInFile(thread, finding) &&
+  thread.problem !== '' &&
+  thread.problem === statedProblem(finding.summary);
 
 const isSameLine = (
   context: Pick<FlowContext, 'effects' | 'root'>,
@@ -101,6 +119,7 @@ const isSameLine = (
   finding: Finding
 ): boolean =>
   finding.line !== undefined &&
+  isInFile(thread, finding) &&
   lineAt(context, thread, finding.raisedAt) === finding.line;
 
 /**
@@ -136,8 +155,8 @@ export const matchThreads = (
 
   const passes: ((thread: FindingThread, finding: Finding) => boolean)[] = [
     (thread, finding) =>
-      isSameProblem(thread, finding) && isSameLine(context, thread, finding),
-    isSameProblem,
+      isAbout(thread, finding) && isSameLine(context, thread, finding),
+    isAbout,
     (thread, finding) => isSameLine(context, thread, finding),
   ];
 
@@ -147,10 +166,7 @@ export const matchThreads = (
         take(
           finding,
           threads.find(
-            (thread) =>
-              !taken.has(thread) &&
-              thread.file === finding.trackedFile &&
-              isMatch(thread, finding)
+            (thread) => !taken.has(thread) && isMatch(thread, finding)
           )
         );
       }

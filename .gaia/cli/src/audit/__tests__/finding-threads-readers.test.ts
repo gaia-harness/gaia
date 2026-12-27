@@ -1,5 +1,5 @@
-import {afterEach, expect, test, vi} from 'vitest';
 /** The tools that read a pull request's comments: the audit's threads on it change nothing they read. */
+import {afterEach, expect, test, vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {fetchWindowPrs} from '../../codify/tally-window-prs.js';

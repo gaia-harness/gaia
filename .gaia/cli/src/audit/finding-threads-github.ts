@@ -83,8 +83,9 @@ export type ThreadComment = {body: string; line: number; path: string};
 
 /**
  * Opens one thread for each of `comments` as one review, on the lines of
- * `commit`. Returns the review's REST id, undefined when GitHub took none of
- * them: it takes all or none.
+ * `commit`. GitHub takes all of them or none. Returns the review's REST id,
+ * undefined when the call failed, though one that timed out may still have
+ * posted them.
  */
 export const postReview = async (
   github: ThreadsGitHub,
@@ -120,6 +121,7 @@ export const postReview = async (
 export type OpenedThread = {
   commentId: number;
   key: string;
+  reviewId: number;
   threadId: string;
 };
 
@@ -151,15 +153,15 @@ const threadsPageSchema = z.object({
 });
 
 /**
- * The threads the audit's `reviews` opened. The review id counts too, since
- * anyone can copy a key into a comment. Undefined when a page cannot be read.
+ * The threads on the pull request that open with a key. Anyone can copy one into
+ * a later comment, so each key's oldest counts. Undefined when a page cannot be
+ * read.
  */
 export const readOpenedThreads = async (
   github: ThreadsGitHub,
-  pullRequest: string,
-  reviews: ReadonlySet<number>
+  pullRequest: string
 ): Promise<OpenedThread[] | undefined> => {
-  const opened: OpenedThread[] = [];
+  const opened = new Map<string, OpenedThread>();
   let after: null | string = null;
 
   for (let page = 0; page < THREAD_PAGES_LIMIT; page += 1) {
@@ -188,9 +190,14 @@ export const readOpenedThreads = async (
         first !== undefined &&
         key !== undefined &&
         review !== undefined &&
-        reviews.has(review)
+        first.databaseId < (opened.get(key)?.commentId ?? Infinity)
       ) {
-        opened.push({commentId: first.databaseId, key, threadId: id});
+        opened.set(key, {
+          commentId: first.databaseId,
+          key,
+          reviewId: review,
+          threadId: id,
+        });
       }
     }
 
@@ -199,7 +206,24 @@ export const readOpenedThreads = async (
     after = pageInfo.endCursor;
   }
 
-  return opened;
+  return [...opened.values()];
+};
+
+// Whether GitHub took a review it gave no answer to.
+const isSubmitted = async (
+  github: ThreadsGitHub,
+  review: string
+): Promise<boolean> => {
+  const {data} = await callGraphql(
+    github,
+    'query($review:ID!){node(id:$review){... on PullRequestReview{state}}}',
+    {review}
+  );
+  const parsed = z
+    .object({node: z.object({state: z.string()})})
+    .safeParse(data);
+
+  return parsed.success && parsed.data.node.state !== 'PENDING';
 };
 
 export type ThreadReply = {body: string; threadId: string};
@@ -284,6 +308,8 @@ export const sendReplies = async (
     if (submitted.data.submitPullRequestReview != null) return landed;
 
     github.onFailure('submit the replies', submitted.reason ?? 'no answer');
+
+    if (await isSubmitted(github, review)) return landed;
   }
 
   // Left pending, it would refuse every later post, and a person's own review.

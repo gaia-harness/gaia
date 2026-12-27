@@ -2,7 +2,6 @@
 import {describe, expect, test} from 'vitest';
 import {threadsFile} from '../finding-threads-store.js';
 import {REASON_TAGS} from '../reason-tags.js';
-import type {Finding} from '../state.js';
 import {findingOutcomes, PR_BODY_FILE} from '../state.js';
 import {call} from './comment-fixtures.js';
 import {
@@ -63,14 +62,14 @@ describe('opening threads', () => {
     const [first, second] = world.github.reviews.map(({body}) => body);
 
     expect(first).toContain(
-      'found 1 finding on lines of this pull request with Opus and Fable and now'
+      'found 1 finding on lines of this pull request with Opus and Fable and fixes'
     );
     expect(second).toContain(
-      'found another 1 finding on lines of this pull request and now'
+      'found 1 more finding on lines of this pull request and fixes'
     );
   });
 
-  test('a refused review is logged and never posted again, since GitHub may hold it', async () => {
+  test('a refused review is logged and not posted again in the same run, since GitHub may hold it', async () => {
     const world = threadsWorld();
     const run = world.nextRun({findings: [raise()]});
 
@@ -174,6 +173,23 @@ describe('answering threads', () => {
     ]);
   });
 
+  test('a reply GitHub took without an answer is not sent twice', async () => {
+    const world = threadsWorld();
+    const raised = raise();
+    const run = world.nextRun({findings: [raised]});
+
+    await run.sync();
+    settleFixed(run.state, raised);
+    world.github.refused.add('submit-answer');
+    await run.sync();
+    world.github.refused.clear();
+    await run.sync();
+
+    expect(world.shown()).toEqual([
+      {isResolved: true, texts: [opening, `Fixed in ${FIX}.`]},
+    ]);
+  });
+
   test.each<[RefusedCall, string]>([
     ['start', 'start the replies'],
     ['reply', 'reply'],
@@ -255,89 +271,6 @@ describe('at the end of a run', () => {
       );
     }
   );
-});
-
-describe('security findings', () => {
-  const hole = raise({
-    id: 'review#2',
-    isFlaggedSecurity: true,
-    line: 9,
-    summary: 'The token is logged.',
-  });
-
-  test.each<[string, Partial<Finding>, Finding[]]>([
-    ['its reviewer flagged it', {isFlaggedSecurity: true}, []],
-    ['its file holds one', {}, [hole]],
-    [
-      'it states the problem of one',
-      {file: 'src/b.ts', summary: hole.summary},
-      [hole],
-    ],
-  ])('a finding is never posted when %s', async (_name, overrides, others) => {
-    const world = threadsWorld();
-    const run = world.nextRun({findings: [raise(overrides), ...others]});
-
-    await run.sync();
-    await run.close();
-
-    expect(world.github.calls).toEqual([]);
-  });
-
-  test('one a person accepted earlier keeps its words off the pull request', async () => {
-    const world = threadsWorld();
-    const run = world.nextRun({
-      everyAccept: [
-        {finding: {...hole, isSecurity: true, number: 1}, reason: 'known'},
-      ],
-      findings: [raise({file: 'src/b.ts', summary: hole.summary})],
-    });
-
-    await run.sync();
-
-    expect(world.github.calls).toEqual([]);
-  });
-
-  test('one marked after its thread was posted gets no word more, and is resolved in silence at a clean end', async () => {
-    const world = threadsWorld();
-    const raised = raise();
-    const run = world.nextRun({findings: [raised]});
-
-    await run.sync();
-    run.state.findings.push({...hole});
-    settleFixed(run.state, raised);
-    await run.sync();
-
-    expect(world.shown()).toEqual([{isResolved: false, texts: [opening]}]);
-
-    // For good: a later run without the security finding says nothing either.
-    const later = world.nextRun({findings: [raise()]});
-
-    await later.sync();
-    await later.close();
-
-    expect(world.shown()).toEqual([{isResolved: true, texts: [opening]}]);
-    expect(world.github.reviews).toHaveLength(1);
-  });
-
-  test('a finding marked while GitHub gives the thread’s id gets no reply', async () => {
-    const world = threadsWorld();
-    const raised = raise();
-    const run = world.nextRun({findings: [raised]});
-
-    await run.sync();
-    settleFixed(run.state, raised);
-
-    const answer = world.effects.runAsync;
-
-    world.effects.runAsync = async (command, args, options) => {
-      raised.isFlaggedSecurity = true;
-
-      return answer(command, args, options);
-    };
-    await run.sync();
-
-    expect(world.shown()).toEqual([{isResolved: false, texts: [opening]}]);
-  });
 });
 
 test('text that cannot be checked for local paths is not posted', async () => {

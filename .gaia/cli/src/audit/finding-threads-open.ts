@@ -5,6 +5,7 @@ import type {ThreadsGitHub} from './finding-threads-api.js';
 import {postReview} from './finding-threads-github.js';
 import {markedText, saveThreads, securityTest} from './finding-threads-run.js';
 import type {ThreadsRun} from './finding-threads-run.js';
+import type {FindingThread} from './finding-threads-store.js';
 import {
   findingText,
   keyedMarker,
@@ -88,6 +89,30 @@ const postBatch = async (
 
   if (opening.length === 0) return;
 
+  // Kept before the post, so that one whose answer is lost is found by its keys
+  // and never posted twice.
+  const threads = opening.map(({file, finding, key, line, raisedAt}) => {
+    const problem = statedProblem(finding.summary);
+    const thread: FindingThread = {
+      file,
+      isResolved: false,
+      isSecurity: false,
+      key,
+      line,
+      problem,
+      raisedAt,
+      said: 'found',
+      shownProblem: problem,
+    };
+
+    run.known.set(finding, thread);
+
+    return thread;
+  });
+
+  run.threads.push(...threads);
+  saveThreads(run, github);
+
   const text = reviewText({
     count: opening.length,
     isFirst: !run.hasPosted,
@@ -99,30 +124,11 @@ const postBatch = async (
     commit,
   });
 
-  if (reviewId === undefined) {
-    for (const {finding} of opening) run.refused.add(finding);
-
-    return;
-  }
+  if (reviewId === undefined) return;
 
   run.hasPosted = true;
 
-  for (const {file, finding, key, line, raisedAt} of opening) {
-    const thread = {
-      file,
-      isResolved: false,
-      isSecurity: false,
-      key,
-      line,
-      problem: statedProblem(finding.summary),
-      raisedAt,
-      reviewId,
-      said: 'found' as const,
-    };
-
-    run.threads.push(thread);
-    run.known.set(finding, thread);
-  }
+  for (const thread of threads) thread.reviewId = reviewId;
 
   saveThreads(run, github);
 };
@@ -132,9 +138,9 @@ export const openThreads = async (
   run: ThreadsRun,
   github: ThreadsGitHub
 ): Promise<void> => {
-  const {context, known, refused} = run;
+  const {context, known} = run;
   const placed = context.state.findings
-    .filter((finding) => !known.has(finding) && !refused.has(finding))
+    .filter((finding) => !known.has(finding))
     .flatMap((finding) => placedIn(run, github, finding));
 
   for (const commit of new Set(placed.map(({raisedAt}) => raisedAt))) {

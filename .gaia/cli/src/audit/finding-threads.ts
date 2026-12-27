@@ -7,19 +7,60 @@
  */
 import type {AuditSummary} from './comment.js';
 import type {Effects} from './effects.js';
-import {answerThreads} from './finding-threads-answer.js';
+import {answerThreads, lookUpIds} from './finding-threads-answer.js';
 import type {ThreadsGitHub} from './finding-threads-api.js';
 import {openThreads} from './finding-threads-open.js';
-import {refreshThreads} from './finding-threads-run.js';
+import {refreshThreads, saveThreads} from './finding-threads-run.js';
 import type {ThreadsContext, ThreadsRun} from './finding-threads-run.js';
 import {readThreads} from './finding-threads-store.js';
 import {logEvent} from './state.js';
 
 export type FindingThreads = {
-  /** Once a verdict is published: a clean one answers and resolves what `sync` leaves open. */
+  /**
+   * Once a verdict is published: a clean one answers and resolves what `sync`
+   * leaves open, except an earlier run's thread whose code this run did not
+   * review and whose finding it does not carry.
+   */
   close: (effects: Effects, published: AuditSummary) => Promise<void>;
   /** Opens a thread for each new finding, and answers each one settled since. */
   sync: (effects: Effects) => Promise<void>;
+};
+
+/**
+ * The run's shared state; undefined when the local thread file or GitHub cannot
+ * say which threads there are, since a guess could open a second one for a finding.
+ */
+const openRun = async (
+  context: ThreadsContext,
+  github: ThreadsGitHub
+): Promise<ThreadsRun | undefined> => {
+  const threads = readThreads({...context, effects: github.effects});
+
+  if (threads === undefined) {
+    github.onFailure('read the local thread file', 'it cannot be read');
+
+    return undefined;
+  }
+
+  const run: ThreadsRun = {
+    context,
+    fixedIn: new Map(),
+    hasPosted: false,
+    known: new Map(),
+    linesAt: new Map(),
+    threads,
+  };
+
+  // An earlier run got no answer to these posts: each is on the pull request
+  // by now, or never will be.
+  if (threads.some(({reviewId}) => reviewId === undefined)) {
+    if (!(await lookUpIds(run, github))) return undefined;
+
+    run.threads = threads.filter(({reviewId}) => reviewId !== undefined);
+    saveThreads(run, github);
+  }
+
+  return run;
 };
 
 export const createFindingThreads = (
@@ -39,25 +80,11 @@ export const createFindingThreads = (
     };
 
     try {
-      const threads = run?.threads ?? readThreads({...context, effects});
+      const github = {effects, onFailure, pr: context.pr, root: context.root};
 
-      if (threads === undefined) {
-        onFailure('read the local thread file', 'it cannot be read');
+      run ??= await openRun(context, github);
 
-        return;
-      }
-
-      run ??= {
-        context,
-        fixedIn: new Map(),
-        hasPosted: false,
-        known: new Map(),
-        linesAt: new Map(),
-        refused: new Set(),
-        threads,
-      };
-
-      await step(run, {effects, onFailure, pr: context.pr, root: context.root});
+      if (run !== undefined) await step(run, github);
     } catch (error: unknown) {
       onFailure('update the threads', String(error));
     }

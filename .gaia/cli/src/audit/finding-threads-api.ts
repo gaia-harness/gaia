@@ -6,7 +6,7 @@ import {GH_TIMEOUT_SECONDS, parseJson} from './step-helpers.js';
 
 export type ThreadsGitHub = {
   effects: Effects;
-  /** Told of each call GitHub refused, with its reason. */
+  /** Logs a step that failed, with the reason. */
   onFailure: (call: string, reason: string) => void;
   pr: number;
   root: string;
