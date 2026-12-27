@@ -133,6 +133,31 @@ reset_fixture() {
   [ "$output" = full ]
 }
 
+@test "working tree: committed, uncommitted and untracked changes, members, no deleted file, full on a lint input" {
+  mkdir -p "$FIXTURE/packages/lib/src"
+  printf '{}\n' > "$FIXTURE/packages/lib/package.json"
+  git -C "$FIXTURE" add -A
+  git -C "$FIXTURE" commit -q -m member
+  base="$(git -C "$FIXTURE" rev-parse HEAD)"
+  printf 'export const value = 1;\n' > "$FIXTURE/apps/web/app/committed.ts"
+  commit_change
+  printf 'export const kept = 2;\n' > "$FIXTURE/apps/web/app/kept.ts"
+  printf 'export const value = 1;\n' > "$FIXTURE/apps/web/app/untracked.ts"
+  rm "$FIXTURE/apps/web/app/gone.ts"
+  printf 'export const value = 1;\n' > "$FIXTURE/packages/lib/src/value.ts"
+
+  run "$SCRIPT" --root "$FIXTURE" --working-tree --base "$base" --plan
+  [ "$status" -eq 0 ]
+  expected="$(printf 'delta\napp/committed.ts\napp/kept.ts\napp/untracked.ts\nmember packages/lib')"
+  [ "$output" = "$expected" ] || { echo "got: $output" >&2; return 1; }
+
+  echo "case: an untracked lint input"
+  printf 'root = true\n' > "$FIXTURE/.editorconfig"
+  run "$SCRIPT" --root "$FIXTURE" --working-tree --base "$base" --plan
+  [ "$status" -eq 0 ]
+  [ "$output" = full ]
+}
+
 @test "refusals: an unreadable base exits 2, and a missing --base or --root is a usage error" {
   echo "case: an unreadable base fails rather than reading as no change"
   printf 'export const kept = 2;\n' > "$FIXTURE/apps/web/app/kept.ts"
@@ -140,6 +165,11 @@ reset_fixture() {
   run "$SCRIPT" --root "$FIXTURE" --base refs/heads/no-such-branch --plan
   [ "$status" -eq 2 ]
   grep -qF -- "could not read the diff" <<<"$output"
+
+  echo "case: a lint of a checkout that does not hold the script is refused"
+  run "$SCRIPT" --root "$FIXTURE" --working-tree --base "$BASE"
+  [ "$status" -eq 2 ]
+  grep -qF -- "must be the checkout holding this script" <<<"$output"
 
   echo "case: a missing --base is a usage error"
   run "$SCRIPT" --root "$FIXTURE" --plan

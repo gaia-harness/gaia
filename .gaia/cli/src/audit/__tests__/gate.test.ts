@@ -1,6 +1,7 @@
 import {describe, expect, test} from 'vitest';
+import {readFileSync} from 'node:fs';
 import {GATE_PATH_PATTERN} from '../gate-path-pattern.js';
-import {runFixGate, runGate, runOracles} from '../gate.js';
+import {lintStep, runFixGate, runGate, runOracles} from '../gate.js';
 import {argvOf, ok} from './fake-effects.js';
 import {AUDIT, ranGateSteps} from './fix-world.js';
 import {readEvents} from './gate-events.js';
@@ -56,7 +57,7 @@ describe('runGate fix tier', () => {
 
     expect(typegen).toBeGreaterThan(-1);
     expect(typegen).toBeLessThan(
-      ran.findIndex((argv) => argv.includes('pnpm lint'))
+      ran.findIndex((argv) => argv.includes('frontend-lint-delta.sh'))
     );
   });
 
@@ -180,7 +181,7 @@ describe('runGate fix tier', () => {
 
     // The undeclared-files listing opens the tier.
     expect(order.slice(1, 7)).toEqual([
-      'pnpm lint',
+      'bash .gaia/scripts/frontend-lint-delta.sh --root . --working-tree',
       '.gaia/cli/gaia value-sets',
       'node manifest-check',
       'pnpm typecheck',
@@ -294,8 +295,37 @@ describe('runGate fix tier', () => {
     });
     expect(ranGateSteps(world)).toEqual(['lint']);
     expect(effects.files.get(result.logFile)).toMatch(
-      /===== lint: pnpm lint\n[\s\S]*===== lint exit 1\n$/
+      /===== lint: bash \S+frontend-lint-delta\.sh[\s\S]*===== lint exit 1\n$/
     );
+  });
+
+  test.each([
+    ['unknown argument: --working-tree', true],
+    ['could not read the diff', false],
+  ])(
+    'a lint script that exits 2 saying %s passes: %s',
+    async (stderr, isPassing) => {
+      const {context, effects} = gateIn(['src/a.ts']);
+      const {runAsync} = effects;
+
+      effects.runAsync = async (command, args, options) =>
+        args.includes(lintStep.args[0] ?? '') ?
+          {exitCode: 2, stderr, stdout: ''}
+        : runAsync(command, args, options);
+
+      const result = await runGate(context, 'fix', 'fix-1-1');
+
+      expect(result.isPassing).toBe(isPassing);
+    }
+  );
+
+  test('the gate page names the command the lint step runs', () => {
+    const page = readFileSync(
+      new URL('../../../../../wiki/decisions/Quality Gate.md', import.meta.url),
+      'utf8'
+    );
+
+    expect(page).toContain([lintStep.command, ...lintStep.args].join(' '));
   });
 
   test('every step runs under a deadline', async () => {

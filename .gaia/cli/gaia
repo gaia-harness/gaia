@@ -31974,9 +31974,20 @@ var cliBundleStep = {
   name: "cli-bundle",
   timeoutSeconds: 300
 };
+var isOlderLintScript = ({ exitCode, stderr }) => exitCode === 2 && stderr.includes("unknown argument: --working-tree");
 var lintStep = {
-  args: ["lint"],
-  command: "pnpm",
+  args: [
+    ".gaia/scripts/frontend-lint-delta.sh",
+    "--root",
+    ".",
+    "--working-tree"
+  ],
+  command: "bash",
+  isSkipped: isOlderLintScript,
+  judge: (result) => ({
+    isFailing: result.exitCode !== 0 && !isOlderLintScript(result),
+    log: ""
+  }),
   name: "lint",
   timeoutSeconds: 900
 };

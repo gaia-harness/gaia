@@ -6,6 +6,7 @@
  */
 import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
+import type {ProcessResult} from '../util/run-process.js';
 import {runBoundedAsync} from './bounded-run.js';
 import {isCliBundleInput} from './fix-generated.js';
 import {undeclaredFilesStep, withNewFilesMarked} from './gate-new-files.js';
@@ -53,10 +54,25 @@ export const cliBundleStep: GateStep = {
   timeoutSeconds: 300,
 };
 
-// The web app's lint fixes what it can, so it writes files.
+// A copy of the script on the audited branch that predates the flag lints
+// nothing: not a finding, and the fix commit's hook and CI still lint.
+const isOlderLintScript = ({exitCode, stderr}: ProcessResult): boolean =>
+  exitCode === 2 && stderr.includes('unknown argument: --working-tree');
+
+// Lints what the branch changed. It fixes what it can, so it writes files.
 export const lintStep: GateStep = {
-  args: ['lint'],
-  command: 'pnpm',
+  args: [
+    '.gaia/scripts/frontend-lint-delta.sh',
+    '--root',
+    '.',
+    '--working-tree',
+  ],
+  command: 'bash',
+  isSkipped: isOlderLintScript,
+  judge: (result) => ({
+    isFailing: result.exitCode !== 0 && !isOlderLintScript(result),
+    log: '',
+  }),
   name: 'lint',
   timeoutSeconds: 900,
 };

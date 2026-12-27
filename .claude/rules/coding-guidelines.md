@@ -24,7 +24,7 @@ Write few tests, mostly integration. Which test, and at which layer: `.claude/do
 
 ## 4. Keep Code Clean
 
-Leave formatting and auto-fixable lint to `pnpm lint` where the workspace member's `lint` script runs `eslint --fix`, as the web app's does. Where it only reports, fix what it flags.
+Leave formatting and auto-fixable lint to `bash .gaia/scripts/frontend-lint-delta.sh --root . --working-tree`, which fixes the web app's changed files and runs the `lint` script of each other changed member. Where it only reports, fix what it flags.
 <!-- gaia:maintainer-only:start -->
 `.gaia/cli`'s `lint` only reports; `pnpm -C .gaia/cli lint:fix` applies the fixable findings.
 <!-- gaia:maintainer-only:end -->
