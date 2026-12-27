@@ -504,6 +504,10 @@ ROWS
   printf '%s' "$output" | grep -qF "started in $(cd "$BATS_TEST_TMPDIR/audited tree" && pwd -P)." || { echo "worktree not named: $output"; return 1; }
   [ ! -e "$RECORDS/accept-$PARK_HEAD.json" ]
   alf_git worktree remove "$BATS_TEST_TMPDIR/audited tree"
+  # With no checkout holding it, the command names the branch as git spells it.
+  send 'audit-accept 12 1: by design' "$other_tree"
+  printf '%s' "$output" | grep -qF "worktree add $main_folder/.claude/worktrees/feat+grant worktree-feat+grant, start" || { echo "branch not named: $output"; return 1; }
+  [ ! -e "$RECORDS/accept-$PARK_HEAD.json" ]
   alf_git branch -q -m worktree-feat+grant feat/grant
   alf_git checkout -q feat/grant
   send 'audit-accept 12 1: by design'
