@@ -222,7 +222,7 @@ export const parkOnLeftovers = (context: FlowContext): void => {
   }
 };
 
-// The full loop's settle of the findings on the pull request's own lines: a
+// The full loop's settle of the findings `unacceptedAuthored` holds for: a
 // Minor raised after the last fix round, or whose fix reaches past the pull
 // request, is deferred; any other one still standing parks, since the loop
 // leaves none untracked. One the security handling holds (`isSecurityHeld`) is

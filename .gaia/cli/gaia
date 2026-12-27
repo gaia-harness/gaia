@@ -31009,7 +31009,7 @@ var parkOnStanding = (standing) => {
   if (first === void 0) return;
   throw new AuditStop(
     "parked",
-    `a finding on the pull request's own lines was neither fixed nor deferred: ${publicName(first)}`,
+    `a finding this run had to fix or defer was neither fixed nor deferred: ${publicName(first)}`,
     standing
   );
 };

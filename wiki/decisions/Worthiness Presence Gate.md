@@ -4,7 +4,7 @@ status: active
 priority: 1
 date: 2026-06-23
 created: 2026-06-23
-updated: 2026-12-10
+updated: 2026-12-28
 tags: [decision, testing, audit, merge, quality]
 ---
 

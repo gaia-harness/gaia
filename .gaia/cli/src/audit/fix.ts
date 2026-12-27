@@ -274,7 +274,7 @@ type FixHooks = {
 
 /**
  * Fixes the open findings in `findings` and commits the repair. A Minor
- * no fix takes (`isFixableMinor`), a sibling left alone (`unchangedSiblings`)
+ * from outside the prose check that no fix takes (`isFixableMinor`), a sibling left alone (`unchangedSiblings`)
  * and a finding about the PR body are recorded, never fixed, and one on a path
  * the fixer may not edit is settled without a fixer call (`routeUnfixable`). Before it commits, the tree must pass
  * `fixTreeChecks`, `changelogScopeCheck` and the scope budget; a failure

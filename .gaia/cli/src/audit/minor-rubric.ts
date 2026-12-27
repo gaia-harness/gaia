@@ -1,5 +1,6 @@
 /**
- * The rule for a Minor on lines the pull request wrote. Every flow fixes it in
+ * The rule for a Minor on lines the pull request wrote, or admitted to a fix
+ * from elsewhere (`Finding.admittedAs`). Every flow fixes it in
  * the run, except one the security handling holds (`isSecurityHeld`), which is
  * outside this rule. One left unfixed is recorded, except in the full loop,
  * which defers it under a named criterion and never leaves it untracked: the
@@ -300,7 +301,7 @@ const parkOnStanding = (standing: readonly Finding[]): void => {
 
   throw new AuditStop(
     'parked',
-    `a finding on the pull request's own lines was neither fixed nor deferred: ${publicName(first)}`,
+    `a finding this run had to fix or defer was neither fixed nor deferred: ${publicName(first)}`,
     standing
   );
 };

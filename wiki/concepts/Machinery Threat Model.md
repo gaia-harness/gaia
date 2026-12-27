@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-12-12
-updated: 2026-12-17
+updated: 2026-12-28
 tags: [concept, security, audit, claude]
 ---
 

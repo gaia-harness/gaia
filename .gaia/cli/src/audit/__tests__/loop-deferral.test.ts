@@ -278,7 +278,7 @@ describe('after the last fix round', () => {
 
     expect(stopped).toBeInstanceOf(AuditStop);
     expect((stopped as AuditStop).message).toMatch(
-      "a finding on the pull request's own lines was neither fixed nor deferred"
+      'a finding this run had to fix or defer was neither fixed nor deferred'
     );
     expect(run.log).not.toContain('final gate');
     // The stages it cut short run again once a person accepts it.

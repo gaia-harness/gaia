@@ -1,6 +1,6 @@
 /**
- * The judge's one batched ruling, in the full loop, on the Minors on the pull
- * request's own lines that the last fix round left unfixed: defer for a rare
+ * The judge's one batched ruling, in the full loop, on the Minors the last
+ * fix round took and left unfixed: defer for a rare
  * edge or a design decision the issue did not make, refute as out of the
  * threat model, or redirect the repair once. A finding it gives no usable
  * ruling stays unfixed, and the run parks on it before the final gate.
