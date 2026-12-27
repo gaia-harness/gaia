@@ -4175,11 +4175,13 @@ var SPECIALIST_FLAG = "--specialist";
 var LOOP_FLAG = "--loop";
 var PROGRESS_FLAG = "--progress";
 var KEEP_TEMP_FLAG = "--keep-temp";
+var WORDING_FLAG = "--wording";
 var SWITCHES = /* @__PURE__ */ new Set([
   KEEP_TEMP_FLAG,
   LOOP_FLAG,
   PROGRESS_FLAG,
-  SPECIALIST_FLAG
+  SPECIALIST_FLAG,
+  WORDING_FLAG
 ]);
 var checkPullRequestAndRoot = ({ pr, root }, currentDirectory) => {
   if (pr === void 0 || !/^[1-9]\d{0,9}$/.test(pr)) {
@@ -4246,6 +4248,7 @@ var parseAuditArguments = (argv, currentDirectory) => {
       isLoop: rest.includes(LOOP_FLAG),
       isProgress: rest.includes(PROGRESS_FLAG),
       isSpecialist: rest.includes(SPECIALIST_FLAG),
+      isWordingAsked: rest.includes(WORDING_FLAG),
       pr: checked.pr,
       root: checked.root
     }
@@ -41035,7 +41038,12 @@ var proseLoop = async (context, { budget, gate, range: firstRange, stem }, steps
   }
   return span;
 };
+var isWordingChecked = ({
+  isWordingAsked,
+  state
+}) => isWordingAsked === true || state.tier?.tier === "prose";
 var runProseCheck = async (context, since, steps = proseCheckSteps) => {
+  if (!isWordingChecked(context)) return void 0;
   const head = gitText(context, "rev-parse", "HEAD");
   if (head === since) return void 0;
   return proseLoop(
@@ -41871,7 +41879,7 @@ var specialistRounds = async (flow, { found, prReview, unchallenged }) => {
   settleAcceptedConflicts(context.state.headAccepts ?? [], found);
   await challenge(flow, openFindings(unchallenged));
   recordUnfixedPrReview(context, prReview);
-  const wording = newWordingState(context.preAuditHead);
+  const wording = isWordingChecked(context) ? newWordingState(context.preAuditHead) : void 0;
   await boundedFix({ ...flow, context: { ...context, wording } }, found, {
     isFollowedByLastRound: true,
     label: "review"
@@ -44573,6 +44581,7 @@ var auditFlow = async (session) => {
       authoredLines({ ...roots, state })
     ),
     isUnattendedAutonomy: state.isUnattendedAutonomy,
+    isWordingAsked: options.isWordingAsked === true,
     mainRoot: options.mainRoot,
     pr: options.pr,
     preAuditHead: preflight.preAuditHead,
@@ -45491,8 +45500,9 @@ var acceptBullet = (pr, findings, isAcceptUnavailable) => {
   ];
 };
 var rerunFlag = (summary) => {
-  if (summary.isLoopRequested === true) return " --loop";
-  return summary.isSpecialistRequested ? " --specialist" : "";
+  const wording = summary.isWordingAsked === true ? " --wording" : "";
+  if (summary.isLoopRequested === true) return ` --loop${wording}`;
+  return `${summary.isSpecialistRequested ? " --specialist" : ""}${wording}`;
 };
 var parkSteps = (pr, findings, {
   heading = "### What you can do",
@@ -48552,6 +48562,7 @@ var auditInRoot = async (effects, {
     isReasonShown: stop2.isReasonShown,
     isSpecialistRequested: options.isSpecialist,
     isUnfinishedOnly: stop2.isUnfinishedOnly,
+    isWordingAsked: options.isWordingAsked,
     leftovers: reportedLeftovers(session.state),
     movedHeadNote: stop2.movedHeadNote,
     pricedCalls: priceCalls(
@@ -48990,7 +49001,7 @@ var runSpecialistQuestion = (effects, options, write2 = (text) => {
 };
 
 // src/audit/index.ts
-var USAGE = "usage: gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist | --loop] [--progress] [--keep-temp]\n       gaia audit gate-paths < <changed paths>\n       gaia audit specialist-question --pr <n> [--root <abs worktree>] [--answer yes|no]\n       gaia audit runs --pr <n> [--root <abs worktree>]\n";
+var USAGE = "usage: gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist | --loop] [--wording] [--progress] [--keep-temp]\n       gaia audit gate-paths < <changed paths>\n       gaia audit specialist-question --pr <n> [--root <abs worktree>] [--answer yes|no]\n       gaia audit runs --pr <n> [--root <abs worktree>]\n";
 var runAudit = async (effects, options, flow) => {
   const checked = runPreflight(effects, options);
   if (!checked.ok) {

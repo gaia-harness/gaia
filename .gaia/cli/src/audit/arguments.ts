@@ -8,11 +8,13 @@ const SPECIALIST_FLAG = '--specialist';
 const LOOP_FLAG = '--loop';
 const PROGRESS_FLAG = '--progress';
 const KEEP_TEMP_FLAG = '--keep-temp';
+const WORDING_FLAG = '--wording';
 const SWITCHES = new Set([
   KEEP_TEMP_FLAG,
   LOOP_FLAG,
   PROGRESS_FLAG,
   SPECIALIST_FLAG,
+  WORDING_FLAG,
 ]);
 
 // The rules `--pr` and `--root` share across the audit's subcommands.
@@ -84,7 +86,7 @@ export const parseRunsArguments = (
   return checkPullRequestAndRoot(parsed.state.collected, currentDirectory);
 };
 
-/** Parses `run --pr <n> [--root <dir>] [--base <branch>] [--specialist | --loop] [--progress] [--keep-temp]`. */
+/** Parses `run --pr <n> [--root <dir>] [--base <branch>] [--specialist | --loop] [--wording] [--progress] [--keep-temp]`. */
 export const parseAuditArguments = (
   argv: readonly string[],
   currentDirectory: string
@@ -98,6 +100,7 @@ export const parseAuditArguments = (
         isLoop: boolean;
         isProgress: boolean;
         isSpecialist: boolean;
+        isWordingAsked: boolean;
         pr: number;
         root: string;
       };
@@ -132,6 +135,7 @@ export const parseAuditArguments = (
       isLoop: rest.includes(LOOP_FLAG),
       isProgress: rest.includes(PROGRESS_FLAG),
       isSpecialist: rest.includes(SPECIALIST_FLAG),
+      isWordingAsked: rest.includes(WORDING_FLAG),
       pr: checked.pr,
       root: checked.root,
     },

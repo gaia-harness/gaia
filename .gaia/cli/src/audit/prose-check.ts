@@ -376,16 +376,29 @@ const proseLoop = async (
 };
 
 /**
+ * Whether this run checks wording apart from its review: a person asked for it,
+ * or that check is the run's only review.
+ */
+export const isWordingChecked = ({
+  isWordingAsked,
+  state,
+}: Pick<FlowContext, 'isWordingAsked' | 'state'>): boolean =>
+  isWordingAsked === true || state.tier?.tier === 'prose';
+
+/**
  * The in-run prose loop over the commits since `since`, the driver's own or, on
  * the prose tier, the pull request's, gated by the final tier, since a prose
  * fix can reword text an end-to-end test or the build reads. Returns the fixes'
- * span; `proseCheck` sends it to a fix review.
+ * span; `proseCheck` sends it to a fix review. Does nothing in a run that
+ * checks no wording (`isWordingChecked`).
  */
 export const runProseCheck = async (
   context: FlowContext,
   since: string,
   steps: ProseCheckSteps = proseCheckSteps
 ): Promise<FixOutcome | undefined> => {
+  if (!isWordingChecked(context)) return undefined;
+
   const head = gitText(context, 'rev-parse', 'HEAD');
 
   if (head === since) return undefined;

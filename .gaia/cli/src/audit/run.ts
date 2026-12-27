@@ -7,9 +7,10 @@
  * one fix, no challengers, unless the review raises a Critical or Major
  * other than an accepted one or a recorded sibling, which switches to the
  * specialist route. Both then run the final gate, one worthiness pass and the
- * CI wait, and a prose fix's commit takes one fix review, whose own commits are
- * prose-checked in turn out of the same prose checks, a pass left one check
- * getting a second so its fix is reread. In the specialist route a full test
+ * CI wait. When the run checks wording (`isWordingChecked`), a prose fix's
+ * commit takes one fix review, whose own commits are prose-checked in turn out
+ * of the same prose checks, a pass left one check getting a second so its fix is
+ * reread. In the specialist route a full test
  * suite still failing after those rounds gets one repair with one fix review
  * (`settleSuite`); when that repair lands after the final gate, the gate runs
  * again, with one fix review of what it repairs (`reviewOnce`). The flow returns

@@ -128,8 +128,6 @@ describe('the audit flow, dry run', () => {
         entries: [{disposition: 'fixed', finding_class: 'defect/review#1'}],
       }),
       reviewSays([]),
-      proseSays([]),
-      proseSays([]),
       idle,
     ]);
     const context = flowContext(effects, call);
@@ -142,8 +140,6 @@ describe('the audit flow, dry run', () => {
       'challenge-review-1',
       'fixer-1-1',
       'fix-review-1',
-      'fix-review-1-wording',
-      'prose-check-head-1',
       'worthiness',
     ]);
     expect(specs[0]?.prompt).toMatch(
@@ -229,7 +225,7 @@ describe('the audit flow, dry run', () => {
       proseSays([]),
       reviewSays([]),
     ]);
-    const context = flowContext(effects, call);
+    const context = flowContext(effects, call, {isWordingAsked: true});
 
     await runFlow(context);
 
@@ -260,7 +256,7 @@ describe('the audit flow, dry run', () => {
       proseSays([{...untrue, line: 4, text: 'Reads it never.'}]),
       reviewSays([]),
     ]);
-    const context = flowContext(effects, call);
+    const context = flowContext(effects, call, {isWordingAsked: true});
 
     await runFlow(context);
 
@@ -303,7 +299,9 @@ describe('the audit flow, dry run', () => {
       }),
     ]);
 
-    await expect(runFlow(flowContext(effects, call))).rejects.toEqual(
+    await expect(
+      runFlow(flowContext(effects, call, {isWordingAsked: true}))
+    ).rejects.toEqual(
       explainedPark(
         'the judge parked fix-review-2#1: every repair breaks the documented contract',
         [expect.objectContaining({id: 'fix-review-2#1'})]

@@ -15,7 +15,7 @@ import {
   deferByDriver,
   sharedAbandonMinors,
 } from './minor-rubric.js';
-import {recordLeftAfterReview} from './prose-check.js';
+import {isWordingChecked, recordLeftAfterReview} from './prose-check.js';
 import {dropReRaised} from './re-raised-minors.js';
 import {
   challenge,
@@ -197,9 +197,12 @@ export const reviewOnce = async (
  * fix others shared gets a fix of its own: before the shared fix when
  * `authoredOpenMinors` leaves it out, after it when the shared fix took it and
  * left it open, so one bad repair cannot cost the rest theirs. With none left
- * it does not run. The final wording check reads what it writes.
+ * it does not run.
  */
-const lastRound = async (flow: Flow, wording: WordingState): Promise<void> => {
+const lastRound = async (
+  flow: Flow,
+  wording: undefined | WordingState
+): Promise<void> => {
   const {context} = flow;
   const left = [
     ...failingSuite(context),
@@ -383,7 +386,10 @@ export const specialistRounds = async (
 
   recordUnfixedPrReview(context, prReview);
 
-  const wording = newWordingState(context.preAuditHead);
+  const wording =
+    isWordingChecked(context) ?
+      newWordingState(context.preAuditHead)
+    : undefined;
 
   await boundedFix({...flow, context: {...context, wording}}, found, {
     isFollowedByLastRound: true,

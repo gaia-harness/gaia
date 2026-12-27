@@ -433,6 +433,8 @@ export type FlowContext = {
   isUnacceptedAuthored?: (finding: Finding) => boolean;
   /** A headless session with the autonomy switch on: protected paths are recorded, not fixed. */
   isUnattendedAutonomy: boolean;
+  /** `--wording` was given; `isWordingChecked` decides. */
+  isWordingAsked?: boolean;
   /** The full review-and-fix loop's own facts; absent in every other flow. */
   loop?: LoopContext;
   /**

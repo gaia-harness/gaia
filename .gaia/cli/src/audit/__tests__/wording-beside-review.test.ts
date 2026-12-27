@@ -34,6 +34,7 @@ const wordingHarness = (
   reported: Record<string, Reported> = {}
 ): Harness & {fixed: [string, string[]][]} => {
   const run = harness(script);
+  run.context.isWordingAsked = true;
   const {runFix} = run.steps;
   const fixed: [string, string[]][] = [];
 
@@ -281,6 +282,16 @@ describe('the wording check beside a fix review', () => {
       ['review#1', 'fixed'],
       ['fix-review-1#1', 'open'],
     ]);
+  });
+
+  test('a run nobody asked to check wording starts none', async () => {
+    const run = wordingHarness({reviews: {review: [MAJOR]}});
+
+    run.context.isWordingAsked = false;
+    await runFlow(run.context, run.steps);
+
+    expect(run.log.some((line) => line.includes('fix-review-1'))).toBe(true);
+    expect(checksOf(run)).toEqual([]);
   });
 
   test('a review that fails keeps what the check found', async () => {

@@ -31,6 +31,7 @@ describe('parseAuditArguments', () => {
         isLoop: false,
         isProgress: false,
         isSpecialist: false,
+        isWordingAsked: false,
         pr: 5,
         root: '/tree',
       },
@@ -50,6 +51,7 @@ describe('parseAuditArguments', () => {
         isLoop: false,
         isProgress: false,
         isSpecialist: true,
+        isWordingAsked: false,
         pr: 5,
         root: '/t',
       },
@@ -69,6 +71,7 @@ describe('parseAuditArguments', () => {
         isLoop: false,
         isProgress: true,
         isSpecialist: false,
+        isWordingAsked: false,
         pr: 5,
         root: '/t',
       },
@@ -83,6 +86,18 @@ describe('parseAuditArguments', () => {
       )
     ).toMatchObject({ok: true, value: {isKeepTemp: true}});
   });
+
+  test.each([[[]], [['--specialist']], [['--loop']]])(
+    '--wording asks for the wording check beside %j',
+    (audit) => {
+      expect(
+        parseAuditArguments(
+          ['run', ...audit, '--wording', '--pr', '5', '--root', '/t'],
+          '/x'
+        )
+      ).toMatchObject({ok: true, value: {isWordingAsked: true}});
+    }
+  );
 });
 
 const state = (overrides: Partial<AuditState>): AuditState => ({

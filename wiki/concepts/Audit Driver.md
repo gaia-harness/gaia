@@ -15,6 +15,7 @@ tags: [concept, audit, review]
 - **Default**: one review, one fix of its Critical and Major findings and of the Minors on the pull request's own lines, the final gate, one pass over changed tests, and the CI wait. Other Minors are only recorded.
 - **`--specialist`**: adds challengers, fix reviews, a PR review and the advisory tools (react-doctor, knip, the dependency advisories). A small change wholly inside the web app may take a lighter route without the challengers, the fix review of its first fix and the PR review. An unattended run with the autonomy switch on starts this route by itself when the specialist-audit signal fires. With a person present, the session asks before the run when the changed paths alone fire it ([[PR Merge Workflow#Run it]]).
 - **`--loop`**: for evaluating the audit only. Never use it as a pull request's merge gate.
+- **`--wording`**, beside any of these: also checks the wording the audit's own fixes wrote, and fixes what it finds. Add it only when a person asks for it.
 
 When the whole branch changes only wiki wording, a default run, the first one included, checks the wording instead of running the code review. It runs the final gate, checks every change since the merge base, then waits for CI. Anything it cannot prove gets the usual audit:
 

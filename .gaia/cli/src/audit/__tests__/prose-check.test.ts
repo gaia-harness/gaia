@@ -50,16 +50,20 @@ const contextAt = (
   effects.files.set(LISTER, '');
 
   const calls: string[] = [];
-  const context = flowContext(effects, async (spec) => {
-    calls.push(spec.step);
+  const context = flowContext(
+    effects,
+    async (spec) => {
+      calls.push(spec.step);
 
-    return {
-      isOk: true,
-      isRateLimited: false,
-      result: '',
-      structured: answer,
-    } as CallResult;
-  });
+      return {
+        isOk: true,
+        isRateLimited: false,
+        result: '',
+        structured: answer,
+      } as CallResult;
+    },
+    {isWordingAsked: true}
+  );
 
   return {calls, context};
 };
@@ -70,6 +74,30 @@ describe('runProseCheck', () => {
 
     await runProseCheck(context, 'head-1', noSteps);
     expect(calls).toEqual([]);
+  });
+
+  test('a run nobody asked to check wording makes no call', async () => {
+    const {calls, context} = contextAt('head-2', {findings: []});
+
+    context.isWordingAsked = false;
+    await runProseCheck(context, 'head-1', noSteps);
+    expect(calls).toEqual([]);
+  });
+
+  test('a run whose only review is this check makes it unasked', async () => {
+    const {calls, context} = contextAt('head-2', {findings: []});
+
+    context.isWordingAsked = false;
+    context.state.tier = {
+      ancestor: 'head-1',
+      isSpecialistSeed: false,
+      paths: ['a.ts'],
+      priorFindings: [],
+      reason: 'r',
+      tier: 'prose',
+    };
+    await runProseCheck(context, 'head-1', noSteps);
+    expect(calls).toHaveLength(1);
   });
 
   test('an answer that names no criterion of the prompt parks', async () => {
@@ -366,6 +394,7 @@ describe('runProseCheck', () => {
       files.set('/audit/approved.md', 'The wording a person approved.\n');
       const context = flowContext(effects, call, {
         approvedFile: '/audit/approved.md',
+        isWordingAsked: true,
       });
 
       const parked = await runProseCheck(context, 'head-0', {
@@ -475,16 +504,20 @@ const withLister = (
   effects.files.set(LISTER, '');
 
   const calls: string[] = [];
-  const context = flowContext(effects, async (spec) => {
-    calls.push(spec.step);
+  const context = flowContext(
+    effects,
+    async (spec) => {
+      calls.push(spec.step);
 
-    return {
-      isOk: true,
-      isRateLimited: false,
-      result: '',
-      structured: {findings: []},
-    } as CallResult;
-  });
+      return {
+        isOk: true,
+        isRateLimited: false,
+        result: '',
+        structured: {findings: []},
+      } as CallResult;
+    },
+    {isWordingAsked: true}
+  );
 
   return {calls, context, files: effects.files, runs: effects.runs};
 };
@@ -543,7 +576,8 @@ describe('the prose check neighbours', () => {
               },
             ],
           },
-        }) as CallResult
+        }) as CallResult,
+      {isWordingAsked: true}
     );
     const received: unknown[] = [];
 

@@ -257,6 +257,7 @@ export const auditInRoot = async (
     isReasonShown: stop.isReasonShown,
     isSpecialistRequested: options.isSpecialist,
     isUnfinishedOnly: stop.isUnfinishedOnly,
+    isWordingAsked: options.isWordingAsked,
     leftovers: reportedLeftovers(session.state),
     movedHeadNote: stop.movedHeadNote,
     pricedCalls: priceCalls(
