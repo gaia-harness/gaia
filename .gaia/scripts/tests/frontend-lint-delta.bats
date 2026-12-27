@@ -1,9 +1,10 @@
 #!/usr/bin/env bats
-# Tests for the tests workflow's Lint step: the delta selector
-# (.gaia/scripts/frontend-lint-delta.sh) and the step's call in tests.yml.
+# Tests for the delta selector (.gaia/scripts/frontend-lint-delta.sh) and its
+# call in tests.yml.
 #
-# Each case builds a scratch git repository, commits a base, commits a change
-# on top, and reads the script's --plan output, so no case runs ESLint.
+# Each case builds a scratch git repository, commits a base, changes files on
+# top, and reads the script's --plan output, its refusal or the arguments it
+# hands a stub pnpm, so no case runs ESLint.
 #
 # Run under bash 5 (.claude/rules/bats-assertions.md):
 #   bash .gaia/scripts/bats5.sh .gaia/scripts/tests/frontend-lint-delta.bats
@@ -43,6 +44,17 @@ reset_fixture() {
   git -C "$FIXTURE" reset -q --hard "$BASE"
   git -C "$FIXTURE" clean -fdq
   mkdir -p "$FIXTURE/apps/web/app" "$FIXTURE/wiki"
+}
+
+# copy_script_into_fixture: a working-tree run reads only the checkout holding
+# the script, so a copy goes inside the fixture with the library it sources,
+# ignored so neither is a changed path. Points SCRIPT at the copy.
+copy_script_into_fixture() {
+  mkdir -p "$FIXTURE/.gaia/scripts" "$FIXTURE/.claude/hooks/lib"
+  cp "$SCRIPT" "$FIXTURE/.gaia/scripts/"
+  cp "$REPO_ROOT/.claude/hooks/lib/audit-base-provenance.sh" "$FIXTURE/.claude/hooks/lib/"
+  printf '.gaia/\n.claude/\n' >> "$FIXTURE/.git/info/exclude"
+  SCRIPT="$FIXTURE/.gaia/scripts/frontend-lint-delta.sh"
 }
 
 @test "plan selection by path: frontend source, each extension, deletes and moves, non-ASCII, nothing lintable" {
@@ -133,6 +145,100 @@ reset_fixture() {
   [ "$output" = full ]
 }
 
+@test "working tree: committed, uncommitted and untracked changes, members, no deleted file, full on a lint input" {
+  mkdir -p "$FIXTURE/packages/lib/src"
+  printf '{}\n' > "$FIXTURE/packages/lib/package.json"
+  git -C "$FIXTURE" add -A
+  git -C "$FIXTURE" commit -q -m member
+  base="$(git -C "$FIXTURE" rev-parse HEAD)"
+  printf 'export const value = 1;\n' > "$FIXTURE/apps/web/app/committed.ts"
+  commit_change
+  printf 'export const kept = 2;\n' > "$FIXTURE/apps/web/app/kept.ts"
+  printf 'export const value = 1;\n' > "$FIXTURE/apps/web/app/untracked.ts"
+  rm "$FIXTURE/apps/web/app/gone.ts"
+  printf 'export const value = 1;\n' > "$FIXTURE/packages/lib/src/value.ts"
+
+  copy_script_into_fixture
+
+  run "$SCRIPT" --root "$FIXTURE" --working-tree --base "$base" --plan
+  [ "$status" -eq 0 ]
+  expected="$(printf 'delta\napp/committed.ts\napp/kept.ts\napp/untracked.ts\nmember packages/lib')"
+  [ "$output" = "$expected" ] || { echo "got: $output" >&2; return 1; }
+
+  echo "case: a skipped member is left out, and an unchanged file is never listed"
+  run "$SCRIPT" --root "$FIXTURE" --working-tree --base "$base" --skip-member packages/lib --plan
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'delta\napp/committed.ts\napp/kept.ts\napp/untracked.ts')" ]
+
+  echo "case: an untracked lint input"
+  printf 'root = true\n' > "$FIXTURE/.editorconfig"
+  run "$SCRIPT" --root "$FIXTURE" --working-tree --base "$base" --plan
+  [ "$status" -eq 0 ]
+  [ "$output" = full ]
+}
+
+@test "working tree without --base: the delta since the default branch, and full when no base resolves" {
+  git -C "$FIXTURE" branch -M main
+  git -C "$FIXTURE" checkout -q -b feature
+  printf 'export const value = 1;\n' > "$FIXTURE/apps/web/app/committed.ts"
+  commit_change
+  printf 'export const kept = 2;\n' > "$FIXTURE/apps/web/app/kept.ts"
+  copy_script_into_fixture
+
+  run "$SCRIPT" --root "$FIXTURE" --working-tree --plan
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'delta\napp/committed.ts\napp/kept.ts')" ] || { echo "got: $output" >&2; return 1; }
+
+  echo "case: no default branch to compare with"
+  git -C "$FIXTURE" branch -q -D main
+  run "$SCRIPT" --root "$FIXTURE" --working-tree --plan
+  [ "$status" -eq 0 ]
+  [ "$output" = full ] || { echo "got: $output" >&2; return 1; }
+}
+
+@test "working tree lint: the pnpm calls for changed files, a changed member and a lint input change" {
+  mkdir -p "$FIXTURE/packages/lib"
+  printf '{}\n' > "$FIXTURE/packages/lib/package.json"
+  git -C "$FIXTURE" add -A
+  git -C "$FIXTURE" commit -q -m member
+  BASE="$(git -C "$FIXTURE" rev-parse HEAD)"
+  printf 'export const kept = 2;\n' > "$FIXTURE/apps/web/app/kept.ts"
+  copy_script_into_fixture
+  stubs="$BATS_TEST_TMPDIR/stubs"
+  pnpm_arguments="$BATS_TEST_TMPDIR/pnpm-arguments"
+  mkdir -p "$stubs"
+  printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s"\n' "$pnpm_arguments" > "$stubs/pnpm"
+  chmod +x "$stubs/pnpm"
+
+  run env PATH="$stubs:$PATH" "$SCRIPT" --root "$FIXTURE" --working-tree --base "$BASE"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$pnpm_arguments")" = "-C $FIXTURE/apps/web exec eslint --fix --max-warnings=0 --no-warn-ignored -- app/kept.ts" ] || { cat "$pnpm_arguments" >&2; return 1; }
+
+  echo "case: a changed member runs its lint script, and its failure fails the run"
+  printf 'export const value = 1;\n' > "$FIXTURE/packages/lib/value.ts"
+  printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s"\ncase "$*" in *"run lint"*) exit 1 ;; esac\n' "$pnpm_arguments" > "$stubs/pnpm"
+  rm "$pnpm_arguments"
+  run env PATH="$stubs:$PATH" "$SCRIPT" --root "$FIXTURE" --working-tree --base "$BASE"
+  [ "$status" -eq 1 ]
+  expected="$(printf '%s\n' "-C $FIXTURE --filter ./packages/lib --if-present --no-bail run lint" \
+    "-C $FIXTURE/apps/web exec eslint --fix --max-warnings=0 --no-warn-ignored -- app/kept.ts")"
+  [ "$(cat "$pnpm_arguments")" = "$expected" ] || { cat "$pnpm_arguments" >&2; return 1; }
+
+  echo "case: a lint input change runs the whole lint"
+  printf 'root = true\n' > "$FIXTURE/.editorconfig"
+  rm "$pnpm_arguments"
+  run env PATH="$stubs:$PATH" "$SCRIPT" --root "$FIXTURE" --working-tree --base "$BASE"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$pnpm_arguments")" = "-C $FIXTURE lint" ] || { cat "$pnpm_arguments" >&2; return 1; }
+
+  echo "case: a lint input change with a skipped member lints every other member"
+  rm "$pnpm_arguments"
+  run env PATH="$stubs:$PATH" "$SCRIPT" --root "$FIXTURE" --working-tree --base "$BASE" --skip-member packages/lib
+  [ "$status" -eq 1 ]
+  [ "$(cat "$pnpm_arguments")" = "-C $FIXTURE -r --filter !./packages/lib --if-present --no-bail run lint" ] || { cat "$pnpm_arguments" >&2; return 1; }
+}
+
+# bats test_tags=protected
 @test "refusals: an unreadable base exits 2, and a missing --base or --root is a usage error" {
   echo "case: an unreadable base fails rather than reading as no change"
   printf 'export const kept = 2;\n' > "$FIXTURE/apps/web/app/kept.ts"
@@ -140,6 +246,43 @@ reset_fixture() {
   run "$SCRIPT" --root "$FIXTURE" --base refs/heads/no-such-branch --plan
   [ "$status" -eq 2 ]
   grep -qF -- "could not read the diff" <<<"$output"
+
+  echo "case: a lint of a checkout that does not hold the script is refused"
+  run "$SCRIPT" --root "$FIXTURE" --working-tree --base "$BASE"
+  [ "$status" -eq 2 ]
+  grep -qF -- "must be the checkout holding this script" <<<"$output"
+
+  echo "case: a working-tree plan of a checkout that does not hold the script is refused"
+  run "$SCRIPT" --root "$FIXTURE" --working-tree --base "$BASE" --plan
+  [ "$status" -eq 2 ]
+  grep -qF -- "must be the checkout holding this script" <<<"$output"
+
+  echo "case: every --working-tree run of a checkout that does not hold the script is refused"
+  stubs="$BATS_TEST_TMPDIR/stubs"
+  pnpm_ran="$BATS_TEST_TMPDIR/pnpm-ran"
+  mkdir -p "$stubs"
+  printf '#!/bin/sh\n: > "%s"\n' "$pnpm_ran" > "$stubs/pnpm"
+  chmod +x "$stubs/pnpm"
+  for options in \
+    "--base $BASE" \
+    "--base $BASE --plan" \
+    "" \
+    "--plan" \
+    "--base $BASE --skip-member packages/lib" \
+    "--base $BASE --skip-member packages/lib --plan"; do
+    read -r -a arguments <<<"$options"
+    run env PATH="$stubs:$PATH" "$SCRIPT" --root "$FIXTURE" --working-tree ${arguments[@]+"${arguments[@]}"}
+    [ "$status" -eq 2 ] || { echo "status $status for: $options" >&2; return 1; }
+    grep -qF -- "must be the checkout holding this script" <<<"$output" || { echo "got for: $options: $output" >&2; return 1; }
+    grep -qF -- "app/kept.ts" <<<"$output" && { echo "listed a path for: $options" >&2; return 1; }
+    [ ! -e "$pnpm_ran" ] || { echo "pnpm ran for: $options" >&2; return 1; }
+  done
+
+  echo "case: a real lint without --working-tree of another checkout is refused"
+  run env PATH="$stubs:$PATH" "$SCRIPT" --root "$FIXTURE" --base "$BASE"
+  [ "$status" -eq 2 ]
+  grep -qF -- "must be the checkout holding this script" <<<"$output"
+  [ ! -e "$pnpm_ran" ]
 
   echo "case: a missing --base is a usage error"
   run "$SCRIPT" --root "$FIXTURE" --plan

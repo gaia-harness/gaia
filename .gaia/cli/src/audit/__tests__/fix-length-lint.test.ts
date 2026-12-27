@@ -20,7 +20,11 @@ import {
   SPLIT,
   textOf,
 } from './fix-split-round.js';
-import {git, REAL_CLI_TIMEOUT_MILLISECONDS} from './gate-manifest-repo.js';
+import {
+  git,
+  REAL_CLI_TIMEOUT_MILLISECONDS,
+  write,
+} from './gate-manifest-repo.js';
 
 const LIMIT = 300;
 
@@ -50,7 +54,10 @@ const cliLint =
   (
     others: (root: string) => {message: string; ruleId: string}[] = () => [],
     authored = 0,
-    otherMembers: () => ProcessResult = () => ok()
+    otherMembers: (
+      root: string,
+      args: readonly string[]
+    ) => ProcessResult = () => ok()
   ): NonNullable<RoundAnswers['pnpm']> =>
   (root, args, input): ProcessResult => {
     // The author's own copy, read from stdin.
@@ -65,7 +72,7 @@ const cliLint =
       );
     }
 
-    if (args.includes('--filter')) return otherMembers();
+    if (args.includes('--skip-member')) return otherMembers(root, args);
 
     if (!args.includes('lint')) return ok();
 
@@ -89,6 +96,31 @@ const cliLint =
       args.includes('json') ? JSON.stringify(report) : found.join('\n')
     );
   };
+
+const WARNING = '// a lint warning\n';
+
+/**
+ * Stands in for the changed-files lint: a warning fails it only in a file
+ * changed since `--base`. Without `--base` it reads every tracked file, where
+ * the real script compares with the default branch.
+ */
+const lintsChangedFiles = (
+  root: string,
+  args: readonly string[]
+): ProcessResult => {
+  const at = args.indexOf('--base');
+  const listed =
+    at === -1 ?
+      git(root, 'ls-files')
+    : git(root, 'diff', '--name-only', args[at + 1] ?? '') +
+      git(root, 'ls-files', '--others', '--exclude-standard');
+
+  const isWarned = listed
+    .split('\n')
+    .some((file) => textOf(root, file).includes(WARNING));
+
+  return isWarned ? failing('lint: Failed') : ok();
+};
 
 // Over ESLint's limit and within the harness one.
 const LONG = {[FILE]: constants(0, 350)};
@@ -196,6 +228,38 @@ describe(
       expect(specs[2]?.prompt).toContain('failed at its line-limit step');
       expect(outcome.isCommitted).toBe(true);
       expect(textOf(root, FILE)).toBe(SPLIT_LONG[FILE]);
+    });
+
+    test('waits on a new warning in a changed file, not on an old one in an unchanged file', async () => {
+      const splitCheckArguments: (readonly string[])[] = [];
+      const {before, outcome, specs} = await fixRound(
+        temporaryDirectory(),
+        FILE,
+        {
+          pnpm: cliLint(undefined, 0, (repositoryRoot, args) => {
+            splitCheckArguments.push(args);
+
+            return lintsChangedFiles(repositoryRoot, args);
+          }),
+          steps: (repositoryRoot) => {
+            write(repositoryRoot, 'lib/old.ts', WARNING);
+            git(repositoryRoot, 'add', '-A');
+            git(repositoryRoot, 'commit', '-qm', 'old warning');
+
+            return [
+              edits(repositoryRoot, {[FILE]: `${WARNING}${LONG[FILE]}`}),
+              edits(repositoryRoot, LONG),
+              edits(repositoryRoot, SPLIT_LONG),
+              answersManifest(repositoryRoot, PARTS, [FILE, PARTS]),
+            ];
+          },
+        }
+      );
+
+      expect(specs[1]?.prompt).toContain('failed at its lint step');
+      expect(specs[2]?.prompt).toContain('failed at its line-limit step');
+      expect(outcome.isCommitted).toBe(true);
+      expect(splitCheckArguments[0]?.join(' ')).toContain(`--base ${before}`);
     });
 
     test('keeps its exemption while another unused directive in the file is repaired', async () => {

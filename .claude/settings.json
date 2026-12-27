@@ -6,6 +6,7 @@
       "Bash(bash .gaia/scripts/check-debt-issue-metadata.sh:*)",
       "Bash(bash .gaia/scripts/debt-dedup.sh:*)",
       "Bash(bash .gaia/scripts/debt-stale-claims.sh:*)",
+      "Bash(bash .gaia/scripts/frontend-lint-delta.sh:*)",
       "Bash(bash .gaia/scripts/merge-cleanup.sh:*)",
       "Bash(bash .gaia/scripts/notebook/notebook-lib.sh:*)",
       "Bash(bash .gaia/scripts/notebook/reconcile.sh:*)",
