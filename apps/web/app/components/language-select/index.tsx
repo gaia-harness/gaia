@@ -1,7 +1,18 @@
 import type {KeyboardEventHandler} from 'react';
-import {useEffect, useRef} from 'react';
+import {
+  startTransition,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from 'react';
 import {useTranslation} from 'react-i18next';
-import {useHref, useLocation} from 'react-router';
+import {
+  useHref,
+  useLocation,
+  useNavigate,
+  useRouteLoaderData,
+} from 'react-router';
 import {cn} from 'cn';
 import {ACTION_PATHS} from '~/action-paths';
 import {NativeSelect, NativeSelectOption} from '~/components/ui/native-select';
@@ -25,12 +36,31 @@ const LanguageSelect = ({
   const {i18n, t} = useTranslation();
 
   const actionHref = useHref(ACTION_PATHS.setLanguage);
+  const location = useLocation();
+  const navigate = useNavigate();
+  // `?lng` wins over the cookie in language detection, so a saved choice takes
+  // effect only on a URL without it.
+  const searchParameters = new URLSearchParams(location.search);
+  const hasLanguageParameter = searchParameters.has('lng');
+  searchParameters.delete('lng');
+  const search =
+    hasLanguageParameter ?
+      `?${searchParameters.toString()}`.replace(/\?$/, '')
+    : location.search;
+  const redirectUrl = `${location.pathname}${search}${location.hash}`;
   const savePreference = useSavePreference({
     action: actionHref,
     // The action answers a saved language with a redirect.
     isSaved: (response) => response.type === 'opaqueredirect',
+    reload:
+      hasLanguageParameter ?
+        async () =>
+          navigate(redirectUrl, {preventScrollReset: true, replace: true})
+      : undefined,
   });
-  const location = useLocation();
+  const loadedLanguage = useRouteLoaderData<{language?: string}>(
+    'root'
+  )?.language;
   const formRef = useRef<HTMLFormElement>(null);
   // A closed native select changes value on Arrow keys in Windows browsers, so a
   // keyboard change only stages the choice and Enter or leaving the select
@@ -44,17 +74,41 @@ const LanguageSelect = ({
   // Enter commit followed by leaving the select would submit twice.
   const submittedLanguageRef = useRef(i18n.language);
 
+  const pendingSavesRef = useRef(0);
+  const isSyncOwedRef = useRef(false);
+  const [storedSaves, setStoredSaves] = useState(0);
+
   // Reads the live language: a save can end after the render that started it.
   const showLanguageInForce = () => {
-    submittedLanguageRef.current = i18n.language;
+    // An older answer must not overwrite a choice still being saved.
+    isSyncOwedRef.current = pendingSavesRef.current > 0;
+
+    if (isSyncOwedRef.current) return;
 
     const select = formRef.current?.elements.namedItem('language');
 
-    if (select instanceof HTMLSelectElement) select.value = i18n.language;
+    if (!(select instanceof HTMLSelectElement)) return;
+
+    // A keyboard choice still waiting for Enter or blur stays.
+    const isStaged = select.value !== submittedLanguageRef.current;
+    submittedLanguageRef.current = i18n.language;
+
+    if (!isStaged) select.value = i18n.language;
   };
 
   // A revalidation can bring a language chosen in another tab.
   useEffect(showLanguageInForce, [i18n.language]);
+
+  // A stored choice can load a different language (a blocked cookie), which
+  // changes nothing the effect above watches.
+  const showLoadedLanguage = useEffectEvent(() => {
+    if (loadedLanguage && loadedLanguage !== submittedLanguageRef.current) {
+      showLanguageInForce();
+    }
+  });
+  useEffect(() => {
+    showLoadedLanguage();
+  }, [loadedLanguage, storedSaves]);
 
   // A single configured language offers nothing to switch, so render nothing.
   // The switcher appears once a second locale is added (LANGUAGES grows via the
@@ -66,8 +120,6 @@ const LanguageSelect = ({
     value,
   }));
 
-  const redirectUrl = `${location.pathname}${location.search}${location.hash}`;
-
   const submitLanguage = async () => {
     const form = formRef.current;
 
@@ -78,14 +130,16 @@ const LanguageSelect = ({
     if (selectedLanguage === submittedLanguageRef.current) return;
 
     submittedLanguageRef.current = selectedLanguage;
+    pendingSavesRef.current += 1;
     const isSaved = await savePreference(new FormData(form));
+    pendingSavesRef.current -= 1;
 
-    if (!isSaved) {
-      showLanguageInForce();
+    if (!isSaved || isSyncOwedRef.current) showLanguageInForce();
 
-      return;
-    }
+    if (!isSaved) return;
 
+    // A transition, so the effect runs with the loaded data.
+    startTransition(() => setStoredSaves((count) => count + 1));
     onChange?.();
   };
 

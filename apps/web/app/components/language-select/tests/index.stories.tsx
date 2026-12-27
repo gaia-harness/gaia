@@ -14,6 +14,8 @@ const OTHER_LANGUAGE = (DEFAULT_LOCALE as string) === 'ja' ? 'en' : 'ja';
 type StoryArgs = {
   actionDelayMilliseconds: number;
   languages: string[];
+  /** Set to give the story a root loader and a URL carrying `?lng`. */
+  onLoad?: (url: string) => void;
   onSubmit: (language: FormDataEntryValue | null) => void;
 };
 
@@ -36,7 +38,23 @@ const meta = preview.type<{args: StoryArgs}>().meta({
     );
   },
   component: LanguageSelect,
-  decorators: [stubs.reactRouter()],
+  decorators: [
+    stubs.reactRouter(({args}) => {
+      const {onLoad} = args as StoryArgs;
+
+      if (!onLoad) return {};
+
+      return {
+        id: 'root',
+        initialEntry: `/?lng=${DEFAULT_LOCALE}`,
+        loader: async ({request}) => {
+          onLoad(request.url);
+
+          return {language: DEFAULT_LOCALE};
+        },
+      };
+    }),
+  ],
   parameters: {
     wrap: 'p-4',
   },
@@ -198,6 +216,14 @@ SaveFailure.test(
     await userEvent.selectOptions(select, OTHER_LANGUAGE);
 
     await expectSubmittedOnce(args.onSubmit, OTHER_LANGUAGE);
+    // The retry closes the message; axe would otherwise scan it mid-exit.
+    await waitFor(async () => {
+      await expect(
+        within(canvasElement.ownerDocument.body).queryAllByText(
+          i18next.t('saveFailed', {ns: 'errors'})
+        )
+      ).toHaveLength(0);
+    });
   }
 );
 
@@ -235,5 +261,64 @@ ChangedOutside.test(
     await userEvent.selectOptions(select, DEFAULT_LOCALE);
 
     await expectSubmittedOnce(args.onSubmit, DEFAULT_LOCALE);
+  }
+);
+
+const THIRD_LANGUAGE = 'fr';
+
+export const ChangedWhileChoosing = ChangedOutside.extend({
+  args: {
+    actionDelayMilliseconds: SETTLE_MILLISECONDS * 4,
+    languages: [DEFAULT_LOCALE, OTHER_LANGUAGE, THIRD_LANGUAGE],
+  },
+});
+
+ChangedWhileChoosing.test(
+  'keeps a choice that is still being saved',
+  async ({canvas, userEvent}) => {
+    const select = await findSelect(canvas);
+
+    await userEvent.selectOptions(select, THIRD_LANGUAGE);
+    await otherTab.changeLanguage(OTHER_LANGUAGE);
+
+    await settle();
+    await expect(select).toHaveValue(THIRD_LANGUAGE);
+  }
+);
+
+ChangedWhileChoosing.test(
+  'keeps a keyboard choice that is not committed yet',
+  async ({args, canvas, userEvent}) => {
+    const select = await findSelect(canvas);
+
+    select.focus();
+    await arrowTo(select, THIRD_LANGUAGE);
+    await otherTab.changeLanguage(OTHER_LANGUAGE);
+    await settle();
+    await expect(select).toHaveValue(THIRD_LANGUAGE);
+    await userEvent.tab();
+
+    await expectSubmittedOnce(args.onSubmit, THIRD_LANGUAGE);
+  }
+);
+
+export const LanguageInUrl = meta.story({args: {onLoad: fn()}});
+
+LanguageInUrl.test(
+  'reloads without the URL language and shows the loaded one',
+  async ({args, canvas, userEvent}) => {
+    const select = await findSelect(canvas);
+
+    await userEvent.selectOptions(select, OTHER_LANGUAGE);
+
+    await waitFor(async () => {
+      await expect(args.onLoad).toHaveBeenCalledTimes(2);
+    });
+    await expect(args.onLoad).toHaveBeenLastCalledWith(
+      expect.not.stringContaining('lng=')
+    );
+    await waitFor(async () => {
+      await expect(select).toHaveValue(DEFAULT_LOCALE);
+    });
   }
 );

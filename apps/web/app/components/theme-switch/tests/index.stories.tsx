@@ -126,6 +126,14 @@ SaveFailure.test(
     await waitFor(async () => {
       await expect(args.onSubmit).toHaveBeenLastCalledWith('dark');
     });
+    // The retry closes the message; axe would otherwise scan it mid-exit.
+    await waitFor(async () => {
+      await expect(
+        within(canvasElement.ownerDocument.body).queryAllByText(
+          i18next.t('saveFailed', {ns: 'errors'})
+        )
+      ).toHaveLength(0);
+    });
   }
 );
 
@@ -160,5 +168,44 @@ PressedTwice.test(
         i18next.t('saveFailed', {ns: 'errors'})
       )
     ).toHaveLength(0);
+  }
+);
+
+export const FailedTwice = meta.story({
+  beforeEach: ({msw}) => {
+    msw.use(
+      http.post(
+        ACTION_PATHS.themeSwitch,
+        () => new HttpResponse(null, {status: 500})
+      )
+    );
+  },
+  render: () => (
+    <>
+      <ThemeSwitch userPreference="light" />
+      <Toaster />
+    </>
+  ),
+});
+
+FailedTwice.test(
+  'reports a second failure with a new message',
+  async ({canvas, canvasElement, userEvent: user}) => {
+    const unchosen = {name: i18next.t('theme.enableDarkMode')};
+    const findMessages = async () =>
+      within(canvasElement.ownerDocument.body).findAllByText(
+        i18next.t('saveFailed', {ns: 'errors'})
+      );
+
+    await user.click(canvas.getByRole('button', unchosen));
+    const [first] = await findMessages();
+    await user.click(await canvas.findByRole('button', unchosen));
+
+    // A new element is what a live region announces.
+    await waitFor(async () => {
+      await expect(first).not.toBeInTheDocument();
+    });
+    const messages = await findMessages();
+    await expect(messages.length).toBeGreaterThan(0);
   }
 );

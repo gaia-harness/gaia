@@ -7,6 +7,8 @@ import {notify} from '~/utils/notify';
 type SavePreferenceOptions = {
   action: string;
   isSaved?: (response: Response) => boolean;
+  /** Loads the page's data after a stored save, in place of a revalidation. */
+  reload?: () => Promise<void> | void;
   /** Told when a save starts and when the latest one ends. */
   setPending?: (isPending: boolean) => void;
 };
@@ -18,12 +20,17 @@ type Save = {controller: AbortController; isStored: Promise<boolean>};
 // Per action, so every control that saves one preference shares one order.
 const latestSaves = new Map<string, Save>();
 
+// A new id per failure: a reused one can keep the closed toast's element.
+let failureCount = 0;
+let failureToastId: string | undefined;
+
 // A plain `fetch`, not a React Router submission: the router replaces the page
 // with the error boundary when an action fails, and reloads it when the route's
 // module cannot be loaded, as happens offline.
 export const useSavePreference = ({
   action,
   isSaved = isOk,
+  reload,
   setPending,
 }: SavePreferenceOptions) => {
   const {t} = useTranslation('errors');
@@ -34,6 +41,10 @@ export const useSavePreference = ({
   return async (formData: FormData): Promise<boolean> => {
     // The last choice wins: an older request must not set its cookie after it.
     latestSaves.get(action)?.controller.abort();
+    // A repeated failure would only update an open toast with the same text,
+    // which a screen reader does not announce.
+    if (failureToastId !== undefined) notify.dismiss(failureToastId);
+
     const controller = new AbortController();
     const isLatest = () => latestSaves.get(action)?.controller === controller;
 
@@ -58,8 +69,14 @@ export const useSavePreference = ({
 
     if (!isLatest()) return isStored;
 
-    if (isStored) await revalidate();
-    else notify.error(t('saveFailed'));
+    if (isStored) await (reload ?? revalidate)();
+    else {
+      failureCount += 1;
+      failureToastId = notify.error(
+        t('saveFailed'),
+        `save-failed-${failureCount}`
+      );
+    }
 
     // A transition, so this commits together with the revalidated data.
     if (isLatest()) startTransition(() => setPending?.(false));
