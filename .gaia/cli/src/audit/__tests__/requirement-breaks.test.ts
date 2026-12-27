@@ -4,6 +4,7 @@ import {runDefaultFlow} from '../default-flow.js';
 import {runFix} from '../fix.js';
 import {unacceptedAuthored} from '../minor-rubric.js';
 import type {CallResult} from '../model.js';
+import {dropReRaised} from '../re-raised-minors.js';
 import {brokenRequirementTag, REASON_TAGS} from '../reason-tags.js';
 import {withCarriedRequirement} from '../requirement-claim.js';
 import {recheckFindings} from '../review-scope.js';
@@ -214,6 +215,32 @@ describe('a finding carried to a later run', () => {
 
     expect(carried.requirement).toBeUndefined();
     expect(carried.admittedAs).toBeUndefined();
+  });
+
+  test('hands its requirement to a raise of it that names none and takes its place', () => {
+    const raised = breaking({
+      admittedAs: undefined,
+      id: 'review#2',
+      raisedAt: 'head-1',
+      requirement: undefined,
+    });
+    const prior = breaking({
+      admittedAs: undefined,
+      outcome: 'recorded',
+      raisedAt: 'head-1',
+    });
+    const context = flowContext(
+      treeWorld().effects,
+      async () => callResult({}),
+      {isUnacceptedAuthored: ({id}) => id === raised.id}
+    );
+
+    context.state.findings.push(prior, raised);
+    dropReRaised(context, [raised], [prior]);
+
+    expect(context.state.findings).toMatchObject([
+      {id: 'review#2', requirement: Q5},
+    ]);
   });
 
   test('keeps the requirement and the check in the record', () => {

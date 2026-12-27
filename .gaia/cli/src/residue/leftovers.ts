@@ -34,7 +34,7 @@ export type LeftoverEntry = {
   impact?: string;
   line: number;
   path: string;
-  /** What a requirement would have to say to settle it, when none does. */
+  /** The question left open about it. */
   question?: string;
   /** The commit `line` counts in, when this run knows it; never recorded. */
   raisedAt?: string;

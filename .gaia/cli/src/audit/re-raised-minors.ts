@@ -99,13 +99,12 @@ const isRaiseTaken = (
 // One defect breaks one requirement, which is checked once: whichever of the two
 // stays has what is known of it.
 const shareRequirement = (prior: Finding, raised: Finding): void => {
-  if (raised.requirement === undefined) return;
+  raised.requirement ??= prior.requirement;
+  prior.requirement ??= raised.requirement;
 
-  if (prior.requirement === undefined) {
-    prior.requirement = raised.requirement;
-  } else if (
-    prior.admittedAs !== undefined &&
-    prior.requirement.text === raised.requirement.text
+  if (
+    prior.admittedAs === 'requirement' &&
+    prior.requirement?.text === raised.requirement?.text
   ) {
     raised.admittedAs = prior.admittedAs;
   }

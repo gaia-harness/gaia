@@ -41126,10 +41126,9 @@ var isRaiseTaken = (context, { prior, raised }) => {
   return prior.outcome !== "deferred" && !isTriedMinor(context, prior) && (prior.outcome !== "open" || !isFixableMinor(context, prior));
 };
 var shareRequirement = (prior, raised) => {
-  if (raised.requirement === void 0) return;
-  if (prior.requirement === void 0) {
-    prior.requirement = raised.requirement;
-  } else if (prior.admittedAs !== void 0 && prior.requirement.text === raised.requirement.text) {
+  raised.requirement ??= prior.requirement;
+  prior.requirement ??= raised.requirement;
+  if (prior.admittedAs === "requirement" && prior.requirement?.text === raised.requirement?.text) {
     raised.admittedAs = prior.admittedAs;
   }
 };

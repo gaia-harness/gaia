@@ -176,7 +176,7 @@ export const routeOnce = (context: FlowContext): RouteElement[] | undefined => {
   return elements;
 };
 
-/** What the evaluator reads and writes in the audit folder for one `step`. */
+/** One `step`'s files in the audit folder. */
 export const evaluatorFiles = (
   auditFolder: string,
   step: string
@@ -372,7 +372,7 @@ const judgeTests = async (context: FlowContext): Promise<void> => {
   keepJudgedTests(context, elements, unstored);
 
   const pending = elements.filter(({route}) => !QUIET_ROUTES.has(route));
-  // Still `evaluate` after the evaluator ran: it gave no verdict for these.
+  // Still `evaluate` after the evaluator ran: no verdict was recorded for these.
   const unjudged = elements.filter(({route}) => route === 'evaluate').length;
 
   const head = git(context, 'rev-parse', 'HEAD');

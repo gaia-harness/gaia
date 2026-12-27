@@ -151,10 +151,8 @@ export const fixAndHold = async (
 };
 
 /**
- * One round's fix, Minors included. A fix abandoned over a budget parks unless
- * the proof that the merge base has the finding lets the run go on. In the
- * default flow nothing later retries the findings that abandon left open, so
- * they are fixed again here. Each retry follows at least one more finding being
+ * One round's fix, Minors included. In the default flow nothing later retries
+ * the findings an abandoned fix left open, so they are fixed again here. Each retry follows at least one more finding being
  * recorded, so it ends.
  */
 export const fixRound = async (
