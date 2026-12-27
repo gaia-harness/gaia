@@ -47329,7 +47329,7 @@ var tallyLine = (runs) => {
   const wall = duration3(sum(runs.map((run84) => run84.wall_seconds ?? 0)));
   const notClean = runs.filter((run84) => run84.verdict !== "clean").length;
   const unfinished = runs.filter((run84) => run84.ended_at === void 0).length;
-  const unfinishedNote = unfinished === 0 ? "" : `, ${unfinished} of them running or killed`;
+  const unfinishedNote = unfinished === 0 ? "" : `, ${unfinished} of them with no recorded end`;
   return [
     `${label} ${runs.length} (${notClean} not clean${unfinishedNote})`,
     `${isCostLow ? "at least " : ""}${cost}`,

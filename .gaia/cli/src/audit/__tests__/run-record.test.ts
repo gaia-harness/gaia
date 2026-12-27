@@ -115,7 +115,7 @@ describe('the run record', () => {
     });
 
     expect(lines[0]).toBe(
-      'Runs on this pull request, on this machine: 1 (1 not clean, 1 of them running or killed), at least $0.00, at least 0m00s'
+      'Runs on this pull request, on this machine: 1 (1 not clean, 1 of them with no recorded end), at least $0.00, at least 0m00s'
     );
   });
 
