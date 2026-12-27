@@ -198,7 +198,8 @@ export const auditRecordSchema = z.strictObject({
    * not counting those a park stopped on.
    * A rerun that a person's accepts start at this head never reads them from
    * here, so its comment adds this count, less one for each file and stated
-   * problem the rerun's own stages raised again.
+   * problem it covers that the rerun's own stages raised again. The local
+   * security record says which it covers; when it does not, none is taken off.
    */
   withheld_deferred: z.number().int().positive().optional(),
   written_at: z.iso.datetime(),

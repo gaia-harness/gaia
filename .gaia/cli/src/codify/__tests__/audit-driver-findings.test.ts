@@ -87,6 +87,26 @@ describe('parsePrFindings on the audit driver summary comment', () => {
     }
   );
 
+  test('gives a failing CI check no location, whatever class its line holds', () => {
+    const {findings = []} =
+      parseOne(
+        summaryBody(
+          ['ci', 'review'].map((source) =>
+            fixtureFinding({
+              category: 'holistic/swallowed-error',
+              file: 'Vitest',
+              source,
+            })
+          )
+        )
+      ) ?? {};
+
+    expect(findings.map(({location}) => location?.path)).toEqual([
+      undefined,
+      'Vitest',
+    ]);
+  });
+
   test('reads every finding line with its class, severity and area tag', () => {
     const onReject = vi.fn();
     const parsed = parseOne(DRIVER_COMMENT, onReject);

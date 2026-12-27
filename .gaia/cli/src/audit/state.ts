@@ -337,10 +337,16 @@ export type AuditState = {
   /**
    * Set on the rerun after an accepted park: how many unaccepted findings that
    * park withheld as security, which this run holds only as a count, less one
-   * for each file and stated problem this run raised again and so counts as its
-   * own.
+   * for each distinct problem the park recorded for them that this run raised
+   * again and so counts as its own.
    */
   withheldDeferred?: number;
+  /**
+   * The file and stated problem (`problemKey`) of each finding
+   * `withheldDeferred` counts, as far as the park recorded them. They name
+   * security findings, so they go only into the local security record.
+   */
+  withheldProblems?: readonly string[];
 };
 
 /** One fix as the run recorded it, for the judge and the comment. */

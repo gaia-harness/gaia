@@ -1,7 +1,7 @@
 /**
  * A defect a cut-short park left standing that the rerun's PR review or a fix
- * review raises again as a Critical or Major: both entries stay, each settled on
- * its own.
+ * review raises again: as a Critical or Major, both entries stay, each settled on
+ * its own; as a Minor a fix takes, the raise keeps the class.
  */
 import {describe, expect, test} from 'vitest';
 import type {FlowSteps} from '../flow-steps.js';
@@ -159,4 +159,15 @@ describe('a carried finding a review raises again as a Critical or Major', () =>
     ).toEqual([STANDING.summary]);
     expect(context.state.findings).toHaveLength(3);
   });
+});
+
+test('a Minor raised again with no class keeps the recorded one', async () => {
+  const {context} = await raiseOver(
+    {category: 'holistic/swallowed-error'},
+    {category: 'defect'}
+  );
+
+  expect(context.state.findings).toMatchObject([
+    {category: 'holistic/swallowed-error', id: RAISE, outcome: 'fixed'},
+  ]);
 });

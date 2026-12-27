@@ -2,12 +2,18 @@
 import type {FlowContext} from './state.js';
 import {git} from './step-helpers.js';
 
+/** The `git diff` options that give a file's own text, whatever its git attributes say to show instead, with no context lines. */
+export const OWN_TEXT_DIFF = [
+  '--unified=0',
+  '--no-color',
+  '--no-ext-diff',
+  '--no-textconv',
+  '--text',
+] as const;
+
 type Hunk = {added: number; removed: number; start: number};
 
-/**
- * The hunks of `file` from one commit to another; undefined when git cannot say.
- * They are of its own text, whatever its git attributes say to show instead.
- */
+/** The hunks of `file` from one commit to another; undefined when git cannot say. */
 export const hunksBetween = (
   context: FlowContext,
   {file, from, to}: {file: string; from: string; to: string}
@@ -15,11 +21,7 @@ export const hunksBetween = (
   const diff = git(
     context,
     'diff',
-    '-U0',
-    '--no-color',
-    '--no-ext-diff',
-    '--no-textconv',
-    '--text',
+    ...OWN_TEXT_DIFF,
     from,
     to,
     '--',

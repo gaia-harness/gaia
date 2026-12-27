@@ -10,7 +10,7 @@ import type {CheckRunner} from './check-sandbox.js';
 import {isProtectedCritical} from './leftover-settle.js';
 import {hunksBetween, isLineRemoved, shiftedLine} from './line-shift.js';
 import {provePreexisting} from './preexisting-check.js';
-import {isFlagged} from './run-security.js';
+import {isFlagged, isTrackedSpelling} from './run-security.js';
 import {sameDefectOrigin} from './same-defect.js';
 import {isRecordedPreexisting, siteKey} from './security-record.js';
 import type {Finding, FlowContext} from './state.js';
@@ -64,15 +64,9 @@ const lineAt = (
     : shiftedLine(line, hunks);
 };
 
-// `siteKey`, only for a finding that cites its tracked file exactly. Any other
-// spelling can stand for two files, since a real top-level `a/` or `b/` is cut as
-// a diff's. An `isUnlisted` finding has no key: a listing failed, so its tracked
-// file may come from a list that lacks a file a fix commit added.
-const trackedSiteKey = ({file, isUnlisted, trackedFile, ...cited}: Finding) =>
-  siteKey({
-    ...cited,
-    file: isUnlisted !== true && file === trackedFile ? file : '',
-  });
+// `siteKey`, only for a finding `isTrackedSpelling` allows.
+const trackedSiteKey = (finding: Finding): string | undefined =>
+  isTrackedSpelling(finding) ? siteKey(finding) : undefined;
 
 // Whether the file has the line a finding cites, at the commit it was raised in.
 // Two that cite one past the end, or a file the commit does not have, name no

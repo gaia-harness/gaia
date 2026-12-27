@@ -183,6 +183,13 @@ export const lastJsonArray = (text: string): undefined | unknown[] => {
 const readSeverity = (value: unknown): Severity =>
   namedSeverity(value) ?? 'Major';
 
+// A finding with no summary is stated by its scenario: an accept matches by the
+// summary, and a blank one says nothing of which defect it is.
+export const summaryOf = (entry: Record<string, unknown>): string =>
+  [entry.summary, entry.failure_scenario]
+    .map(stringOrEmpty)
+    .find((text) => text.trim() !== '') ?? '';
+
 type TrackedListing = {isUnlisted: boolean; tracked: TrackedIndex | undefined};
 
 // The run's one index and the head it last took files at.
@@ -311,7 +318,7 @@ export const addFindings = (
         ...(raisedAt === '' ? {} : {raisedAt}),
         severity: readSeverity(entry.severity),
         source,
-        summary: stringOrEmpty(entry.summary),
+        summary: summaryOf(entry),
         ...(trackedFile === undefined ? {} : {trackedFile}),
         ...(isUnlisted ? {isUnlisted: true} : {}),
       };

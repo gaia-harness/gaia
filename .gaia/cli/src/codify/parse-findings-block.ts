@@ -206,7 +206,7 @@ export const AUDIT_DRIVER_AUDITOR = 'gaia-audit';
 // `key=value` fields after `line=`. The prefix holds no regular-expression
 // metacharacter, so it needs no escaping.
 const AUDIT_FINDING_LINE_PATTERN = new RegExp(
-  String.raw`^${FINDING_LINE_PREFIX} v1 severity=(?<severity>\S+) outcome=(?<outcome>\S+) category=(?<category>\S+) source=\S+ path=(?<path>\S+) line=(?<line>\d+)(?: [a-z_]+=\S+)* -->$`,
+  String.raw`^${FINDING_LINE_PREFIX} v1 severity=(?<severity>\S+) outcome=(?<outcome>\S+) category=(?<category>\S+) source=(?<source>\S+) path=(?<path>\S+) line=(?<line>\d+)(?: [a-z_]+=\S+)* -->$`,
   'u'
 );
 
@@ -236,22 +236,28 @@ export const auditAreaTag = (filePath: string): string => {
   return isContainer && segments.length > 2 ? `${first}/${second}` : first;
 };
 
-// The two `path=` values that name no file: a finding with no path, and one
-// about the pull request's body, its space written as a finding line writes it.
+// The two fixed `path=` values that name no file: a finding with no path, and
+// one about the pull request's body, its space written as a finding line writes it.
 const FILELESS_PATHS = new Set([
   EMPTY_FIELD_VALUE,
   PR_BODY_FILE.replaceAll(' ', '-'),
 ]);
 
-// `undefined` for a finding that names no file or whose outcome is unknown.
+// `undefined` for a finding that names no file or whose outcome is unknown. A CI
+// finding's path is a check's name.
 const findingLocation = (
   groups: Record<string, string | undefined>,
   head: null | string
 ): FindingLocation | undefined => {
-  const {line, path} = groups;
+  const {line, path, source} = groups;
   const outcome = findingOutcomes.find((known) => known === groups.outcome);
 
-  if (path === undefined || outcome === undefined || FILELESS_PATHS.has(path)) {
+  if (
+    path === undefined ||
+    outcome === undefined ||
+    source === 'ci' ||
+    FILELESS_PATHS.has(path)
+  ) {
     return undefined;
   }
 

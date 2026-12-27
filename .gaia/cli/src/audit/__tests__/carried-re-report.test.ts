@@ -101,6 +101,22 @@ test.each([
 });
 
 test.each([
+  ['names none', 'race-condition', {}],
+  ['names another', 'stale-copy', {category: 'stale-copy'}],
+])(
+  'a carried finding whose re-report %s has the category %s',
+  (_kind, category, named) => {
+    const context = carrying('open', {prior: {category: 'race-condition'}});
+
+    addFindings(context, 'review', [{...RE_REPORT, ...named}]);
+
+    expect(context.state.findings).toEqual([
+      expect.objectContaining({category}),
+    ]);
+  }
+);
+
+test.each([
   ['only the driver set its verdict', [], undefined],
   ['a challenger ruled on it', ['STANDS'], true],
 ])('the record when %s', (_kind, replies, challenged) => {

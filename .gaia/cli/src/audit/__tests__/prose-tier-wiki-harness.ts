@@ -30,12 +30,8 @@ export const harness = (
         if (args.includes('show')) return ok(PAGE_LINES.join('\n'));
         if (!args.includes('--unified=0')) return undefined;
 
-        // As git does, leave the state file out only when the call excludes it.
-        return ok(
-          args.includes(':(top,exclude)wiki/.state.json') ? diff : (
-            `${diff}${stateDiff}`
-          )
-        );
+        // As git does, leave the state file out of a call for Markdown alone.
+        return ok(args.includes(':(top)*.md') ? diff : `${diff}${stateDiff}`);
       },
     }),
     async () => {

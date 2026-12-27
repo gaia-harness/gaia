@@ -4,6 +4,7 @@
  * takes that entry out last, so a report cut off is never read as a whole one.
  */
 import type {CallResult} from './model.js';
+import {summaryOf} from './review.js';
 import {isRecord, parseArray} from './step-helpers.js';
 
 export type PrReviewReport = {
@@ -32,12 +33,17 @@ const isMarker = (
   entry.unfinished !== undefined &&
   entry.summary === undefined;
 
+// A finding that states nothing is compared whole: its place alone does not say
+// which defect it is.
 const placeAndSummary = (finding: unknown): string =>
-  isRecord(finding) ?
-    JSON.stringify([finding.file, finding.line, finding.summary])
+  isRecord(finding) && summaryOf(finding) !== '' ?
+    JSON.stringify([finding.file, finding.line, summaryOf(finding)])
   : JSON.stringify(finding);
 
-/** `findings`, then those of `earlier` whose file, line and summary match none of them. */
+/**
+ * `findings`, then those of `earlier` that repeat none of them: the same file,
+ * line and `summaryOf`, or the same entry when it states nothing.
+ */
 export const withEarlier = (
   findings: readonly unknown[],
   earlier: readonly unknown[]

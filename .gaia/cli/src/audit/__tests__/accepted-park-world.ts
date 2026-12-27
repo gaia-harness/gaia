@@ -6,6 +6,7 @@ import type {FlowSteps} from '../flow-steps.js';
 import type {LoopSteps} from '../loop-flow.js';
 import {unacceptedAuthored} from '../minor-rubric.js';
 import type {AuditRecord, RecordFinding} from '../record.js';
+import {problemKey} from '../security-record.js';
 import type {Finding, FlowContext} from '../state.js';
 import {RECORD} from './accept-heads-world.js';
 import {fakeEffects, ok} from './fake-effects.js';
@@ -39,6 +40,7 @@ export const raisedAgain = (file = 'src/own.ts'): Finding =>
     raisedAt: HEAD,
     severity: 'Minor',
     summary: STANDING.summary,
+    trackedFile: file,
   });
 
 const isEveryLineAuthored = (): boolean => true;
@@ -50,21 +52,26 @@ export const rerun = async (
   {
     earlierAccepts = [],
     headAccepts,
+    isCoverRecorded = true,
     isUnattendedAutonomy = false,
     leftovers = [],
     prReview = [],
     runStages = runStagesAfterAcceptedPark,
     securityRecord,
+    withheld = securityRecord,
     withheldDeferred,
     ...overrides
   }: Partial<FlowSteps> & {
     earlierAccepts?: Acceptance[];
     headAccepts?: Acceptance[];
+    /** Whether the park recorded which findings its count covers: `withheld`. */
+    isCoverRecorded?: boolean;
     isUnattendedAutonomy?: boolean;
     leftovers?: NonNullable<AuditRecord['leftovers']>;
     prReview?: Finding[];
     runStages?: (context: FlowContext, steps: LoopSteps) => Promise<void>;
     securityRecord?: readonly Finding[];
+    withheld?: readonly Finding[];
     withheldDeferred?: number;
   } = {}
 ): Promise<{context: FlowContext; fixed: string[]}> => {
@@ -110,7 +117,16 @@ export const rerun = async (
   if (securityRecord !== undefined) {
     effects.files.set(
       SECURITY_RECORD,
-      JSON.stringify({findings: securityRecord, head: HEAD, pr: 12, schema: 1})
+      JSON.stringify({
+        findings: securityRecord,
+        head: HEAD,
+        pr: 12,
+        schema: 1,
+        withheldProblems:
+          isCoverRecorded ?
+            withheld?.map(problemKey).filter((key) => key !== undefined)
+          : undefined,
+      })
     );
   }
 

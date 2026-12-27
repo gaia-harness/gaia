@@ -1,4 +1,5 @@
 /** A Minor a review raises again beside the finding already tracking its defect: one entry is kept. */
+import {isSameContent} from './accept.js';
 import {carriedNotes, thisRunNotes} from './finding-notes.js';
 import {hunksBetween, isLineRemoved, shiftedLine} from './line-shift.js';
 import {
@@ -8,6 +9,7 @@ import {
 } from './minor-rubric.js';
 import {settleDeferredAgain} from './re-report.js';
 import {LEFT_STANDING} from './review-scope.js';
+import {isTrackedSpelling} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {isAbandonedFixNote, isCriticalOrMajor, isFixerNote} from './state.js';
 import {git} from './step-helpers.js';
@@ -15,7 +17,9 @@ import {git} from './step-helpers.js';
 /**
  * Whether `raised` cites the line `entry` does, each counted in the commit that
  * raised it. In the full loop, only while the file is unchanged between them;
- * outside it, two that cite no line cite the same one.
+ * outside it, two that cite no line cite the same one. In two commits, both must
+ * cite the tracked file exactly: git answers "unchanged" for a path it does not
+ * know.
  */
 export const isSameLine = (
   context: FlowContext,
@@ -33,8 +37,11 @@ export const isSameLine = (
     return false;
   }
 
+  if (from === to) return line === raised.line;
+
+  if (!isTrackedSpelling(entry) || !isTrackedSpelling(raised)) return false;
+
   if (
-    from === to ||
     git(context, 'diff', '--quiet', from, to, '--', `:(literal)${file}`)
       .exitCode === 0
   ) {
@@ -104,6 +111,9 @@ const foldOne = (
       raised.notes.unshift(...carriedNotes({notes: fixerNotes}, prior.id));
     }
 
+    // A raise that names no class has the default.
+    if (raised.category === 'defect') raised.category = prior.category;
+
     raised.notes.push(
       `raises again ${prior.id}, ${isDeferred ? 'deferred' : 'left standing'} in an earlier run`
     );
@@ -135,8 +145,8 @@ const foldOne = (
   return raised;
 };
 
-// Whether `raised` raises `entry` again: the same file, line and summary. Never
-// one the security handling holds.
+// Whether `raised` raises `entry` again: the same content (`isSameContent`) and
+// line. Never one the security handling holds.
 const isSameDefect = (
   context: FlowContext,
   entry: Finding,
@@ -144,8 +154,7 @@ const isSameDefect = (
 ): boolean =>
   !isSecurityHeld(context, raised, entry) &&
   raised.isFlaggedSecurity !== true &&
-  entry.file === raised.file &&
-  entry.summary === raised.summary &&
+  isSameContent(entry, raised) &&
   isSameLine(context, entry, raised);
 
 // The full loop holds no carried finding that stays left standing as recorded:

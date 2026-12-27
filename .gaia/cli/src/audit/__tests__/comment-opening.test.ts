@@ -5,7 +5,7 @@ import {renderComment} from '../comment.js';
 import {redirectFinding} from '../direction-check.js';
 import {publishVerdict} from '../publish.js';
 import type {Finding} from '../state.js';
-import {finding, summary} from './comment-fixtures.js';
+import {finding, prosePlan, summary} from './comment-fixtures.js';
 import {fakeEffects, ok} from './fake-effects.js';
 import {contextFor, FOLDER, isGh} from './publish-world.js';
 
@@ -400,6 +400,32 @@ describe('a prose-only rerun that parks', () => {
 
     expect(text('src/a.ts')).toContain('<br>New');
     expect(text('-')).not.toContain('<br>New');
+  });
+
+  test('calls a failing check new when the earlier record holds another check of the same first word', () => {
+    const failing = finding({
+      file: 'Vitest and Playwright',
+      id: 'ci#2',
+      line: undefined,
+      source: 'ci',
+    });
+    const text = (file: string): string =>
+      rerun({
+        findings: [{...failing, outcome: 'open'}],
+        stoppingFindings: [failing],
+        tier: prosePlan([
+          {
+            file,
+            id: 'ci#1',
+            outcome: 'fixed',
+            severity: 'Critical',
+            summary: 'Old.',
+          },
+        ]),
+      });
+
+    expect(text('Vitest (.gaia/cli)')).toContain('<br>New');
+    expect(text(failing.file)).not.toContain('<br>New');
   });
 
   test('compares cited files, not their spelling, before labelling a row', () => {

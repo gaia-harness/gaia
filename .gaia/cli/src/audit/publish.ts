@@ -7,7 +7,11 @@ import {
 } from './accept.js';
 import {replaceBuildCost} from './build-cost.js';
 import {totalCost} from './comment-format.js';
-import {withheldPriors, withheldStandingCount} from './comment-left.js';
+import {
+  withheldPriors,
+  withheldProblems,
+  withheldStandingCount,
+} from './comment-left.js';
 import {publishedSecuritySet} from './comment-withheld.js';
 import type {AuditSummary} from './comment.js';
 import {renderComment, scrubForGitHubChecked} from './comment.js';
@@ -235,7 +239,13 @@ export const publishVerdict = (
     published.verdict === 'interrupted' ?
       undefined
     : writeSecurityRecord(
-        {effects, isAdded: published.accepted.length > 0, mainRoot, pr},
+        {
+          effects,
+          isAdded: published.accepted.length > 0,
+          mainRoot,
+          pr,
+          withheldProblems: withheldProblems(published),
+        },
         published.head,
         [...published.findings, ...withheldPriors(published)]
       );

@@ -30,7 +30,7 @@ const contextOver = (hunks: string | undefined, isLoop = false) =>
     fakeEffects({
       onRun: ({args}) => {
         if (args.includes('--quiet')) return fail('', 1);
-        if (!args.includes('-U0')) return ok('');
+        if (!args.includes('--unified=0')) return ok('');
 
         return hunks === undefined ? fail() : ok(hunks);
       },
@@ -114,6 +114,15 @@ test('a raise of a tried Minor with no line folds outside the full loop', () => 
   const {context, raised} = lineless(false);
 
   expect(foldTriedMinors(context, [raised])).toEqual([]);
+});
+
+test('a raise that states nothing is kept beside a tried Minor that states nothing', () => {
+  const {context, earlier, raised} = lineless(false);
+
+  earlier.summary = '';
+  raised.summary = '';
+
+  expect(foldTriedMinors(context, [raised])).toEqual([raised]);
 });
 
 test('the full loop keeps a raise of a Minor with no line apart', () => {

@@ -32,7 +32,7 @@ export const hasEnded = (
   );
 
 // Whether an earlier run fixed the defect and this narrow one did not raise it
-// again. The same words left standing beside the fix were raised after it, and
+// again. A finding on it left standing beside the fix was raised after it, and
 // an accept given after that run says the fix did not hold; one with no
 // readable time may have been.
 const wasFixedEarlier = (
@@ -44,10 +44,7 @@ const wasFixedEarlier = (
   if (plan === undefined) return false;
 
   const recordedAt = Date.parse(plan.recordedAt ?? '');
-  const priors = findingsEnding(
-    defect,
-    plan.priorFindings.map(asPriorFinding)
-  ).filter(({summary: words}) => words === defect.accept.finding.summary);
+  const priors = findingsEnding(defect, plan.priorFindings.map(asPriorFinding));
 
   return (
     defect.accepts.every(({at = ''}) => Date.parse(at) <= recordedAt) &&
@@ -100,18 +97,23 @@ export const isKeyOf = (
 ): boolean => accepts.some((accept) => acceptKey(accept) === id);
 
 // This run's security findings that state the accepted problem or carry its
-// key, at any severity and in any file.
+// key, at any severity and in any file. One that states nothing needs the
+// accepted finding's id.
 const securityFindingsOn = (
   summary: AuditSummary,
   defect: AcceptedDefect
-): Finding[] =>
-  summary.findings.filter(
+): Finding[] => {
+  const problem = statedProblem(defect.accept.finding.summary);
+
+  return summary.findings.filter(
     (finding) =>
       finding.isSecurity &&
-      (statedProblem(finding.summary) ===
-        statedProblem(defect.accept.finding.summary) ||
-        isKeyOf(defect, finding.id))
+      (isKeyOf(defect, finding.id) ||
+        (statedProblem(finding.summary) === problem &&
+          (problem !== '' ||
+            defect.accepts.some((accept) => accept.finding.id === finding.id))))
   );
+};
 
 // This run's unfixed security findings on the accepted defect itself, which the
 // comment already counts. One that only shares its words, on another file, is

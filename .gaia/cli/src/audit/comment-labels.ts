@@ -1,12 +1,15 @@
 /**
  * The `New` or `Carried` label the summary comment's rows show on a rerun. Only a run planned on an earlier run's record (a narrow tier
- * that does not read the whole branch) can compare with it; any other run labels nothing.
+ * that does not read the whole branch) can compare with it; any other run labels nothing. Also the source and path a finding line names.
  */
+import path from 'node:path';
 import type {RowLabel} from '../residue/left-row.js';
 import type {LeftoverEntry} from '../residue/leftovers.js';
 import type {AuditSummary} from './comment.js';
+import {citedPath} from './repo-relative.js';
 import {comparableFile} from './run-security.js';
 import type {Finding} from './state.js';
+import {PR_BODY_FILE, SUITE_SOURCE} from './state.js';
 
 // A finding stores no file as `''`, a leftover as `-`; one file can be cited
 // under several spellings.
@@ -28,7 +31,8 @@ export const narrowPlan = (summary: AuditSummary) =>
  */
 export const findingLabel = (
   summary: AuditSummary,
-  finding: Pick<Finding, 'file' | 'id' | 'trackedFile'>
+  finding: Partial<Pick<Finding, 'source'>> &
+    Pick<Finding, 'file' | 'id' | 'trackedFile'>
 ): RowLabel | undefined => {
   const plan = narrowPlan(summary);
 
@@ -36,14 +40,17 @@ export const findingLabel = (
   if (finding.id !== '' && plan.priorFindings.some(({id}) => id === finding.id))
     return 'Carried';
 
+  // A CI finding's file is a check's name, which `seenAs` would cut.
+  const asSeen =
+    finding.source === 'ci' ? (file: string): string => file : seenAs;
   const seen = new Set(
     [
       ...plan.priorFindings.map(({file}) => file),
-      ...(plan.leftovers ?? []).map(({path}) => path),
-    ].map(seenAs)
+      ...(plan.leftovers ?? []).map((leftover) => leftover.path),
+    ].map((file) => asSeen(file))
   );
   const isFileSeen = [finding.file, finding.trackedFile ?? finding.file].some(
-    (file) => seen.has(seenAs(file))
+    (file) => seen.has(asSeen(file))
   );
 
   return isFileSeen ? undefined : 'New';
@@ -99,4 +106,35 @@ export const leftoverLabel = (
   );
 
   return findingLabel(summary, raised ?? {file: entry.path, id: ''});
+};
+
+/** The step a finding came from, as a finding line's `source` field names it. */
+export const sourceLabel = (source: string): string => {
+  if (source.includes('fix-review')) return 'Fix review';
+  if (source.startsWith('pr-review')) return 'PR review';
+  if (source === 'ci') return 'CI';
+  if (source === 'final-gate') return 'Final gate';
+  if (source === SUITE_SOURCE) return 'Test suite';
+  if (source.startsWith('security-test')) return 'Security test';
+  if (source.endsWith('review')) return 'Review';
+
+  return source;
+};
+
+/**
+ * The path a finding line gives, which `/gaia-codify` offers as an example. The
+ * description's name and a CI check's name are no paths, and reading either as
+ * one would cut it at its first space. With no tracked file, a leading `a/` or
+ * `b/` stays, since nothing shows it is a diff's and not a real folder.
+ */
+export const publicPath = (finding: Finding): string => {
+  if (finding.file === PR_BODY_FILE || finding.source === 'ci') {
+    return finding.file;
+  }
+
+  if (finding.trackedFile !== undefined) return finding.trackedFile;
+
+  const named = citedPath(finding.file);
+
+  return named === '' ? '' : path.posix.normalize(named);
 };

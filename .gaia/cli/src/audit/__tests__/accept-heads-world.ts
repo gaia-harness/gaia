@@ -1,5 +1,6 @@
 import type {Acceptance} from '../accept.js';
 import {renderComment} from '../comment.js';
+import {proseSummary} from '../prose-summary.js';
 import {publishVerdict} from '../publish.js';
 import {finding, summary} from './comment-fixtures.js';
 import {fakeEffects, ok} from './fake-effects.js';
@@ -63,3 +64,7 @@ export const publishedRecord = (
 
   return effects;
 };
+
+/** A contradiction finding's summary: one quoted text, with the fix worded as given. */
+export const worded = (fix: string): string =>
+  proseSummary({criterion: 'consistent', fix, text: 'x'});

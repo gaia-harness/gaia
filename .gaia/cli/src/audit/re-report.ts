@@ -202,7 +202,8 @@ const isRetriedMinor = (context: FlowContext, finding: Finding): boolean =>
 
 // The finding an earlier run left under the id `entry` echoes, which the narrow
 // plan carries, rebuilt as this run's; the caller adds it once it accepts the
-// re-report. `entry` gives the scenario and category, as the re-report states them.
+// re-report. `entry` gives the scenario and category, as the re-report states
+// them; a category it leaves out stays the record's.
 const adoptCarried = (
   context: FlowContext,
   entry: Record<string, unknown>,
@@ -218,7 +219,7 @@ const adoptCarried = (
   const trackedFile = trackedPath(prior.file, tracked);
   const finding: Finding = {
     ...carriedFields(prior),
-    category: stringOrEmpty(entry.category) || 'defect',
+    category: stringOrEmpty(entry.category) || (prior.category ?? 'defect'),
     failureScenario: stringOrEmpty(entry.failure_scenario),
     ...(trackedFile === undefined ? {} : {trackedFile}),
     notes: [],

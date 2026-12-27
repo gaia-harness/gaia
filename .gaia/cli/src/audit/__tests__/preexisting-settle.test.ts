@@ -89,7 +89,7 @@ test.each<[string, boolean]>([
   expect(isWorking).toHaveBeenCalledTimes(Number(isOriginFlagged));
 });
 
-test.each<[string, Partial<Finding>, string]>([
+test.each<[string, Partial<Finding>, string, Partial<Finding>?]>([
   ['the same file, line and problem', {}, '1 security finding '],
   [
     'the same line with another problem',
@@ -98,38 +98,49 @@ test.each<[string, Partial<Finding>, string]>([
   ],
   ['another line', {line: 90}, '2 security findings '],
   ['another file', {file: 'src/other.ts'}, '2 security findings '],
-])('two recorded findings citing %s', (_name, overrides, counted) => {
-  const recorded: Partial<Finding> = {
-    ...SECURITY,
-    line: 4,
-    outcome: 'recorded',
-    preexisting: {
-      base: 'b'.repeat(40),
-      edits: [],
-      head: 'c'.repeat(40),
-      method: 'calls limit()',
-      results: {
-        base: 'present',
-        edited: 'absent',
-        empty: 'absent',
-        head: 'present',
+  ['one line with no problem', {}, '2 security findings ', {summary: ''}],
+  ['line 0 with one problem', {}, '2 security findings ', {line: 0}],
+  [
+    'no line, under one id with another scenario',
+    {failureScenario: 'another input'},
+    '2 security findings ',
+    {id: 'pr-review#1', line: undefined},
+  ],
+])(
+  'two recorded findings citing %s',
+  (_name, overrides, counted, shared = {}) => {
+    const recorded: Partial<Finding> = {
+      ...SECURITY,
+      line: 4,
+      outcome: 'recorded',
+      preexisting: {
+        base: 'b'.repeat(40),
+        edits: [],
+        head: 'c'.repeat(40),
+        method: 'calls limit()',
+        results: {
+          base: 'present',
+          edited: 'absent',
+          empty: 'absent',
+          head: 'present',
+        },
+        script: '# harmless',
       },
-      script: '# harmless',
-    },
-  };
-  const findings = [
-    finding(recorded),
-    finding({...recorded, id: 'pr-review#1', ...overrides}),
-  ];
+    };
+    const findings = [
+      finding({...recorded, ...shared}),
+      finding({...recorded, id: 'pr-review#1', ...shared, ...overrides}),
+    ];
 
-  expect(
-    preexistingLine(
-      {effects: worldEffects(newWorld()), mainRoot: '/main', pr: 12},
-      {accepted: [], findings},
-      '/main/security-12.json'
-    )
-  ).toContain(counted);
-});
+    expect(
+      preexistingLine(
+        {effects: worldEffects(newWorld()), mainRoot: '/main', pr: 12},
+        {accepted: [], findings},
+        '/main/security-12.json'
+      )
+    ).toContain(counted);
+  }
+);
 
 const PROVEN: NonNullable<Finding['preexisting']> = {
   base: 'b'.repeat(40),

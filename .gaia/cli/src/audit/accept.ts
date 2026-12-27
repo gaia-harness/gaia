@@ -274,24 +274,36 @@ export const isAcceptKey = (
     (accept) => acceptKey(accept) === id && accept.finding.file === file
   ) && typeof id === 'string';
 
+/**
+ * Whether two findings name the same file and summary. One that names no file,
+ * or states nothing, also needs the id: the rest does not say which defect it is.
+ */
+export const isSameContent = (
+  one: Pick<Finding, 'file' | 'id' | 'summary'>,
+  other: Pick<Finding, 'file' | 'id' | 'summary'>
+): boolean =>
+  one.file === other.file &&
+  one.summary === other.summary &&
+  ((one.file !== '' && one.summary !== '') || one.id === other.id);
+
 // The accept that settles a finding, by the rule `isAcceptedFinding` states.
 export const matchingAccept = (
   accepts: readonly Acceptance[],
-  {file, id, isFlaggedSecurity, isSecurity, severity, summary}: Finding
+  raised: Finding
 ): Acceptance | undefined =>
   accepts.find((accept) => {
     const {finding} = accept;
     const isEchoed =
-      !isSecurity && isFlaggedSecurity !== true && acceptKey(accept) === id;
-    const isSameContent =
-      finding.summary === summary ?
-        file !== '' || finding.id === id
-      : file !== '' && isSameProseDefect(finding.summary, summary);
+      !raised.isSecurity &&
+      raised.isFlaggedSecurity !== true &&
+      acceptKey(accept) === raised.id;
+    const isSameProse =
+      raised.file !== '' && isSameProseDefect(finding.summary, raised.summary);
 
     return (
-      finding.file === file &&
-      (isEchoed || isSameContent) &&
-      isWithinSeverity({severity}, finding)
+      (isSameContent(finding, raised) ||
+        (finding.file === raised.file && (isEchoed || isSameProse))) &&
+      isWithinSeverity(raised, finding)
     );
   });
 
@@ -301,8 +313,8 @@ export const matchingAccept = (
  * review echoed on the same file, never for a security finding, or else the
  * same file and summary; a prose finding also by the text it quotes
  * (`isSameProseDefect`). A carried finding keeps its summary, and a review that
- * raises the defect again may give it another id. A finding that names no file
- * also needs the id, since its summary does not say which defect it is.
+ * raises the defect again may give it another id, which counts only where
+ * `isSameContent` asks for it.
  */
 export const isAcceptedFinding = (
   accepts: readonly Acceptance[],

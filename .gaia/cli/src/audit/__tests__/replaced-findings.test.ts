@@ -175,7 +175,8 @@ describe('a run that writes its record over an earlier one at the same head', ()
 
   // The rule: a record from an older driver that names no findings or no tier
   // does not say what its run left, so it counts as an unreadable one does. One
-  // that names no tier also has no security history, which no review clears.
+  // that names no tier also leaves the security history unknown, and no review
+  // clears that.
   test.each<[string, 'findings' | 'tier', Run[], TierPlan['tier']]>([
     ['findings, with an interruption', 'findings', [interrupted], 'full'],
     ['tier, with an interruption', 'tier', [interrupted], 'full'],
