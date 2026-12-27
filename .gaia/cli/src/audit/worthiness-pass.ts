@@ -23,17 +23,20 @@ import {
 import type {RouteElement} from './worthiness.js';
 
 // Routes the pass has nothing more to do with: a verdict that keeps the test,
-// a test already settled, and one still waiting for the evaluator.
+// a test already settled (unless this run judged it again), and one still
+// waiting for the evaluator.
 const QUIET_ROUTES = new Set(['evaluate', 'keep', 'settled']);
 
-const isTightened = (
+const isWeakTestOf = (
   finding: Finding,
   {file, fullName}: RouteElement
 ): boolean =>
   finding.source === TEST_VALUE_SOURCE &&
-  finding.outcome === 'fixed' &&
   file === finding.file &&
   fullName === finding.testName;
+
+const isTightened = (finding: Finding, element: RouteElement): boolean =>
+  finding.outcome === 'fixed' && isWeakTestOf(finding, element);
 
 // A fix can meet a complaint with a second test and leave the judged one as it
 // was, so the stored verdict still matches the test's content but predates the
@@ -66,6 +69,24 @@ const reopenStillWeak = (
   }
 };
 
+// Another fix can meet a complaint whose own fix did not stand.
+const closeNowKept = (
+  {state}: FlowContext,
+  elements: readonly RouteElement[]
+): void => {
+  for (const finding of state.findings) {
+    const named = elements.filter((element) => isWeakTestOf(finding, element));
+
+    if (
+      (finding.outcome === 'open' || finding.outcome === 'recorded') &&
+      named.length > 0 &&
+      named.every(({route}) => route === 'keep')
+    ) {
+      finding.outcome = 'fixed';
+    }
+  }
+};
+
 const settleAsLeftover = (
   context: FlowContext,
   element: RouteElement,
@@ -91,7 +112,8 @@ const settleAsLeftover = (
     reason,
   ]);
   context.state.leftovers.push({
-    class: `worthiness/${element.route}`,
+    // The route of a settled test does not say which verdict it now has.
+    class: `worthiness/${element.route === 'settled' ? 'residual' : element.route}`,
     line: firstLine,
     path: element.file,
     ...(raisedAt === undefined ? {} : {raisedAt}),
@@ -172,7 +194,17 @@ const judgeTests = async (context: FlowContext): Promise<void> => {
 
   keepJudgedTests(context, elements, asked);
 
-  const weak = elements.filter(({route}) => !QUIET_ROUTES.has(route));
+  const judgedNow = new Set(
+    context.state.judgedTests
+      ?.filter(({isNewVerdict}) => isNewVerdict)
+      .map((judged) => testOf(judged))
+  );
+  // A settled test judged again takes the new verdict's reason in its row.
+  const weak = elements.filter(
+    (element) =>
+      !QUIET_ROUTES.has(element.route) ||
+      (element.route === 'settled' && judgedNow.has(testOf(element)))
+  );
   const pending = weak.filter((element) => !outdated.has(testOf(element)));
   const notJudgedAgain = weak.length - pending.length;
   // Still `evaluate` after the evaluator ran: no verdict was recorded for these.
@@ -182,6 +214,7 @@ const judgeTests = async (context: FlowContext): Promise<void> => {
   const raisedAt = head.exitCode === 0 ? head.stdout.trim() : undefined;
 
   reopenStillWeak(context, pending);
+  closeNowKept(context, elements);
 
   for (const element of pending) settleAsLeftover(context, element, raisedAt);
 

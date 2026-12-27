@@ -1,12 +1,8 @@
 import {describe, expect, test, vi} from 'vitest';
-import type {CallResult, CallSpec} from '../model.js';
 import type {AuditFlow} from '../session.js';
-import type {FlowContext} from '../state.js';
-import {emptyAuditState, TEST_VALUE_SOURCE} from '../state.js';
+import {TEST_VALUE_SOURCE} from '../state.js';
 import {runWorthiness} from '../worthiness-pass.js';
 import {finding} from './comment-fixtures.js';
-import type {FakeEffects, RunCall} from './fake-effects.js';
-import {fail, fakeEffects, ok} from './fake-effects.js';
 import {
   audit,
   codeTest,
@@ -21,104 +17,7 @@ import {
   worthinessPass,
 } from './test-rows-world.js';
 import type {World} from './test-rows-world.js';
-
-const element = (route: string, extra: object = {}): object => ({
-  artifact: null,
-  file: 'a.test.ts',
-  firstLine: 5,
-  fullName: 'does a thing',
-  route,
-  signal: 'test',
-  ...extra,
-});
-
-const setup = (options: {
-  /** The evaluator commits, moving HEAD. */
-  isCommitting?: boolean;
-  recordExit?: number;
-  /** An exit code fails the step; a string is its raw stdout. */
-  routes: (number | object[] | string)[];
-}): {
-  calls: Omit<CallSpec, 'deadlineSeconds'>[];
-  context: FlowContext;
-  effects: FakeEffects;
-  verbs: string[];
-} => {
-  const verbs: string[] = [];
-  const routes = [...options.routes];
-  let head = 'a'.repeat(40);
-  const effects = fakeEffects({
-    onRun: (call: RunCall) => {
-      if (call.command === 'git') {
-        if (call.args.includes('--show-current')) return ok('feat/x\n');
-
-        if (call.args.includes('log')) return ok(`${2 ** 31}\n`);
-
-        return call.args.includes('HEAD') ? ok(`${head}\n`) : ok();
-      }
-
-      const verb = call.args[1] ?? '';
-
-      verbs.push(verb);
-
-      if (verb === 'route') {
-        const next = routes.shift() ?? [];
-
-        if (typeof next === 'string') return ok(next);
-
-        return typeof next === 'number' ?
-            fail('extractor refused', next)
-          : ok(JSON.stringify(next));
-      }
-
-      if (verb === 'record' && options.recordExit !== undefined) {
-        return fail('missing verdict', options.recordExit);
-      }
-
-      return ok();
-    },
-  });
-  const calls: Omit<CallSpec, 'deadlineSeconds'>[] = [];
-
-  effects.files.set(
-    '/machinery/.gaia/audit/prompts/worthiness.md',
-    'Verdict file: {{VERDICT_FILE}} (a JSON file)\n{{TESTS}}\n'
-  );
-
-  const context: FlowContext = {
-    auditFolder: '/audit',
-    base: 'base',
-    branch: 'feat/x',
-    briefFile: '/brief.md',
-    call: async (spec) => {
-      calls.push(spec);
-
-      if (options.isCommitting) head = 'b'.repeat(40);
-
-      return {
-        isOk: true,
-        isRateLimited: false,
-        record: {} as CallResult['record'],
-        result: '',
-        structured: undefined,
-      };
-    },
-    effects,
-    hasRequirements: true,
-    isMaintainerRepo: true,
-    isUnattendedAutonomy: false,
-    machineryRoot: '/machinery',
-    mainRoot: '/main',
-    pr: 7,
-    preAuditHead: 'a'.repeat(40),
-    root: '/tree',
-    runFolder: '/run',
-    state: emptyAuditState(),
-    temporaryRoot: '/tmp-root',
-  };
-
-  return {calls, context, effects, verbs};
-};
+import {element, setup} from './worthiness-flow-world.js';
 
 const OLD = element('fix', {artifact: 'no test\nasserts the focus'});
 
@@ -305,6 +204,42 @@ describe('runWorthiness', () => {
     expect(calls[0]?.prompt).toContain('Earlier complaint: a copy\n');
     expect(context.state.leftovers).toEqual([]);
   });
+
+  test('gives a settled test judged again its new reason', async () => {
+    const {context, verbs} = setup({
+      routes: [
+        [
+          element('settled', {
+            artifact: 'asserts nothing',
+            judgedAt: '2026-01-02T00:00:00Z',
+          }),
+        ],
+        [element('settled', {artifact: 'a copy'})],
+      ],
+    });
+
+    await runWorthiness(context);
+
+    expect(verbs).toContain('settle');
+    expect(context.state.leftovers).toMatchObject([
+      {class: 'worthiness/residual', summary: 'does a thing: a copy'},
+    ]);
+  });
+
+  test.each(['open', 'recorded'] as const)(
+    'leaves no residual for an %s weak test now judged a keep',
+    async (outcome) => {
+      const {context} = tightened({
+        routes: [[element('evaluate')], [element('keep')]],
+      });
+
+      for (const one of context.state.findings) one.outcome = outcome;
+
+      await runWorthiness(context);
+
+      expect(context.state.findings[0]?.outcome).toBe('fixed');
+    }
+  );
 
   test('records a route failure and does not park', async () => {
     const {calls, context} = setup({routes: [3]});

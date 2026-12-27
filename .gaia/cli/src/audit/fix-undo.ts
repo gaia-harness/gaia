@@ -163,6 +163,15 @@ export const settleUndone = (
 
   if (undone.length === 0) return;
 
+  // A security test written for the round would stay without the code it
+  // proves, so the round resets with its tests, as `planDrop` refuses to
+  // separate a fix here.
+  if (session.hasSecurityWork === true || session.writers.size > 0) {
+    const reason = 'a fix could not be undone apart from its security tests';
+
+    throw new FixAbandoned(`gate: ${reason}`, reason);
+  }
+
   const kept = standingFixes(session);
   const keptPaths = new Set([
     ...kept.flatMap((entry) => claimedPaths(session, entry)),

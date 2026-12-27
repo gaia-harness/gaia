@@ -1,9 +1,10 @@
 /** What changed for each tier of the audit's gate, and whether it can affect a step. */
+import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {selectCodeChanges} from './comment-only.js';
 import {selectGatePaths} from './gate-path-pattern.js';
 import type {GateTier} from './gate-steps.js';
 import type {FlowContext} from './state.js';
-import {git, lines} from './step-helpers.js';
+import {git} from './step-helpers.js';
 
 /**
  * The maintainer frontend filter of `wiki/decisions/Quality Gate.md`: a path
@@ -28,27 +29,34 @@ export const changedPaths = (
     const passed = finalPassedHead.get(context.state);
     const diff = git(
       context,
-      'diff',
-      '--name-only',
-      '--no-renames',
-      passed === undefined ? `${context.base}...HEAD` : `${passed}..HEAD`
+      ...gitZArgs('diff', [
+        '--name-only',
+        '--no-renames',
+        passed === undefined ? `${context.base}...HEAD` : `${passed}..HEAD`,
+      ])
     );
 
     if (diff.exitCode !== 0) return undefined;
 
-    const paths = lines(diff.stdout);
+    const paths = splitZStream(diff.stdout);
 
     return passed === undefined ? paths : (
         selectCodeChanges(context, paths, {since: passed, until: 'HEAD'})
       );
   }
 
-  const tracked = git(context, 'diff', '--name-only', '--no-renames', 'HEAD');
-  const untracked = git(context, 'ls-files', '--others', '--exclude-standard');
+  const tracked = git(
+    context,
+    ...gitZArgs('diff', ['--name-only', '--no-renames', 'HEAD'])
+  );
+  const untracked = git(
+    context,
+    ...gitZArgs('ls-files', ['--others', '--exclude-standard'])
+  );
 
   if (tracked.exitCode !== 0 || untracked.exitCode !== 0) return undefined;
 
-  return [...lines(tracked.stdout), ...lines(untracked.stdout)];
+  return [...splitZStream(tracked.stdout), ...splitZStream(untracked.stdout)];
 };
 
 export const isGateAffecting = (

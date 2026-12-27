@@ -1,5 +1,10 @@
 /** Which checks a fix still needs once the proof says what in it is code. */
 import {describe, expect, test} from 'vitest';
+import {mkdtempSync, rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {realEffects} from '../effects.js';
+import {hasCodeChange} from '../gate-changes.js';
 import {lintStep, runGate} from '../gate.js';
 import {markSuiteOwed, owedCommit} from '../suite-owed.js';
 import {ok} from './fake-effects.js';
@@ -10,6 +15,7 @@ import {
   scriptedCalls,
   worldEffects,
 } from './fix-world.js';
+import {git, write} from './gate-manifest-repo.js';
 import {gateIn} from './gate-world.js';
 
 /** A fix gate over `src/a.ts`, whose text before is one comment and one call. */
@@ -114,6 +120,33 @@ describe('the final tier after an earlier run of it', () => {
       expect(await secondRun(fix)).toEqual(ran);
     }
   );
+});
+
+test('a code change in a file with a non-ASCII name is a code change', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'gate-changes-'));
+
+  try {
+    git(root, 'init', '-q');
+    git(root, 'config', 'user.email', 't@example.com');
+    git(root, 'config', 'user.name', 't');
+    git(root, 'config', 'commit.gpgsign', 'false');
+    write(root, 'src/a.ts', '// Adds one\nadd(1);\n');
+    write(root, 'src/café.ts', 'add(1);\n');
+    git(root, 'add', '-A');
+    git(root, 'commit', '-qm', 'base');
+    write(root, 'src/a.ts', 'add(1);\n');
+    write(root, 'src/café.ts', 'add(2);\n');
+
+    const context = flowContext(
+      worldEffects(newWorld()),
+      scriptedCalls([]).call,
+      {effects: realEffects, root}
+    );
+
+    expect(hasCodeChange(context)).toBe(true);
+  } finally {
+    rmSync(root, {force: true, recursive: true});
+  }
 });
 
 test('a fix that changed only a comment owes no suite', async () => {

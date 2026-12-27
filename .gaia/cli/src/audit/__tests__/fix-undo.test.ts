@@ -1,6 +1,6 @@
 /** A failed check costs only the fix that broke it: the fixer undoes that one, and the driver proves the rest stayed. */
 import {afterEach, beforeEach, describe, expect, test} from 'vitest';
-import {mkdtempSync, rmSync} from 'node:fs';
+import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import type {ProcessResult} from '../../util/run-process.js';
@@ -127,6 +127,64 @@ describe(
       expect(specs.at(-1)?.prompt.includes('Make no new repair')).toBe(
         answers.length > 2
       );
+    });
+
+    test('is not undone apart from a security test written for it', async () => {
+      const testFile = 'app/access.test.ts';
+      const {before, outcome, root} = await fixRound(scratch, KEPT, {
+        harness: failsWhileBroken,
+        others: [broken()],
+        steps: (repositoryRoot) => {
+          // Already tracked, so the writer adds no file the manifest lacks.
+          write(repositoryRoot, testFile, ORIGINAL);
+          git(repositoryRoot, 'add', testFile);
+          git(repositoryRoot, 'commit', '-qm', 'access test');
+
+          const declaring =
+            (answer: Edit): ScriptedCall =>
+            (spec) => {
+              for (const [file, text] of Object.entries(answer.files)) {
+                write(repositoryRoot, file, text);
+              }
+
+              writeResult(spec.prompt, [KEPT, BROKEN], {
+                entries: answer.entries,
+                ids: [],
+                securityBehaviors: [
+                  {behavior: 'only owners read', kind: 'access'},
+                ],
+              });
+
+              return undefined;
+            };
+
+          return [
+            declaring(both),
+            (spec) => {
+              write(repositoryRoot, testFile, FIXED);
+              writeFileSync(
+                /Report: (\S+)/.exec(spec.prompt)?.[1] ?? '',
+                JSON.stringify([
+                  {
+                    behavior: 'only owners read',
+                    file: testFile,
+                    reason: '',
+                    status: 'written',
+                    title: 'refuses a stranger',
+                  },
+                ])
+              );
+
+              return undefined;
+            },
+            declaring(undone),
+          ];
+        },
+      });
+
+      expect(outcome.abandoned?.message).toContain('security tests');
+      expect(outcome.isCommitted).toBe(false);
+      expect(git(root, 'rev-parse', 'HEAD').trim()).toBe(before);
     });
 
     test('takes no finding above it along when the undo does not help either', async () => {
