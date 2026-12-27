@@ -3,8 +3,8 @@
 # call in tests.yml.
 #
 # Each case builds a scratch git repository, commits a base, changes files on
-# top, and reads the script's --plan output or its refusal, so no case runs
-# ESLint.
+# top, and reads the script's --plan output, its refusal or the arguments it
+# hands a stub pnpm, so no case runs ESLint.
 #
 # Run under bash 5 (.claude/rules/bats-assertions.md):
 #   bash .gaia/scripts/bats5.sh .gaia/scripts/tests/frontend-lint-delta.bats
@@ -44,6 +44,17 @@ reset_fixture() {
   git -C "$FIXTURE" reset -q --hard "$BASE"
   git -C "$FIXTURE" clean -fdq
   mkdir -p "$FIXTURE/apps/web/app" "$FIXTURE/wiki"
+}
+
+# copy_script_into_fixture: a working-tree run reads only the checkout holding
+# the script, so a copy goes inside the fixture with the library it sources,
+# ignored so neither is a changed path. Points SCRIPT at the copy.
+copy_script_into_fixture() {
+  mkdir -p "$FIXTURE/.gaia/scripts" "$FIXTURE/.claude/hooks/lib"
+  cp "$SCRIPT" "$FIXTURE/.gaia/scripts/"
+  cp "$REPO_ROOT/.claude/hooks/lib/audit-base-provenance.sh" "$FIXTURE/.claude/hooks/lib/"
+  printf '.gaia/\n.claude/\n' >> "$FIXTURE/.git/info/exclude"
+  SCRIPT="$FIXTURE/.gaia/scripts/frontend-lint-delta.sh"
 }
 
 @test "plan selection by path: frontend source, each extension, deletes and moves, non-ASCII, nothing lintable" {
@@ -147,12 +158,7 @@ reset_fixture() {
   rm "$FIXTURE/apps/web/app/gone.ts"
   printf 'export const value = 1;\n' > "$FIXTURE/packages/lib/src/value.ts"
 
-  # A working-tree run reads only the checkout holding the script, so a copy
-  # goes inside the fixture, ignored so it is not itself a changed path.
-  mkdir -p "$FIXTURE/.gaia/scripts"
-  cp "$SCRIPT" "$FIXTURE/.gaia/scripts/"
-  printf '.gaia/\n' >> "$FIXTURE/.git/info/exclude"
-  SCRIPT="$FIXTURE/.gaia/scripts/frontend-lint-delta.sh"
+  copy_script_into_fixture
 
   run "$SCRIPT" --root "$FIXTURE" --working-tree --base "$base" --plan
   [ "$status" -eq 0 ]
@@ -169,6 +175,39 @@ reset_fixture() {
   run "$SCRIPT" --root "$FIXTURE" --working-tree --base "$base" --plan
   [ "$status" -eq 0 ]
   [ "$output" = full ]
+}
+
+@test "working tree without --base: the delta since the default branch, and full when no base resolves" {
+  git -C "$FIXTURE" branch -M main
+  git -C "$FIXTURE" checkout -q -b feature
+  printf 'export const value = 1;\n' > "$FIXTURE/apps/web/app/committed.ts"
+  commit_change
+  printf 'export const kept = 2;\n' > "$FIXTURE/apps/web/app/kept.ts"
+  copy_script_into_fixture
+
+  run "$SCRIPT" --root "$FIXTURE" --working-tree --plan
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'delta\napp/committed.ts\napp/kept.ts')" ] || { echo "got: $output" >&2; return 1; }
+
+  echo "case: no default branch to compare with"
+  git -C "$FIXTURE" branch -q -D main
+  run "$SCRIPT" --root "$FIXTURE" --working-tree --plan
+  [ "$status" -eq 0 ]
+  [ "$output" = full ] || { echo "got: $output" >&2; return 1; }
+}
+
+@test "working tree lint: ESLint gets only the changed files, fixes them and allows no warning" {
+  printf 'export const kept = 2;\n' > "$FIXTURE/apps/web/app/kept.ts"
+  copy_script_into_fixture
+  stubs="$BATS_TEST_TMPDIR/stubs"
+  pnpm_arguments="$BATS_TEST_TMPDIR/pnpm-arguments"
+  mkdir -p "$stubs"
+  printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s"\n' "$pnpm_arguments" > "$stubs/pnpm"
+  chmod +x "$stubs/pnpm"
+
+  run env PATH="$stubs:$PATH" "$SCRIPT" --root "$FIXTURE" --working-tree --base "$BASE"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$pnpm_arguments")" = "-C $FIXTURE/apps/web exec eslint --fix --max-warnings=0 --no-warn-ignored -- app/kept.ts" ] || { cat "$pnpm_arguments" >&2; return 1; }
 }
 
 # bats test_tags=protected
