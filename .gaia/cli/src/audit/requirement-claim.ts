@@ -2,6 +2,7 @@
  * The stated requirement a finding says it breaks: a claim counts only when the
  * run's own brief holds that requirement.
  */
+import type {RecordFinding} from './record.js';
 import {oneLine} from './requirement-quotes.js';
 import type {Finding, FlowContext, Requirement} from './state.js';
 
@@ -93,5 +94,19 @@ export const withCarriedRequirement = (
         ...(admittedAs === undefined ? {} : {admittedAs}),
         requirement,
       }
+    );
+};
+
+/** `withCarriedRequirement` for a finding still in its record. */
+export const withCurrentRequirement = (
+  context: RequirementContext,
+  {requirement: claimed, ...prior}: RecordFinding
+): RecordFinding => {
+  const requirement = briefRequirements(context).find(
+    ({text}) => text === claimed?.text
+  );
+
+  return requirement === undefined ? prior : (
+      {...prior, requirement: {...claimed, ...requirement}}
     );
 };

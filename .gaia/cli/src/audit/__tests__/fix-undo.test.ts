@@ -3,7 +3,8 @@ import {afterEach, beforeEach, describe, expect, test} from 'vitest';
 import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {PROSE_SOURCE} from '../state.js';
+import type {ProcessResult} from '../../util/run-process.js';
+import {PROSE_SOURCE, TEST_VALUE_SOURCE} from '../state.js';
 import type {Finding} from '../state.js';
 import {ok} from './fake-effects.js';
 import {committedFiles, fixRound, writeResult} from './fix-round-repo.js';
@@ -35,6 +36,18 @@ beforeEach(() => {
 afterEach(() => {
   rmSync(scratch, {force: true, recursive: true});
 });
+
+const OTHER = 'app/d.ts';
+
+const commitLongFile = (root: string): void => {
+  write(root, KEPT, longFile({}));
+  git(root, 'commit', '-aqm', 'longer');
+};
+
+const failsOnBreaks = (root: string): ProcessResult =>
+  git(root, 'diff', 'HEAD', '--', KEPT).includes('breaks') ?
+    {exitCode: 1, stderr: 'a check\n', stdout: ''}
+  : ok();
 
 const both: Edit = {
   entries: [fixedEntry('review#1', KEPT), fixedEntry('review#2', BROKEN)],
@@ -247,60 +260,68 @@ describe(
       );
     });
 
-    test.each<[string, Record<number, string>, string]>([
-      ['stays fixed when only the other change went', {2: '// first'}, 'fixed'],
-      ['is not reported fixed when its change went too', {}, 'open'],
+    // Whether the undo left the other change in the shared file or took it too.
+    test.each<[string, Record<number, string>, Finding['severity']]>([
+      [
+        'left the change of the fix it shares a file with',
+        {2: '// first'},
+        'Major',
+      ],
+      ['took the change of the fix it shares a file with', {}, 'Major'],
+      ['of a smaller finding took that change', {}, 'Minor'],
     ])(
-      'in a file it shares: the finding beside it %s',
-      async (_name, left, expected) => {
-        const shared = finding({file: KEPT, id: 'review#2', line: 30});
-        const {before, outcome, root, target} = await fixRound(scratch, KEPT, {
-          harness: (repositoryRoot) =>
-            git(repositoryRoot, 'diff', 'HEAD', '--', KEPT).includes('breaks') ?
-              {exitCode: 1, stderr: 'a check\n', stdout: ''}
-            : ok(),
-          others: [shared, broken({id: 'review#3'})],
-          steps: (repositoryRoot) => {
-            write(repositoryRoot, KEPT, longFile({}));
-            git(repositoryRoot, 'commit', '-aqm', 'longer');
-
-            const third = fixedEntry('review#3', BROKEN);
-
-            return [
-              edits(repositoryRoot, {
-                entries: [
-                  fixedEntry('review#1', KEPT),
-                  fixedEntry('review#2', KEPT),
-                  third,
-                ],
-                files: {
-                  [BROKEN]: FIXED,
-                  [KEPT]: longFile({
-                    2: '// first',
-                    30: '// breaks',
-                    38: '// more',
-                  }),
-                },
-              }),
-              edits(repositoryRoot, {
-                entries: [
-                  fixedEntry('review#1', KEPT),
-                  undoneEntry('review#2'),
-                  third,
-                ],
-                files: {
-                  [BROKEN]: FIXED,
-                  [KEPT]: longFile({...left, 38: '// more'}),
-                },
-              }),
-            ];
-          },
-          target: {line: 2},
+      'reruns the round without the undone fix when the undo %s',
+      async (_name, left, severity) => {
+        const shared = finding({
+          file: KEPT,
+          id: 'review#2',
+          line: 30,
+          severity,
+          ...(severity === 'Minor' ? {source: PROSE_SOURCE} : {}),
         });
+        const third = fixedEntry('review#3', BROKEN);
+        const first = fixedEntry('review#1', KEPT);
+        const {before, outcome, root, specs, state, target} = await fixRound(
+          scratch,
+          KEPT,
+          {
+            harness: failsOnBreaks,
+            others: [shared, broken({id: 'review#3'})],
+            steps: (repositoryRoot) => {
+              commitLongFile(repositoryRoot);
 
+              return [
+                edits(repositoryRoot, {
+                  entries: [first, fixedEntry('review#2', KEPT), third],
+                  files: {
+                    [BROKEN]: FIXED,
+                    [KEPT]: longFile({2: '// first', 30: '// breaks'}),
+                  },
+                }),
+                edits(repositoryRoot, {
+                  entries: [first, undoneEntry('review#2'), third],
+                  files: {[BROKEN]: FIXED, [KEPT]: longFile(left)},
+                }),
+                edits(repositoryRoot, {
+                  entries: [first, third],
+                  files: {[BROKEN]: FIXED, [KEPT]: longFile({2: '// first'})},
+                }),
+              ];
+            },
+            target: {line: 2},
+          }
+        );
+
+        expect(state.fixes.map(({isCommitted}) => isCommitted)).toEqual([
+          false,
+          true,
+        ]);
+        expect(specs[2]?.prompt).toContain('/fix-2/');
         expect(outcome.isCommitted).toBe(true);
         expect(committedFiles(root, before)).toEqual([KEPT, BROKEN]);
-        expect(target.outcome).toBe(expected);
+        expect(target.outcome).toBe('fixed');
+        expect(shared.outcome).toBe(severity === 'Minor' ? 'recorded' : 'open');
+        expect(shared.notes).toContain('cannot_fix: gate: it breaks a check');
       }
     );
 
@@ -359,42 +380,161 @@ describe(
       expect(target.outcome).toBe('fixed');
     });
 
-    test('is not reported fixed when its change went from a file the undone fix never claimed', async () => {
-      const second = finding({file: KEPT, id: 'review#3', line: 30});
-      const {outcome, target} = await fixRound(scratch, KEPT, {
-        harness: failsWhileBroken,
-        others: [broken(), second],
-        steps: (repositoryRoot) => {
-          write(repositoryRoot, KEPT, longFile({}));
-          git(repositoryRoot, 'commit', '-aqm', 'longer');
+    // The undone fix changed the file its neighbour cites, or took back a change
+    // its neighbour made in a file that neighbour does not cite.
+    test.each<[string, string, string, string[]]>([
+      ['cites', KEPT, OTHER, [BROKEN, KEPT]],
+      ['claims', OTHER, KEPT, [BROKEN]],
+    ])(
+      'reruns the round when the undo changed a file that another finding only %s',
+      async (_name, citedFile, claimedFile, undoneFiles) => {
+        const second = finding({
+          file: citedFile,
+          fixFiles: [claimedFile],
+          id: 'review#3',
+          line: 1,
+        });
+        const {before, outcome, root, state} = await fixRound(scratch, OTHER, {
+          harness: failsWhileBroken,
+          others: [broken({fixFiles: [KEPT]}), second],
+          steps: (repositoryRoot) => {
+            write(repositoryRoot, OTHER, ORIGINAL);
+            git(repositoryRoot, 'add', OTHER);
+            commitLongFile(repositoryRoot);
 
-          const entries = [
-            fixedEntry('review#1', KEPT),
-            fixedEntry('review#3', KEPT),
-          ];
+            const entries = [
+              fixedEntry('review#1', OTHER),
+              fixedEntry('review#3', claimedFile),
+            ];
+            const kept = {[claimedFile]: FIXED, [OTHER]: FIXED};
+
+            return [
+              edits(repositoryRoot, {
+                entries: [
+                  ...entries,
+                  {
+                    ...fixedEntry('review#2', BROKEN),
+                    changed_paths: undoneFiles,
+                  },
+                ],
+                files: {[KEPT]: FIXED, ...kept, [BROKEN]: BREAKS},
+              }),
+              edits(repositoryRoot, {
+                entries: [...entries, undoneEntry('review#2')],
+                files: {
+                  [BROKEN]: ORIGINAL,
+                  [KEPT]: longFile({}),
+                  [OTHER]: FIXED,
+                },
+              }),
+              edits(repositoryRoot, {entries, files: kept}),
+            ];
+          },
+        });
+
+        expect(state.fixes).toHaveLength(2);
+        expect(outcome.isCommitted).toBe(true);
+        expect(committedFiles(root, before)).toContain(claimedFile);
+        expect(second.outcome).toBe('fixed');
+      }
+    );
+
+    test('that deletes a weak test loses only that finding, which is recorded', async () => {
+      const weak = broken({
+        admittedAs: 'weak-test',
+        severity: 'Minor',
+        source: TEST_VALUE_SOURCE,
+      });
+      const {before, outcome, root, state, target} = await fixRound(
+        scratch,
+        KEPT,
+        {
+          isAuthoredMinorTaken: true,
+          others: [weak],
+          steps: (repositoryRoot) => {
+            const deleting = edits(repositoryRoot, {
+              entries: [
+                fixedEntry('review#1', KEPT),
+                fixedEntry('review#2', BROKEN),
+              ],
+              files: {[BROKEN]: BREAKS, [KEPT]: FIXED},
+            });
+
+            return [
+              deleting,
+              deleting,
+              edits(repositoryRoot, {
+                entries: [fixedEntry('review#1', KEPT)],
+                files: {[KEPT]: FIXED},
+              }),
+            ];
+          },
+          verifierErrors: (repositoryRoot) =>
+            failsWhileBroken(repositoryRoot).exitCode === 0 ?
+              []
+            : [
+                {
+                  detail: `${BROKEN}: the file was deleted`,
+                  kind: 'weak-test-lost',
+                },
+              ],
+        }
+      );
+
+      expect(outcome.isCommitted).toBe(true);
+      expect(outcome.dropped).toEqual([weak]);
+      expect(committedFiles(root, before)).toEqual([KEPT]);
+      expect(target.outcome).toBe('fixed');
+      expect(weak.outcome).toBe('recorded');
+      expect(weak.notes.join('\n')).toContain('cannot_fix: a fix deleted');
+      expect(state.tests.join('\n')).toContain('it deleted a weak test');
+    });
+
+    test('undone after the rerun too leaves both undone findings open and commits nothing it lost', async () => {
+      const others = [
+        finding({file: KEPT, id: 'review#2', line: 30}),
+        finding({file: KEPT, id: 'review#3', line: 20}),
+      ];
+      const first = fixedEntry('review#1', KEPT);
+      const third = fixedEntry('review#3', KEPT);
+      const {outcome, state, target} = await fixRound(scratch, KEPT, {
+        harness: failsOnBreaks,
+        others,
+        steps: (repositoryRoot) => {
+          commitLongFile(repositoryRoot);
+
+          const breaking = longFile({2: '// first', 20: '// breaks'});
+          const undo = longFile({2: '// first'});
 
           return [
             edits(repositoryRoot, {
-              entries: [...entries, fixedEntry('review#2', BROKEN)],
-              files: {
-                [BROKEN]: BREAKS,
-                [KEPT]: longFile({2: '// first', 30: '// second'}),
-              },
+              entries: [first, fixedEntry('review#2', KEPT), third],
+              files: {[KEPT]: breaking},
             }),
             edits(repositoryRoot, {
-              entries: [...entries, undoneEntry('review#2')],
-              files: {
-                [BROKEN]: ORIGINAL,
-                [KEPT]: longFile({2: '// first'}),
-              },
+              entries: [first, undoneEntry('review#2'), third],
+              files: {[KEPT]: undo},
+            }),
+            edits(repositoryRoot, {
+              entries: [first, third],
+              files: {[KEPT]: breaking},
+            }),
+            edits(repositoryRoot, {
+              entries: [first, undoneEntry('review#3')],
+              files: {[KEPT]: undo},
             }),
           ];
         },
+        target: {line: 2},
       });
 
-      expect(outcome.isCommitted).toBe(true);
-      expect(second.outcome).toBe('open');
-      expect(target.outcome).toBe('fixed');
+      expect(outcome.isCommitted).toBe(false);
+      expect(state.fixes).toHaveLength(2);
+      expect([target, ...others].map((one) => one.outcome)).toEqual([
+        'open',
+        'open',
+        'open',
+      ]);
     });
   }
 );

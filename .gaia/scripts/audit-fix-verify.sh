@@ -97,7 +97,7 @@
 #     kinds: missing-disposition, undeclared-path, undeclared-revert,
 #     enforcement-path, head-moved, index-changed,
 #     requirement-quote, test-deleted, assertion-removed, test-disabled,
-#     bad-input.
+#     weak-test-lost, bad-input.
 #     requirement-quote's detail names the result's path:line and what failed.
 #     test-deleted names a deleted test file; assertion-removed names a test
 #     file and a removed assertion or test declaration line; test-disabled
@@ -107,7 +107,11 @@
 #     (each at most three per file). A fix entry licenses a test file by
 #     carrying its repo-relative path or its base name, as a whole name rather
 #     than part of a longer name or path, in path, title, failure_mode,
-#     suggested_fix, direction or repair_paths. Lines are compared with
+#     suggested_fix, direction or repair_paths. weak-test-lost names the file of
+#     an entry whose reason is test-value, which no entry licenses: it was
+#     deleted, holds fewer tests than at HEAD, its tests cannot be listed, or it
+#     gained a marker line, a skip, only or todo option or a skip() call (at most
+#     three). Lines are compared with
 #     literals masked, so a changed expected value keeps its assertion. check
 #     --writer-snapshot <tree> runs the lost-test check alone, on what changed
 #     between <tree> (a tree id of working content) and the working content
@@ -125,7 +129,7 @@
 # than audit-fix-verify-tests-lib.sh's ASSERTION_PATTERN is not seen; a test
 # disabled some other way than that library's SCRIPT_DISABLE_PATTERN or
 # SHELL_DISABLE_PATTERN passes (context.skip(), a skip option, xit, a Storybook
-# tag, an early return), as does a marker in a new file or one that only moved
+# tag, an early return), of which weak-test-lost misses only the early return, as does a marker in a new file or one that only moved
 # within its file; and a path in an --extra-declared file is not judged, so a
 # fixer repair edit to a test the security writer or the gate's autofix also
 # changed goes unchecked, except a line-limit split, which the driver checks

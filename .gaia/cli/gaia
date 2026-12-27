@@ -33261,11 +33261,7 @@ var applyDispositions = async (session, findings, committedPaths) => {
     const finding = findings.find(
       (candidate2) => findingClass(candidate2) === entry.findingClass
     );
-    if (finding !== void 0 && entry.disposition === "fixed" && session.lostToUndo?.has(finding) === true) {
-      finding.notes.push(
-        `fix ${session.round}: its repair went with another fix that failed the checks`
-      );
-    } else if (finding !== void 0) {
+    if (finding !== void 0) {
       await applyEntry(session, finding, { committedPaths, entry });
     }
   }
@@ -33826,6 +33822,12 @@ var withCarriedRequirement = (context, { admittedAs, requirement: claimed, ...fi
     ...admittedAs === void 0 ? {} : { admittedAs },
     requirement
   };
+};
+var withCurrentRequirement = (context, { requirement: claimed, ...prior }) => {
+  const requirement = briefRequirements(context).find(
+    ({ text }) => text === claimed?.text
+  );
+  return requirement === void 0 ? prior : { ...prior, requirement: { ...claimed, ...requirement } };
 };
 
 // src/audit/re-report.ts
@@ -38806,7 +38808,6 @@ var lengthNote = (session, { isSplitting }) => [
 
 // src/audit/fix-undo.ts
 import path60 from "node:path";
-var UNDONE_PREFIX = "gate:";
 var claimedPaths = (session, entry) => entry.changedPaths.length > 0 ? entry.changedPaths : session.targets.filter((target) => findingClass(target) === entry.findingClass).map(({ file: file2 }) => file2);
 var standingFixes = (session) => {
   const dropped = new Set(session.dropped?.findings.map(findingClass));
@@ -38823,45 +38824,6 @@ var beforeRepair = (session) => {
   );
   return "error" in written ? { entries } : { entries, tree: written.tree };
 };
-var goneHunkState = (covering, { file: file2, finding, isSoleClaimant }, undo) => {
-  if (covering.includes(finding)) return "lost";
-  const isClaimedByUndone = undo.paths.has(file2);
-  if (covering.length > 0) {
-    return !isClaimedByUndone && covering.every((one) => undo.isUndone(one)) ? "unknown" : "kept";
-  }
-  return !isClaimedByUndone && isSoleClaimant ? "lost" : "unknown";
-};
-var changeState = (session, claim2, undo) => {
-  const { context, targets } = session;
-  const { file: file2 } = claim2;
-  const before = hunksBetween(context, { file: file2, from: "HEAD", to: undo.before });
-  if (before?.length === 0) return "kept";
-  const after = hunksBetween(context, {
-    file: file2,
-    from: "HEAD",
-    to: undo.after
-  });
-  if (before === void 0 || after === void 0 || after.length === 0) {
-    return "lost";
-  }
-  const head = gitText(context, "rev-parse", "HEAD");
-  const cited = targets.flatMap((target) => {
-    const line = target.file === file2 && undo.isOwner(target) ? lineAt(context, { raisedAt: head, ...target }, head) : void 0;
-    return line === void 0 ? [] : [{ line, target }];
-  });
-  const gone = before.filter(
-    ({ removed, start }) => !after.some(
-      (other) => other.start <= start + removed && start <= other.start + other.removed
-    )
-  );
-  const states = gone.map(({ removed, start }) => {
-    const last = removed === 0 ? start + 1 : start + removed - 1;
-    const covering = cited.filter(({ line }) => line >= start && line <= last).map(({ target }) => target);
-    return goneHunkState(covering, claim2, undo);
-  });
-  if (states.includes("lost")) return "lost";
-  return states.includes("unknown") ? "unknown" : "kept";
-};
 var restoreStaleBundles = (session) => {
   const changed2 = changedPaths(session.context);
   const bundles = generatedPaths2(session.context, changed2);
@@ -38874,87 +38836,72 @@ var restoreStaleBundles = (session) => {
   if (stale.length > 0) restoreFromTree(session, "HEAD", stale);
 };
 var settleUndone = (session, { entries, tree }) => {
+  const { attempts, context, folder, hasSecurityWork, round, targets, writers } = session;
   const now = readResult(session)?.entries ?? [];
-  const undone = entries.filter(
-    (entry) => now.some(
-      ({ disposition, findingClass: name, reason }) => name === entry.findingClass && disposition === "cannot_fix" && reason.trimStart().startsWith(UNDONE_PREFIX)
+  const undoneClasses = new Set(
+    entries.map((entry) => entry.findingClass).filter(
+      (name) => now.some(
+        (entry) => entry.findingClass === name && entry.disposition === "cannot_fix"
+      )
     )
   );
-  if (undone.length === 0) return;
-  const undoneClasses = new Set(undone.map((entry) => entry.findingClass));
-  const isUndone = (finding) => undoneClasses.has(findingClass(finding));
-  const abandon = (reason) => new FixAbandoned(`gate: ${reason}`, reason, {
-    findingIds: session.targets.filter(isUndone).map(({ id }) => id),
+  if (undoneClasses.size === 0) return;
+  const abandon = (shownReason, message = shownReason) => new FixAbandoned(`gate: ${message}`, shownReason, {
+    findingIds: targets.filter((target) => undoneClasses.has(findingClass(target))).map(({ id }) => id),
     kind: "undone-fix"
   });
-  if (session.hasSecurityWork === true || session.writers.size > 0) {
+  if (hasSecurityWork === true || writers.size > 0) {
     throw abandon("a fix could not be undone apart from its security tests");
   }
-  const kept = standingFixes(session);
-  const keptPaths = /* @__PURE__ */ new Set([
-    ...kept.flatMap((entry) => claimedPaths(session, entry)),
-    ...entries.filter((entry) => !undone.includes(entry)).flatMap((entry) => claimedPaths(session, entry))
-  ]);
-  const paths = new Set(
-    undone.flatMap((entry) => claimedPaths(session, entry))
+  const kept = [...entries, ...standingFixes(session)].filter(
+    (entry) => !undoneClasses.has(entry.findingClass)
   );
-  const changed2 = changedPaths(session.context);
-  const left = [...paths].filter(
-    (file2) => !keptPaths.has(file2) && changed2.includes(file2)
+  const keptPaths = new Set(
+    kept.flatMap((entry) => claimedPaths(session, entry))
   );
-  if (left.length > 0) restoreFromTree(session, "HEAD", left);
-  restoreStaleBundles(session);
-  if (undone.length === entries.length) return;
-  const written = writeWorkingTree(
-    session.context,
-    path60.join(session.folder, `index-undone-${session.attempts}`)
-  );
-  if (tree === void 0 || "error" in written) {
-    throw abandon("git could not show what an undone fix took with it");
+  const changed2 = new Set(changedPaths(context));
+  const left = entries.filter((entry) => undoneClasses.has(entry.findingClass)).flatMap((entry) => claimedPaths(session, entry)).filter((file2) => !keptPaths.has(file2) && changed2.has(file2));
+  try {
+    if (left.length > 0) {
+      restoreFromTree(session, "HEAD", [...new Set(left)]);
+    }
+    restoreStaleBundles(session);
+  } catch (error62) {
+    throw error62 instanceof FixAbandoned ? abandon(error62.shownReason, error62.message) : error62;
   }
-  const keptClasses = new Set(kept.map((entry) => entry.findingClass));
-  const undo = {
-    after: written.tree,
-    before: tree,
-    isOwner: (finding) => isUndone(finding) || keptClasses.has(findingClass(finding)),
-    isUndone,
-    paths
-  };
-  const isSoleClaimant = (file2) => kept.filter((entry) => claimedPaths(session, entry).includes(file2)).length === 1;
-  const lost = session.lostToUndo ?? /* @__PURE__ */ new Set();
-  for (const finding of session.targets) {
-    const entry = kept.find(
-      (one) => one.findingClass === findingClass(finding)
+  if (kept.length > 0) {
+    const written = writeWorkingTree(
+      context,
+      path60.join(folder, `index-undone-${attempts}`)
     );
-    const files = entry === void 0 ? [] : claimedPaths(session, entry);
-    const states = files.map(
-      (file2) => changeState(
-        session,
-        { file: file2, finding, isSoleClaimant: isSoleClaimant(file2) },
-        undo
-      )
-    );
-    if (states.includes("lost")) {
-      lost.add(finding);
-    } else if (states.includes("unknown")) {
-      throw abandon("an undone fix could not be told apart from a kept one");
+    const undo = tree === void 0 || "error" in written ? void 0 : listTreeChanges(context, tree, written.tree);
+    if (undo === void 0 || "error" in undo) {
+      throw abandon("git could not show what an undone fix took with it");
+    }
+    const keptClasses = new Set(kept.map((entry) => entry.findingClass));
+    const cited = targets.filter((target) => keptClasses.has(findingClass(target))).map(({ file: file2 }) => file2);
+    if (undo.paths.some((file2) => keptPaths.has(file2) || cited.includes(file2))) {
+      throw abandon("an undone fix shared a file with a kept one");
     }
   }
-  session.lostToUndo = lost;
-  logEvent(session.context, {
+  logEvent(context, {
     kind: "fix-undone",
-    lost: [...lost].map(({ id }) => id).join(", "),
-    round: session.round,
-    undone: undone.map((entry) => entry.findingClass).join(", ")
+    round,
+    undone: [...undoneClasses].join(", ")
   });
 };
 
 // src/audit/fix-verify.ts
 import path61 from "node:path";
-var lostTestKinds = ["assertion-removed", "test-deleted"];
+var lostTestKinds = [
+  "assertion-removed",
+  "test-deleted",
+  "weak-test-lost"
+];
 var lostTestNotes = {
   "assertion-removed": "it removed a test assertion",
-  "test-deleted": "it deleted a test"
+  "test-deleted": "it deleted a test",
+  "weak-test-lost": "it deleted a weak test or stopped it from running"
 };
 var VERIFIER_TIMEOUT_SECONDS = 600;
 var verify = async (session, alsoDeclared) => {
@@ -39038,6 +38985,9 @@ var verify = async (session, alsoDeclared) => {
   });
   return { errors, isPassing: check2.exitCode === 0 };
 };
+var lostWeakTests = ({ targets }, errors) => targets.filter(
+  ({ file: file2, source }) => source === TEST_VALUE_SOURCE && errors.some((error62) => error62.startsWith(`weak-test-lost: ${file2}: `))
+).map(({ id }) => id);
 var verifyWithRetry = async (session, extraDeclared, dropped = "") => {
   let verdict = await verify(session, extraDeclared);
   if (verdict.isPassing) return;
@@ -39050,10 +39000,13 @@ var verifyWithRetry = async (session, extraDeclared, dropped = "") => {
     verdict = await verify(session, extraDeclared);
     if (verdict.isPassing) return;
   }
-  throw new FixAbandoned(
-    `verifier: ${verdict.errors.slice(0, 3).join("; ")}`,
-    "the fix verifier refused it"
-  );
+  const message = `verifier: ${verdict.errors.slice(0, 3).join("; ")}`;
+  const findingIds = lostWeakTests(session, verdict.errors);
+  throw findingIds.length > 0 ? new FixAbandoned(
+    message,
+    "a fix deleted a weak test or stopped it from running",
+    { findingIds, kind: "undone-fix" }
+  ) : new FixAbandoned(message, "the fix verifier refused it");
 };
 
 // src/audit/fix-gate-fixer.ts
@@ -40595,7 +40548,7 @@ var answerFailure = async (session, gate, isManifestRepaired) => {
     });
     changed2 = changedSinceSplit(session);
   } catch (error62) {
-    if (!(error62 instanceof FixAbandoned) || error62.guard?.kind === "undone-fix" || session.split === void 0) {
+    if (!(error62 instanceof FixAbandoned) || session.split === void 0) {
       throw error62;
     }
     changed2 = error62.message;
@@ -40792,14 +40745,14 @@ var nextRerun = (session, error62, { targets, used }) => {
   if (hasOverrun && left.length > 0 && !used.has("over-budget") && !isParkedByGuard(session, error62)) {
     return { reason: "over-budget", targets: left };
   }
-  if (error62.guard?.kind === "undone-fix" && !used.has("without-undone")) {
-    const { findingIds } = error62.guard;
-    const others = left.filter(({ id }) => !findingIds.includes(id));
-    if (others.length > 0) {
-      return { reason: "without-undone", targets: others };
-    }
+  const undone = error62.guard?.kind === "undone-fix" ? error62.guard.findingIds : [];
+  const others = left.filter(({ id }) => !undone.includes(id));
+  if (undone.length > 0 && others.length > 0 && !used.has("without-undone")) {
+    return { reason: "without-undone", targets: others };
   }
-  const major = left.filter(isCriticalOrMajor);
+  const major = (others.some(isCriticalOrMajor) ? others : left).filter(
+    isCriticalOrMajor
+  );
   return major.length > 0 && !used.has("without-minors") && !targets.every(isCriticalOrMajor) ? { reason: "without-minors", targets: major } : void 0;
 };
 
@@ -40822,24 +40775,28 @@ var rerunText = {
   "without-minors": "its smaller findings",
   "without-undone": "the fix that failed a check"
 };
-var markOverrun = (session, guard2, { record: record2, rerunReason, targets }) => {
+var markOverrun = (session, guard2, { record: record2, rerun, targets }) => {
   const { context, isMinorsOnly: isMinorsOnly2 } = session;
   const { findingIds: ids, unclaimedIds = [] } = guard2;
   for (const finding of targets.filter((target) => ids.includes(target.id))) {
-    if (unclaimedIds.includes(finding.id) && (rerunReason !== void 0 || isMinorsOnly2 || isFixableMinor(context, finding))) {
+    if (unclaimedIds.includes(finding.id) && (rerun !== void 0 || isMinorsOnly2 || isFixableMinor(context, finding))) {
       finding.notes.push(unclaimedNote(session, record2));
     } else {
       finding.outcome = "scope-exceeded";
     }
   }
 };
-var settleLeftOut = (session, ids, targets) => {
+var settleLeftOut = (session, findings, shownReason) => {
   const entries = readResult(session)?.entries ?? [];
-  for (const finding of targets.filter((target) => ids.includes(target.id))) {
+  for (const finding of findings) {
     const entry = entries.find(
-      (one) => one.findingClass === findingClass(finding)
+      ({ disposition, findingClass: name }) => name === findingClass(finding) && disposition === "cannot_fix"
     );
-    if (entry !== void 0) applyCannotFix(session.context, finding, entry);
+    applyCannotFix(
+      session.context,
+      finding,
+      entry ?? { protectedPath: "", reason: shownReason }
+    );
   }
 };
 var parkPastBudget = async ({ context }, targets, shownReason) => {
@@ -40852,16 +40809,16 @@ var parkPastBudget = async ({ context }, targets, shownReason) => {
     parked.length === exceeded.length ? shownReason : void 0
   );
 };
-var settleAbandonedFix = async (session, { error: error62, record: record2, rerunReason, targets }) => {
+var settleAbandonedFix = async (session, { error: error62, record: record2, rerun, targets }) => {
   const { context } = session;
-  const isRerunning = rerunReason !== void 0;
+  const isRerunning = rerun !== void 0;
   const isParked2 = !isRerunning && isParkedByGuard(session, error62);
   record2.outcome = `not committed: ${error62.shownReason}`;
   const asked = !isRerunning && error62.guard?.kind === "approved-wording" ? askedFindings(session, targets, {
     files: error62.lostFrom,
     lines: error62.guard.lines
   }) : [];
-  const rerunNote = rerunReason === void 0 ? "" : `, and the round ran again without ${rerunText[rerunReason]}`;
+  const rerunNote = rerun === void 0 ? "" : `, and the round ran again without ${rerunText[rerun.reason]}`;
   discardHeldOut(session, targets);
   context.state.tests.push(
     `Fix round ${record2.round} was abandoned (${error62.shownReason}); none of its fixes was committed${rerunNote}.`
@@ -40871,8 +40828,15 @@ var settleAbandonedFix = async (session, { error: error62, record: record2, reru
   )) {
     finding.notes.push(`fix ${record2.round} failed: ${error62.shownReason}`);
   }
-  if (rerunReason === "without-undone" && error62.guard?.kind === "undone-fix") {
-    settleLeftOut(session, error62.guard.findingIds, targets);
+  if (error62.guard?.kind === "undone-fix") {
+    const { findingIds } = error62.guard;
+    settleLeftOut(
+      session,
+      targets.filter(
+        (target) => findingIds.includes(target.id) && rerun?.targets.includes(target) !== true
+      ),
+      error62.shownReason
+    );
   }
   logEvent(context, {
     kind: "fix-abandoned",
@@ -40887,7 +40851,7 @@ var settleAbandonedFix = async (session, { error: error62, record: record2, reru
     );
   }
   if (error62.guard?.kind === "fix-budget") {
-    markOverrun(session, error62.guard, { record: record2, rerunReason, targets });
+    markOverrun(session, error62.guard, { record: record2, rerun, targets });
     if (isRerunning) return;
     await parkPastBudget(session, targets, error62.shownReason);
   }
@@ -41123,7 +41087,7 @@ var attemptFix = async (context, {
     await settleAbandonedFix(session, {
       error: ending,
       record: record2,
-      rerunReason: rerun?.reason,
+      rerun,
       targets
     });
   }
@@ -41177,7 +41141,14 @@ var fixFindings = async (context, {
     });
     if (rerun === void 0) return outcome;
     used.add(rerun.reason);
-    return attempt(rerun.targets);
+    const last = await attempt(rerun.targets);
+    return {
+      ...last,
+      dropped: [
+        ...last.dropped ?? [],
+        ...trying.filter((target) => !rerun.targets.includes(target))
+      ]
+    };
   };
   return attempt(targets);
 };
@@ -43443,11 +43414,18 @@ var reopenStillWeak = ({ state }, pending) => {
     }
   }
 };
-var closeNowKept = ({ state }, elements) => {
+var NOT_FIXED = [
+  "open",
+  "polish",
+  "recorded",
+  "scope-exceeded"
+];
+var closeNowKept = ({ state }, elements, head) => {
   for (const finding of state.findings) {
     const named = elements.filter((element2) => isWeakTestOf(finding, element2));
-    if ((finding.outcome === "open" || finding.outcome === "recorded") && named.length > 0 && named.every(({ route }) => route === "keep")) {
+    if (NOT_FIXED.includes(finding.outcome) && named.length > 0 && named.every(({ route }) => route === "keep")) {
       finding.outcome = "fixed";
+      finding.fixCommit = head;
     }
   }
 };
@@ -43528,7 +43506,7 @@ var judgeTests = async (context) => {
   const head = git(context, "rev-parse", "HEAD");
   const raisedAt = head.exitCode === 0 ? head.stdout.trim() : void 0;
   reopenStillWeak(context, pending);
-  closeNowKept(context, elements);
+  closeNowKept(context, elements, raisedAt);
   for (const element2 of pending) settleAsLeftover(context, element2, raisedAt);
   context.state.testValue = {
     checked: elements.length - unjudged2 - notJudgedAgain,
@@ -45073,6 +45051,10 @@ var runProseTier = async (context, steps = flowSteps) => {
   const plan = context.state.tier;
   if (plan?.tier !== "prose") throw new Error("the plan is not the prose tier");
   const flow = { context, heldOut: [], steps };
+  const priorFindings = plan.priorFindings.map(
+    (prior) => withCurrentRequirement(context, prior)
+  );
+  context.state.tier = { ...plan, priorFindings };
   context.state.route = "default";
   context.state.routeReason = plan.reason;
   logEvent(context, { kind: "route", route: "default" });
@@ -45086,7 +45068,7 @@ var runProseTier = async (context, steps = flowSteps) => {
   await checkingWording(context, async () => ciPath(flow));
   await steps.recordPreexisting(context, context.state.findings);
   settleLeftovers(context);
-  settleStandingPriors(context, plan.priorFindings);
+  settleStandingPriors(context, priorFindings);
 };
 
 // src/audit/run-route.ts
@@ -46050,6 +46032,7 @@ var deferredSection = (findings, carried = [], view = {}) => {
           ...label === void 0 ? {} : { label },
           lines: [finding.line ?? 0],
           ...finding.raisedAt === void 0 ? {} : { raisedAt: finding.raisedAt },
+          ...finding.requirement === void 0 ? {} : { requirement: finding.requirement.text },
           severity: finding.severity,
           summary: finding.summary,
           tag: deferralTag(finding)

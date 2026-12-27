@@ -48,7 +48,7 @@ export type FixOutcome = {
   abandoned?: FixAbandoned;
   after: string;
   before: string;
-  /** Targets of the last attempt whose fix a drop took out, whether or not the rest then committed. */
+  /** Targets whose fix the last attempt does not hold, whether or not it committed: a drop took it out, or a rerun left the finding out. */
   dropped?: readonly Finding[];
   /** Majors raised for security tests still red after one code fix. */
   heldOut: Finding[];
@@ -247,7 +247,7 @@ const attemptFix = async (
     await settleAbandonedFix(session, {
       error: ending,
       record,
-      rerunReason: rerun?.reason,
+      rerun,
       targets,
     });
   }
@@ -343,7 +343,15 @@ const fixFindings = async (
 
     used.add(rerun.reason);
 
-    return attempt(rerun.targets);
+    const last = await attempt(rerun.targets);
+
+    return {
+      ...last,
+      dropped: [
+        ...(last.dropped ?? []),
+        ...trying.filter((target) => !rerun.targets.includes(target)),
+      ],
+    };
   };
 
   return attempt(targets);

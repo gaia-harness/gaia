@@ -9,15 +9,20 @@ import {continueFixer} from './fix-fixer.js';
 import type {FixSession} from './fix-session.js';
 import {readJson} from './fix-session.js';
 import {runBoundedAsync} from './gate.js';
-import {logEvent, timeStage} from './state.js';
+import {logEvent, TEST_VALUE_SOURCE, timeStage} from './state.js';
 import {isRecord, stringOrEmpty} from './step-helpers.js';
 
 /** The verifier's kinds that mean a test or an assertion was lost. */
-const lostTestKinds = ['assertion-removed', 'test-deleted'] as const;
+const lostTestKinds = [
+  'assertion-removed',
+  'test-deleted',
+  'weak-test-lost',
+] as const;
 
 const lostTestNotes = {
   'assertion-removed': 'it removed a test assertion',
   'test-deleted': 'it deleted a test',
+  'weak-test-lost': 'it deleted a weak test or stopped it from running',
 } satisfies Record<(typeof lostTestKinds)[number], string>;
 
 const VERIFIER_TIMEOUT_SECONDS = 600;
@@ -134,10 +139,24 @@ const verify = async (
   return {errors, isPassing: check.exitCode === 0};
 };
 
+// The weak tests a refused fix deleted or stopped, by the file each error names.
+const lostWeakTests = (
+  {targets}: FixSession,
+  errors: readonly string[]
+): string[] =>
+  targets
+    .filter(
+      ({file, source}) =>
+        source === TEST_VALUE_SOURCE &&
+        errors.some((error) => error.startsWith(`weak-test-lost: ${file}: `))
+    )
+    .map(({id}) => id);
+
 /**
  * Verifies, giving the fixer its one verifier continuation per fix on a
  * refusal, with `dropped` naming any fixes a drop reverted; a refusal past it
- * abandons the fix.
+ * abandons the fix. One that lost a weak test names its finding, so the round
+ * can run again without it.
  */
 export const verifyWithRetry = async (
   session: FixSession,
@@ -159,8 +178,14 @@ export const verifyWithRetry = async (
     if (verdict.isPassing) return;
   }
 
-  throw new FixAbandoned(
-    `verifier: ${verdict.errors.slice(0, 3).join('; ')}`,
-    'the fix verifier refused it'
-  );
+  const message = `verifier: ${verdict.errors.slice(0, 3).join('; ')}`;
+  const findingIds = lostWeakTests(session, verdict.errors);
+
+  throw findingIds.length > 0 ?
+      new FixAbandoned(
+        message,
+        'a fix deleted a weak test or stopped it from running',
+        {findingIds, kind: 'undone-fix'}
+      )
+    : new FixAbandoned(message, 'the fix verifier refused it');
 };

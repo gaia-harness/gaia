@@ -350,13 +350,6 @@ test.each([
     'requirementFailed',
   ],
   [
-    'its repair was lost in an undo',
-    {
-      notes: ['fix 1: its repair went with another fix that failed the checks'],
-    },
-    'requirementFailed',
-  ],
-  [
     'its claimed repair was not committed',
     {
       notes: [

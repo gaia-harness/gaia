@@ -120,6 +120,9 @@ export const deferredSection = (
           ...(finding.raisedAt === undefined ?
             {}
           : {raisedAt: finding.raisedAt}),
+          ...(finding.requirement === undefined ?
+            {}
+          : {requirement: finding.requirement.text}),
           severity: finding.severity,
           summary: finding.summary,
           tag: deferralTag(finding),

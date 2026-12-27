@@ -134,7 +134,7 @@ export const fixAndHold = async (
   flow.heldOut.push(...fix.heldOut);
 
   // As in the prose loop: a prose finding gets one fix. An abandoned round
-  // tried none, so there it stays open. One whose fix was dropped had none land,
+  // tried none, so there it stays open. One whose fix was dropped or left out had none land,
   // so a later check that raises it again still gets it fixed.
   if (fix.isCommitted) {
     const prose = findings.filter(({source}) => source === PROSE_SOURCE);

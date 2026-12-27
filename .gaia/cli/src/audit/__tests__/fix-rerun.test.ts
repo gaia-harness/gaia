@@ -399,7 +399,12 @@ describe('the next attempt at an abandoned round', () => {
     });
     expect(
       next([major, otherMajor, minor], {error, used: ['without-undone']})
-    ).toEqual({reason: 'without-minors', targets: [major, otherMajor]});
+    ).toEqual({reason: 'without-minors', targets: [otherMajor]});
+    // With no other Major left, the undone one is tried without the Minors.
+    expect(next([major, minor], {error, used: ['without-undone']})).toEqual({
+      reason: 'without-minors',
+      targets: [major],
+    });
     expect(
       next([major, otherMajor], {error, used: ['without-undone']})
     ).toBeUndefined();

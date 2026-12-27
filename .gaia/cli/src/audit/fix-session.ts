@@ -72,7 +72,7 @@ export type FixSession = {
   folder: string;
   /** Whether the driver exempted a file from a length limit (`fix-exempt.ts`). */
   hasExemptedLength?: boolean;
-  /** Whether the fixer's first result declared security behaviors: a drop then resets the round. */
+  /** Whether the fixer's first result declared security behaviors: a drop or an undone fix then resets the round. */
   hasSecurityWork?: boolean;
   hasUsedVerifierRetry: boolean;
   heldOut: Finding[];
@@ -84,8 +84,6 @@ export type FixSession = {
   isUndoAsked?: boolean;
   /** The files the fixer's neighbours listing holds a line in, each with the literals those lines name. */
   listedFiles?: ReadonlyMap<string, readonly string[]>;
-  /** The findings whose change may have gone with a fix the fixer undid, so none counts as fixed. */
-  lostToUndo?: Set<Finding>;
   /** The release manifest drift the round opened with; undefined when the check gave no report or did not run. */
   manifestBaseline?: ReadonlySet<string>;
   /** Files no longer the fix's to stage: its tree never held them, so a restore moved them aside or, when HEAD ignores them, left them, or an earlier fix of the round deleted them. */

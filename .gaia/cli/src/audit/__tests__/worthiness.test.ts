@@ -226,8 +226,8 @@ describe('runWorthiness', () => {
     ]);
   });
 
-  test.each(['open', 'recorded'] as const)(
-    'leaves no residual for an %s weak test now judged a keep',
+  test.each(['open', 'recorded', 'scope-exceeded'] as const)(
+    'closes a weak test left %s and now judged a keep, naming the commit its thread is answered with',
     async (outcome) => {
       const {context} = tightened({
         routes: [[element('evaluate')], [element('keep')]],
@@ -238,6 +238,7 @@ describe('runWorthiness', () => {
       await runWorthiness(context);
 
       expect(context.state.findings[0]?.outcome).toBe('fixed');
+      expect(context.state.findings[0]?.fixCommit).toBeTruthy();
     }
   );
 

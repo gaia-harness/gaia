@@ -69,20 +69,31 @@ const reopenStillWeak = (
   }
 };
 
+// subset of .gaia/cli/src/audit/state.ts#findingOutcomes
+const NOT_FIXED: readonly Finding['outcome'][] = [
+  'open',
+  'polish',
+  'recorded',
+  'scope-exceeded',
+];
+
 // Another fix can meet a complaint whose own fix did not stand.
 const closeNowKept = (
   {state}: FlowContext,
-  elements: readonly RouteElement[]
+  elements: readonly RouteElement[],
+  head: string | undefined
 ): void => {
   for (const finding of state.findings) {
     const named = elements.filter((element) => isWeakTestOf(finding, element));
 
     if (
-      (finding.outcome === 'open' || finding.outcome === 'recorded') &&
+      NOT_FIXED.includes(finding.outcome) &&
       named.length > 0 &&
       named.every(({route}) => route === 'keep')
     ) {
       finding.outcome = 'fixed';
+      // The finding's review thread is answered only when it names a commit.
+      finding.fixCommit = head;
     }
   }
 };
@@ -214,7 +225,7 @@ const judgeTests = async (context: FlowContext): Promise<void> => {
   const raisedAt = head.exitCode === 0 ? head.stdout.trim() : undefined;
 
   reopenStillWeak(context, pending);
-  closeNowKept(context, elements);
+  closeNowKept(context, elements, raisedAt);
 
   for (const element of pending) settleAsLeftover(context, element, raisedAt);
 
