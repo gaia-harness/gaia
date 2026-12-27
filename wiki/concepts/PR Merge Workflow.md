@@ -80,7 +80,7 @@ Before a later audit, review the same way, but only what you committed since the
 <main-checkout>/.gaia/cli/gaia audit runs --pr <N> --root <worktree>
 ```
 
-It prints how many audit runs this pull request has had and what they cost, the time from the first run's start to a clean verdict, and an estimate of the next default and the next specialist audit, and of the next `--loop` audit once this pull request has had one, from this repository's past runs. Show the person the lines that bear on their choice, word for word: all of them at the merge question. When it prints `no estimate yet`, say so and guess no figure.
+It prints how many audit runs this pull request has had and what they cost, each run's time with and without its CI wait, the time from the first run's start to a clean verdict, and an estimate of the next default and the next specialist audit, and of the next `--loop` audit once this pull request has had one, from this repository's past runs. Show the person the lines that bear on their choice, word for word: all of them at the merge question. When it prints `no estimate yet`, say so and guess no figure.
 
 **The specialist question.** With a person present, right before step 5, on this run and every later one that does not take `--loop`, run this, with `<main-checkout>` and `<worktree>` as in step 5. On a run that already takes `--specialist`, run it only when the person asked for that audit themselves, with `--answer yes`, and ask nothing.
 

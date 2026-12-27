@@ -47375,6 +47375,12 @@ var tallyLine = (runs) => {
     `${isTimeLow ? "at least " : ""}${wall}`
   ].join(", ");
 };
+var runTimeLine = (run84, index) => {
+  const label = `Run ${index + 1}, ${run84.verdict}:`;
+  if (run84.wall_seconds === void 0) return `${label} the time is not known`;
+  const without = run84.ci_wait_seconds === void 0 ? "the CI wait is not known" : `${duration3(Math.max(0, run84.wall_seconds - Math.round(run84.ci_wait_seconds)))} without the CI wait`;
+  return `${label} ${duration3(run84.wall_seconds)}; ${without}`;
+};
 var ciSecondsBetween = (previous, run84) => {
   if (run84.ci_before === void 0) return void 0;
   const from = Date.parse(previous.ended_at ?? previous.started_at);
@@ -47447,6 +47453,7 @@ var runsLines = (context, pr) => {
   const own2 = past.filter((run84) => run84.pr === pr);
   return [
     tallyLine(own2),
+    ...own2.map(runTimeLine),
     elapsedLine(own2),
     estimateLine(past, "default"),
     estimateLine(past, "specialist"),

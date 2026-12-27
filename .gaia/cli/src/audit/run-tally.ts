@@ -126,6 +126,20 @@ const tallyLine = (runs: readonly PastRun[]): string => {
   ].join(', ');
 };
 
+// One run's own start-to-verdict time, apart from the waits between runs.
+const runTimeLine = (run: PastRun, index: number): string => {
+  const label = `Run ${index + 1}, ${run.verdict}:`;
+
+  if (run.wall_seconds === undefined) return `${label} the time is not known`;
+
+  const without =
+    run.ci_wait_seconds === undefined ?
+      'the CI wait is not known'
+    : `${duration(Math.max(0, run.wall_seconds - Math.round(run.ci_wait_seconds)))} without the CI wait`;
+
+  return `${label} ${duration(run.wall_seconds)}; ${without}`;
+};
+
 // The part of the CI time before `run` that came after the run before it: the
 // checks of a rerun on the same head ended before that one did.
 const ciSecondsBetween = (
@@ -259,6 +273,7 @@ export const runsLines = (context: RecordContext, pr: number): string[] => {
 
   return [
     tallyLine(own),
+    ...own.map(runTimeLine),
     elapsedLine(own),
     estimateLine(past, 'default'),
     estimateLine(past, 'specialist'),
