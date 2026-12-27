@@ -1,8 +1,7 @@
 /**
  * The default audit: one review against the brief, one fix round on what it
- * raised (the authored Minors in their own fix after a Critical or Major one),
- * then the final gate with at most one repair, one worthiness pass and the CI
- * wait. No fix reviews or PR review. After the fix, a challenger takes one look
+ * raised, then the final gate with at most one repair, one worthiness pass and
+ * the CI wait. No fix reviews or PR review. After the fix, a challenger takes one look
  * at each non-security Major still open on a protected path; a refute or
  * downgrade removes only that finding's reason to escalate, and the judge rules
  * only on a requirement conflict it raises. Then the specialist-audit signal
