@@ -525,6 +525,7 @@
     "apps/web/.playwright/e2e/hydration.spec.ts": "owned",
     "apps/web/.playwright/e2e/language-switch-a11y.spec.ts": "owned",
     "apps/web/.playwright/e2e/msw-seed/seeded-record-reaches-the-page.spec.ts": "owned",
+    "apps/web/.playwright/e2e/offline-theme-save.spec.ts": "owned",
     "apps/web/.playwright/e2e/route-status.spec.ts": "owned",
     "apps/web/.playwright/e2e/storybook-a11y.spec.ts": "owned",
     "apps/web/.playwright/e2e/storybook-error-page.spec.ts": "owned",
@@ -603,6 +604,7 @@
     "apps/web/app/entry.client.tsx": "owned",
     "apps/web/app/entry.server.tsx": "owned",
     "apps/web/app/env.server.ts": "owned",
+    "apps/web/app/hooks/use-save-preference.ts": "owned",
     "apps/web/app/hooks/use-theme.ts": "owned",
     "apps/web/app/i18n.ts": "owned",
     "apps/web/app/languages/en/common.ts": "owned",
@@ -634,6 +636,7 @@
     "apps/web/app/services/gaia/api.ts": "owned",
     "apps/web/app/sessions.server/language.ts": "owned",
     "apps/web/app/state/index.tsx": "owned",
+    "apps/web/app/state/pending-theme.ts": "owned",
     "apps/web/app/styles/tailwind.css": "owned",
     "apps/web/app/styles/tests/inline-link.stories.tsx": "owned",
     "apps/web/app/styles/theme.css": "shared",
@@ -705,6 +708,7 @@
     "apps/web/test/preview-env.test.ts": "owned",
     "apps/web/test/react-compiler-canary.test.tsx": "owned",
     "apps/web/test/react-compiler-switch.d.ts": "owned",
+    "apps/web/test/root-language-cookie.server.test.ts": "owned",
     "apps/web/test/root-toast.server.test.ts": "owned",
     "apps/web/test/same-layout.ts": "owned",
     "apps/web/test/setup.browser.ts": "owned",
@@ -871,7 +875,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-27T00:36:03.394Z",
+  "generated": "2026-12-27T18:14:33.301Z",
   "regions": [],
   "version": "2.4.3"
 }
