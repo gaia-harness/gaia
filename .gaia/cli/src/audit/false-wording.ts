@@ -9,6 +9,7 @@ import {isAcceptedFinding} from './accept.js';
 import {AuditStop} from './audit-stop.js';
 import {authoredLines} from './authored-lines.js';
 import {publicName} from './challenge.js';
+import {OWN_TEXT_DIFF} from './line-shift.js';
 import {
   readProseSummary,
   WORDING_WEIGHT,
@@ -18,7 +19,6 @@ import {LEFT_STANDING} from './review-scope.js';
 import type {Finding, FlowContext} from './state.js';
 import {PROSE_SOURCE} from './state.js';
 import {git, showAt} from './step-helpers.js';
-import {STATE_FILE} from './tier-wiki.js';
 
 // A `--unified=0` line that adds text: not blank, not the new side's file
 // header, and not a page's `updated:` date, which states nothing another
@@ -27,23 +27,23 @@ const ADDED_TEXT =
   /^\+(?!\+\+ "?(?:b\/|\/dev\/null)|updated: *(['"]?)\d{4}-\d\d-\d\d\1)(?=.*\S)/m;
 
 /**
- * Whether the branch adds or changes a line of text anywhere. Blank lines,
- * `updated:` dates and the wiki state file do not count; a diff that cannot be
- * read counts as one that does.
+ * Whether the branch adds or changes a line of text in any Markdown file,
+ * whatever git attributes the file has. Blank lines and `updated:` dates do not
+ * count; a diff that cannot be read counts as one that does.
  */
 const isLineAdded = (context: FlowContext): boolean => {
   const result = git(
     context,
     'diff',
-    '--no-color',
-    '--no-ext-diff',
+    ...OWN_TEXT_DIFF,
     '--src-prefix=a/',
     '--dst-prefix=b/',
-    '--unified=0',
     `${context.base}...HEAD`,
     '--',
-    // Its values are bookkeeping, not sentences.
-    `:(top,exclude)${STATE_FILE}`
+    // Every page this check covers is Markdown. The wiki state file, an image
+    // and a generated bundle hold no sentences, and git would show the last two
+    // as text here.
+    ':(top)*.md'
   );
 
   return result.exitCode !== 0 || ADDED_TEXT.test(result.stdout);

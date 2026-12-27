@@ -43044,15 +43044,15 @@ var isLineAdded = (context) => {
   const result = git(
     context,
     "diff",
-    "--no-color",
-    "--no-ext-diff",
+    ...OWN_TEXT_DIFF,
     "--src-prefix=a/",
     "--dst-prefix=b/",
-    "--unified=0",
     `${context.base}...HEAD`,
     "--",
-    // Its values are bookkeeping, not sentences.
-    `:(top,exclude)${STATE_FILE}`
+    // Every page this check covers is Markdown. The wiki state file, an image
+    // and a generated bundle hold no sentences, and git would show the last two
+    // as text here.
+    ":(top)*.md"
   );
   return result.exitCode !== 0 || ADDED_TEXT.test(result.stdout);
 };
