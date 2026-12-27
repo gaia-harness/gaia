@@ -140,6 +140,48 @@ test('a thread whose finding left the run is free for the raise that replaced it
   ).toBe(entry);
 });
 
+test.each<[string, Partial<Finding>]>([
+  ['in the same words', {line: 40}],
+  ['on its line', {summary: OTHER_WORDS}],
+])(
+  'a settled finding raised again %s hands its thread to the new one',
+  (_name, found) => {
+    const fixed = raised({outcome: 'fixed'});
+    const again = raised({...found, outcome: 'open'});
+    const entry = thread();
+
+    // The open finding comes last, whichever order the run holds them in.
+    expect([
+      ...matchThreads(context, {
+        findings: [again, fixed],
+        known: new Map([[fixed, entry]]),
+        threads: [entry],
+      }),
+    ]).toEqual([
+      [fixed, entry],
+      [again, entry],
+    ]);
+  }
+);
+
+test('an open finding raised again shares its thread only on its line', () => {
+  const held = raised({outcome: 'open'});
+  const again = raised({outcome: 'open'});
+  const elsewhere = raised({line: 40, outcome: 'open'});
+  const entry = thread();
+
+  expect([
+    ...matchThreads(context, {
+      findings: [held, elsewhere, again],
+      known: new Map([[held, entry]]),
+      threads: [entry],
+    }),
+  ]).toEqual([
+    [held, entry],
+    [again, entry],
+  ]);
+});
+
 test('the file gives back what was written, none when absent, undefined when unreadable', () => {
   const disk = {isThere: false};
   const effects = fakeEffects({

@@ -122,12 +122,56 @@ const isSameLine = (
   isInFile(thread, finding) &&
   lineAt(context, thread, finding.raisedAt) === finding.line;
 
+// subset of .gaia/cli/src/audit/state.ts#findingOutcomes
+const settledOutcomes: readonly Finding['outcome'][] = [
+  'disputed',
+  'fixed',
+  'refuted',
+];
+
+const isSettled = ({outcome}: Finding): boolean =>
+  settledOutcomes.includes(outcome);
+
 /**
- * The thread of each finding that has one. A thread stands for one finding: the
+ * Whether `finding` is the defect of a thread that `holders` already have,
+ * raised again. Once all of them are settled, its words or its line say so.
+ * While one is open it takes both, on that holder's line: the same words on
+ * another line are a second defect.
+ */
+const isRaisedAgain = (
+  context: Pick<FlowContext, 'effects' | 'root'>,
+  {
+    finding,
+    holders,
+    thread,
+  }: {finding: Finding; holders: readonly Finding[]; thread: FindingThread}
+): boolean => {
+  if (holders.every(isSettled)) {
+    return isAbout(thread, finding) || isSameLine(context, thread, finding);
+  }
+
+  return (
+    isAbout(thread, finding) &&
+    holders.some(
+      ({line, raisedAt}) =>
+        line !== undefined &&
+        raisedAt !== undefined &&
+        isSameLine(context, {...thread, line, raisedAt}, finding)
+    )
+  );
+};
+
+/**
+ * The thread of each finding that has one. A thread goes to one finding: the
  * one `known` gives it, while that finding is still in the run, else one in its
  * file that states its problem, else one on its line. Words come first, since
  * two defects can share a line, and an exact match of both before either. An id
  * never matches: a later run can give it to a different finding.
+ *
+ * An unsettled finding with no thread of its own also gets one it raises again
+ * (`isRaisedAgain`), and the earlier finding keeps it too, so that no second
+ * thread is opened for either. Settled findings come first in the result: the
+ * last finding of a thread is the one it speaks for.
  */
 export const matchThreads = (
   context: Pick<FlowContext, 'effects' | 'root'>,
@@ -173,5 +217,35 @@ export const matchThreads = (
     }
   }
 
-  return matched;
+  for (const finding of findings) {
+    if (!matched.has(finding) && !isSettled(finding)) {
+      take(
+        finding,
+        threads.find(
+          (thread) =>
+            taken.has(thread) &&
+            isRaisedAgain(context, {
+              finding,
+              holders: findings.filter(
+                (holder) => matched.get(holder) === thread
+              ),
+              thread,
+            })
+        )
+      );
+    }
+  }
+
+  const bySettled = [
+    ...findings.filter((finding) => isSettled(finding)),
+    ...findings.filter((finding) => !isSettled(finding)),
+  ];
+
+  return new Map(
+    bySettled.flatMap((finding) => {
+      const thread = matched.get(finding);
+
+      return thread === undefined ? [] : [[finding, thread] as const];
+    })
+  );
 };

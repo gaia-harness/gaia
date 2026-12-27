@@ -44803,6 +44803,24 @@ var writeThreads = (context, threads) => {
 var isInFile = ({ file: file2 }, { file: cited, trackedFile }) => trackedFile === void 0 ? cited === file2 || comparableFile(cited) === file2 : trackedFile === file2;
 var isAbout = (thread, finding) => isInFile(thread, finding) && thread.problem !== "" && thread.problem === statedProblem(finding.summary);
 var isSameLine2 = (context, thread, finding) => finding.line !== void 0 && isInFile(thread, finding) && lineAt(context, thread, finding.raisedAt) === finding.line;
+var settledOutcomes = [
+  "disputed",
+  "fixed",
+  "refuted"
+];
+var isSettled = ({ outcome }) => settledOutcomes.includes(outcome);
+var isRaisedAgain = (context, {
+  finding,
+  holders,
+  thread
+}) => {
+  if (holders.every(isSettled)) {
+    return isAbout(thread, finding) || isSameLine2(context, thread, finding);
+  }
+  return isAbout(thread, finding) && holders.some(
+    ({ line, raisedAt }) => line !== void 0 && raisedAt !== void 0 && isSameLine2(context, { ...thread, line, raisedAt }, finding)
+  );
+};
 var matchThreads = (context, {
   findings,
   known,
@@ -44833,7 +44851,32 @@ var matchThreads = (context, {
       }
     }
   }
-  return matched;
+  for (const finding of findings) {
+    if (!matched.has(finding) && !isSettled(finding)) {
+      take2(
+        finding,
+        threads.find(
+          (thread) => taken.has(thread) && isRaisedAgain(context, {
+            finding,
+            holders: findings.filter(
+              (holder) => matched.get(holder) === thread
+            ),
+            thread
+          })
+        )
+      );
+    }
+  }
+  const bySettled = [
+    ...findings.filter((finding) => isSettled(finding)),
+    ...findings.filter((finding) => !isSettled(finding))
+  ];
+  return new Map(
+    bySettled.flatMap((finding) => {
+      const thread = matched.get(finding);
+      return thread === void 0 ? [] : [[finding, thread]];
+    })
+  );
 };
 
 // src/residue/key.ts
@@ -50404,8 +50447,8 @@ var driverFindings = (blocks) => {
     const kept = findings.map((finding) => {
       const place = placeOf(finding.finding_class, finding.location?.path);
       const outcome = finding.location?.outcome;
-      const isSettled = outcome === "fixed" || outcome === "disputed";
-      return disputed.has(place) || !isSettled && refutedPlaces.has(place) ? { ...finding, location: void 0 } : finding;
+      const isSettled2 = outcome === "fixed" || outcome === "disputed";
+      return disputed.has(place) || !isSettled2 && refutedPlaces.has(place) ? { ...finding, location: void 0 } : finding;
     });
     for (const { finding_class: findingClass2, location: location2 } of findings) {
       if (location2?.outcome === "disputed") {
