@@ -5,6 +5,7 @@ import {emptyBriefLine} from './comment-sources.js';
 import type {AuditSummary} from './comment.js';
 import type {Effects} from './effects.js';
 import {exemptedFiles} from './exempted-files.js';
+import {createFindingThreads} from './finding-threads.js';
 import {
   removeChildSettings,
   writeChildIsolation,
@@ -31,7 +32,7 @@ import {estimateLine, readPastRuns} from './run-tally.js';
 import {callInSession} from './session-call.js';
 import type {AuditFlow, AuditSession} from './session.js';
 import {runUntilSignal, tracked} from './session.js';
-import type {ModelCallRecord, RecordVerdict} from './state.js';
+import type {AuditState, ModelCallRecord, RecordVerdict} from './state.js';
 import {appendEvent, emptyAuditState} from './state.js';
 import {setAsideNote} from './tree-check.js';
 import {refreshTestRows, seedTestRows} from './worthiness-recorded.js';
@@ -116,6 +117,16 @@ export const auditInRoot = async (
     isVerbose: options.isProgress,
     root: options.root,
   });
+  const state: AuditState = {
+    ...emptyAuditState(),
+    // Before any setup step, so a run that fails in one still publishes as
+    // unattended, with the steps a person needs.
+    ...autonomyFacts({
+      effects,
+      machineryRoot: preflight.machineryRoot,
+      root: options.root,
+    }),
+  };
   const session: AuditSession = {
     call: async (spec) => callInSession(session, spec),
     calls,
@@ -137,18 +148,20 @@ export const auditInRoot = async (
     pendingCalls: new Set(),
     preflight,
     stage: progress.stage,
-    state: {
-      ...emptyAuditState(),
-      // Before any setup step, so a run that fails in one still publishes as
-      // unattended, with the steps a person needs.
-      ...autonomyFacts({
-        effects,
-        machineryRoot: preflight.machineryRoot,
-        root: options.root,
-      }),
-    },
+    state,
     temporaryRoot,
+    threads: createFindingThreads({
+      auditFolder: preflight.auditFolder,
+      base: preflight.base,
+      machineryRoot: preflight.machineryRoot,
+      mainRoot: options.mainRoot,
+      pr: options.pr,
+      root: options.root,
+      state,
+    }),
   };
+
+  const {threads} = session;
 
   model.mayNameFiles = () => !withholdsNames(session.state);
 
@@ -223,6 +236,10 @@ export const auditInRoot = async (
 
   stop = withMovedHead(session, stop);
 
+  // With the raw effects, since the session's refuse a long step once the flow
+  // ended. An interrupted run leaves the threads as they are for the next one.
+  if (stop.verdict !== 'interrupted') await threads.sync(effects);
+
   const head = auditedHead(session);
   const summary: AuditSummary = {
     ...session.state,
@@ -269,7 +286,7 @@ export const auditInRoot = async (
   let securityRecord: string | undefined;
 
   try {
-    ({securityRecord, verdict} = publishVerdict(
+    const published = publishVerdict(
       {
         auditFolder: preflight.auditFolder,
         base: preflight.base,
@@ -283,7 +300,12 @@ export const auditInRoot = async (
         settleStatus: progress.settle,
       },
       summary
-    ));
+    );
+
+    ({securityRecord, verdict} = published);
+
+    await threads.close(effects, published);
+
     if (verdict === 'parked' && exitCode === EXIT.clean) exitCode = EXIT.parked;
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);

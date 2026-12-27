@@ -16,7 +16,7 @@ import {confirmedFindings, publicName} from './challenge.js';
 import {firstSentence} from './comment-format.js';
 import {redirectFinding} from './direction-check.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
-import {thisRunNotes} from './finding-notes.js';
+import {isFixerNote, thisRunNotes} from './finding-notes.js';
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
 import {judgeMinors, minorRefutation} from './judge-minors.js';
@@ -36,7 +36,7 @@ import {fixAndHold, reviewFix} from './run-repair.js';
 import type {Flow} from './run-repair.js';
 import {finishFlow} from './run.js';
 import type {Finding, FlowContext, LoopContext} from './state.js';
-import {isFixerNote, logEvent, PROSE_SOURCE} from './state.js';
+import {logEvent, PROSE_SOURCE} from './state.js';
 import {newSuiteState} from './suite.js';
 import {carryWithheldDeferred} from './withheld-carry.js';
 
@@ -201,6 +201,7 @@ const lastRoundAndFinish = async (
   loop: LoopContext
 ): Promise<void> => {
   await settleUnfixedMinors(flow, loop);
+  await flow.context.syncThreads?.();
   parkOnAuthoredStandingMinors(flow.context, isRoundAuthored(loop));
   loop.lastRoundFindings = new Set(flow.context.state.findings);
   await finishFlow(flow);

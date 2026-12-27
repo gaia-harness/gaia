@@ -64,6 +64,29 @@ describe('runFix', () => {
     expect(effects.files.get(file)).toContain(written);
   });
 
+  test('the threads are brought up to date before the fixer starts and after the push', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const {call, specs} = scriptedCalls([fixer(world, effects)]);
+    const target = finding();
+    const seen: unknown[] = [];
+
+    await runFix(
+      flowContext(effects, call, {
+        syncThreads: async () => {
+          seen.push([target.outcome, specs.length, commits(world).length]);
+        },
+      }),
+      'round-1',
+      [target]
+    );
+
+    expect(seen).toEqual([
+      ['open', 0, 0],
+      ['fixed', 1, 1],
+    ]);
+  });
+
   test('a fixed finding is committed through the hooks and pushed', async () => {
     const world = newWorld();
     const effects = worldEffects(world);

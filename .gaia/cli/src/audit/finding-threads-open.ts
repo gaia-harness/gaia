@@ -1,0 +1,143 @@
+/** Opens a review thread for each finding that has none, on the line it is about. */
+import {randomUUID} from 'node:crypto';
+import {isInDiff, pullRequestLines} from './finding-threads-anchor.js';
+import type {ThreadsGitHub} from './finding-threads-api.js';
+import {postReview} from './finding-threads-github.js';
+import {
+  markedText,
+  pullRequestId,
+  saveThreads,
+  securityTest,
+} from './finding-threads-run.js';
+import type {ThreadsRun} from './finding-threads-run.js';
+import {
+  findingText,
+  keyedMarker,
+  PLAIN_MARKER,
+  reviewText,
+} from './finding-threads-text.js';
+import {statedProblem} from './run-security.js';
+import type {Finding} from './state.js';
+import {PR_BODY_FILE} from './state.js';
+
+/** A finding with all a thread needs to sit on its line. */
+type Placed = {
+  file: string;
+  finding: Finding;
+  line: number;
+  raisedAt: string;
+};
+
+const placedIn = (
+  {context, linesAt}: ThreadsRun,
+  {effects}: ThreadsGitHub,
+  finding: Finding
+): Placed[] => {
+  const {file: cited, line, raisedAt, trackedFile: file} = finding;
+
+  if (
+    cited === PR_BODY_FILE ||
+    file === undefined ||
+    line === undefined ||
+    raisedAt === undefined
+  ) {
+    return [];
+  }
+
+  if (!linesAt.has(raisedAt)) {
+    linesAt.set(raisedAt, pullRequestLines({...context, effects}, raisedAt));
+  }
+
+  const lines = linesAt.get(raisedAt);
+
+  return lines !== undefined && isInDiff(lines, file, line) ?
+      [{file, finding, line, raisedAt}]
+    : [];
+};
+
+const postBatch = async (
+  run: ThreadsRun,
+  github: ThreadsGitHub,
+  {commit, placed}: {commit: string; placed: readonly Placed[]}
+): Promise<void> => {
+  const id = await pullRequestId(run, github);
+
+  if (id === undefined) return;
+
+  // Asked again here, right before the post: a published comment stays public.
+  const isSecurityNow = securityTest(run.context);
+  const opening = placed
+    .filter(({finding}) => !isSecurityNow(finding))
+    .flatMap((entry) => {
+      const key = randomUUID().replaceAll('-', '');
+      const body = markedText(run, github, {
+        marker: keyedMarker(key),
+        text: findingText(entry.finding),
+      });
+
+      return body === undefined ? [] : [{...entry, body, key}];
+    });
+
+  if (opening.length === 0) return;
+
+  const text = reviewText({
+    count: opening.length,
+    isFirst: !run.hasPosted,
+    model: undefined,
+  });
+  const reviewId = await postReview(github, id, {
+    body: `${PLAIN_MARKER}\n${text}`,
+    comments: opening.map(({body, file, line}) => ({body, line, path: file})),
+    commit,
+  });
+
+  if (reviewId === undefined) {
+    for (const {finding} of opening) run.refused.add(finding);
+
+    return;
+  }
+
+  run.hasPosted = true;
+
+  for (const {file, finding, key, line, raisedAt} of opening) {
+    const thread = {
+      file,
+      isResolved: false,
+      isSecurity: false,
+      key,
+      line,
+      problem: statedProblem(finding.summary),
+      raisedAt,
+      reviewId,
+      said: 'found' as const,
+    };
+
+    run.threads.push(thread);
+    run.known.set(finding, thread);
+  }
+
+  saveThreads(run, github);
+};
+
+/** Opens the threads the findings still lack, as one review for each commit they were raised on. */
+export const openThreads = async (
+  run: ThreadsRun,
+  github: ThreadsGitHub
+): Promise<void> => {
+  const {context, known, refused} = run;
+  const isSecurityNow = securityTest(context);
+  const placed = context.state.findings
+    .filter(
+      (finding) =>
+        !known.has(finding) && !refused.has(finding) && !isSecurityNow(finding)
+    )
+    .flatMap((finding) => placedIn(run, github, finding));
+
+  for (const commit of new Set(placed.map(({raisedAt}) => raisedAt))) {
+    // eslint-disable-next-line no-await-in-loop -- a person can post one review at a time
+    await postBatch(run, github, {
+      commit,
+      placed: placed.filter(({raisedAt}) => raisedAt === commit),
+    });
+  }
+};

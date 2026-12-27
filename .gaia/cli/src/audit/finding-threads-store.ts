@@ -28,7 +28,6 @@ const threadSchema = z.object({
   /** The opening comment's REST id, once GitHub's threads were read. */
   commentId: z.number().int().optional(),
   file: z.string(),
-  findingId: z.string(),
   isResolved: z.boolean(),
   /** Never unset: a finding marked security once gets no word on its thread again. */
   isSecurity: z.boolean(),

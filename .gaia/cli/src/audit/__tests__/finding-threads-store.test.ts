@@ -18,7 +18,6 @@ const OTHER_WORDS = 'A wholly different problem.';
 
 const thread = (overrides: Partial<FindingThread> = {}): FindingThread => ({
   file: 'src/own.ts',
-  findingId: 'review#1',
   isResolved: false,
   isSecurity: false,
   key: 'k1',
@@ -72,8 +71,8 @@ test.each<[string, Partial<FindingThread>, Partial<Finding>, boolean]>([
   ],
   ['the same words in another file', {}, {trackedFile: 'src/b.ts'}, false],
   [
-    'only the same id',
-    {findingId: 'review#9'},
+    'neither its words nor its line',
+    {},
     {line: 40, summary: OTHER_WORDS},
     false,
   ],

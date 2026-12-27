@@ -1,6 +1,7 @@
 /** One audit run as its flow sees it, and the supervision that bounds it. */
 import {AuditStop} from './audit-stop.js';
 import type {Effects} from './effects.js';
+import type {FindingThreads} from './finding-threads.js';
 import type {ModelContext} from './model.js';
 import type {AuditOptions, Preflight} from './preflight.js';
 import type {AuditState, ModelCallRecord, StepCall} from './state.js';
@@ -30,6 +31,8 @@ export type AuditSession = {
   state: AuditState;
   /** The run's own temp root, removed when the run ends unless `--keep-temp` or a hook script still runs in it. */
   temporaryRoot: string;
+  /** The findings' review threads on the pull request. */
+  threads: FindingThreads;
 };
 
 // Resolves on the flow's own end; rejects with an interrupting AuditStop the

@@ -5,6 +5,7 @@
 import path from 'node:path';
 import {splitZStream} from '../util/git-z.js';
 import {settleDispute} from './challenge.js';
+import {isPolishReason} from './finding-notes.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {commitPaths} from './fix-declared.js';
 import {findingClass} from './fix-entry.js';
@@ -15,7 +16,7 @@ import {runBoundedAsync} from './gate.js';
 import {refuseMovedHead} from './head-check.js';
 import {hunksBetween, shiftedLine} from './line-shift.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
-import {isCriticalOrMajor, isPolishReason, logEvent} from './state.js';
+import {isCriticalOrMajor, logEvent} from './state.js';
 import {git, gitText, lines} from './step-helpers.js';
 import {markSuiteOwed} from './suite-owed.js';
 

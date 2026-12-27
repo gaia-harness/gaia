@@ -16,6 +16,7 @@ import {
   BASE,
   finding,
   github,
+  quietThreads,
   stoppingFile,
 } from './park-accept-world.js';
 import {contextFor, FOLDER, HEAD, isGh, summary} from './publish-world.js';
@@ -108,6 +109,7 @@ const rerunOver = async (
       runFolder: '/main/.gaia/local/runs/feat/x',
     },
     state,
+    threads: quietThreads,
   } as unknown as Parameters<typeof auditFlow>[0]).then(
     () => undefined,
     (error_: unknown) => error_

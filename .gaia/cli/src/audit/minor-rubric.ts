@@ -11,15 +11,11 @@ import {settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
 import {AuditStop} from './audit-stop.js';
 import {publicName} from './challenge.js';
+import {isAbandonedFixNote} from './finding-notes.js';
 import {LEFT_STANDING} from './review-scope.js';
 import {isHeldAsSecurity} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
-import {
-  isAbandonedFixNote,
-  isCriticalOrMajor,
-  logEvent,
-  PROSE_SOURCE,
-} from './state.js';
+import {isCriticalOrMajor, logEvent, PROSE_SOURCE} from './state.js';
 
 /** Why a deferred Minor was not fixed in the run, and who decided. */
 export type Deferral = {

@@ -1,6 +1,11 @@
 /** A Minor a review raises again beside the finding already tracking its defect: one entry is kept. */
 import {isSameContent} from './accept.js';
-import {carriedNotes, thisRunNotes} from './finding-notes.js';
+import {
+  carriedNotes,
+  isAbandonedFixNote,
+  isFixerNote,
+  thisRunNotes,
+} from './finding-notes.js';
 import {addFixFiles} from './fix-files.js';
 import {lineAt} from './line-shift.js';
 import {
@@ -12,7 +17,7 @@ import {settleDeferredAgain} from './re-report.js';
 import {LEFT_STANDING} from './review-scope.js';
 import {isTrackedSpelling} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
-import {isAbandonedFixNote, isCriticalOrMajor, isFixerNote} from './state.js';
+import {isCriticalOrMajor} from './state.js';
 import {git} from './step-helpers.js';
 
 /**

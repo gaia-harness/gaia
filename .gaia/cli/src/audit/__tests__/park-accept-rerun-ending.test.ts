@@ -9,6 +9,7 @@ import {
   github,
   parked,
   published,
+  quietThreads,
   RECORDS,
   seedAccepts,
   STOPPING,
@@ -87,6 +88,7 @@ describe('accepts', () => {
         runFolder: '/main/.gaia/local/runs/feat/x',
       },
       state: emptyAuditState(),
+      threads: quietThreads,
     } as unknown as Parameters<typeof auditFlow>[0]);
 
     expect(ran).toEqual([
@@ -135,6 +137,7 @@ describe('accepts', () => {
           runFolder: '/main/.gaia/local/runs/feat/x',
         },
         state,
+        threads: quietThreads,
       } as unknown as Parameters<typeof auditFlow>[0])
     ).rejects.toThrow('cannot read the review-brief prompt');
 
@@ -168,6 +171,7 @@ describe('accepts', () => {
         runFolder: '/main/.gaia/local/runs/feat/x',
       },
       state,
+      threads: quietThreads,
     } as unknown as Parameters<typeof auditFlow>[0]);
 
     expect(state.accepted).toHaveLength(2);
