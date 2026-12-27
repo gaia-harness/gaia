@@ -117,7 +117,10 @@ export const sourceLabel = (source: string): string => {
 
 /**
  * The path a finding line gives, which `/gaia-codify` offers as an example. The
- * description's name is no path, and reading it as one would cut it at its space.
+ * description's name and a CI check's name are no paths, and reading either as
+ * one would cut it at its first space.
  */
 export const publicPath = (finding: Finding): string =>
-  finding.file === PR_BODY_FILE ? PR_BODY_FILE : findingFile(finding);
+  finding.file === PR_BODY_FILE || finding.source === 'ci' ?
+    finding.file
+  : findingFile(finding);

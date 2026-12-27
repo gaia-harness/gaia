@@ -45257,7 +45257,7 @@ var sourceLabel = (source) => {
   if (source.endsWith("review")) return "Review";
   return source;
 };
-var publicPath = (finding) => finding.file === PR_BODY_FILE ? PR_BODY_FILE : findingFile(finding);
+var publicPath = (finding) => finding.file === PR_BODY_FILE || finding.source === "ci" ? finding.file : findingFile(finding);
 
 // src/audit/park-comment.ts
 var SECURITY_TEXT = "a security finding (details kept on your machine)";

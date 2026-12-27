@@ -427,6 +427,16 @@ test.each([
   );
 });
 
+test('a finding line names a failing CI check by its whole name', () => {
+  expect(
+    renderFindingsBlock(
+      summary({
+        findings: [finding({file: 'Vitest (.gaia/cli)', source: 'ci'})],
+      })
+    )
+  ).toContain(' path=Vitest-(.gaia/cli) line=');
+});
+
 test('renderFindingsBlock keys the run and each visible finding on one line', () => {
   expect(
     renderFindingsBlock(
