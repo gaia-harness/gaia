@@ -456,7 +456,7 @@ export type FlowContext = {
    * fixes' gate leaves the suite out; absent runs it before each commit.
    */
   suite?: SuiteState;
-  /** The run's own temp root, removed when the run ends unless `--keep-temp` or a hook script still runs in it; every temp directory it makes lives inside. */
+  /** The run's own temp root, removed when the run ends unless `--keep-temp` or a hook script still runs in it. */
   temporaryRoot: string;
   /** Set for the fix rounds whose fix reviews have a wording check beside them. */
   wording?: WordingState;

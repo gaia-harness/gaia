@@ -7,7 +7,7 @@ import type {Finding, FlowContext} from '../state.js';
 import {emptyAuditState, findingOutcomes, PR_BODY_FILE} from '../state.js';
 import type {NarrowPlan} from '../tier.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
-import {fail, fakeEffects, ok} from './fake-effects.js';
+import {fail, fakeEffects, ok, protectionAnswer} from './fake-effects.js';
 import {summary} from './publish-world.js';
 
 const BASE = 'b'.repeat(40);
@@ -37,9 +37,7 @@ const answer =
     if (command === 'bash') {
       if (args.includes('enforcement-paths')) return ok('');
 
-      return (world.protectedPaths ?? []).includes(args.at(-1) ?? '') ?
-          ok()
-        : fail('', 1);
+      return protectionAnswer(args, world.protectedPaths ?? []);
     }
 
     if (args.includes('check-attr')) {

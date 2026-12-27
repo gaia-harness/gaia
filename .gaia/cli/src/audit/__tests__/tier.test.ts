@@ -20,7 +20,13 @@ import {fullAuditNeeds, instructionProseFor} from '../tier-paths.js';
 import {planTier} from '../tier.js';
 import type {TierPlan} from '../tier.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
-import {argvOf, fail, fakeEffects, ok} from './fake-effects.js';
+import {
+  argvOf,
+  fail,
+  fakeEffects,
+  ok,
+  protectionAnswer,
+} from './fake-effects.js';
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../../../..');
 const temporaryDirectory = registerTemporaryDirectories('gaia-tier-');
@@ -128,9 +134,7 @@ const bashAnswer = (
 
   if (world.protectionUnknown === true) return fail('', 2);
 
-  return (world.protectedPaths ?? []).includes(args.at(-1) ?? '') ?
-      ok()
-    : fail('', 1);
+  return protectionAnswer(args, world.protectedPaths ?? []);
 };
 
 const shown = (world: World, spec = ''): ProcessResult => {

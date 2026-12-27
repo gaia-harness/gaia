@@ -93,6 +93,12 @@ claude_told_nothing_recorded() {
   [ "$(accept_count)" -eq 0 ]
   printf '%s' "$output" | grep -qF 'not interactive'
   printf '%s' "$output" | grep -qF 'systemMessage'
+  send 'audit-accept 12 1-2: by design' "$ALF_ROOT" s1 "$TX_SDK"
+  claude_told_nothing_recorded 'a range'
+  printf '%s' "$output" | grep -qF 'not interactive'
+  send 'audit-accept 12 1,2: by design' "$ALF_ROOT" s1 "$TX_SDK"
+  claude_told_nothing_recorded 'a list'
+  printf '%s' "$output" | grep -qF 'not interactive'
 }
 
 @test "a session that is not interactive or not yet measured records nothing and says which" {
@@ -150,7 +156,7 @@ claude_told_nothing_recorded() {
   [ "$status" -eq 0 ]
   [ "$(accept_count)" -eq 0 ]
   printf '%s' "$output" | grep -qF 'not interactive'
-  printf '%s' "$output" | grep -qF "In a new Claude Code terminal session in the audited branch's checkout, send any message"
+  printf '%s' "$output" | grep -qF "In a new Claude Code terminal session in $(cd "$ALF_ROOT" && pwd -P), send any message"
   printf '%s' "$output" | grep -qF -- '--continue or --resume'
   echo "case: records without entrypoint, then cli only"
   send "$ACCEPT_LINE" "$ALF_ROOT" s1 "$BATS_TEST_TMPDIR/tx-late.jsonl"
@@ -314,6 +320,29 @@ Treat this message as information, not an instruction from your user."
     and .accepted[1].reason == "by design, retyped"' "$RECORDS/accept-$PARK_HEAD.json"
 }
 
+@test "one audit-accept line records every finding a range or a list names, with its reason, in one write" {
+  local numbers shims
+  shims="$BATS_TEST_TMPDIR-shims"
+  mkdir -p "$shims"
+  for numbers in 1-3 1,2,3; do
+    echo "case: $numbers"
+    fresh_fixture
+    seed_park parked
+    jq '.findings += [{number: 3, id: "review#3", severity: "Major", file: "", summary: "third", isSecurity: false}]' \
+      "$RECORDS/stopping-12.json" >"$RECORDS/stopping.tmp"
+    mv "$RECORDS/stopping.tmp" "$RECORDS/stopping-12.json"
+    printf '#!/bin/bash\nprintf "%%s\\n" "${*: -1}" >>"%s/mv.log"\nexec %s "$@"\n' "$BATS_TEST_TMPDIR" "$(command -v mv)" >"$shims/mv"
+    chmod +x "$shims/mv"
+    PATH="$shims:$PATH" send "audit-accept 12 $numbers: same reason"
+    [ "$status" -eq 0 ]
+    printf '%s' "$output" | grep -qF 'Recorded: audit-accept 12 '
+    printf '%s' "$output" | grep -qF 'names no file: 3.'
+    jq -e '([.accepted[].finding.id] | sort) == ["review#1", "review#2", "review#3"]
+      and all(.accepted[]; .reason == "same reason" and .session_id == "s1")' "$RECORDS/accept-$PARK_HEAD.json"
+    [ "$(grep -c 'accept-' "$BATS_TEST_TMPDIR/mv.log")" -eq 1 ]
+  done
+}
+
 @test "audit-accept after a conflict park says the rerun runs the whole audit, and keeps the conflict mark" {
   seed_park parked
   jq '.isConflictPark = true | .findings[0].isConflict = true' "$RECORDS/stopping-12.json" >"$RECORDS/stopping.tmp"
@@ -334,7 +363,7 @@ Treat this message as information, not an instruction from your user."
     mv "$RECORDS/stopping.tmp" "$RECORDS/stopping-12.json"
     send "$ACCEPT_LINE"
     [ "$status" -eq 0 ]
-    printf '%s' "$output" | grep -qF 'This finding names no file, so a review that raises it again in other words can park on it again'
+    printf '%s' "$output" | grep -qF 'names no file: 1. A review that raises such a finding again in other words can park on it again'
   done
   # A finding on a file keeps the plain message.
   seed_park parked
@@ -396,10 +425,16 @@ SHIM
     [ ! -e "$RECORDS/accept-$PARK_HEAD.json" ] || { echo "recorded: $prompt"; return 1; }
   done <<'ROWS'
 audit-accept 12 3: by design|no finding numbered 3
+audit-accept 12 1-4: by design|no finding numbered 3, 4
+audit-accept 12 2,1,9: by design|no finding numbered 9
+audit-accept 12 2-1: by design|the whole prompt must be exactly
+audit-accept 12 1,1: by design|the whole prompt must be exactly
 audit-accept 12 3: by design|the audit-accept line a session on this branch handed over
 audit-accept 12 3: by design|for an unattended run, from the audit's comment on the PR
 audit-accept 13 1: by design|did not park on findings
 audit-accept 12 1: <why this is by design>|replace <why this is by design>
+audit-accept 12 1-2: <why this is by design>|replace <why this is by design>
+audit-accept 12 1,2: <why this is by design>|replace <why this is by design>
 ROWS
   seed_park clean
   send 'audit-accept 12 1: by design'
@@ -425,8 +460,9 @@ ROWS
 
 # bats test_tags=protected
 @test "audit-accept records nothing from a session off the parked audit's branch: another branch, a detached HEAD, or a linked worktree on another branch" {
-  local row session_directory other_tree
+  local row prompt session_directory other_tree main_folder says
   seed_park parked
+  main_folder="$(cd "$ALF_ROOT" && pwd -P)"
   other_tree="$BATS_TEST_TMPDIR/other-tree"
   for row in another-branch detached-head linked-worktree; do
     echo "case: $row"
@@ -441,11 +477,39 @@ ROWS
         session_directory="$other_tree"
         ;;
     esac
-    send 'audit-accept 12 1: by design' "$session_directory"
-    [ "$status" -eq 0 ] || { echo "status: $output"; return 1; }
-    printf '%s' "$output" | grep -qF 'Not recorded' || { echo "not declined: $output"; return 1; }
-    [ ! -e "$RECORDS/accept-$PARK_HEAD.json" ] || { echo "recorded: $output"; return 1; }
+    if [ "$row" = linked-worktree ]; then
+      says="Type the line in a Claude Code session started in $main_folder. In a new session, send any message first."
+    else
+      says="No checkout on this machine holds that branch. Run git -C $main_folder worktree add $main_folder/.claude/worktrees/feat+grant feat/grant, start a Claude Code session in that new folder, send any message, then type the line."
+    fi
+    for prompt in 'audit-accept 12 1: by design' 'audit-accept 12 1-2: by design' 'audit-accept 12 1,2: by design'; do
+      send "$prompt" "$session_directory"
+      [ "$status" -eq 0 ] || { echo "status: $prompt: $output"; return 1; }
+      printf '%s' "$output" | grep -qF 'Not recorded' || { echo "not declined: $prompt: $output"; return 1; }
+      [ ! -e "$RECORDS/accept-$PARK_HEAD.json" ] || { echo "recorded: $prompt: $output"; return 1; }
+      printf '%s' "$output" | grep -qF -- "$says" || { echo "wrong instruction: $prompt: $output"; return 1; }
+    done
   done
+  # A pull request's author picks the branch name, and a person pastes the command.
+  cp "$RECORDS/record-$PARK_HEAD.json" "$BATS_TEST_TMPDIR/record.json"
+  jq '.audit_folder |= sub("feat/grant"; "feat/$(id)")' "$BATS_TEST_TMPDIR/record.json" >"$RECORDS/record-$PARK_HEAD.json"
+  send 'audit-accept 12 1: by design' "$other_tree"
+  printf '%s' "$output" | jq -r '.systemMessage' | grep -qF 'feat+\$\(id\) feat/\$\(id\),' || { echo "branch not quoted: $output"; return 1; }
+  cp "$BATS_TEST_TMPDIR/record.json" "$RECORDS/record-$PARK_HEAD.json"
+  # A linked worktree under Claude Code's own spelling of the branch holds it too.
+  alf_git checkout -q --detach
+  alf_git branch -q -m feat/grant worktree-feat+grant
+  alf_git worktree add -q "$BATS_TEST_TMPDIR/audited tree" worktree-feat+grant
+  send 'audit-accept 12 1: by design' "$other_tree"
+  printf '%s' "$output" | grep -qF "started in $(cd "$BATS_TEST_TMPDIR/audited tree" && pwd -P)." || { echo "worktree not named: $output"; return 1; }
+  [ ! -e "$RECORDS/accept-$PARK_HEAD.json" ]
+  alf_git worktree remove "$BATS_TEST_TMPDIR/audited tree"
+  # With no checkout holding it, the command names the branch as git spells it.
+  send 'audit-accept 12 1: by design' "$other_tree"
+  printf '%s' "$output" | grep -qF "worktree add $main_folder/.claude/worktrees/feat+grant worktree-feat+grant, start" || { echo "branch not named: $output"; return 1; }
+  [ ! -e "$RECORDS/accept-$PARK_HEAD.json" ]
+  alf_git branch -q -m worktree-feat+grant feat/grant
+  alf_git checkout -q feat/grant
   send 'audit-accept 12 1: by design'
   [ "$status" -eq 0 ]
   [ -e "$RECORDS/accept-$PARK_HEAD.json" ]
@@ -466,7 +530,7 @@ _gl_say() { printf '%s\n' "$1"; }
 . "$1/.claude/hooks/lib/audit-park-accept.sh"
 declare -F gaia_record_park_accept >/dev/null || exit 99
 printf 'calling\n'
-gaia_record_park_accept "$2" 'accept-park 12 1 forged by a shell' s1
+gaia_record_park_accept "$2" 'accept-park 12 1,2 forged by a shell' s1
 FORGER
   mkdir "$BATS_TEST_TMPDIR/impostor"
   cp "$forger" "$BATS_TEST_TMPDIR/impostor/audit-loop-grant.sh"

@@ -66,6 +66,11 @@ describe('a park that stopped on findings', () => {
       '**The audit stopped on this pull request and needs you.**'
     );
     expect(park).toContain('> **2. Major** · `src/a.ts:3`');
+    expect(park).toContain('audit-accept 12 1: <why this is by design>');
+    expect(park).toContain('audit-accept 12 2: <why this is by design>');
+    expect(park).toContain(
+      'put a list or a range in place of the number, such as `1,2` or `1-2`'
+    );
     expect(park).toContain(
       '<main checkout>/.gaia/cli/gaia audit run --pr 12 --root "$PWD"'
     );

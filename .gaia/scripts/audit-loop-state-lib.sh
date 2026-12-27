@@ -1,8 +1,9 @@
 # shellcheck shell=bash
 #
-# Per-branch keying, the run folder path, a file lock, the interactive-session
-# check and the `audit-accept <pr> <n>: <reason>` line grammar, shared by the
-# hooks and scripts that key work by branch.
+# Per-branch keying, the run folder path, the lookup of a branch's checkout, a
+# file lock, the interactive-session check and the
+# `audit-accept <pr> <n>: <reason>` line grammar, shared by the hooks and
+# scripts that key work by branch.
 #
 # Sourcing defines functions only and runs no external command, so it is safe
 # under `set -u` with PATH empty; gaia_loop_parse_line uses builtins only,
@@ -84,21 +85,67 @@ gaia_loop_unlock() {
   gaia_exclusive_lock_release "${1-}.lock"
 }
 
-# gaia_loop_parse_line <text>: prints `accept-park <pr> <n> <reason>`,
+# gaia_loop_branch_checkout <directory> <B>: the folder of the checkout, main
+# or linked worktree, that holds branch key B in the directory's repository.
+# rc 1 when none does, or the folder is gone.
+gaia_loop_branch_checkout() {
+  local directory="${1-}" branch_key="${2-}" line folder=""
+  while IFS= read -r line; do
+    case "$line" in
+      'worktree '*) folder="${line#worktree }" ;;
+      'branch refs/heads/'*)
+        if [ "$(gaia_branch_normalize "${line#branch refs/heads/}")" = "$branch_key" ] && [ -d "$folder" ]; then
+          printf '%s\n' "$folder"
+          return 0
+        fi
+        ;;
+    esac
+  done < <(_gaia_loop_git -C "$directory" worktree list --porcelain 2>/dev/null)
+  return 1
+}
+
+# _gaia_loop_expand_numbers <list>: prints the finding numbers of a list of
+# numbers and ranges, comma-separated. rc 1 on a reversed range or a number
+# named twice. The caller's pattern has already checked the shape.
+_gaia_loop_expand_numbers() {
+  local remaining="${1-}," part number last expanded=","
+  while [ -n "$remaining" ]; do
+    part="${remaining%%,*}"
+    remaining="${remaining#*,}"
+    number="${part%-*}"
+    last="${part#*-}"
+    [ "$number" -le "$last" ] || return 1
+    while [ "$number" -le "$last" ]; do
+      case "$expanded" in *",$number,"*) return 1 ;; esac
+      expanded="$expanded$number,"
+      number=$((number + 1))
+    done
+  done
+  expanded="${expanded#,}"
+  printf '%s\n' "${expanded%,}"
+}
+
+# gaia_loop_parse_line <text>: prints `accept-park <pr> <numbers> <reason>`,
 # `malformed` or `none`. The whole prompt, trimmed of spaces, tabs, CR and LF,
-# must be the line `audit-accept <pr> <n>: <reason>`, which accepts finding n
-# of the audit's last park on that PR; its reason is one line. A line inside
+# must be the line `audit-accept <pr> <n>: <reason>`, which accepts findings
+# of the audit's last park on that PR; its reason is one line. `<n>` is one
+# number, a list (`1,3,5`), a range (`1-8`) or a mix, without spaces, and
+# <numbers> is that expanded to a comma-separated list. A line inside
 # longer text mentions the keyword and is `malformed`, so pasted text never
 # accepts. Builtins only.
 gaia_loop_parse_line() {
-  local LC_ALL=C text="${1-}" whitespace=$' \t\r\n' edge
+  local LC_ALL=C text="${1-}" whitespace=$' \t\r\n' edge pr reason numbers
   edge="${text%%[!"$whitespace"]*}"
   text="${text#"$edge"}"
   edge="${text##*[!"$whitespace"]}"
   text="${text%"$edge"}"
-  if [[ "$text" =~ ^audit-accept\ ([1-9][0-9]{0,8})\ ([1-9][0-9]?):\ *([^$'\n\r']+)$ ]]; then
-    printf 'accept-park %s %s %s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"
-    return 0
+  if [[ "$text" =~ ^audit-accept\ ([1-9][0-9]{0,8})\ ([1-9][0-9]?(-[1-9][0-9]?)?(,[1-9][0-9]?(-[1-9][0-9]?)?)*):\ *([^$'\n\r']+)$ ]]; then
+    pr="${BASH_REMATCH[1]}"
+    reason="${BASH_REMATCH[6]}"
+    if numbers="$(_gaia_loop_expand_numbers "${BASH_REMATCH[2]}")"; then
+      printf 'accept-park %s %s %s\n' "$pr" "$numbers" "$reason"
+      return 0
+    fi
   fi
   case "$text" in
     *audit-accept*) printf 'malformed\n' ;;

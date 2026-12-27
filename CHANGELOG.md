@@ -17,10 +17,12 @@ A release change that requires the adopter to act, run a command or hand-migrate
 ### Added
 
 - **See what a pull request's audits have cost, and what the next one is likely to cost:** `gaia audit runs --pr <n>` prints how many audit runs a pull request has had on your machine, how many were not clean, their total cost and time, and the time from the first run to the clean verdict with and without the wait for CI. It also estimates the next audit from your repository's own past runs, once five of the same audit have covered a whole pull request; Claude shows these lines before you choose to merge or audit again, and each run prints its estimate as it starts (#4288, #4216).
+- **One line accepts several parked findings:** `audit-accept <pr> 1-8: <reason>` or `audit-accept <pr> 1,3,5: <reason>` records every finding it names with that reason, and records nothing when one of them is not in the park. A line typed in the wrong checkout is now answered with the folder to type it in, or the command that creates one (#4153, #4154).
 
 ### Fixed
 
 - **The audit's progress keeps counting during a long stage:** the minutes in the `GAIA-Audit progress` status stood still while a stage such as the wait for CI lasted, and now move on every five minutes (#4217).
+- **An audit rerun starts its first review sooner:** planning a rerun now checks all changed files against the protected paths in one step, not one file at a time (#4588).
 - **The audit no longer takes two findings for one without proof:** an accept of a finding that had no summary no longer settles another one in the same file, a new Minor is no longer folded into an earlier one when git cannot compare their file, and the pull request's own lines are recognized in files git shows as binary or converted. The comment's count of withheld security findings no longer drops for the wrong finding, and when two accepted wording contradictions quote the same text, fixing one no longer removes the other's `Kept by decision` row (#4596, #4599, #4601).
 
 ## [2.4.3] - 2026-12-27

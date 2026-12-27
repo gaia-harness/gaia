@@ -2,9 +2,9 @@
 # shellcheck shell=bash
 #
 # UserPromptSubmit hook: record a human's `audit-accept <pr> <n>: <reason>`,
-# which accepts finding n of the last `gaia audit run` park on that PR as by
-# design. The finding comes from the numbered stopping file the driver wrote on
-# that park, never from the prompt, and lands with the reason in
+# which accepts the findings `<n>` names in the last `gaia audit run` park on
+# that PR as by design. They come from the numbered stopping file the driver
+# wrote on that park, never from the prompt, and land with the reason in
 # `accept-<head>.json` beside the verdict records. A rerun on the same head
 # clears once every stopping finding is accepted; on a new head the accepts
 # become rulings in the audit's brief. The recording lives in
@@ -14,8 +14,8 @@
 #   1. The whole submitted prompt is exactly that line. A line pasted inside
 #      longer text, quoted in a question or mentioned in passing is rejected,
 #      so no copied, quoted or generated text ever accepts. The grammar and its
-#      parser live in audit-loop-state-lib.sh (gaia_loop_parse_line); this hook
-#      never restates it.
+#      parser live in audit-loop-state-lib.sh (gaia_loop_parse_line); only the
+#      message for a malformed line restates it.
 #   2. The session is interactive. The hook's own environment must carry
 #      CLAUDE_CODE_ENTRYPOINT=cli, claude-vscode (the IDE extension) or
 #      claude-desktop (the desktop app), and every transcript record that
@@ -121,11 +121,27 @@ parsed="$(gaia_loop_parse_line "$prompt")"
 case "$parsed" in
   none) exit 0 ;;
   malformed)
-    malformed_message="Not recorded: the whole prompt must be exactly audit-accept <pr> <n>: <reason> on one line, with nothing else in the message."
+    malformed_message="Not recorded: the whole prompt must be exactly audit-accept <pr> <n>: <reason> on one line, with nothing else in the message. <n> is one finding number, a list such as 1,3,5 or a range such as 1-8, with no spaces and no number twice."
     _gl_say "$malformed_message" "$malformed_message $_GL_NOTHING_RECORDED_FOR_CLAUDE If the person was only mentioning the line, answer them normally; otherwise tell them this."
     exit 0
     ;;
 esac
+
+# shellcheck source=/dev/null
+if ! . "$_gl_hook_root/.claude/hooks/lib/audit-park-accept.sh" 2>/dev/null; then
+  _gl_say "Not recorded: the audit accept library was not found next to this hook."
+  exit 0
+fi
+
+cwd="$(printf '%s' "$payload" | jq -r '.cwd // "" | strings' 2>/dev/null)" || cwd=""
+case "$cwd" in
+  /*) ;;
+  *) cwd="" ;;
+esac
+main=""
+if [ -n "$cwd" ]; then
+  main="$(gaia_resolve_main_root "$cwd" 2>/dev/null)" || main=""
+fi
 
 # Interactive check. Maintainer ruling: "Entrypoints cli, claude-vscode, claude-desktop for audit-accept only."
 transcript="$(printf '%s' "$payload" | jq -r '.transcript_path // "" | strings' 2>/dev/null)" || transcript=""
@@ -140,21 +156,15 @@ case "$interactive_exit_status" in
     ;;
   *)
     printf 'audit-loop-grant: session is not interactive; nothing recorded\n' >&2
-    _gl_say "Not recorded: this session is not interactive, and --continue or --resume of it stays that way. In a new Claude Code terminal session in the audited branch's checkout, send any message, then type the line."
+    audited_folder=""
+    [ -z "$main" ] || audited_folder="$(gaia_parked_checkout "$main" "$parsed")" || audited_folder=""
+    [ -n "$audited_folder" ] || audited_folder="the audited branch's checkout"
+    _gl_say "Not recorded: this session is not interactive, and --continue or --resume of it stays that way. In a new Claude Code terminal session in $audited_folder, send any message, then type the line."
     exit 0
     ;;
 esac
 
 session_id="$(printf '%s' "$payload" | jq -r '.session_id // "" | strings' 2>/dev/null)" || session_id=""
-cwd="$(printf '%s' "$payload" | jq -r '.cwd // "" | strings' 2>/dev/null)" || cwd=""
-case "$cwd" in
-  /*) ;;
-  *) cwd="" ;;
-esac
-main=""
-if [ -n "$cwd" ]; then
-  main="$(gaia_resolve_main_root "$cwd" 2>/dev/null)" || main=""
-fi
 if [ -z "$main" ]; then
   _gl_say "Not recorded: the session's working directory does not resolve to a git checkout, so no audit state was found."
   exit 0
@@ -163,10 +173,5 @@ fi
 # shellcheck disable=SC2034 # read by gaia_record_park_accept (lib/audit-park-accept.sh)
 branch="$(gaia_loop_key "$cwd" 2>/dev/null)" || branch=""
 
-# shellcheck source=/dev/null
-if ! . "$_gl_hook_root/.claude/hooks/lib/audit-park-accept.sh" 2>/dev/null; then
-  _gl_say "Not recorded: the audit accept library was not found next to this hook."
-  exit 0
-fi
 gaia_record_park_accept "$main" "$parsed" "$session_id"
 exit 0
