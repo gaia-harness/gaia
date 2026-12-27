@@ -32220,6 +32220,18 @@ var shiftedLine = (line, hunks) => hunks.reduce((shifted, { added, removed, star
   return line > lastTouched ? shifted + added - removed : shifted;
 }, line);
 var isLineRemoved = (line, hunks) => hunks.some(({ removed, start }) => line >= start && line < start + removed);
+var lineAt = (context, {
+  file: file2,
+  line,
+  raisedAt: from
+}, to) => {
+  if (from === to) return line;
+  if (file2 === void 0 || from === void 0 || line === void 0 || to === void 0) {
+    return void 0;
+  }
+  const hunks = hunksBetween(context, { file: file2, from, to });
+  return hunks === void 0 || isLineRemoved(line, hunks) ? void 0 : shiftedLine(line, hunks);
+};
 
 // src/audit/suite-owed.ts
 import path27 from "node:path";
@@ -36812,14 +36824,6 @@ var isFlaggedByReviewer = (findings, finding) => {
   const origin = findings.find((entry) => entry.id === id);
   return origin !== void 0 && isFlagged(origin) && isFlaggedByReviewer(findings, origin);
 };
-var lineAt = (context, { line, raisedAt: from, trackedFile: file2 }, to) => {
-  if (from === to) return line;
-  if (file2 === void 0 || from === void 0 || line === void 0 || to === void 0) {
-    return void 0;
-  }
-  const hunks = hunksBetween(context, { file: file2, from, to });
-  return hunks === void 0 || isLineRemoved(line, hunks) ? void 0 : shiftedLine(line, hunks);
-};
 var trackedSiteKey = (finding) => isTrackedSpelling(finding) ? siteKey(finding) : void 0;
 var isLineThere = (context, { file: file2, line, raisedAt }) => {
   if (line === void 0 || raisedAt === void 0) return false;
@@ -36833,7 +36837,11 @@ var isSameSite = (context, recorded, raised) => {
   const site = trackedSiteKey(raised);
   return site !== void 0 && site === trackedSiteKey({
     ...recorded,
-    line: lineAt(context, recorded, raisedAt),
+    line: lineAt(
+      context,
+      { ...recorded, file: recorded.trackedFile },
+      raisedAt
+    ),
     raisedAt
   }) && isLineThere(context, raised);
 };
@@ -40702,8 +40710,7 @@ var isSameLine = (context, entry, raised) => {
     return line === raised.line;
   }
   if (context.loop !== void 0) return false;
-  const hunks = hunksBetween(context, { file: file2, from, to });
-  return hunks !== void 0 && !isLineRemoved(line, hunks) && shiftedLine(line, hunks) === raised.line;
+  return raised.line !== void 0 && lineAt(context, entry, to) === raised.line;
 };
 var isTriedMinor = ({ isUnattendedAutonomy }, finding) => !isCriticalOrMajor(finding) && (finding.outcome === "scope-exceeded" || finding.outcome === "protected" && isUnattendedAutonomy || thisRunNotes(finding).some(
   (note) => isAbandonedFixNote(note) || isFixerNote(note)

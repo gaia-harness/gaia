@@ -15,7 +15,7 @@ type Hunk = {added: number; removed: number; start: number};
 
 /** The hunks of `file` from one commit to another; undefined when git cannot say. */
 export const hunksBetween = (
-  context: FlowContext,
+  context: Pick<FlowContext, 'effects' | 'root'>,
   {file, from, to}: {file: string; from: string; to: string}
 ): Hunk[] | undefined => {
   const diff = git(
@@ -51,3 +51,34 @@ export const shiftedLine = (line: number, hunks: readonly Hunk[]): number =>
 /** Whether one of `hunks` removed or rewrote a line of the old side. */
 export const isLineRemoved = (line: number, hunks: readonly Hunk[]): boolean =>
   hunks.some(({removed, start}) => line >= start && line < start + removed);
+
+/**
+ * The line cited at commit `raisedAt` as the commit `to` counts it; undefined
+ * when it is gone there or git cannot say.
+ */
+export const lineAt = (
+  context: Pick<FlowContext, 'effects' | 'root'>,
+  {
+    file,
+    line,
+    raisedAt: from,
+  }: {file?: string; line?: number; raisedAt?: string},
+  to: string | undefined
+): number | undefined => {
+  if (from === to) return line;
+
+  if (
+    file === undefined ||
+    from === undefined ||
+    line === undefined ||
+    to === undefined
+  ) {
+    return undefined;
+  }
+
+  const hunks = hunksBetween(context, {file, from, to});
+
+  return hunks === undefined || isLineRemoved(line, hunks) ?
+      undefined
+    : shiftedLine(line, hunks);
+};

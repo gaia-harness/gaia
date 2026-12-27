@@ -1,0 +1,155 @@
+/** Finding the thread a finding already has, across fixes and runs, and the file that holds them. */
+import {expect, test} from 'vitest';
+import type {FindingThread} from '../finding-threads-store.js';
+import {
+  matchThreads,
+  readThreads,
+  threadsFile,
+  writeThreads,
+} from '../finding-threads-store.js';
+import {statedProblem} from '../run-security.js';
+import type {Finding} from '../state.js';
+import {finding} from './comment-fixtures.js';
+import {fail, fakeEffects, ok} from './fake-effects.js';
+
+const OLD = 'a'.repeat(40);
+const NEW = 'b'.repeat(40);
+const OTHER_WORDS = 'A wholly different problem.';
+
+const thread = (overrides: Partial<FindingThread> = {}): FindingThread => ({
+  file: 'src/own.ts',
+  findingId: 'review#1',
+  isResolved: false,
+  isSecurity: false,
+  key: 'k1',
+  line: 5,
+  problem: statedProblem('The total skips the last row.'),
+  raisedAt: OLD,
+  reviewId: 1,
+  said: 'found',
+  ...overrides,
+});
+
+const raised = (overrides: Partial<Finding> = {}): Finding =>
+  finding({
+    file: 'src/own.ts',
+    id: 'review#9',
+    line: 7,
+    raisedAt: NEW,
+    summary: 'The total skips the last row.',
+    trackedFile: 'src/own.ts',
+    ...overrides,
+  });
+
+// Between the two commits, two lines were added above line 5 and line 9 was
+// rewritten.
+const context = {
+  effects: fakeEffects({
+    onRun: ({args}) =>
+      args.includes('--unified=0') ?
+        ok('@@ -2,0 +3,2 @@\n@@ -9 +11 @@\n')
+      : undefined,
+  }),
+  root: '/tree',
+};
+
+test.each<[string, Partial<FindingThread>, Partial<Finding>, boolean]>([
+  ['the same words on the moved line', {}, {}, true],
+  ['the same words on another line', {}, {line: 40}, true],
+  ['the same words and no line', {}, {line: undefined}, true],
+  ['other words on the moved line', {}, {summary: OTHER_WORDS}, true],
+  [
+    'other words on the old line number, now another line',
+    {},
+    {line: 5, summary: OTHER_WORDS},
+    false,
+  ],
+  [
+    'other words on a line a fix rewrote',
+    {line: 9},
+    {line: 11, summary: OTHER_WORDS},
+    false,
+  ],
+  ['the same words in another file', {}, {trackedFile: 'src/b.ts'}, false],
+  [
+    'only the same id',
+    {findingId: 'review#9'},
+    {line: 40, summary: OTHER_WORDS},
+    false,
+  ],
+])('a finding with %s', (_name, kept, found, isMatched) => {
+  const entry = thread(kept);
+  const again = raised(found);
+  const matched = matchThreads(context, {
+    findings: [again],
+    known: new Map(),
+    threads: [entry],
+  });
+
+  expect(matched.get(again)).toBe(isMatched ? entry : undefined);
+});
+
+test('a thread stands for one finding: the known one, then the closest', () => {
+  const byLine = raised({summary: OTHER_WORDS});
+  const byWords = raised({line: 40});
+  const exact = raised();
+  const first = thread();
+  const other = thread({key: 'k2', line: 30});
+
+  expect([
+    ...matchThreads(context, {
+      findings: [byLine, exact, byWords],
+      known: new Map([[byWords, first]]),
+      threads: [first],
+    }),
+  ]).toEqual([[byWords, first]]);
+
+  const matched = matchThreads(context, {
+    findings: [byLine, byWords, exact],
+    known: new Map(),
+    threads: [first, other],
+  });
+
+  expect(matched.get(exact)).toBe(first);
+  expect(matched.get(byWords)).toBe(other);
+  expect(matched.has(byLine)).toBe(false);
+});
+
+test('a thread whose finding left the run is free for the raise that replaced it', () => {
+  const replacement = raised();
+  const entry = thread();
+
+  expect(
+    matchThreads(context, {
+      findings: [replacement],
+      known: new Map([[raised(), entry]]),
+      threads: [entry],
+    }).get(replacement)
+  ).toBe(entry);
+});
+
+test('the file gives back what was written, none when absent, undefined when unreadable', () => {
+  const disk = {isThere: false};
+  const effects = fakeEffects({
+    onRun: ({command}) =>
+      command === 'test' && disk.isThere ? fail('') : undefined,
+  });
+  const store = {effects, mainRoot: '/main', pr: 12};
+
+  expect(readThreads(store)).toEqual([]);
+
+  writeThreads(store, [thread()]);
+
+  expect(readThreads(store)).toEqual([thread()]);
+  expect(readThreads({...store, pr: 13})).toEqual([]);
+
+  effects.files.set(threadsFile(store), '{"schema": 1');
+
+  expect(readThreads(store)).toBeUndefined();
+
+  // There, but it cannot be opened.
+  effects.files.clear();
+  disk.isThere = true;
+
+  expect(readThreads(store)).toBeUndefined();
+});

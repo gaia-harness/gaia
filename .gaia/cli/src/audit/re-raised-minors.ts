@@ -2,7 +2,7 @@
 import {isSameContent} from './accept.js';
 import {carriedNotes, thisRunNotes} from './finding-notes.js';
 import {addFixFiles} from './fix-files.js';
-import {hunksBetween, isLineRemoved, shiftedLine} from './line-shift.js';
+import {lineAt} from './line-shift.js';
 import {
   isFixableMinor,
   isLoopAuthoredMinor,
@@ -51,12 +51,8 @@ export const isSameLine = (
 
   if (context.loop !== undefined) return false;
 
-  const hunks = hunksBetween(context, {file, from, to});
-
   return (
-    hunks !== undefined &&
-    !isLineRemoved(line, hunks) &&
-    shiftedLine(line, hunks) === raised.line
+    raised.line !== undefined && lineAt(context, entry, to) === raised.line
   );
 };
 
