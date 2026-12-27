@@ -46,6 +46,7 @@ base=""
 plan=false
 working_tree=false
 skip_member=""
+delta_file=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --root | --base | --skip-member)
@@ -99,6 +100,8 @@ lint_everything() {
     exit 0
   fi
   echo "frontend-lint-delta: $1, linting every frontend file"
+  # exec replaces the shell, so the EXIT trap never removes this file.
+  [ -z "$delta_file" ] || rm -f "$delta_file"
   if [ -n "$skip_member" ]; then
     exec pnpm -C "$root" -r --filter "!./$skip_member" --if-present --no-bail run lint
   fi
