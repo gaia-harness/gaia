@@ -7,7 +7,7 @@ import path from 'node:path';
 import {AuditStop, unfinishedPark} from './audit-stop.js';
 import type {CheckRow, CiSpan} from './ci-checks.js';
 import {
-  ciSpanOf,
+  ciSpansOf,
   isUnfinished,
   readRows,
   readSettledRows,
@@ -92,8 +92,8 @@ const failureLogTail = (
 };
 
 export type StartChecks = {
-  /** When the required checks on the head ran, if GitHub says. */
-  ciBefore?: CiSpan;
+  /** When CI ran on the head, if GitHub says. */
+  ciBefore?: CiSpan[];
   /** Why the audit may not start. */
   problem?: string;
 };
@@ -102,9 +102,10 @@ export type StartChecks = {
  * Whether an audit may start on `head`, and when its required checks ran. It
  * may not start on a required check red, cancelled or not yet finished there.
  * The CI wait lists a check already red at the starting head as pre-existing
- * and never fixes it, so a run started on one is spent for nothing. Checks that cannot be read refuse too. With
- * `isEveryRowRequired`, for a start that waits for no CI of its own, a
- * required check that never started on the head refuses as well.
+ * and never fixes it, so a run started on one is spent for nothing. Checks
+ * that cannot be read refuse too. With `isEveryRowRequired`, for a start that
+ * waits for no CI of its own, a required check that never started on the head
+ * refuses as well.
  */
 export const readStartChecks = (
   context: CiReadContext,
@@ -149,7 +150,7 @@ export const readStartChecks = (
     : undefined;
 
   return unstarted === undefined ?
-      {ciBefore: ciSpanOf(rows, required)}
+      {ciBefore: ciSpansOf(rows, required)}
     : {
         problem: `required check ${unstarted} has no run on the head; start one there (workflow_dispatch where its workflow allows it) before an accepted park can end. If nothing can start it, an accept cannot end an audit of this pull request: delete .gaia/local/protected/audit/accept-${head}.json and run the audit again for a full audit`,
       };
@@ -330,21 +331,19 @@ export const settlePreAuditCi = async (context: FlowContext): Promise<void> => {
 
 const waitOnce = async (context: FlowContext): Promise<CiWait> => {
   context.stage?.(CI_WAIT_STAGE);
-  const waited = await timeStage(context, CI_WAIT_STAGE, async () =>
-    context.effects.runAsync(
-      'bash',
-      [
-        path.join(context.machineryRoot, '.gaia/scripts/pr-wait-merge.sh'),
-        '--pr',
-        String(context.pr),
-        '--until-green',
-        '--attempts',
-        String(WAIT_ATTEMPTS),
-        '--interval',
-        String(WAIT_INTERVAL_SECONDS),
-      ],
-      {cwd: context.root, timeoutSeconds: WAIT_DEADLINE_SECONDS}
-    )
+  const waited = await context.effects.runAsync(
+    'bash',
+    [
+      path.join(context.machineryRoot, '.gaia/scripts/pr-wait-merge.sh'),
+      '--pr',
+      String(context.pr),
+      '--until-green',
+      '--attempts',
+      String(WAIT_ATTEMPTS),
+      '--interval',
+      String(WAIT_INTERVAL_SECONDS),
+    ],
+    {cwd: context.root, timeoutSeconds: WAIT_DEADLINE_SECONDS}
   );
 
   logEvent(context, {exitCode: waited.exitCode, kind: 'ci-wait'});
@@ -397,13 +396,7 @@ const waitOnce = async (context: FlowContext): Promise<CiWait> => {
   );
 };
 
-/**
- * Waits for CI after the last push. Checks still unfinished at the bound are
- * rerun once and waited for again. Parks when they do not finish then either,
- * and on a conflict, a closed pull request, a refusal or a base branch that
- * requires no check, where nothing is rerun.
- */
-export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
+const waitWithRerun = async (context: FlowContext): Promise<CiResult> => {
   const first = await waitOnce(context);
 
   if (first.kind !== 'unfinished') return first;
@@ -427,3 +420,12 @@ export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
 
   return second;
 };
+
+/**
+ * Waits for CI after the last push. Checks still unfinished at the bound are
+ * rerun once and waited for again. Parks when they do not finish then either,
+ * and on a conflict, a closed pull request, a refusal or a base branch that
+ * requires no check, where nothing is rerun.
+ */
+export const waitForCi = async (context: FlowContext): Promise<CiResult> =>
+  timeStage(context, CI_WAIT_STAGE, async () => waitWithRerun(context));

@@ -16,7 +16,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Added
 
-- **See what a pull request's audits have cost, and what the next one is likely to cost:** `gaia audit runs --pr <n>` prints how many audit runs a pull request has had on your machine, how many were not clean, their total cost and time, and the time from the first run to the clean verdict with and without the wait for CI. It also estimates the next audit from your repository's own past runs, once there are five; Claude shows these lines before you choose to merge or audit again, and each run prints its estimate as it starts (#4288, #4216).
+- **See what a pull request's audits have cost, and what the next one is likely to cost:** `gaia audit runs --pr <n>` prints how many audit runs a pull request has had on your machine, how many were not clean, their total cost and time, and the time from the first run to the clean verdict with and without the wait for CI. It also estimates the next audit from your repository's own past runs, once five of the same audit have covered a whole pull request; Claude shows these lines before you choose to merge or audit again, and each run prints its estimate as it starts (#4288, #4216).
 
 ### Fixed
 

@@ -507,7 +507,46 @@ const preAuditReads = (effects: FakeEffects): number =>
       (args[2] ?? '').includes(`commits/${OLD_HEAD}/check-runs`)
   ).length;
 
+const timed = (name: string, startedAt: string, completedAt: string) => ({
+  completed_at: `2026-12-06T${completedAt}:00Z`,
+  id: 1,
+  name,
+  started_at: `2026-12-06T${startedAt}:00Z`,
+  state: 'success',
+  url: '',
+});
+
 describe('readStartChecks', () => {
+  test('says when CI ran, without the hours before a rerun or an advisory check that outlasts the required ones', () => {
+    const {context} = setup({
+      heads: {
+        [OLD_HEAD]: {
+          runs: [
+            timed('test', '14:00', '14:05'),
+            timed('build', '10:00', '10:02'),
+            timed('shard', '10:01', '10:10'),
+            timed('advisory', '14:04', '16:00'),
+          ],
+        },
+      },
+      required: ['build', 'test'],
+      wait: {exitCode: 0},
+    });
+
+    expect(readStartChecks(context, OLD_HEAD)).toEqual({
+      ciBefore: [
+        {
+          completedAt: '2026-12-06T10:10:00.000Z',
+          startedAt: '2026-12-06T10:00:00.000Z',
+        },
+        {
+          completedAt: '2026-12-06T14:05:00.000Z',
+          startedAt: '2026-12-06T14:00:00.000Z',
+        },
+      ],
+    });
+  });
+
   test('judges a commit status by its newest post, and does not wait for a check with no run when no Actions job runs', () => {
     const {context, effects} = setup({
       heads: {

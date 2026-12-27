@@ -19,18 +19,19 @@ const entry = (
 ): RunEntry => ({
   audit: 'default',
   audit_folder: `/audit/${startMinute}`,
-  ci_before: {
-    completed_at: at(startMinute - 1),
-    started_at: at(startMinute - 5),
-  },
+  ci_before: [
+    {completed_at: at(startMinute - 1), started_at: at(startMinute - 5)},
+  ],
   ci_wait_seconds: 0,
   cost_usd: 2,
   ended_at: at(startMinute + 10),
   head: HEAD,
   pr: 12,
+  requested_audit: 'default',
   route: 'default',
   schema: 1,
   started_at: at(startMinute),
+  tier: 'full',
   verdict: 'clean',
   wall_seconds: 600,
   ...overrides,
@@ -42,6 +43,7 @@ const olderRecord = (overrides: object = {}): object => ({
   head: 'c'.repeat(40),
   pr: 12,
   route: 'default',
+  tier: 'full',
   verdict: 'parked',
   wall_seconds: 300,
   written_at: at(-60),
@@ -119,9 +121,14 @@ describe('the time to the clean verdict', () => {
       'leaves out the CI wait before the second run and inside the first',
       [
         parked,
-        entry(55, {ci_before: {completed_at: at(50), started_at: at(30)}}),
+        entry(55, {
+          ci_before: [
+            {completed_at: at(35), started_at: at(30)},
+            {completed_at: at(50), started_at: at(45)},
+          ],
+        }),
       ],
-      `${label} 1h05m; 43m00s without the CI wait`,
+      `${label} 1h05m; 53m00s without the CI wait`,
     ],
     [
       'counts no CI wait twice for a rerun on the same head',
@@ -152,7 +159,7 @@ describe('the estimate', () => {
   ): RunEntry[] =>
     costs.map((cost, index) =>
       entry(index * 20, {
-        audit_folder: `/audit/${overrides.audit ?? 'default'}/${index}`,
+        audit_folder: `/audit/${overrides.requested_audit ?? 'default'}/${index}`,
         cost_usd: cost,
         pr: index + 100,
         wall_seconds: cost * 60,
@@ -160,27 +167,34 @@ describe('the estimate', () => {
       })
     );
 
-  test('is the median and middle half of the past runs of the same audit, older records included', () => {
+  test('is the median and middle half of the past full runs of the same audit, older records included', () => {
     expect(
       linesOf(
         [
-          ...runsCosting([1, 2, 3, 9]),
-          ...runsCosting([50, 60, 70, 80], {
+          ...runsCosting([1, 2, 3]),
+          // A default audit that escalated is still one.
+          ...runsCosting([9], {
             audit: 'specialist',
+            audit_folder: '/audit/escalated',
+            route: 'specialist',
+          }),
+          ...runsCosting([50, 60, 70, 80], {
+            requested_audit: 'specialist',
             route: 'light',
           }),
         ],
         [olderRecord({cost_usd: 4, wall_seconds: 240})]
       ).slice(-2)
     ).toEqual([
-      'Next default audit, median of 5 past runs: $3.00 (middle half $2.00 to $4.00), 3m00s (middle half 2m00s to 4m00s)',
-      'Next specialist audit: no estimate yet (4 of the 5 past runs it needs)',
+      'Next default audit, median of 5 past full runs: $3.00 (middle half $2.00 to $4.00), 3m00s (middle half 2m00s to 4m00s)',
+      'Next specialist audit: no estimate yet (4 of the 5 past full runs it needs)',
     ]);
   });
 
   test.each<[string, Partial<RunEntry>]>([
     ['was interrupted', {verdict: 'interrupted'}],
-    ['stopped before it was routed', {route: 'none'}],
+    ['read only what changed', {tier: 'delta'}],
+    ['names no tier', {tier: undefined}],
     ['called no model', {cost_usd: 0}],
     ['has a cost that is a minimum', {has_unpriced: true}],
     ['has no time', {wall_seconds: undefined}],
@@ -188,7 +202,13 @@ describe('the estimate', () => {
     expect(
       linesOf([...runsCosting([1, 2, 3, 4]), entry(200, overrides)])
     ).toContain(
-      'Next default audit: no estimate yet (4 of the 5 past runs it needs)'
+      'Next default audit: no estimate yet (4 of the 5 past full runs it needs)'
+    );
+  });
+
+  test('covers the full loop once the pull request has had one', () => {
+    expect(linesOf([entry(0, {requested_audit: 'loop'})]).at(-1)).toBe(
+      'Next loop audit: no estimate yet (1 of the 5 past full runs it needs)'
     );
   });
 });

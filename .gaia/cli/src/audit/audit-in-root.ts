@@ -50,17 +50,17 @@ const runStartOf = (
   options: AuditOptions,
   {base, ciBefore}: Preflight
 ): RunStart => ({
-  audit: auditLabel({
+  changed_lines: changedLineCount({effects, root: options.root}, base),
+  ...(ciBefore !== undefined && {
+    ci_before: ciBefore.map(({completedAt, startedAt}) => ({
+      completed_at: completedAt,
+      started_at: startedAt,
+    })),
+  }),
+  requested_audit: auditLabel({
     isLoopRequested: options.isLoop,
     isSpecialistRequested: options.isSpecialist,
     route: 'none',
-  }),
-  changed_lines: changedLineCount({effects, root: options.root}, base),
-  ...(ciBefore !== undefined && {
-    ci_before: {
-      completed_at: ciBefore.completedAt,
-      started_at: ciBefore.startedAt,
-    },
   }),
   started_at: effects.now().toISOString(),
 });
@@ -93,7 +93,7 @@ export const auditInRoot = async (
 
   // Before the start row, so the estimate reads past runs alone.
   process.stderr.write(
-    `gaia audit: ${estimateLine(readPastRuns({effects, mainRoot: options.mainRoot}), run.audit)}\n`
+    `gaia audit: ${estimateLine(readPastRuns({effects, mainRoot: options.mainRoot}), run.requested_audit)}\n`
   );
   recordRunStart(
     {
@@ -205,7 +205,8 @@ export const auditInRoot = async (
 
   removeChildSettings(effects, preflight.auditFolder);
 
-  // A pending post landing after the verdict's status would replace it.
+  // A pending post landing late would replace the closing progress status that
+  // `progress.clear` posts below.
   await progress.stop();
 
   // A finished run still owes its verdict, with the rows as they stand.

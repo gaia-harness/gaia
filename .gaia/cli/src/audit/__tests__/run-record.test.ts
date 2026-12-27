@@ -22,8 +22,8 @@ captureOutput();
 const MINUTE = 60_000;
 
 const CHECK_TIMES = {
-  completed_at: '2026-12-05T23:50:00Z',
-  started_at: '2026-12-05T23:40:00Z',
+  completed_at: '2026-12-05T23:50:00.000Z',
+  started_at: '2026-12-05T23:40:00.000Z',
 };
 
 describe('the run record', () => {
@@ -57,24 +57,29 @@ describe('the run record', () => {
       throwing(new AuditStop('parked', 'a Major was left open'))
     );
     effects.advance(MINUTE);
-    await runAudit(
-      effects,
-      {...OPTIONS, isSpecialist: true},
-      async (session) => {
-        session.state.route = 'specialist';
-        await timeStage(
-          {
-            auditFolder: session.preflight.auditFolder,
-            effects,
-            state: session.state,
-          },
-          'Waiting for CI',
-          () => {
-            effects.advance(2 * MINUTE);
-          }
-        );
-      }
-    );
+    await runAudit(effects, OPTIONS, async (session) => {
+      // A default audit that escalated.
+      session.state.route = 'specialist';
+      session.state.tier = {
+        ancestor: HEAD,
+        isSpecialistSeed: false,
+        paths: [],
+        priorFindings: [],
+        reason: '',
+        tier: 'delta',
+      };
+      await timeStage(
+        {
+          auditFolder: session.preflight.auditFolder,
+          effects,
+          state: session.state,
+        },
+        'Waiting for CI',
+        () => {
+          effects.advance(2 * MINUTE);
+        }
+      );
+    });
     isRefused = true;
     await runAudit(effects, OPTIONS, async () => {});
 
@@ -82,14 +87,17 @@ describe('the run record', () => {
       expect.objectContaining({
         audit: 'default',
         changed_lines: 13,
-        ci_before: CHECK_TIMES,
+        ci_before: [CHECK_TIMES],
         head: HEAD,
+        requested_audit: 'default',
         verdict: 'parked',
       }),
       expect.objectContaining({
         audit: 'specialist',
         ci_wait_seconds: 120,
         head: HEAD,
+        requested_audit: 'default',
+        tier: 'delta',
         verdict: 'clean',
         wall_seconds: 120,
       }),
@@ -123,7 +131,7 @@ describe('the run record', () => {
         ...contextFor(effects),
         auditFolder: `/main/.gaia/local/runs/feat/x/audit/${index}`,
         run: {
-          audit: 'default' as const,
+          requested_audit: 'default' as const,
           started_at: effects.now().toISOString(),
         },
       };
@@ -170,11 +178,11 @@ describe('the run record', () => {
     );
   });
 
-  test('a run prints its estimate as it starts, or that there is none yet', async () => {
+  test('a run says as it starts that there is no estimate yet', async () => {
     await runAudit(passingEffects(), OPTIONS, async () => {});
 
     expect(output.stderr).toContain(
-      'gaia audit: Next default audit: no estimate yet (0 of the 5 past runs it needs)\n'
+      'gaia audit: Next default audit: no estimate yet (0 of the 5 past full runs it needs)\n'
     );
   });
 });

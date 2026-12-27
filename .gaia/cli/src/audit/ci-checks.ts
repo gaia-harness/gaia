@@ -147,33 +147,59 @@ export const readRows = (
   ];
 };
 
-/** When the checks of one head ran. */
+/** A time in which checks ran. */
 export type CiSpan = {completedAt: string; startedAt: string};
 
 /**
- * From the first start to the last end of the `required` checks among `rows`.
- * Undefined when none ran, or when one that did names no times, as a commit
- * status never does. A required check with no run held nothing up.
+ * When checks ran on the head, from the first start to the last end of the
+ * `required` ones, as spans that do not overlap: a time in which nothing ran,
+ * such as the hours before somebody reran a flake, is in none. Between those two
+ * times every check counts, since a required one may wait on a job that is not.
+ * Undefined when no required check ran, or when one that did names no times, as
+ * a commit status never does.
  */
-export const ciSpanOf = (
+export const ciSpansOf = (
   rows: readonly CheckRow[],
   required: readonly string[]
-): CiSpan | undefined => {
-  const own = rows.filter((row) => required.includes(row.name));
+): CiSpan[] | undefined => {
+  const timed = rows
+    .map(({completedAt = '', name, startedAt = ''}) => ({
+      end: Date.parse(completedAt),
+      name,
+      start: Date.parse(startedAt),
+    }))
+    .filter(({end, start}) => !Number.isNaN(end) && !Number.isNaN(start));
+  const own = timed.filter(({name}) => required.includes(name));
 
-  if (own.some((row) => !row.startedAt || !row.completedAt)) return undefined;
+  if (
+    own.length === 0 ||
+    own.length < rows.filter(({name}) => required.includes(name)).length
+  ) {
+    return undefined;
+  }
 
-  // GitHub writes every time in one UTC format, so text order is time order.
-  const sorted = (times: readonly (string | undefined)[]): string[] =>
-    times
-      .filter((time) => time !== undefined)
-      .toSorted((first, second) => first.localeCompare(second));
-  const startedAt = sorted(own.map((row) => row.startedAt))[0];
-  const completedAt = sorted(own.map((row) => row.completedAt)).at(-1);
+  const from = Math.min(...own.map(({start}) => start));
+  const to = Math.max(...own.map(({end}) => end));
+  const spans: {end: number; start: number}[] = [];
 
-  return startedAt === undefined || completedAt === undefined ?
-      undefined
-    : {completedAt, startedAt};
+  for (const row of timed.toSorted(
+    (first, second) => first.start - second.start
+  )) {
+    const start = Math.max(row.start, from);
+    const end = Math.min(row.end, to);
+    const last = spans.at(-1);
+
+    if (last !== undefined && start <= last.end) {
+      last.end = Math.max(last.end, end);
+    } else if (start < end) {
+      spans.push({end, start});
+    }
+  }
+
+  return spans.map(({end, start}) => ({
+    completedAt: new Date(end).toISOString(),
+    startedAt: new Date(start).toISOString(),
+  }));
 };
 
 // GitHub creates a job that waits on others a moment after the last of them

@@ -56,8 +56,8 @@ export type Preflight = {
   /** The merge base the audit reviews from. */
   base: string;
   branch: string;
-  /** When the required checks on that head ran, if GitHub says. */
-  ciBefore?: CiSpan;
+  /** When CI ran on that head, if GitHub says. */
+  ciBefore?: CiSpan[];
   /**
    * An accepted park ends this run, so every required check was held to have
    * a run. The flow ends on an accept only then: one recorded after this read

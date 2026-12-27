@@ -28,6 +28,7 @@ const olderRecordSchema = z.object(
     head: true,
     pr: true,
     route: true,
+    tier: true,
     verdict: true,
     wall_seconds: true,
     written_at: true,
@@ -49,16 +50,18 @@ const olderRuns = (
       if (!parsed.success || recorded.has(parsed.data.audit_folder)) return [];
 
       const {written_at: writtenAt, ...record} = parsed.data;
+      const audit = auditLabel({
+        isSpecialistRequested: false,
+        route: record.route,
+      });
 
       return [
         {
           ...record,
-          audit: auditLabel({
-            isSpecialistRequested: false,
-            route: record.route,
-          }),
+          audit,
           ended_at: writtenAt,
           isOlderRecord: true,
+          requested_audit: audit,
           schema: 1,
           started_at: new Date(
             Date.parse(writtenAt) - (record.wall_seconds ?? 0) * 1000
@@ -117,16 +120,20 @@ const ciSecondsBetween = (
 ): number | undefined => {
   if (run.ci_before === undefined) return undefined;
 
-  const from = Math.max(
-    Date.parse(run.ci_before.started_at),
-    Date.parse(previous.ended_at ?? previous.started_at)
-  );
-  const to = Math.min(
-    Date.parse(run.ci_before.completed_at),
-    Date.parse(run.started_at)
-  );
+  const from = Date.parse(previous.ended_at ?? previous.started_at);
+  const to = Date.parse(run.started_at);
 
-  return Math.max(0, Math.round((to - from) / 1000));
+  return (
+    sum(
+      run.ci_before.map((span) =>
+        Math.max(
+          0,
+          Math.min(Date.parse(span.completed_at), to) -
+            Math.max(Date.parse(span.started_at), from)
+        )
+      )
+    ) / 1000
+  );
 };
 
 // The time from the first run's start to the clean verdict, once there is one.
@@ -176,10 +183,11 @@ const spread = (
   `${format(quantile(values, 0.5))} (middle half ${format(quantile(values, 0.25))} to ${format(quantile(values, 0.75))})`;
 
 /**
- * The next run's likely cost and time, from this repository's own past runs of
- * the same audit. Left out: a run that was interrupted, that stopped before it
- * was routed or that called no model, since none shows what a run costs; and
- * one whose cost or time is not fully known.
+ * What the next run costs and takes if it audits the whole pull request, from
+ * this repository's own past runs somebody asked the same audit of. Left out: a
+ * run that audited less or stopped before it planned how much, that was
+ * interrupted or that called no model, and one whose cost or time is not fully
+ * known.
  */
 export const estimateLine = (
   runs: readonly PastRun[],
@@ -187,16 +195,16 @@ export const estimateLine = (
 ): string => {
   const known = runs.flatMap(
     ({
-      audit,
       cost_usd: cost = 0,
       has_unpriced: isUnpriced,
-      route,
+      requested_audit: requested,
+      tier,
       verdict,
       wall_seconds: wall,
     }) =>
       (
-        audit === kind &&
-        route !== 'none' &&
+        requested === kind &&
+        tier === 'full' &&
         verdict !== 'interrupted' &&
         isUnpriced !== true &&
         cost > 0 &&
@@ -208,7 +216,7 @@ export const estimateLine = (
   const label = `Next ${kind} audit`;
 
   if (known.length < MINIMUM_PAST_RUNS) {
-    return `${label}: no estimate yet (${known.length} of the ${MINIMUM_PAST_RUNS} past runs it needs)`;
+    return `${label}: no estimate yet (${known.length} of the ${MINIMUM_PAST_RUNS} past full runs it needs)`;
   }
 
   const costs = spread(
@@ -220,12 +228,13 @@ export const estimateLine = (
     (seconds) => duration(Math.round(seconds))
   );
 
-  return `${label}, median of ${known.length} past runs: ${costs}, ${walls}`;
+  return `${label}, median of ${known.length} past full runs: ${costs}, ${walls}`;
 };
 
 /**
  * What `gaia audit runs` prints: the pull request's tally, then the estimate
- * of each audit a person may pick next.
+ * of each audit a person may pick next, the full loop only once the pull
+ * request has had one.
  */
 export const runsLines = (context: RecordContext, pr: number): string[] => {
   const past = readPastRuns(context);
@@ -236,5 +245,8 @@ export const runsLines = (context: RecordContext, pr: number): string[] => {
     elapsedLine(own),
     estimateLine(past, 'default'),
     estimateLine(past, 'specialist'),
+    own.some((run) => run.requested_audit === 'loop') ?
+      estimateLine(past, 'loop')
+    : undefined,
   ].filter((line) => line !== undefined);
 };

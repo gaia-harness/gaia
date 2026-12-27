@@ -111,7 +111,7 @@ arm_branch_history() {
   FOREIGN_SHA=$(printf 'b%.0s' $(seq 1 40))
 }
 
-@test "compare ignores records another lane writes for another pull request or a head outside this branch's history" {
+@test "compare ignores the run history and records another worktree writes for another pull request or a head outside this branch's history" {
   arm_branch_history
   take_snapshot
   printf '[]' >"$REVIEWER_OUTPUT"
@@ -120,6 +120,7 @@ arm_branch_history() {
   printf '{}\n' >"$RECORD_DIRECTORY/stopping-8.json"
   printf '{}\n' >"$RECORD_DIRECTORY/security-8.json"
   : >"$RECORD_DIRECTORY/security-seen-8"
+  printf '{}\n' >"$RECORD_DIRECTORY/runs.jsonl"
   : >"$RECORD_DIRECTORY/suite-owed-8"
   printf '{}\n' >"$RECORD_DIRECTORY/security-8.2026-12-25T00-00-00.000Z.json"
   printf '{}\n' >"$RECORD_DIRECTORY/security-preexisting-8-2026-12-25T00-00-00.000Z-0123abcd.json"

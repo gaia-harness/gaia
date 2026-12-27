@@ -165,7 +165,7 @@ const askSpecialistQuestion = (args: readonly string[]): number => {
     : runSpecialistQuestion(realEffects, {...parsed.value, ...roots});
 };
 
-// Exit: 0, or 2 on a usage error or when no main checkout resolves.
+// Exit: 0, or 2 on a usage error or a `--root` with no main checkout.
 const printRuns = (args: readonly string[]): number => {
   const parsed = parseRunsArguments(args, process.cwd());
 

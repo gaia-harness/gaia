@@ -36885,13 +36885,35 @@ var readRows = (context, sha2) => {
     ...newestPerName(parseLines(statuses).map(toRow(commitStatusState)))
   ];
 };
-var ciSpanOf = (rows, required2) => {
-  const own2 = rows.filter((row) => required2.includes(row.name));
-  if (own2.some((row) => !row.startedAt || !row.completedAt)) return void 0;
-  const sorted = (times) => times.filter((time4) => time4 !== void 0).toSorted((first, second) => first.localeCompare(second));
-  const startedAt = sorted(own2.map((row) => row.startedAt))[0];
-  const completedAt = sorted(own2.map((row) => row.completedAt)).at(-1);
-  return startedAt === void 0 || completedAt === void 0 ? void 0 : { completedAt, startedAt };
+var ciSpansOf = (rows, required2) => {
+  const timed = rows.map(({ completedAt = "", name, startedAt = "" }) => ({
+    end: Date.parse(completedAt),
+    name,
+    start: Date.parse(startedAt)
+  })).filter(({ end, start }) => !Number.isNaN(end) && !Number.isNaN(start));
+  const own2 = timed.filter(({ name }) => required2.includes(name));
+  if (own2.length === 0 || own2.length < rows.filter(({ name }) => required2.includes(name)).length) {
+    return void 0;
+  }
+  const from = Math.min(...own2.map(({ start }) => start));
+  const to = Math.max(...own2.map(({ end }) => end));
+  const spans = [];
+  for (const row of timed.toSorted(
+    (first, second) => first.start - second.start
+  )) {
+    const start = Math.max(row.start, from);
+    const end = Math.min(row.end, to);
+    const last = spans.at(-1);
+    if (last !== void 0 && start <= last.end) {
+      last.end = Math.max(last.end, end);
+    } else if (start < end) {
+      spans.push({ end, start });
+    }
+  }
+  return spans.map(({ end, start }) => ({
+    completedAt: new Date(end).toISOString(),
+    startedAt: new Date(start).toISOString()
+  }));
 };
 var MISSING_CHECK_REREAD_SECONDS = 10;
 var readSettledRows = (context, sha2, required2) => {
@@ -37204,7 +37226,7 @@ var readStartChecks = (context, head, { isEveryRowRequired = false } = {}) => {
     };
   }
   const unstarted = isEveryRowRequired ? required2.find((name) => stateOf(rows, name) === "pending") : void 0;
-  return unstarted === void 0 ? { ciBefore: ciSpanOf(rows, required2) } : {
+  return unstarted === void 0 ? { ciBefore: ciSpansOf(rows, required2) } : {
     problem: `required check ${unstarted} has no run on the head; start one there (workflow_dispatch where its workflow allows it) before an accepted park can end. If nothing can start it, an accept cannot end an audit of this pull request: delete .gaia/local/protected/audit/accept-${head}.json and run the audit again for a full audit`
   };
 };
@@ -37309,23 +37331,19 @@ var settlePreAuditCi = async (context) => {
 };
 var waitOnce = async (context) => {
   context.stage?.(CI_WAIT_STAGE);
-  const waited = await timeStage(
-    context,
-    CI_WAIT_STAGE,
-    async () => context.effects.runAsync(
-      "bash",
-      [
-        path51.join(context.machineryRoot, ".gaia/scripts/pr-wait-merge.sh"),
-        "--pr",
-        String(context.pr),
-        "--until-green",
-        "--attempts",
-        String(WAIT_ATTEMPTS),
-        "--interval",
-        String(WAIT_INTERVAL_SECONDS)
-      ],
-      { cwd: context.root, timeoutSeconds: WAIT_DEADLINE_SECONDS }
-    )
+  const waited = await context.effects.runAsync(
+    "bash",
+    [
+      path51.join(context.machineryRoot, ".gaia/scripts/pr-wait-merge.sh"),
+      "--pr",
+      String(context.pr),
+      "--until-green",
+      "--attempts",
+      String(WAIT_ATTEMPTS),
+      "--interval",
+      String(WAIT_INTERVAL_SECONDS)
+    ],
+    { cwd: context.root, timeoutSeconds: WAIT_DEADLINE_SECONDS }
   );
   logEvent(context, { exitCode: waited.exitCode, kind: "ci-wait" });
   if (waited.exitCode === 0) return { kind: "green" };
@@ -37363,7 +37381,7 @@ var waitOnce = async (context) => {
     `the CI wait stopped (exit ${waited.exitCode})`
   );
 };
-var waitForCi = async (context) => {
+var waitWithRerun = async (context) => {
   const first = await waitOnce(context);
   if (first.kind !== "unfinished") return first;
   const required2 = readRequiredNames(context);
@@ -37378,6 +37396,7 @@ var waitForCi = async (context) => {
   if (second.kind === "unfinished") throw unfinishedPark("CI did not finish");
   return second;
 };
+var waitForCi = async (context) => timeStage(context, CI_WAIT_STAGE, async () => waitWithRerun(context));
 
 // src/audit/fix-budget.ts
 import path55 from "node:path";
@@ -46795,10 +46814,10 @@ var runEntrySchema = external_exports.object({
   /** Each model call's session, whose spend is the audit's and not the build's. */
   child_sessions: external_exports.array(external_exports.string()).optional(),
   /**
-   * From the first start to the last end of the required checks on the head the
-   * run started from; absent when GitHub gave no times for one of them.
+   * The spans in which CI ran on the head the run started from; absent when no
+   * required check ran there, or GitHub gave no times for one that did.
    */
-  ci_before: external_exports.object({ completed_at: time3, started_at: time3 }).optional(),
+  ci_before: external_exports.array(external_exports.object({ completed_at: time3, started_at: time3 })).optional(),
   /** How long the run itself waited for CI. */
   ci_wait_seconds: external_exports.number().nonnegative().optional(),
   cost_usd: external_exports.number().nonnegative().optional(),
@@ -46808,9 +46827,16 @@ var runEntrySchema = external_exports.object({
   has_unpriced: external_exports.literal(true).optional(),
   head: external_exports.string(),
   pr: external_exports.number().int().positive(),
+  /** What the person asked for; a default audit that escalates is still one. */
+  requested_audit: external_exports.literal(auditKinds),
   route: external_exports.literal(recordRoutes),
   schema: external_exports.literal(1),
   started_at: time3,
+  /**
+   * Absent when the run planned none. A rerun of only the stages an accepted
+   * park cut short is never `full`.
+   */
+  tier: external_exports.literal(tiers).optional(),
   verdict: external_exports.literal(recordVerdicts),
   wall_seconds: external_exports.number().int().nonnegative().optional()
 });
@@ -46840,6 +46866,7 @@ var changedLineCount = (context, base) => {
 var recordRunStart = (context, head) => {
   append(context, {
     ...context.run,
+    audit: context.run.requested_audit,
     audit_folder: context.auditFolder,
     head,
     pr: context.pr,
@@ -46876,6 +46903,7 @@ var recordRunEnd = (context, summary, verdict) => {
     pr: context.pr,
     route: summary.route,
     schema: 1,
+    ...summary.tier !== void 0 && { tier: summary.tier.tier },
     verdict,
     wall_seconds: summary.wallSeconds
   });
@@ -47213,6 +47241,7 @@ var olderRecordSchema = external_exports.object(
     head: true,
     pr: true,
     route: true,
+    tier: true,
     verdict: true,
     wall_seconds: true,
     written_at: true
@@ -47225,15 +47254,17 @@ var olderRuns = (context, recorded) => (listRecords(context) ?? []).filter((name
   );
   if (!parsed.success || recorded.has(parsed.data.audit_folder)) return [];
   const { written_at: writtenAt, ...record2 } = parsed.data;
+  const audit = auditLabel({
+    isSpecialistRequested: false,
+    route: record2.route
+  });
   return [
     {
       ...record2,
-      audit: auditLabel({
-        isSpecialistRequested: false,
-        route: record2.route
-      }),
+      audit,
       ended_at: writtenAt,
       isOlderRecord: true,
+      requested_audit: audit,
       schema: 1,
       started_at: new Date(
         Date.parse(writtenAt) - (record2.wall_seconds ?? 0) * 1e3
@@ -47270,15 +47301,16 @@ var tallyLine = (runs) => {
 };
 var ciSecondsBetween = (previous, run84) => {
   if (run84.ci_before === void 0) return void 0;
-  const from = Math.max(
-    Date.parse(run84.ci_before.started_at),
-    Date.parse(previous.ended_at ?? previous.started_at)
-  );
-  const to = Math.min(
-    Date.parse(run84.ci_before.completed_at),
-    Date.parse(run84.started_at)
-  );
-  return Math.max(0, Math.round((to - from) / 1e3));
+  const from = Date.parse(previous.ended_at ?? previous.started_at);
+  const to = Date.parse(run84.started_at);
+  return sum(
+    run84.ci_before.map(
+      (span) => Math.max(
+        0,
+        Math.min(Date.parse(span.completed_at), to) - Math.max(Date.parse(span.started_at), from)
+      )
+    )
+  ) / 1e3;
 };
 var elapsedLine = (runs) => {
   const first = runs[0];
@@ -47311,17 +47343,17 @@ var spread = (values, format) => `${format(quantile(values, 0.5))} (middle half 
 var estimateLine = (runs, kind) => {
   const known = runs.flatMap(
     ({
-      audit,
       cost_usd: cost = 0,
       has_unpriced: isUnpriced,
-      route,
+      requested_audit: requested,
+      tier,
       verdict,
       wall_seconds: wall
-    }) => audit === kind && route !== "none" && verdict !== "interrupted" && isUnpriced !== true && cost > 0 && wall !== void 0 ? [{ cost, wall }] : []
+    }) => requested === kind && tier === "full" && verdict !== "interrupted" && isUnpriced !== true && cost > 0 && wall !== void 0 ? [{ cost, wall }] : []
   );
   const label = `Next ${kind} audit`;
   if (known.length < MINIMUM_PAST_RUNS) {
-    return `${label}: no estimate yet (${known.length} of the ${MINIMUM_PAST_RUNS} past runs it needs)`;
+    return `${label}: no estimate yet (${known.length} of the ${MINIMUM_PAST_RUNS} past full runs it needs)`;
   }
   const costs = spread(
     known.map(({ cost }) => cost),
@@ -47331,7 +47363,7 @@ var estimateLine = (runs, kind) => {
     known.map(({ wall }) => wall),
     (seconds) => duration3(Math.round(seconds))
   );
-  return `${label}, median of ${known.length} past runs: ${costs}, ${walls}`;
+  return `${label}, median of ${known.length} past full runs: ${costs}, ${walls}`;
 };
 var runsLines = (context, pr) => {
   const past = readPastRuns(context);
@@ -47340,25 +47372,26 @@ var runsLines = (context, pr) => {
     tallyLine(own2),
     elapsedLine(own2),
     estimateLine(past, "default"),
-    estimateLine(past, "specialist")
+    estimateLine(past, "specialist"),
+    own2.some((run84) => run84.requested_audit === "loop") ? estimateLine(past, "loop") : void 0
   ].filter((line) => line !== void 0);
 };
 
 // src/audit/audit-in-root.ts
 var elapsedSeconds = (startedAt, nowMs) => Math.max(0, Math.round((nowMs - startedAt) / 1e3));
 var runStartOf = (effects, options, { base, ciBefore }) => ({
-  audit: auditLabel({
+  changed_lines: changedLineCount({ effects, root: options.root }, base),
+  ...ciBefore !== void 0 && {
+    ci_before: ciBefore.map(({ completedAt, startedAt }) => ({
+      completed_at: completedAt,
+      started_at: startedAt
+    }))
+  },
+  requested_audit: auditLabel({
     isLoopRequested: options.isLoop,
     isSpecialistRequested: options.isSpecialist,
     route: "none"
   }),
-  changed_lines: changedLineCount({ effects, root: options.root }, base),
-  ...ciBefore !== void 0 && {
-    ci_before: {
-      completed_at: ciBefore.completedAt,
-      started_at: ciBefore.startedAt
-    }
-  },
   started_at: effects.now().toISOString()
 });
 var auditInRoot = async (effects, {
@@ -47376,7 +47409,7 @@ var auditInRoot = async (effects, {
   });
   const run84 = runStartOf(effects, options, preflight);
   process.stderr.write(
-    `gaia audit: ${estimateLine(readPastRuns({ effects, mainRoot: options.mainRoot }), run84.audit)}
+    `gaia audit: ${estimateLine(readPastRuns({ effects, mainRoot: options.mainRoot }), run84.requested_audit)}
 `
   );
   recordRunStart(

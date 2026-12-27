@@ -20,7 +20,10 @@ export const contextFor = (effects: FakeEffects): PublishContext => ({
   mainRoot: '/main',
   pr: 12,
   root: '/main/.claude/worktrees/x',
-  run: {audit: 'default', started_at: '2026-12-06T00:00:00.000Z'},
+  run: {
+    requested_audit: 'default',
+    started_at: '2026-12-06T00:00:00.000Z',
+  },
 });
 
 export const summary = (

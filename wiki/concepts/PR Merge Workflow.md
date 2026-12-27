@@ -80,7 +80,7 @@ Before a later audit, review the same way, but only what you committed since the
 <main-checkout>/.gaia/cli/gaia audit runs --pr <N> --root <worktree>
 ```
 
-It prints how many audit runs this pull request has had and what they cost, the time from the first run's start to a clean verdict, and an estimate of the next default and the next specialist audit from this repository's past runs. Show the person the lines that bear on their choice, word for word: all of them at the merge question. When it prints `no estimate yet`, say so and guess no figure.
+It prints how many audit runs this pull request has had and what they cost, the time from the first run's start to a clean verdict, and an estimate of the next default and the next specialist audit, and of the next `--loop` audit once this pull request has had one, from this repository's past runs. Show the person the lines that bear on their choice, word for word: all of them at the merge question. When it prints `no estimate yet`, say so and guess no figure.
 
 **The specialist question.** With a person present, right before step 5, on this run and every later one that does not take `--loop`, run this, with `<main-checkout>` and `<worktree>` as in step 5. On a run that already takes `--specialist`, run it only when the person asked for that audit themselves, with `--answer yes`, and ask nothing.
 
@@ -120,7 +120,7 @@ Then read the log's last line, `audit <verdict> head <sha>`:
   - **The question.** Read the numbered findings in `stopping-<pr>.json` beside the record. Ask one `AskUserQuestion`, header `Parked`, naming each finding (a security finding by severity only): `Fix it (Recommended)` (fix, push, audit again), `I disagree` (ask why, write the reason into the pull request description, push, audit again), `Accept as by design`.
   - **`Accept as by design`**: with several findings, ask which. Ask the reason for each, then print one `audit-accept <pr> <n>: <reason>` line per finding, each in its own fence, for the user to type as the whole prompt. Never type or schedule it yourself. Leave this option out, and say why, when the pull request changes the files that record an accept or the park lists over 99 findings.
   - **No finding listed** (a failed model call, red CI, a gate, a moved head): report the reason and offer to run the audit again.
-  - Run again only after the user picks, with the same `--loop` or `--specialist` flag. Give the estimate for that audit with every option that leads to another run. Never edit a finding or the stopping file.
+  - Run again only after the user picks, with the same `--loop` or `--specialist` flag. Give the estimate for that audit with every option that leads to another run; for `Accept as by design`, say that a rerun on accepts can cost far less. Never edit a finding or the stopping file.
 - **Exit 2**: fix what stderr names and run again.
 - **Exit 1**: report the stderr line. Offer another run on a driver error. On `audit publish-failed`, do not merge.
 
@@ -128,7 +128,7 @@ Then read the log's last line, `audit <verdict> head <sha>`:
 
 **The oracle results.** After a `--specialist` or `--loop` audit, whatever its verdict, read `oracles/results.md` in the record's `audit_folder` when it exists. Tell the user each high or critical advisory, and each oracle that failed or did not finish.
 
-**Fix these first.** The merge question offers this when the summary comment's `Residuals (found, not fixed)` list has a row tagged `Would need another audit run` whose `gaia-debt-key` class is `audit-recorded`, `audit-polish` or `audit-deferred`. No other row counts. It fixes those rows, commits, and runs the audit again. Its description gives the estimate from **The cost so far** for the audit it runs again. Recommend it only when such a row is **Critical** or **Major**.
+**Fix these first.** The merge question offers this when the summary comment's `Residuals (found, not fixed)` list has a row tagged `Would need another audit run` whose `gaia-debt-key` class is `audit-recorded`, `audit-polish` or `audit-deferred`. No other row counts. It fixes those rows, commits, and runs the audit again. Its description gives the estimate from **The cost so far** for the audit it runs again, and says that a rerun which reads only what changed can cost less. Recommend it only when such a row is **Critical** or **Major**.
 
 ### 4. Merge
 

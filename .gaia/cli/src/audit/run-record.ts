@@ -10,7 +10,7 @@ import {auditKinds, auditLabel, totalCost} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
 import {recordDirectory} from './record.js';
 import type {FlowContext, RecordVerdict} from './state.js';
-import {recordRoutes, recordVerdicts} from './state.js';
+import {recordRoutes, recordVerdicts, tiers} from './state.js';
 import {git, parseJson} from './step-helpers.js';
 
 const time = z.iso.datetime();
@@ -29,10 +29,12 @@ const runEntrySchema = z.object({
   /** Each model call's session, whose spend is the audit's and not the build's. */
   child_sessions: z.array(z.string()).optional(),
   /**
-   * From the first start to the last end of the required checks on the head the
-   * run started from; absent when GitHub gave no times for one of them.
+   * The spans in which CI ran on the head the run started from; absent when no
+   * required check ran there, or GitHub gave no times for one that did.
    */
-  ci_before: z.object({completed_at: time, started_at: time}).optional(),
+  ci_before: z
+    .array(z.object({completed_at: time, started_at: time}))
+    .optional(),
   /** How long the run itself waited for CI. */
   ci_wait_seconds: z.number().nonnegative().optional(),
   cost_usd: z.number().nonnegative().optional(),
@@ -42,9 +44,16 @@ const runEntrySchema = z.object({
   has_unpriced: z.literal(true).optional(),
   head: z.string(),
   pr: z.number().int().positive(),
+  /** What the person asked for; a default audit that escalates is still one. */
+  requested_audit: z.literal(auditKinds),
   route: z.literal(recordRoutes),
   schema: z.literal(1),
   started_at: time,
+  /**
+   * Absent when the run planned none. A rerun of only the stages an accepted
+   * park cut short is never `full`.
+   */
+  tier: z.literal(tiers).optional(),
   verdict: z.literal(recordVerdicts),
   wall_seconds: z.number().int().nonnegative().optional(),
 });
@@ -56,7 +65,7 @@ export type RunEntry = z.infer<typeof runEntrySchema>;
 /** What a run's entry holds from its start on. */
 export type RunStart = Pick<
   RunEntry,
-  'audit' | 'changed_lines' | 'ci_before' | 'started_at'
+  'changed_lines' | 'ci_before' | 'requested_audit' | 'started_at'
 >;
 
 type RunContext = Pick<FlowContext, 'auditFolder' | 'pr'> &
@@ -71,8 +80,8 @@ const append = ({effects, mainRoot}: RecordContext, entry: RunEntry): void => {
 };
 
 /**
- * Every run's entry. A run writes a row at its start and at each step of its
- * publish; its last row stands.
+ * Every run's entry. A run writes a row at its start and again as it publishes;
+ * its last row stands.
  */
 export const readRunEntries = ({
   effects,
@@ -110,6 +119,7 @@ export const changedLineCount = (
 export const recordRunStart = (context: RunContext, head: string): void => {
   append(context, {
     ...context.run,
+    audit: context.run.requested_audit,
     audit_folder: context.auditFolder,
     head,
     pr: context.pr,
@@ -160,6 +170,7 @@ export const recordRunEnd = (
     pr: context.pr,
     route: summary.route,
     schema: 1,
+    ...(summary.tier !== undefined && {tier: summary.tier.tier}),
     verdict,
     wall_seconds: summary.wallSeconds,
   });
