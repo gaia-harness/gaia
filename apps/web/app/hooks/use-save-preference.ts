@@ -71,6 +71,9 @@ export const useSavePreference = ({
 
     if (isStored) latestReloads.set(action, (reload ?? revalidate)());
     else {
+      // Overlapping saves of two preferences can both fail; a message left
+      // untracked here would never be closed by a later save.
+      if (failureToastId !== undefined) notify.dismiss(failureToastId);
       failureCount += 1;
       failureToastId = notify.error(
         t('saveFailed'),

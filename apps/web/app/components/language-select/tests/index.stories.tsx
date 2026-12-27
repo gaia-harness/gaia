@@ -1,11 +1,18 @@
+import type {ReactNode} from 'react';
+import {useEffect} from 'react';
 import {I18nextProvider} from 'react-i18next';
-import {Link} from 'react-router';
+import {
+  Link,
+  useRouteLoaderData,
+  UNSAFE_useScrollRestoration as useScrollRestoration,
+} from 'react-router';
 import i18next from 'i18next';
 import {delay, http, HttpResponse} from 'msw';
 import {expect, fireEvent, fn, waitFor, within} from 'storybook/test';
 import stubs from 'test/stubs';
 import preview from '#.storybook/preview';
 import {ACTION_PATHS} from '~/action-paths';
+import ThemeSwitch from '~/components/theme-switch';
 import {Toaster} from '~/components/ui/toast';
 import i18nConfig, {DEFAULT_LOCALE} from '~/i18n';
 import LanguageSelect from '..';
@@ -14,9 +21,14 @@ const OTHER_LANGUAGE = (DEFAULT_LOCALE as string) === 'ja' ? 'en' : 'ja';
 
 type StoryArgs = {
   actionDelayMilliseconds: number;
+  /** The URL fragment the story with a root loader starts on. */
+  hash?: string;
   languages: string[];
-  /** Set to give the story a root loader and a URL carrying `?lng`. */
-  onLoad?: (url: string) => void;
+  /**
+   * Set to give the story a root loader and a URL carrying `?lng`. The loader
+   * answers with the returned language.
+   */
+  onLoad?: (url: string) => unknown;
   onSubmit: (language: FormDataEntryValue | null) => void;
 };
 
@@ -41,19 +53,19 @@ const meta = preview.type<{args: StoryArgs}>().meta({
   component: LanguageSelect,
   decorators: [
     stubs.reactRouter(({args}) => {
-      const {onLoad} = args as StoryArgs;
+      const {hash = '', onLoad} = args as StoryArgs;
 
       if (!onLoad) return {};
 
       return {
         destinations: ['/about'],
         id: 'root',
-        initialEntry: `/?lng=${DEFAULT_LOCALE}`,
-        loader: async ({request}) => {
-          onLoad(request.url);
-
-          return {language: DEFAULT_LOCALE};
-        },
+        initialEntry: `/?lng=${DEFAULT_LOCALE}${hash}`,
+        loader: async ({request}) => ({
+          language:
+            ((await onLoad(request.url)) as string | undefined) ??
+            DEFAULT_LOCALE,
+        }),
       };
     }),
   ],
@@ -381,5 +393,190 @@ LeftWhileSaving.test(
     });
     await settle();
     await expect(canvas.getByText('Navigated to /about')).toBeInTheDocument();
+  }
+);
+
+// Longer than the save, so a navigation is still loading when the save ends.
+const SLOW_PAGE_MILLISECONDS = SETTLE_MILLISECONDS * 8;
+
+export const PagedWhileSaving = meta.story({
+  args: {
+    actionDelayMilliseconds: SETTLE_MILLISECONDS * 2,
+    onLoad: fn(async (url: string) => {
+      if (url.includes('page=2')) await delay(SLOW_PAGE_MILLISECONDS);
+    }),
+  },
+  render: ({languages}) => (
+    <>
+      <LanguageSelect languages={languages} />
+      <Link to={`/?lng=${DEFAULT_LOCALE}&page=2`}>Next</Link>
+    </>
+  ),
+});
+
+PagedWhileSaving.test(
+  'loads the page being opened without the URL language',
+  async ({args, canvas, userEvent}) => {
+    await userEvent.selectOptions(await findSelect(canvas), OTHER_LANGUAGE);
+    await userEvent.click(canvas.getByRole('link', {name: 'Next'}));
+
+    await waitFor(async () => {
+      await expect(args.onLoad).toHaveBeenLastCalledWith(
+        expect.stringMatching(/\/\?page=2$/)
+      );
+    });
+  }
+);
+
+// The scrolling `<ScrollRestoration>` does, without the `<script>` it renders,
+// which React reports as an error on a client-only render.
+const RouterScroll = () => {
+  useScrollRestoration();
+
+  return undefined;
+};
+
+export const ScrolledWithHash = meta.story({
+  args: {hash: '#pricing', onLoad: fn()},
+  render: ({languages}) => (
+    <>
+      <div className="h-96" />
+      <LanguageSelect languages={languages} />
+      <div className="h-screen" />
+      <div id="pricing">Pricing</div>
+      <div className="h-screen" />
+      <RouterScroll />
+    </>
+  ),
+});
+
+ScrolledWithHash.test(
+  'stays where the user scrolled when the URL carries a hash',
+  async ({args, canvas, userEvent}) => {
+    const select = await findSelect(canvas);
+
+    // The first render scrolls to the hash.
+    await settle();
+    window.scrollTo(0, 100);
+    await userEvent.selectOptions(select, OTHER_LANGUAGE);
+
+    await waitFor(async () => {
+      await expect(args.onLoad).toHaveBeenCalledTimes(2);
+    });
+    await settle();
+    await expect(window.scrollY).toBe(100);
+  }
+);
+
+// Stands in for the root component, which switches i18next to the loaded
+// language after its children's effects have run.
+const FollowsLoader = ({children}: {children: ReactNode}) => {
+  const language = useRouteLoaderData<{language: string}>('root')?.language;
+
+  useEffect(() => {
+    void otherTab.changeLanguage(language);
+  }, [language]);
+
+  return <I18nextProvider i18n={otherTab}>{children}</I18nextProvider>;
+};
+
+export const TwoQuickChoices = ChangedOutside.extend({
+  args: {
+    actionDelayMilliseconds: SETTLE_MILLISECONDS * 2,
+    languages: [DEFAULT_LOCALE, OTHER_LANGUAGE, THIRD_LANGUAGE],
+    onLoad: fn(),
+    onSubmit: fn(),
+  },
+  render: ({languages}) => (
+    <FollowsLoader>
+      <LanguageSelect languages={languages} />
+    </FollowsLoader>
+  ),
+});
+
+TwoQuickChoices.test(
+  'never shows the old language while the last choice is being loaded',
+  async ({args, canvas, userEvent}) => {
+    const select = (await findSelect(canvas)) as HTMLSelectElement;
+    const {get, set} = Object.getOwnPropertyDescriptor(
+      HTMLSelectElement.prototype,
+      'value'
+    ) as Required<PropertyDescriptor>;
+    const shownByTheApp = fn();
+
+    // Records the component's own writes; `selectOptions` does not use them.
+    Object.defineProperty(select, 'value', {
+      configurable: true,
+      get,
+      set: (value: string) => {
+        shownByTheApp(value);
+        set.call(select, value);
+      },
+    });
+    // Slow, so the first save's end renders while the last choice is loading.
+    (args.onLoad as ReturnType<typeof fn>).mockImplementation(async () => {
+      await delay(SETTLE_MILLISECONDS * 2);
+
+      return (args.onSubmit as ReturnType<typeof fn>).mock
+        .lastCall?.[0] as unknown;
+    });
+
+    await userEvent.selectOptions(select, OTHER_LANGUAGE);
+    await userEvent.selectOptions(select, THIRD_LANGUAGE);
+
+    await waitFor(async () => {
+      await expect(otherTab.language).toBe(THIRD_LANGUAGE);
+    });
+    await settle();
+    await expect(select).toHaveValue(THIRD_LANGUAGE);
+    await expect(shownByTheApp).not.toHaveBeenCalledWith(DEFAULT_LOCALE);
+  }
+);
+
+export const BothSavesFail = meta.story({
+  beforeEach: ({args, msw}) => {
+    const fail = async () => {
+      await delay(SETTLE_MILLISECONDS * 4);
+      args.onSubmit(null);
+
+      return new HttpResponse(null, {status: 500});
+    };
+    msw.use(
+      http.post(ACTION_PATHS.themeSwitch, fail, {once: true}),
+      http.post(ACTION_PATHS.setLanguage, fail, {once: true})
+    );
+  },
+  render: ({languages}) => (
+    <>
+      <ThemeSwitch />
+      <LanguageSelect languages={languages} />
+      <Toaster />
+    </>
+  ),
+});
+
+BothSavesFail.test(
+  'closes every failure message when a later save starts',
+  async ({args, canvas, canvasElement, userEvent}) => {
+    const select = await findSelect(canvas);
+
+    await userEvent.click(canvas.getByRole('button'));
+    await userEvent.selectOptions(select, OTHER_LANGUAGE);
+
+    await waitFor(async () => {
+      await expect(args.onSubmit).toHaveBeenCalledTimes(2);
+    });
+    await waitFor(async () => {
+      await expect(select).toHaveValue(DEFAULT_LOCALE);
+    });
+    await userEvent.selectOptions(select, OTHER_LANGUAGE);
+
+    await waitFor(async () => {
+      await expect(
+        within(canvasElement.ownerDocument.body).queryAllByText(
+          i18next.t('saveFailed', {ns: 'errors'})
+        )
+      ).toHaveLength(0);
+    });
   }
 );

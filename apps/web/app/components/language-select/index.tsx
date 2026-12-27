@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import type {NavigateOptions, Path} from 'react-router';
 import {useTranslation} from 'react-i18next';
 import {
   useHref,
@@ -30,6 +31,24 @@ type LanguageSelectProps = {
   onChange?: () => void;
 };
 
+/** The URL without `?lng`, or undefined when it carries none. */
+const withoutLanguageParameter = ({hash, pathname, search}: Path) => {
+  const searchParameters = new URLSearchParams(search);
+
+  if (!searchParameters.has('lng')) return undefined;
+
+  searchParameters.delete('lng');
+  const remaining = `?${searchParameters.toString()}`.replace(/\?$/, '');
+
+  return `${pathname}${remaining}${hash}`;
+};
+
+type Replacement = {
+  keepsScroll: boolean;
+  options: NavigateOptions;
+  url: string;
+};
+
 const LanguageSelect = ({
   className,
   languages = LANGUAGES,
@@ -42,38 +61,81 @@ const LanguageSelect = ({
   const navigate = useNavigate();
   const navigation = useNavigation();
   const {revalidate} = useRevalidator();
+  const pendingHref = useHref(navigation.location ?? location);
   // `?lng` wins over the cookie in language detection, so a saved choice takes
   // effect only on a URL without it.
-  const searchParameters = new URLSearchParams(location.search);
-  const hasLanguageParameter = searchParameters.has('lng');
-  searchParameters.delete('lng');
-  const search =
-    hasLanguageParameter ?
-      `?${searchParameters.toString()}`.replace(/\?$/, '')
-    : location.search;
-  const redirectUrl = `${location.pathname}${search}${location.hash}`;
+  const urlWithoutLanguage = withoutLanguageParameter(location);
+  const redirectUrl =
+    urlWithoutLanguage ??
+    `${location.pathname}${location.search}${location.hash}`;
   // Read when a save ends, because the user may have moved to another page.
-  const urlToReplaceRef = useRef<string>(undefined);
+  const replacementRef = useRef<Replacement>(undefined);
   useEffect(() => {
-    urlToReplaceRef.current =
-      hasLanguageParameter && navigation.state === 'idle' ?
-        redirectUrl
-      : undefined;
+    if (navigation.state === 'idle' && urlWithoutLanguage !== undefined) {
+      replacementRef.current = {
+        keepsScroll: location.hash !== '',
+        options: {preventScrollReset: true, replace: true},
+        url: urlWithoutLanguage,
+      };
+    }
+
+    // A page still loading brings its own `?lng`, so it is loaded again without
+    // it. A submission is left to finish.
+    if (
+      navigation.state === 'loading' &&
+      (!navigation.formMethod || navigation.formMethod === 'GET')
+    ) {
+      const url = withoutLanguageParameter(navigation.location);
+      // Back and forward change the address before the page loads; a link does
+      // not, and replacing then would drop the history entry being left.
+      const {hash, pathname, search} = window.location;
+      const isAddressChanged = `${pathname}${search}${hash}` === pendingHref;
+
+      if (url !== undefined) {
+        replacementRef.current = {
+          keepsScroll: false,
+          options: {
+            replace: isAddressChanged,
+            state: navigation.location.state as unknown,
+          },
+          url,
+        };
+      }
+    }
 
     return () => {
-      urlToReplaceRef.current = undefined;
+      replacementRef.current = undefined;
     };
   });
+  // The router scrolls to a `#hash` target even under `preventScrollReset`. It
+  // does so in a layout effect, so this passive effect runs after it.
+  const scrollToKeepRef = useRef<{top: number; url: string}>(undefined);
+  useEffect(() => {
+    const kept = scrollToKeepRef.current;
+    scrollToKeepRef.current = undefined;
+
+    if (
+      kept?.url === `${location.pathname}${location.search}${location.hash}`
+    ) {
+      window.scrollTo(0, kept.top);
+    }
+  }, [location]);
   const savePreference = useSavePreference({
     action: actionHref,
     // The action answers a saved language with a redirect.
     isSaved: (response) => response.type === 'opaqueredirect',
     reload: async () => {
-      const url = urlToReplaceRef.current;
+      const replacement = replacementRef.current;
 
-      return url === undefined ? revalidate() : (
-          navigate(url, {preventScrollReset: true, replace: true})
-        );
+      if (!replacement) return revalidate();
+
+      const {keepsScroll, options, url} = replacement;
+
+      if (keepsScroll) {
+        scrollToKeepRef.current = {top: window.scrollY, url};
+      }
+
+      return navigate(url, options);
     },
   });
   const loadedLanguage = useRouteLoaderData<{language?: string}>(
@@ -94,7 +156,7 @@ const LanguageSelect = ({
 
   const pendingSavesRef = useRef(0);
   const isSyncOwedRef = useRef(false);
-  const [storedSaves, setStoredSaves] = useState(0);
+  const [endedSaves, setEndedSaves] = useState(0);
 
   // Reads the live language: a save can end after the render that started it.
   const showLanguageInForce = () => {
@@ -123,13 +185,20 @@ const LanguageSelect = ({
   // A stored choice can load a different language (a blocked cookie), which
   // changes nothing the effect above watches.
   const showLoadedLanguage = useEffectEvent(() => {
-    if (loadedLanguage && loadedLanguage !== submittedLanguageRef.current) {
+    // i18next follows the loaded language after this effect, and the effect
+    // above then shows it. Reading it now would show the old one.
+    if (loadedLanguage && loadedLanguage !== i18n.language) return;
+
+    if (
+      isSyncOwedRef.current ||
+      (loadedLanguage && loadedLanguage !== submittedLanguageRef.current)
+    ) {
       showLanguageInForce();
     }
   });
   useEffect(() => {
     showLoadedLanguage();
-  }, [loadedLanguage, storedSaves]);
+  }, [endedSaves, loadedLanguage]);
 
   // A single configured language offers nothing to switch, so render nothing.
   // The switcher appears once a second locale is added (LANGUAGES grows via the
@@ -155,13 +224,13 @@ const LanguageSelect = ({
     const isSaved = await savePreference(new FormData(form));
     pendingSavesRef.current -= 1;
 
-    if (!isSaved || isSyncOwedRef.current) showLanguageInForce();
-
-    if (!isSaved) return;
+    // A failed choice leaves the select showing what was not saved.
+    if (!isSaved) isSyncOwedRef.current = true;
 
     // A transition, so the effect runs with the loaded data.
-    startTransition(() => setStoredSaves((count) => count + 1));
-    onChange?.();
+    startTransition(() => setEndedSaves((count) => count + 1));
+
+    if (isSaved) onChange?.();
   };
 
   const handleChangeLanguageForm = async () => {
