@@ -69,6 +69,7 @@ const meta = preview.type<{args: StoryArgs}>().meta({
         }),
       };
     }),
+    stubs.state(),
   ],
   parameters: {
     wrap: 'p-4',
@@ -418,15 +419,31 @@ LeftWhileSaving.test(
   }
 );
 
-// Longer than the save, so a navigation is still loading when the save ends.
-const SLOW_PAGE_MILLISECONDS = SETTLE_MILLISECONDS * 8;
+// Holds the save until the test sees the next page start to load.
+const saveGate = new EventTarget();
 
 export const PagedWhileSaving = meta.story({
   args: {
-    actionDelayMilliseconds: SETTLE_MILLISECONDS * 2,
+    // Only the load carrying `?lng` hangs, so it is still loading when the save
+    // ends.
     onLoad: fn(async (url: string) => {
-      if (url.includes('page=2')) await delay(SLOW_PAGE_MILLISECONDS);
+      if (url.includes('lng=') && url.includes('page=2')) {
+        await delay('infinite');
+      }
     }),
+  },
+  beforeEach: ({msw}) => {
+    const saveAnswered = new Promise((resolve) => {
+      saveGate.addEventListener('answer', resolve, {once: true});
+    });
+
+    msw.use(
+      http.post(ACTION_PATHS.setLanguage, async () => {
+        await saveAnswered;
+
+        return new HttpResponse(null, {headers: {location: '/'}, status: 302});
+      })
+    );
   },
   render: ({languages}) => (
     <>
@@ -441,6 +458,12 @@ PagedWhileSaving.test(
   async ({args, canvas, userEvent}) => {
     await userEvent.selectOptions(await findSelect(canvas), OTHER_LANGUAGE);
     await userEvent.click(canvas.getByRole('link', {name: 'Next'}));
+    await waitFor(async () => {
+      await expect(args.onLoad).toHaveBeenCalledTimes(2);
+    });
+    // The select's effect has to see the page loading.
+    await settle();
+    saveGate.dispatchEvent(new Event('answer'));
 
     await waitFor(async () => {
       await expect(args.onLoad).toHaveBeenLastCalledWith(

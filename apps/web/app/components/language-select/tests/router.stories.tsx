@@ -55,11 +55,12 @@ const createStoryRouter = ({initialEntries, slowPath}: Setup) => {
     [
       {Component: Page, loader, path: '/'},
       {Component: Page, loader, path: '/about'},
+      {Component: () => <p>Other page</p>, loader, path: '/other'},
     ],
     {
       basename: '/base',
       // The entry the story starts on is already loaded.
-      hydrationData: {loaderData: {'0': null, '1': null}},
+      hydrationData: {loaderData: {'0': null, '1': null, '2': null}},
       initialEntries: initialEntries as string[],
       initialIndex: initialEntries.length - 1,
     }
@@ -122,6 +123,39 @@ PendingPage.test(
     await waitFor(async () => {
       await expect(loadedUrls).toEqual(['/base/about?lng=en', '/base/about']);
     });
+  }
+);
+
+export const LeftForPageWithoutSelect = meta.story({
+  args: {initialEntries: ['/base/?lng=en']},
+});
+
+LeftForPageWithoutSelect.test(
+  'loads the page the user moved to without the URL language',
+  async ({canvas, loaded, userEvent}) => {
+    const {answerSave, loadedUrls, router} = loaded as ReturnType<
+      typeof createStoryRouter
+    >;
+    const address = window.location.href;
+
+    await userEvent.selectOptions(
+      await canvas.findByRole('combobox'),
+      OTHER_LANGUAGE
+    );
+    await router.navigate('/other?lng=en');
+    await canvas.findByText('Other page');
+    // A browser's address follows the page; a memory router's does not.
+    window.history.replaceState(window.history.state, '', '/base/other?lng=en');
+
+    try {
+      answerSave();
+
+      await waitFor(async () => {
+        await expect(loadedUrls).toEqual(['/base/other?lng=en', '/base/other']);
+      });
+    } finally {
+      window.history.replaceState(window.history.state, '', address);
+    }
   }
 );
 

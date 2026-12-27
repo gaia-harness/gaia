@@ -125,6 +125,14 @@ const LanguageSelect = ({
       replacementRef.current = undefined;
     };
   });
+  const isMountedRef = useRef(false);
+  useEffect(() => {
+    isMountedRef.current = true;
+
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
   // The router scrolls to a `#hash` target even under `preventScrollReset`. It
   // does so in a layout effect, so this passive effect runs after it.
   const scrollToKeepRef = useRef<{top: number; url: string}>(undefined);
@@ -144,6 +152,18 @@ const LanguageSelect = ({
     isSaved: (response) => response.type === 'opaqueredirect',
     reload: async () => {
       const replacement = replacementRef.current;
+
+      // The user can leave for a page without this select, which unmounts it.
+      // The address bar is then the one place left that says where they are.
+      if (!isMountedRef.current) {
+        const url = removeLanguageParameter(
+          removeBasename(window.location, rootHref)
+        );
+
+        return url === undefined ? revalidate() : (
+            navigate(url, {preventScrollReset: true, replace: true})
+          );
+      }
 
       if (!replacement) return revalidate();
 
