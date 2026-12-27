@@ -362,13 +362,13 @@ describe('renderComment', () => {
     );
   });
 
-  test('a tightened test the evaluator gave no new verdict for is reported', () => {
+  test('a weak test with no new verdict after its fix is reported', () => {
     const text = renderComment(
       summary({testValue: {checked: 0, notJudgedAgain: 1, recorded: 0}})
     );
 
     expect(text).toContain(
-      'Test value check: 1 test that a fix tightened not judged again, because the evaluator gave no verdict.'
+      'Test value check: 1 weak test that a fix was meant to tighten not judged again, because no new verdict was recorded.'
     );
   });
 

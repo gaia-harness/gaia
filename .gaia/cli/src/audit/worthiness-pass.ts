@@ -113,7 +113,7 @@ const evaluateAndRecord = async (
   return recordExit === 0;
 };
 
-/** Asks about the tests in `routed` that need it, and routes again; `outdated` holds those whose stored verdict still predates their fix. */
+/** Asks about the tests in `routed` that need it, and routes again; `outdated` holds those a fix was meant to tighten that got no new verdict. */
 const askEvaluator = async (
   context: FlowContext,
   routed: readonly RouteElement[]

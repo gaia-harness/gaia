@@ -254,7 +254,7 @@ describe('runWorthiness', () => {
     );
   });
 
-  describe('a weak test a fix tightened, its own content unchanged', () => {
+  describe('a weak test marked fixed, its own content unchanged', () => {
     test('is asked about again, with the earlier complaint', async () => {
       const {calls, context} = tightened({routes: [[OLD], [element('keep')]]});
 

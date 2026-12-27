@@ -1,4 +1,4 @@
-/** What the test judge and the last worthiness pass share: the worthiness step's verbs and the evaluator's call. */
+/** Calls to the worthiness step and to the evaluator. */
 import {z} from 'zod';
 import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';

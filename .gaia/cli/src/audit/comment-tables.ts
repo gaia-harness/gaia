@@ -35,7 +35,7 @@ const testValueLines = (testValue: TestValueRecord | undefined): string[] => {
     ...(notJudgedAgain === 0 ?
       []
     : [
-        `Test value check: ${plural(notJudgedAgain, 'test')} that a fix tightened not judged again, because the evaluator gave no verdict.`,
+        `Test value check: ${plural(notJudgedAgain, 'weak test')} that a fix was meant to tighten not judged again, because no new verdict was recorded.`,
       ]),
   ];
 };

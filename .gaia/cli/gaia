@@ -47094,7 +47094,7 @@ var testValueLines = (testValue) => {
       `Test value check: ${plural2(unjudged2, "changed test")} not judged, because the evaluator gave no verdict.`
     ],
     ...notJudgedAgain === 0 ? [] : [
-      `Test value check: ${plural2(notJudgedAgain, "test")} that a fix tightened not judged again, because the evaluator gave no verdict.`
+      `Test value check: ${plural2(notJudgedAgain, "weak test")} that a fix was meant to tighten not judged again, because no new verdict was recorded.`
     ]
   ];
 };
