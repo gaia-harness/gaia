@@ -1,0 +1,165 @@
+/** The threads' GitHub calls: one review for a batch, and nothing of a person's touched. */
+import {expect, test} from 'vitest';
+import type {ThreadsGitHub} from '../finding-threads-api.js';
+import {
+  postReview,
+  readOpenedThreads,
+  sendReplies,
+  setResolved,
+} from '../finding-threads-github.js';
+import {keyedMarker, PLAIN_MARKER} from '../finding-threads-text.js';
+import {fakeEffects} from './fake-effects.js';
+import type {FakeGitHub} from './threads-github-world.js';
+import {fakeGitHub} from './threads-github-world.js';
+
+const COMMIT = 'a'.repeat(40);
+
+const setup = (): {
+  failures: string[];
+  github: ThreadsGitHub;
+  world: FakeGitHub;
+} => {
+  const world = fakeGitHub();
+  const failures: string[] = [];
+
+  return {
+    failures,
+    github: {
+      effects: fakeEffects({onRunAsync: world.answer}),
+      onFailure: (call) => {
+        failures.push(call);
+      },
+      pr: 12,
+      root: '/tree',
+    },
+    world,
+  };
+};
+
+const batch = {
+  body: PLAIN_MARKER,
+  comments: ['k1', 'k2'].map((key, index) => ({
+    body: `${keyedMarker(key)}\ntext`,
+    line: index + 1,
+    path: 'src/a.ts',
+  })),
+  commit: COMMIT,
+};
+
+const opened = async (github: ThreadsGitHub): Promise<string[]> => {
+  const review = await postReview(github, 'PR', batch);
+  const threads = await readOpenedThreads(github, 'PR', new Set([review ?? 0]));
+
+  return (threads ?? []).map(({threadId}) => threadId);
+};
+
+test('findings arrive as one review and are found again by the key they hide', async () => {
+  const {failures, github, world} = setup();
+  const review = await postReview(github, 'PR', batch);
+
+  // A person's thread that quotes a key is not the audit's.
+  world.threads.push({
+    comments: [{body: keyedMarker('k1'), review: 1}],
+    commit: COMMIT,
+    id: 'T9',
+    isResolved: false,
+    line: 1,
+    path: 'src/a.ts',
+  });
+
+  expect(world.reviews).toHaveLength(1);
+  expect(world.threads[0]).toMatchObject({commit: COMMIT, line: 1});
+  expect(
+    await readOpenedThreads(github, 'PR', new Set([review ?? 0]))
+  ).toMatchObject([
+    {key: 'k1', threadId: world.threads[0]?.id},
+    {key: 'k2', threadId: world.threads[1]?.id},
+  ]);
+  expect(failures).toEqual([]);
+});
+
+test('a refused batch is one call, with no request for each comment', async () => {
+  const {failures, github, world} = setup();
+
+  world.outside.add('src/a.ts:2');
+
+  expect(await postReview(github, 'PR', batch)).toBeUndefined();
+  expect(world.calls).toEqual(['post']);
+  expect(failures).toEqual(['post a review']);
+});
+
+test('replies arrive as one review, and only those that landed are returned', async () => {
+  const {failures, github, world} = setup();
+  const [first = '', second = ''] = await opened(github);
+  const landed = await sendReplies(github, 'PR', [
+    {body: 'one', threadId: first},
+    {body: 'lost', threadId: 'T0'},
+    {body: 'two', threadId: second},
+  ]);
+
+  expect(landed).toEqual(new Set([first, second]));
+  expect(world.reviews).toHaveLength(2);
+  expect(world.reviews[1]).toMatchObject({
+    body: PLAIN_MARKER,
+    isPending: false,
+  });
+  expect(world.threads.map(({comments}) => comments.at(-1)?.body)).toEqual([
+    'one',
+    'two',
+  ]);
+  expect(failures).toEqual(['reply']);
+});
+
+test.each(['reply', 'submit'] as const)(
+  'a refused %s leaves no pending review behind',
+  async (refused) => {
+    const {github, world} = setup();
+    const [first = ''] = await opened(github);
+
+    world.refused.add(refused);
+
+    expect(
+      await sendReplies(github, 'PR', [{body: 'one', threadId: first}])
+    ).toEqual(new Set());
+    expect(world.reviews.filter(({isPending}) => isPending)).toEqual([]);
+  }
+);
+
+test('a pending review an interrupted run left is cleared, and a person’s is not', async () => {
+  const {github, world} = setup();
+
+  world.reviews.push({body: PLAIN_MARKER, id: 1, isPending: true});
+
+  const [first = ''] = await opened(github);
+
+  expect(first).not.toBe('');
+
+  const draft = {body: 'my draft', id: 2, isPending: true};
+
+  world.reviews.push(draft);
+
+  expect(await postReview(github, 'PR', batch)).toBeUndefined();
+  expect(
+    await sendReplies(github, 'PR', [{body: 'one', threadId: first}])
+  ).toEqual(new Set());
+  expect(world.reviews).toContainEqual(draft);
+});
+
+test('threads are resolved and reopened, and a refused one is left out', async () => {
+  const {github, world} = setup();
+  const [first = '', second = ''] = await opened(github);
+
+  await setResolved(github, [{isResolved: true, threadId: second}]);
+
+  const changed = await setResolved(github, [
+    {isResolved: true, threadId: first},
+    {isResolved: false, threadId: second},
+    {isResolved: true, threadId: 'T0'},
+  ]);
+
+  expect(changed).toEqual(new Set([first, second]));
+  expect(world.threads.map(({isResolved}) => isResolved)).toEqual([
+    true,
+    false,
+  ]);
+});
