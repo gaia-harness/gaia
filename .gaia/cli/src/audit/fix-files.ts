@@ -36,28 +36,59 @@ export const setFixFiles = (finding: Finding, stated: unknown): void => {
         file !== '' && file !== finding.file && file !== finding.trackedFile
       );
     });
-  const files = [...new Set(listed)].slice(0, MAXIMUM_FIX_FILES);
+  // One file takes one slot of the cap, with its mark if any entry has it.
+  const byFile = new Map<string, string>();
+
+  for (const entry of listed) {
+    const file = withoutMark(entry);
+
+    if (!byFile.has(file) || entry.startsWith(NEW_FILE)) {
+      byFile.set(file, entry);
+    }
+  }
+
+  const files = [...byFile.values()].slice(0, MAXIMUM_FIX_FILES);
 
   if (files.length === 0) delete finding.fixFiles;
   else finding.fixFiles = files;
 };
 
-/** Adds the files a re-report lists to those `finding` has; under the cap, the new ones come first. */
+/** Adds the files a re-report lists to those `finding` has, which keep their places under the cap. */
 export const addFixFiles = (finding: Finding, stated: unknown): void => {
   if (!Array.isArray(stated)) return;
 
-  setFixFiles(finding, [...(stated as unknown[]), ...(finding.fixFiles ?? [])]);
+  setFixFiles(finding, [...(finding.fixFiles ?? []), ...(stated as unknown[])]);
 };
 
+// The label may be written as code or bold, as a verdict keyword may.
+const REPLY_LABEL = /FIX-FILES[*`]*:[\s*`]*/g;
+
 /**
- * The list on the last `FIX-FILES:` line of a dispute's reply, since a reply can
- * echo the prompt's own line before it answers; undefined with none.
+ * The list after the last `FIX-FILES:` label of a dispute's reply, since a reply
+ * can echo the prompt's own line before it answers; undefined with none. The
+ * array may run over several lines.
  */
 export const repliedFixFiles = (reply: string): undefined | unknown[] => {
-  const line =
-    reply.split('\n').findLast((text) => text.includes('FIX-FILES:')) ?? '';
+  let start: number | undefined;
 
-  return parseArray(line.slice(line.indexOf('['), line.lastIndexOf(']') + 1));
+  for (const label of reply.matchAll(REPLY_LABEL)) {
+    start = label.index + label[0].length;
+  }
+
+  if (start === undefined) return undefined;
+
+  const rest = reply.slice(start);
+
+  if (!rest.startsWith('[')) return undefined;
+
+  // A path can hold `]` itself, so the array ends at the first one that parses.
+  for (const {index} of rest.matchAll(/\]/g)) {
+    const list = parseArray(rest.slice(0, index + 1));
+
+    if (list !== undefined) return list;
+  }
+
+  return undefined;
 };
 
 /**

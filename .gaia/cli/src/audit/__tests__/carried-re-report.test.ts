@@ -126,7 +126,25 @@ test('a re-report adds the files it lists to the finding it repeats', () => {
   addFindings(context, 'fix-review-2', [RE_REPORT]);
 
   expect(context.state.findings).toEqual([
-    expect.objectContaining({fixFiles: ['src/c.ts', 'src/a.ts']}),
+    expect.objectContaining({fixFiles: ['src/a.ts', 'src/c.ts']}),
+  ]);
+});
+
+test('a re-report keeps the files listed before it under the cap, one slot a file', () => {
+  const context = carrying('open');
+  const others = ['1', '2', '3', '4', '5', '6'].map((name) => `src/${name}.ts`);
+
+  addFindings(context, 'review', [
+    {...RE_REPORT, fix_files: ['new: src/x.ts', ...others]},
+  ]);
+  addFindings(context, 'fix-review-1', [
+    {...RE_REPORT, fix_files: ['src/x.ts', 'src/last.ts', 'src/over.ts']},
+  ]);
+
+  expect(context.state.findings).toEqual([
+    expect.objectContaining({
+      fixFiles: ['new: src/x.ts', ...others, 'src/last.ts'],
+    }),
   ]);
 });
 

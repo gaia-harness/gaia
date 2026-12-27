@@ -29113,17 +29113,35 @@ var setFixFiles = (finding, stated) => {
     const file2 = withoutMark(entry);
     return file2 !== "" && file2 !== finding.file && file2 !== finding.trackedFile;
   });
-  const files = [...new Set(listed)].slice(0, MAXIMUM_FIX_FILES);
+  const byFile = /* @__PURE__ */ new Map();
+  for (const entry of listed) {
+    const file2 = withoutMark(entry);
+    if (!byFile.has(file2) || entry.startsWith(NEW_FILE)) {
+      byFile.set(file2, entry);
+    }
+  }
+  const files = [...byFile.values()].slice(0, MAXIMUM_FIX_FILES);
   if (files.length === 0) delete finding.fixFiles;
   else finding.fixFiles = files;
 };
 var addFixFiles = (finding, stated) => {
   if (!Array.isArray(stated)) return;
-  setFixFiles(finding, [...stated, ...finding.fixFiles ?? []]);
+  setFixFiles(finding, [...finding.fixFiles ?? [], ...stated]);
 };
+var REPLY_LABEL = /FIX-FILES[*`]*:[\s*`]*/g;
 var repliedFixFiles = (reply) => {
-  const line = reply.split("\n").findLast((text) => text.includes("FIX-FILES:")) ?? "";
-  return parseArray(line.slice(line.indexOf("["), line.lastIndexOf("]") + 1));
+  let start;
+  for (const label of reply.matchAll(REPLY_LABEL)) {
+    start = label.index + label[0].length;
+  }
+  if (start === void 0) return void 0;
+  const rest = reply.slice(start);
+  if (!rest.startsWith("[")) return void 0;
+  for (const { index } of rest.matchAll(/\]/g)) {
+    const list = parseArray(rest.slice(0, index + 1));
+    if (list !== void 0) return list;
+  }
+  return void 0;
 };
 var listsFile = ({ fixFiles = [] }, file2, { isAtHead }) => fixFiles.some(
   (entry) => withoutMark(entry) === file2 && (isAtHead || entry.startsWith(NEW_FILE))
