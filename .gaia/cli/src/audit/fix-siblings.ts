@@ -1,7 +1,4 @@
-/**
- * The same defect in code the pull request did not change: recorded for
- * follow-up, never fixed in the run.
- */
+/** The same defect in code the pull request did not change. */
 import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {AUDIT_COMMIT_PATTERN} from './fix-commit.js';
@@ -122,11 +119,7 @@ export const unchangedSiblings = (
       );
 };
 
-/**
- * Records an open sibling, marked by a review or reported by a fixer of this or
- * an earlier run, in a file the pull request did not change: the run leaves
- * that file alone.
- */
+/** Records each of `unchangedSiblings`: the run leaves its file alone. */
 export const recordUnchangedSiblings = (
   context: FlowContext,
   findings: readonly Finding[]

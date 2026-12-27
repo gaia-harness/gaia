@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-06-30
-updated: 2026-12-23
+updated: 2026-12-28
 tags: [concept, claude, review]
 ---
 

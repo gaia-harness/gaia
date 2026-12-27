@@ -2,8 +2,6 @@
 
 For a merge that `.claude/hooks/worthiness-presence-check.sh` refused: a test the branch changed has no verdict at its current content. `gaia audit run` judges the changed tests itself, so run this only after that refusal, on the main thread. It records verdicts and changes no test: a repair would move the head of a clean audit and cost another one.
 
-What a test is judged by is `.claude/doctrine/testing.md`.
-
 In the commands, `<RESOLVED_ROOT>` is the working root and `<RUN_FOLDER>` is the run folder `.claude/doctrine/execution.md` names, as an absolute path in the main checkout. Scratch files go in the session's scratchpad directory.
 
 ## 1. Route

@@ -126,9 +126,9 @@ test('a Minor whose fix the gate abandons is recorded as needing another audit r
   expect(minor.outcome).toBe('recorded');
 });
 
-/** Approves a line that only src/d.ts holds at HEAD. */
 const APPROVED_LINE = 'The wording a person approved.';
 
+/** Approves a line that only src/d.ts holds at HEAD. */
 const approveLine = (context: FlowContext): void => {
   const {effects} = context;
   const {run} = effects;
@@ -138,7 +138,7 @@ const approveLine = (context: FlowContext): void => {
   context.approvedFile = approvedFile;
   effects.writeFile(approvedFile, `${APPROVED_LINE}\n`);
 
-  // HEAD holds the line until the Minors' fix takes it out of src/d.ts.
+  // HEAD holds the line until a fix takes it out of src/d.ts.
   effects.run = (command, args, options) => {
     const isGrep = command === 'git' && args.includes('grep');
 
@@ -301,7 +301,7 @@ test('a Major whose own fix changes approved wording parks once the round ran ag
       entries: [{...ENTRY, changed_paths: ['src/d.ts']}],
     })(spec);
   };
-  const {call} = scriptedCalls([rewords, rewords]);
+  const {call, specs} = scriptedCalls([rewords, rewords]);
   const context = flowContext(effects, call, {
     isUnacceptedAuthored: () => true,
   });
@@ -314,6 +314,7 @@ test('a Major whose own fix changes approved wording parks once the round ran ag
       minorAt('src/d.ts', {id: 'review#2'}),
     ])
   ).rejects.toThrow('a fix would change maintainer-approved wording');
+  expect(specs).toHaveLength(2);
 });
 
 test('the fixer is handed why an earlier one declined an authored Minor', async () => {

@@ -59,7 +59,7 @@ const secondRun = async ({
   return ranGateSteps(world);
 };
 
-describe('a fix that changes only comments', () => {
+describe('the fix tier', () => {
   test.each([
     ['only a comment', 'add(1);\n', ['lint', 'value-sets']],
     [
@@ -67,13 +67,16 @@ describe('a fix that changes only comments', () => {
       'add(2);\n',
       ['lint', 'value-sets', 'typecheck', 'knip', 'unit'],
     ],
-  ])('a fix that changes %s', async (_what, after, ran) => {
-    const {context, world} = fixGate(after);
+  ])(
+    'a fix that changes %s runs only the steps it needs',
+    async (_what, after, ran) => {
+      const {context, world} = fixGate(after);
 
-    await runGate(context, 'fix', 'fix-1-1');
+      await runGate(context, 'fix', 'fix-1-1');
 
-    expect(ranGateSteps(world)).toEqual(ran);
-  });
+      expect(ranGateSteps(world)).toEqual(ran);
+    }
+  );
 
   test('a lint that rewrites its code brings back the steps that run code', async () => {
     const {context, effects, world} = fixGate('add(1);\n');
@@ -105,9 +108,12 @@ describe('the final tier after an earlier run of it', () => {
       {after: '', file: 'wiki/a.md', firstExit: 1},
       ALL,
     ],
-  ])('a later run on a fix to %s', async (_what, fix, ran) => {
-    expect(await secondRun(fix)).toEqual(ran);
-  });
+  ])(
+    'a later run on a fix to %s runs only the steps it needs',
+    async (_what, fix, ran) => {
+      expect(await secondRun(fix)).toEqual(ran);
+    }
+  );
 });
 
 test('a fix that changed only a comment owes no suite', async () => {

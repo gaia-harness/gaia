@@ -21,7 +21,7 @@ page_block() {
   ' "$PAGE"
 }
 
-# The paragraph of the page that opens with the bolded step name.
+# The page's numbered step whose name is Value sets.
 page_value_sets_paragraph() {
   grep -m1 '^[0-9]*\. \*\*Value sets\*\*' "$PAGE"
 }

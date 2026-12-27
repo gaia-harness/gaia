@@ -13,8 +13,7 @@ tags: [decision, testing, audit, merge, quality]
 A merge-time `gh pr merge` gate that requires each test in the worthiness selection a PR changes to
 carry a worthiness-ledger line matching its current content. It is the
 merge-time half of the [[Worthiness Audit]]: the evaluator judges each changed
-test and the shared worthiness step appends one ledger
-line per judged test; this gate
+test and one ledger line is appended per judged test; this gate
 enforces at merge that such a line exists for the content being merged. It sits
 alongside the [[PR Merge Workflow]]'s audit gate, both deny
 `gh pr merge` independently.

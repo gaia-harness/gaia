@@ -193,7 +193,7 @@ describe('the wording check beside a fix review', () => {
     expect(run.context.state.findings[1]?.direction).toBeUndefined();
   });
 
-  test('a Minor that shares the last round with the check’s finding is fixed even when the fix of that finding is abandoned', async () => {
+  test('a Minor whose last-round fix, shared with the check’s finding, is abandoned is fixed alone', async () => {
     const run = wordingHarness(
       {
         reviews: {

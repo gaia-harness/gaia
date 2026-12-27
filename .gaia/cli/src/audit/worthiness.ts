@@ -1,7 +1,7 @@
 /**
  * The last worthiness pass, after the final gate and before the CI wait. The
  * test judge beside the first review (`test-judge.ts`) has judged most tests by
- * then, so this one asks only about those a fix wrote or changed. Its verdicts
+ * then, so this one asks only about those with no verdict at their current content. Its verdicts
  * are recorded only: a `fix` or `delete` becomes a leftover for
  * `/gaia-residue`, never an edit, and the merge-time presence check stays the
  * independent second gate.

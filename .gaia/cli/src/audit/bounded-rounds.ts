@@ -98,7 +98,7 @@ const fixReview = async (
 };
 
 // One review's findings through a fix and at most `maximumFixReviews`
-// fix reviews. Only a Minor on the pull request's own lines is fixed (`runFix`).
+// fix reviews. `runFix` says which Minors are fixed.
 const boundedFix = async (
   flow: Flow,
   findings: readonly Finding[],
@@ -278,8 +278,6 @@ const recordPrBody = (found: readonly Finding[]): void => {
   }
 };
 
-// The PR review's Minors no fix takes: those off the pull request's own lines
-// or past a fix's reach.
 const recordUnfixedPrReview = (
   context: FlowContext,
   found: readonly Finding[]
@@ -296,7 +294,7 @@ const recordUnfixedPrReview = (
 /**
  * The PR review alone, for a rerun that has no first review to run beside:
  * PR-review Critical and Major take the fix path with one fix review; its
- * polish, PR-body findings and Minors off the pull request's own lines are
+ * polish, PR-body findings and the Minors no fix takes (`isFixableMinor`) are
  * recorded, never fixed. Its authored Minors are fixed too, with any an earlier
  * fix left open (`authoredOpenMinors`) and the `carried` ones a parked run at
  * this head left unfixed.

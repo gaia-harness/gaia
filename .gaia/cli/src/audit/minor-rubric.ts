@@ -72,7 +72,7 @@ export const unacceptedAuthored =
     !isAcceptedFinding(settlingAccepts(context.state), finding) &&
     (finding.admittedAs !== undefined || isAuthored(finding));
 
-// A Minor on the pull request's own lines that this rubric governs.
+// A Minor this rubric governs.
 const isTakenMinor = (
   isAuthored: FlowContext['isUnacceptedAuthored'],
   finding: Finding

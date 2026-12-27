@@ -2,11 +2,11 @@
  * The specialist audit's order and its bound. Specialist route: the first
  * review and the PR review side by side, challengers, a fix of what both found,
  * at most two fix reviews, then an independent judge for any confirmed Critical
- * or Major still standing; the Minors on the pull request's own lines that are
+ * or Major still standing; the Minors a fix takes that are
  * still open take one last fix round and one fix review. Light route: review,
  * one fix, no challengers, unless the review raises a Critical or Major
  * other than an accepted one or a recorded sibling, which switches to the
- * specialist route. Both then run the final gate, one worthiness pass and the
+ * specialist route. Both then run the final gate, the last worthiness pass and the
  * CI wait. When the run checks wording (`isWordingChecked`), a prose fix's
  * commit takes one fix review, whose own commits are prose-checked in turn out
  * of the same prose checks, a pass left one check getting a second so its fix is

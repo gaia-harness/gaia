@@ -6,8 +6,8 @@ import type {FlowContext} from './state.js';
 import {git, lines} from './step-helpers.js';
 
 /**
- * The page's maintainer frontend filter: a path under these folders is not
- * the web app, so it never selects the final tier's web steps.
+ * The maintainer frontend filter of `wiki/decisions/Quality Gate.md`: a path
+ * under these folders is not the web app, so it never selects the final tier's web steps.
  */
 const MAINTAINER_NON_FRONTEND_PATTERN = /^\.gaia\/(?:cli|tests|scripts)\//;
 

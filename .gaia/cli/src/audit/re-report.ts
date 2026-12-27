@@ -95,7 +95,7 @@ export const isCarried = (
 
 /**
  * Whether an earlier run deferred the carried finding under `id`: only the full
- * loop defers, and only a Minor on the pull request's own lines.
+ * loop defers.
  */
 export const isCarriedDeferred = (
   context: Pick<FlowContext, 'state'>,

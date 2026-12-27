@@ -23,7 +23,7 @@ const UNDONE_PREFIX = 'gate:';
 /** The entries and the tree a gate repair starts from. */
 export type BeforeRepair = {
   entries: readonly FixerEntry[];
-  /** Undefined when git could not write it, which abandons a round that undoes a fix. */
+  /** Undefined with fewer than two standing fixes, or when git could not write it, which abandons a round that undoes one of several. */
   tree?: string;
 };
 

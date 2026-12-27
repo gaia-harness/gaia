@@ -253,7 +253,7 @@ describe('a recorded test loses its row', () => {
     ).toEqual([]);
   });
 
-  test('to the reason a later deferral gives its rewritten test', async () => {
+  test('to the reason a later record gives its rewritten test', async () => {
     const state = await recordedOnce();
     const rewritten = codeTest({signal: 's2'});
 
@@ -347,7 +347,7 @@ test('a row recorded in another run folder is not listed', async () => {
   expect(await audit(state, worthinessPass)).toEqual([]);
 });
 
-test('a test deferred after the last run gets its row, whatever the next run reaches', async () => {
+test('a test recorded after the last run gets its row, whatever the next run reaches', async () => {
   for (const flow of [worthinessPass, parkEarly]) {
     const state = world();
 

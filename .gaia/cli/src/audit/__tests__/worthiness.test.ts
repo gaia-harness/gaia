@@ -347,7 +347,7 @@ describe('a recorded row’s class', () => {
     });
   });
 
-  test('goes when a later deferral gives the row another reason', async () => {
+  test('goes when a later record gives the row another reason', async () => {
     vi.spyOn(process.stdout, 'write').mockReturnValue(true);
     const state = await recordedOnce();
 

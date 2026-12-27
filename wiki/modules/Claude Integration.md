@@ -4,7 +4,7 @@ path: .claude/
 status: active
 purpose: Claude Code integration, rules, hooks, agents, skills
 created: 2026-04-20
-updated: 2026-12-24
+updated: 2026-12-28
 tags: [module, claude, hooks]
 ---
 

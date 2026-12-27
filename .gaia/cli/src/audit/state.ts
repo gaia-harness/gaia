@@ -30,7 +30,7 @@ export const PROSE_SOURCE = 'prose-check';
 /** The source of the finding a failing full test suite raises: only a passing suite settles it. */
 export const SUITE_SOURCE = 'test-suite';
 
-/** The source of a weak test the test judge found (`test-judge.ts`): the last worthiness pass writes its row, not the finding's own settle. */
+/** The source of a weak test the test judge found (`test-judge.ts`). */
 export const TEST_VALUE_SOURCE = 'test-value';
 
 /** How the reason of a park on a failing test suite starts; the comment says each blocks the merge. */
@@ -285,7 +285,7 @@ export type AuditState = {
   /** See `FlowContext`. */
   isUnattendedAutonomy: boolean;
 
-  /** The tests this run's worthiness pass routed, as they stood then. */
+  /** The tests in scope, as the run last routed them. */
   judgedTests?: readonly {
     file: string;
     fullName: string;
@@ -310,8 +310,8 @@ export type AuditState = {
   prReviewedHead?: string;
   requirements: Requirement[];
   /**
-   * The head the run's first review read, set once it finished, unless the
-   * PR reviewer changed the tree beside it (in the prose tier, once the prose
+   * The head the run's first review read, set once it finished, unless a
+   * call beside it changed the tree (in the prose tier, once the prose
    * check that stands in for it passed): a later run may review only what
    * changed since. A default run that escalates unsets it
    * until the specialist review finishes, and a HEAD that moved during the run
@@ -435,8 +435,7 @@ export type FlowContext = {
   /** GAIA's own maintainer repo: maintainer checklists and gate steps apply. */
   isMaintainerRepo: boolean;
   /**
-   * Whether a finding sits on lines the pull request wrote and no person's
-   * accept settles it: a Minor there is fixed in the run. Absent fixes none;
+   * See `unacceptedAuthored`: a Minor it holds for is fixed in the run. Absent fixes none;
    * the full loop reads its own (`LoopContext`).
    */
   isUnacceptedAuthored?: (finding: Finding) => boolean;
@@ -491,10 +490,7 @@ export type FlowContext = {
 export type LoopContext = {
   /** Whether a finding sits on lines the pull request wrote. */
   isAuthored: (finding: Finding) => boolean;
-  /**
-   * `isAuthored`, less the findings a person's accept settles at this head
-   * (`settlingAccepts`): the ones the loop still settles.
-   */
+  /** See `unacceptedAuthored`: the ones the loop still settles. */
   isUnacceptedAuthored: (finding: Finding) => boolean;
   /** The findings held when the last fix round ended; set then. */
   lastRoundFindings?: ReadonlySet<Finding>;

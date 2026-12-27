@@ -41,7 +41,7 @@ type Run = {
   /** What the fixer reports for the weak test. */
   disposition?: string;
   flow: 'default' | 'specialist';
-  /** A gate step's exit codes, and what the fixer makes of a failure. */
+  /** Each gate step's exit codes, in order. */
   gate?: Record<string, number[]>;
   /** The first judgment commits, moving HEAD. */
   isCommitting?: boolean;
