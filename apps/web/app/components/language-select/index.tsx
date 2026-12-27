@@ -32,7 +32,7 @@ type LanguageSelectProps = {
 };
 
 /** The URL without `?lng`, or undefined when it carries none. */
-const withoutLanguageParameter = ({hash, pathname, search}: Path) => {
+const removeLanguageParameter = ({hash, pathname, search}: Path) => {
   const searchParameters = new URLSearchParams(search);
 
   if (!searchParameters.has('lng')) return undefined;
@@ -42,6 +42,12 @@ const withoutLanguageParameter = ({hash, pathname, search}: Path) => {
 
   return `${pathname}${remaining}${hash}`;
 };
+
+/** `useNavigation` keeps the router's `basename` and `navigate` adds it again. */
+const removeBasename = (path: Path, rootHref: string): Path => ({
+  ...path,
+  pathname: path.pathname.slice(rootHref.replace(/\/$/, '').length) || '/',
+});
 
 type Replacement = {
   keepsScroll: boolean;
@@ -63,10 +69,13 @@ const LanguageSelect = ({
   const {revalidate, state: revalidationState} = useRevalidator();
   const isPageLoading =
     navigation.state !== 'idle' || revalidationState !== 'idle';
-  const pendingHref = useHref(navigation.location ?? location);
+  const rootHref = useHref('/');
+  const pendingLocation =
+    navigation.location && removeBasename(navigation.location, rootHref);
+  const pendingHref = useHref(pendingLocation ?? location);
   // `?lng` wins over the cookie in language detection, so a saved choice takes
   // effect only on a URL without it.
-  const urlWithoutLanguage = withoutLanguageParameter(location);
+  const urlWithoutLanguage = removeLanguageParameter(location);
   const redirectUrl =
     urlWithoutLanguage ??
     `${location.pathname}${location.search}${location.hash}`;
@@ -76,18 +85,23 @@ const LanguageSelect = ({
     if (navigation.state === 'idle' && urlWithoutLanguage !== undefined) {
       replacementRef.current = {
         keepsScroll: location.hash !== '',
-        options: {preventScrollReset: true, replace: true},
+        options: {
+          preventScrollReset: true,
+          replace: true,
+          state: location.state as unknown,
+        },
         url: urlWithoutLanguage,
       };
     }
 
     // A page still loading brings its own `?lng`, so it is loaded again without
-    // it. A submission is left to finish.
+    // it. A non-GET submission is left to finish.
     if (
       navigation.state === 'loading' &&
+      pendingLocation &&
       (!navigation.formMethod || navigation.formMethod === 'GET')
     ) {
-      const url = withoutLanguageParameter(navigation.location);
+      const url = removeLanguageParameter(pendingLocation);
       // Back and forward change the address before the page loads; a link does
       // not, and replacing then would drop the history entry being left.
       const {hash, pathname, search} = window.location;
@@ -230,10 +244,10 @@ const LanguageSelect = ({
     const isSaved = await savePreference(new FormData(form));
     pendingSavesRef.current -= 1;
 
-    // A failed choice leaves the select showing what was not saved.
-    if (!isSaved) isSyncOwedRef.current = true;
+    // Now, not in the effect, which waits for a page that is still loading.
+    if (!isSaved) showLanguageInForce();
 
-    // A transition, so the effect runs with the loaded data.
+    // A transition, so this does not render ahead of data that has already loaded.
     startTransition(() => setEndedSaves((count) => count + 1));
 
     if (isSaved) onChange?.();

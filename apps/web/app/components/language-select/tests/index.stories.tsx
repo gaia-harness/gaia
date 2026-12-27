@@ -26,7 +26,8 @@ type StoryArgs = {
   languages: string[];
   /**
    * Set to give the story a root loader and a URL carrying `?lng`. The loader
-   * answers with the returned language.
+   * answers with the returned language, or the default
+   * locale when there is none.
    */
   onLoad?: (url: string) => unknown;
   onSubmit: (language: FormDataEntryValue | null) => void;
@@ -178,8 +179,8 @@ Default.test(
   }
 );
 
-// A ref is attached before the select's mount effect runs, as a value the
-// browser restored on reload is.
+// The ref sets the value before the select's mount effect runs, as the browser
+// does when it restores a form on reload.
 export const RestoredValue = meta.story({
   render: ({languages}) => (
     <div
@@ -543,6 +544,45 @@ TwoQuickChoices.test(
     await settle();
     await expect(select).toHaveValue(THIRD_LANGUAGE);
     await expect(shownByTheApp).not.toHaveBeenCalledWith(DEFAULT_LOCALE);
+  }
+);
+
+export const FailedWhilePageLoading = meta.story({
+  args: {
+    onLoad: fn(async (url: string) => {
+      if (url.includes('page=2')) await delay('infinite');
+    }),
+  },
+  beforeEach: ({msw}) => {
+    msw.use(
+      http.post(
+        ACTION_PATHS.setLanguage,
+        () => new HttpResponse(null, {status: 500})
+      )
+    );
+  },
+  render: ({languages}) => (
+    <>
+      <LanguageSelect languages={languages} />
+      <Link to={`/?lng=${DEFAULT_LOCALE}&page=2`}>Next</Link>
+    </>
+  ),
+});
+
+FailedWhilePageLoading.test(
+  'shows the language in force while a page is still loading',
+  async ({args, canvas, userEvent}) => {
+    const select = await findSelect(canvas);
+
+    await userEvent.click(canvas.getByRole('link', {name: 'Next'}));
+    await waitFor(async () => {
+      await expect(args.onLoad).toHaveBeenCalledTimes(2);
+    });
+    await userEvent.selectOptions(select, OTHER_LANGUAGE);
+
+    await waitFor(async () => {
+      await expect(select).toHaveValue(DEFAULT_LOCALE);
+    });
   }
 );
 
