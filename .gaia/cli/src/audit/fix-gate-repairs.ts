@@ -171,7 +171,12 @@ const answerFailure = async (
     });
     changed = changedSinceSplit(session);
   } catch (error) {
-    if (!(error instanceof FixAbandoned) || session.split === undefined) {
+    // Undoing the split would not show what an undone fix took with it.
+    if (
+      !(error instanceof FixAbandoned) ||
+      error.guard?.kind === 'undone-fix' ||
+      session.split === undefined
+    ) {
       throw error;
     }
 

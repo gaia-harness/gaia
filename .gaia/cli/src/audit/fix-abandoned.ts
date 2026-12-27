@@ -1,7 +1,7 @@
 /**
  * What a check on the fixed tree refused: approved wording the fix changed,
- * audit machinery it touched with no specialist audit offered for it, or a path
- * past a finding's scope budget.
+ * audit machinery it touched with no specialist audit offered for it, a path
+ * past a finding's scope budget, or a fixer's undo that cannot stand.
  */
 export type FixGuardFailure =
   | {
@@ -10,6 +10,8 @@ export type FixGuardFailure =
       /** The targets charged only with paths no finding claims, which say nothing about whose fix overran. */
       unclaimedIds?: readonly string[];
     }
+  /** `findingIds` are the findings whose fixes the fixer undid to pass a gate step. */
+  | {findingIds: readonly string[]; kind: 'undone-fix'}
   | {kind: 'approved-wording'; lines: readonly string[]}
   | {kind: 'unoffered-machinery'; publicDetail: string};
 

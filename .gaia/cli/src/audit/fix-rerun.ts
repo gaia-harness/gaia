@@ -16,8 +16,8 @@ export const isParkedByGuard = (
 
 export type Rerun = {reason: RerunReason; targets: readonly Finding[]};
 
-/** What a rerun leaves out: the findings past their scope budget, or everything below Major. */
-export type RerunReason = 'over-budget' | 'without-minors';
+/** What a rerun leaves out: the findings past their scope budget, the ones whose fix the fixer undid, or everything below Major. */
+export type RerunReason = 'over-budget' | 'without-minors' | 'without-undone';
 
 // A target charged only with a path no finding claims is not known to have
 // overrun, so it is taken again.
@@ -43,10 +43,12 @@ const withoutOverrun = (
  * The next attempt at a round that `error` abandoned, each reason once a round
  * (`used`): first without the findings whose fix is known to have overrun, the
  * ones a drop already left `scope-exceeded` or the ones the budget's own
- * refusal proves; then with its Criticals and Majors alone, so nothing smaller
- * costs them their fix. Undefined when neither would leave anything new to try.
- * What only a person may decide (`isParkedByGuard`) takes the second alone: it
- * parks when a Critical's or Major's own fix does it again.
+ * refusal proves; then without the findings whose fix the fixer undid, when that
+ * undo abandoned the round, whatever the others' severity; then with its
+ * Criticals and Majors alone, so nothing smaller costs them their fix. Undefined
+ * when none would leave anything new to try. What only a person may decide
+ * (`isParkedByGuard`) takes the last alone: it parks when a Critical's or
+ * Major's own fix does it again.
  */
 export const nextRerun = (
   session: Pick<FixSession, 'isMinorsOnly'>,
@@ -62,6 +64,15 @@ export const nextRerun = (
     !isParkedByGuard(session, error)
   ) {
     return {reason: 'over-budget', targets: left};
+  }
+
+  if (error.guard?.kind === 'undone-fix' && !used.has('without-undone')) {
+    const {findingIds} = error.guard;
+    const others = left.filter(({id}) => !findingIds.includes(id));
+
+    if (others.length > 0) {
+      return {reason: 'without-undone', targets: others};
+    }
   }
 
   const major = left.filter(isCriticalOrMajor);

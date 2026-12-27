@@ -283,8 +283,8 @@ type FixHooks = {
  * that finding's fix alone when it separates cleanly (`dropOverBudget`), which leaves it
  * `scope-exceeded`: a Critical or Major then parks at the leftover park. One
  * that does not separate abandons the round, and the round runs again without
- * that finding, as any abandoned round runs again without its Minors
- * (`nextRerun`). When no rerun is left, it parks when a Critical or Major is
+ * that finding, as an abandoned round also runs again without an undone fix or
+ * without its Minors (`nextRerun`). When no rerun is left, it parks when a Critical or Major is
  * past its budget. Neither parks on a security finding the merge base is
  * proven to have already (`recordPreexisting`). `beforeFixer` sees the findings a fixer will get, before
  * any is paid for; what it throws stops the fix with nothing started.

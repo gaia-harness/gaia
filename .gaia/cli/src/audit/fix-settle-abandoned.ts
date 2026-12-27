@@ -6,6 +6,7 @@ import {AuditStop} from './audit-stop.js';
 import {discardHeldOut} from './discarded-test.js';
 import type {FixAbandoned, FixGuardFailure} from './fix-abandoned.js';
 import {isPathWithheld} from './fix-budget.js';
+import {applyCannotFix} from './fix-commit.js';
 import {findingClass} from './fix-entry.js';
 import {askAboutApprovedWording} from './fix-guards.js';
 import {isParkedByGuard} from './fix-rerun.js';
@@ -58,6 +59,7 @@ const unclaimedNote = (
 const rerunText = {
   'over-budget': 'the fix past its scope budget',
   'without-minors': 'its smaller findings',
+  'without-undone': 'the fix that failed a check',
 } satisfies Record<RerunReason, string>;
 
 type Abandoned = {
@@ -94,6 +96,24 @@ const markOverrun = (
     } else {
       finding.outcome = 'scope-exceeded';
     }
+  }
+};
+
+// The rerun leaves these out, so each is settled here on the fixer's own
+// cannot_fix, as after an undo that stood.
+const settleLeftOut = (
+  session: FixSession,
+  ids: readonly string[],
+  targets: readonly Finding[]
+): void => {
+  const entries = readResult(session)?.entries ?? [];
+
+  for (const finding of targets.filter((target) => ids.includes(target.id))) {
+    const entry = entries.find(
+      (one) => one.findingClass === findingClass(finding)
+    );
+
+    if (entry !== undefined) applyCannotFix(session.context, finding, entry);
   }
 };
 
@@ -163,6 +183,10 @@ export const settleAbandonedFix = async (
     // The judge reads notes and publishes its ruling, so the raw output stays
     // in the local event below.
     finding.notes.push(`fix ${record.round} failed: ${error.shownReason}`);
+  }
+
+  if (rerunReason === 'without-undone' && error.guard?.kind === 'undone-fix') {
+    settleLeftOut(session, error.guard.findingIds, targets);
   }
 
   logEvent(context, {

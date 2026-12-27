@@ -59,29 +59,63 @@ export const beforeRepair = (session: FixSession): BeforeRepair => {
   return 'error' in written ? {entries} : {entries, tree: written.tree};
 };
 
+/** What became of a kept finding's change: `unknown` when a hunk went and its owner cannot be told. */
+type ChangeState = 'kept' | 'lost' | 'unknown';
+
+type Claim = {
+  file: string;
+  finding: Finding;
+  /** Whether the finding's entry is the only kept one claiming `file`. */
+  isSoleClaimant: boolean;
+};
+
 type Undo = {
   /** The tree once the fix is undone. */
   after: string;
   before: string;
+  /** Whether the finding's entry was undone or kept, so a hunk can be its own. */
+  isOwner: (finding: Finding) => boolean;
   isUndone: (finding: Finding) => boolean;
   /** The files an undone entry claimed. */
   paths: ReadonlySet<string>;
 };
 
-// Whether a change a kept entry claims in `file` may be gone. A hunk that went
-// is the undone fix's own only when that entry claimed the file and the hunk
-// covers a line one of its findings cites, and no line another finding cites.
-// Two fixes in one hunk cannot be told apart, so a hunk that is still there in
-// any form counts as kept.
-const isChangeLost = (
-  session: FixSession,
-  file: string,
+// What the loss of one hunk, covering the lines `covering` cite, says of the
+// claim's change.
+const goneHunkState = (
+  covering: readonly Finding[],
+  {file, finding, isSoleClaimant}: Claim,
   undo: Undo
-): boolean => {
+): ChangeState => {
+  if (covering.includes(finding)) return 'lost';
+
+  const isClaimedByUndone = undo.paths.has(file);
+
+  if (covering.length > 0) {
+    return !isClaimedByUndone && covering.every((one) => undo.isUndone(one)) ?
+        'unknown'
+      : 'kept';
+  }
+
+  return !isClaimedByUndone && isSoleClaimant ? 'lost' : 'unknown';
+};
+
+// What became of `finding`'s change in `file`. A hunk that went is charged to it
+// when it covers a line the finding cites. One covering only other findings'
+// lines is theirs, unless all of those were undone and no undone entry claimed
+// the file. One covering no cited line is charged to it only when no other entry,
+// kept or undone, claimed the file. Two fixes in one hunk cannot be told apart,
+// so a hunk that is still there in any form counts as kept.
+const changeState = (
+  session: FixSession,
+  claim: Claim,
+  undo: Undo
+): ChangeState => {
   const {context, targets} = session;
+  const {file} = claim;
   const before = hunksBetween(context, {file, from: 'HEAD', to: undo.before});
 
-  if (before?.length === 0) return false;
+  if (before?.length === 0) return 'kept';
 
   const after = hunksBetween(context, {
     file,
@@ -90,13 +124,13 @@ const isChangeLost = (
   });
 
   if (before === undefined || after === undefined || after.length === 0) {
-    return true;
+    return 'lost';
   }
 
   const head = gitText(context, 'rev-parse', 'HEAD');
   const cited = targets.flatMap((target) => {
     const line =
-      target.file === file ?
+      target.file === file && undo.isOwner(target) ?
         lineAt(context, {raisedAt: head, ...target}, head)
       : undefined;
 
@@ -110,17 +144,19 @@ const isChangeLost = (
       )
   );
 
-  return gone.some(({removed, start}) => {
+  const states = gone.map(({removed, start}) => {
     // An insertion (nothing removed) sits between `start` and the line after it.
     const last = removed === 0 ? start + 1 : start + removed - 1;
-    const covering = cited.filter(({line}) => line >= start && line <= last);
-    const isUndoneOwn =
-      undo.paths.has(file) &&
-      covering.length > 0 &&
-      covering.every(({target}) => undo.isUndone(target));
+    const covering = cited
+      .filter(({line}) => line >= start && line <= last)
+      .map(({target}) => target);
 
-    return !isUndoneOwn;
+    return goneHunkState(covering, claim, undo);
   });
+
+  if (states.includes('lost')) return 'lost';
+
+  return states.includes('unknown') ? 'unknown' : 'kept';
 };
 
 // A bundle whose inputs all went back still holds the undone code, and the
@@ -143,9 +179,10 @@ const restoreStaleBundles = (session: FixSession): void => {
 
 /**
  * After a gate repair: puts back to HEAD each file only an undone entry
- * claimed, and marks every other finding whose change may have gone with it
- * (`FixSession.lostToUndo`), which the commit then leaves open instead of
- * fixed.
+ * claimed, and marks every other finding whose change is proven to have gone
+ * with it (`FixSession.lostToUndo`), which the commit then leaves open instead
+ * of fixed. When that cannot be told for one of them, or the undo cannot stand,
+ * it abandons the fix with an `undone-fix` guard naming the undone findings.
  */
 export const settleUndone = (
   session: FixSession,
@@ -163,13 +200,20 @@ export const settleUndone = (
 
   if (undone.length === 0) return;
 
+  const undoneClasses = new Set(undone.map((entry) => entry.findingClass));
+  const isUndone = (finding: Finding): boolean =>
+    undoneClasses.has(findingClass(finding));
+  const abandon = (reason: string): FixAbandoned =>
+    new FixAbandoned(`gate: ${reason}`, reason, {
+      findingIds: session.targets.filter(isUndone).map(({id}) => id),
+      kind: 'undone-fix',
+    });
+
   // A security test written for the round would stay without the code it
   // proves, so the round resets with its tests, as `planDrop` refuses to
   // separate a fix here.
   if (session.hasSecurityWork === true || session.writers.size > 0) {
-    const reason = 'a fix could not be undone apart from its security tests';
-
-    throw new FixAbandoned(`gate: ${reason}`, reason);
+    throw abandon('a fix could not be undone apart from its security tests');
   }
 
   const kept = standingFixes(session);
@@ -199,18 +243,21 @@ export const settleUndone = (
   );
 
   if (tree === undefined || 'error' in written) {
-    const reason = 'git could not show what an undone fix took with it';
-
-    throw new FixAbandoned(`gate: ${reason}`, reason);
+    throw abandon('git could not show what an undone fix took with it');
   }
 
-  const undoneClasses = new Set(undone.map((entry) => entry.findingClass));
+  const keptClasses = new Set(kept.map((entry) => entry.findingClass));
   const undo: Undo = {
     after: written.tree,
     before: tree,
-    isUndone: (finding) => undoneClasses.has(findingClass(finding)),
+    isOwner: (finding) =>
+      isUndone(finding) || keptClasses.has(findingClass(finding)),
+    isUndone,
     paths,
   };
+  const isSoleClaimant = (file: string): boolean =>
+    kept.filter((entry) => claimedPaths(session, entry).includes(file))
+      .length === 1;
 
   const lost = session.lostToUndo ?? new Set<Finding>();
 
@@ -218,14 +265,19 @@ export const settleUndone = (
     const entry = kept.find(
       (one) => one.findingClass === findingClass(finding)
     );
-
-    if (
-      entry !== undefined &&
-      claimedPaths(session, entry).some((file) =>
-        isChangeLost(session, file, undo)
+    const files = entry === undefined ? [] : claimedPaths(session, entry);
+    const states = files.map((file) =>
+      changeState(
+        session,
+        {file, finding, isSoleClaimant: isSoleClaimant(file)},
+        undo
       )
-    ) {
+    );
+
+    if (states.includes('lost')) {
       lost.add(finding);
+    } else if (states.includes('unknown')) {
+      throw abandon('an undone fix could not be told apart from a kept one');
     }
   }
 

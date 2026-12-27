@@ -382,6 +382,30 @@ describe('the next attempt at an abandoned round', () => {
     expect(next([minor])).toBeUndefined();
   });
 
+  test('takes every other severity again after an undo that abandoned the round, once', () => {
+    const otherMajor = finding({id: 'review#4'});
+    const error = new FixAbandoned('why', 'why', {
+      findingIds: [major.id],
+      kind: 'undone-fix',
+    });
+
+    expect(next([major, otherMajor], {error})).toEqual({
+      reason: 'without-undone',
+      targets: [otherMajor],
+    });
+    expect(next([major, otherMajor, minor], {error})).toEqual({
+      reason: 'without-undone',
+      targets: [otherMajor, minor],
+    });
+    expect(
+      next([major, otherMajor, minor], {error, used: ['without-undone']})
+    ).toEqual({reason: 'without-minors', targets: [major, otherMajor]});
+    expect(
+      next([major, otherMajor], {error, used: ['without-undone']})
+    ).toBeUndefined();
+    expect(next([major], {error})).toBeUndefined();
+  });
+
   test.each([
     {kind: 'approved-wording' as const, lines: ['a line']},
     {kind: 'unoffered-machinery' as const, publicDetail: 'a path'},
