@@ -178,7 +178,7 @@ describe('the run record', () => {
     );
   });
 
-  test('a run that stopped inside a CI wait records no wait', async () => {
+  test('a run that publishes before a CI wait is logged records no wait', async () => {
     const effects = passingEffects();
 
     await runAudit(effects, OPTIONS, async (session) => {

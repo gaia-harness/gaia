@@ -35,7 +35,10 @@ const runEntrySchema = z.object({
   ci_before: z
     .array(z.object({completed_at: time, started_at: time}))
     .optional(),
-  /** How long the run itself waited for CI; absent when it ended inside a wait. */
+  /**
+   * How long the run itself waited for CI; absent when the run ended before it
+   * could publish, or published before a wait's time was logged.
+   */
   ci_wait_seconds: z.number().nonnegative().optional(),
   cost_usd: z.number().nonnegative().optional(),
   /** Absent when the run ended before it could publish. */
@@ -138,7 +141,8 @@ const ciWaitEventSchema = z.union([
   }),
 ]);
 
-// Undefined when the run stopped inside a CI wait, whose time is then not logged.
+// Undefined when a CI wait's time is not logged yet: a signal does not end the
+// sleep between two reads, so the run can publish before the wait settles.
 const ciWaitSeconds = ({
   auditFolder,
   effects,

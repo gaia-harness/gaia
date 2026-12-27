@@ -46818,7 +46818,10 @@ var runEntrySchema = external_exports.object({
    * required check ran there, or GitHub gave no times for one that did.
    */
   ci_before: external_exports.array(external_exports.object({ completed_at: time3, started_at: time3 })).optional(),
-  /** How long the run itself waited for CI; absent when it ended inside a wait. */
+  /**
+   * How long the run itself waited for CI; absent when the run ended before it
+   * could publish, or published before a wait's time was logged.
+   */
   ci_wait_seconds: external_exports.number().nonnegative().optional(),
   cost_usd: external_exports.number().nonnegative().optional(),
   /** Absent when the run ended before it could publish. */
