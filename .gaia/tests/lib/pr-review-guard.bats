@@ -27,7 +27,13 @@ setup() {
   printf 'one\n' >"$FIXTURE/.gaia/local/protected/audit/notes.json"
   git -C "$FIXTURE" add -A
   git -C "$FIXTURE" commit -q -m init
-  printf '#!/usr/bin/env bash\ncat "%s"\n' "$SCRATCH/statuses.json" >"$BATS_TEST_TMPDIR/bin/gh"
+  # Like GitHub, it answers only the first page: 30 statuses unless asked for more.
+  cat >"$BATS_TEST_TMPDIR/bin/gh" <<EOF
+#!/usr/bin/env bash
+size=30
+[[ "\$*" =~ per_page=([0-9]+) ]] && size=\${BASH_REMATCH[1]}
+jq ".[:\$size]" "$SCRATCH/statuses.json"
+EOF
   chmod +x "$BATS_TEST_TMPDIR/bin/gh"
   printf '[{"context":"GAIA-Audit","state":"success"}]' >"$SCRATCH/statuses.json"
   export PATH="$BATS_TEST_TMPDIR/bin:$PATH"
@@ -49,6 +55,15 @@ compare_after() {
   take_snapshot
   printf '[]' >"$REVIEWER_OUTPUT"
   printf '[{"context":"GAIA-Audit","state":"success"},{"context":"chromatic","state":"pending"}]' >"$SCRATCH/statuses.json"
+  run compare_after
+  [ "$status" -eq 0 ]
+}
+
+@test "compare still finds GAIA-Audit behind 99 newer commit statuses" {
+  take_snapshot
+  printf '[]' >"$REVIEWER_OUTPUT"
+  jq '[range(99) | {context: "GAIA-Audit progress", state: "pending"}] + .' "$SCRATCH/statuses.json" >"$SCRATCH/later.json"
+  mv "$SCRATCH/later.json" "$SCRATCH/statuses.json"
   run compare_after
   [ "$status" -eq 0 ]
 }
