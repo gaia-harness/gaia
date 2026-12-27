@@ -394,6 +394,13 @@ debt() {
   answer '{"job":"none"}'
 }
 
+# How each review, review comment and reply of the audit's own finding threads
+# opens. A copy of THREAD_MARKER in .gaia/cli/src/audit/finding-threads-text.ts;
+# finding-threads-readers.test.ts there holds the two equal.
+audit_thread_marker='<!-- gaia-audit-thread'
+
+# The audit posts under the developer's own account, so only the marker tells its
+# threads from a person's feedback.
 comments() {
   local raw logins login permission permissions='{}'
   command -v gh >/dev/null 2>&1 || next_fail "gh is required and was not found on PATH"
@@ -406,7 +413,9 @@ comments() {
     gh api --paginate "repos/{owner}/{repo}/pulls/$pr/reviews" \
       --jq '.[] | select((.body // "") != "") | {kind: "review", author: .user.login, created_at: .submitted_at, url: .html_url, body}' || exit 1
   )" || next_fail "cannot read the comments on PR #$pr"
-  raw="$(printf '%s\n' "$raw" | jq -cs 'sort_by(.created_at)')" || next_fail "the comments on PR #$pr are not JSON"
+  raw="$(printf '%s\n' "$raw" | jq -cs --arg marker "$audit_thread_marker" '
+    map(select(.kind == "comment" or ((.body // "") | startswith($marker) | not)))
+    | sort_by(.created_at)')" || next_fail "the comments on PR #$pr are not JSON"
   logins="$(printf '%s' "$raw" | jq -r '[.[].author | select(type == "string")] | unique | .[]')"
   while IFS= read -r login; do
     [ -n "$login" ] || continue

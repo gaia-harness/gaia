@@ -16,6 +16,7 @@ import {
   PLAIN_MARKER,
   reviewText,
 } from './finding-threads-text.js';
+import {shownModel} from './model-name.js';
 import {statedProblem} from './run-security.js';
 import type {Finding} from './state.js';
 import {PR_BODY_FILE} from './state.js';
@@ -55,6 +56,22 @@ const placedIn = (
     : [];
 };
 
+// The kinds of the calls that find: the code review, the pull request review
+// and the wording check.
+const FINDING_KINDS = new Set(['pr-review', 'prose-check', 'review']);
+
+const findingModels = (
+  {calls, machineryRoot}: ThreadsRun['context'],
+  {effects}: ThreadsGitHub
+): string[] => [
+  ...new Set(
+    calls
+      .filter(({kind}) => FINDING_KINDS.has(kind))
+      .map(({model}) => shownModel({effects, machineryRoot}, model))
+      .filter((model) => model !== undefined)
+  ),
+];
+
 const postBatch = async (
   run: ThreadsRun,
   github: ThreadsGitHub,
@@ -83,7 +100,7 @@ const postBatch = async (
   const text = reviewText({
     count: opening.length,
     isFirst: !run.hasPosted,
-    model: undefined,
+    models: findingModels(run.context, github),
   });
   const reviewId = await postReview(github, id, {
     body: `${PLAIN_MARKER}\n${text}`,

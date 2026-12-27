@@ -2,7 +2,7 @@
 import type {AuditSummary} from '../comment.js';
 import type {FindingThreads} from '../finding-threads.js';
 import {createFindingThreads} from '../finding-threads.js';
-import type {AuditState, Finding} from '../state.js';
+import type {AuditState, Finding, ModelCallRecord} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import {finding, summary} from './comment-fixtures.js';
 import type {FakeEffects} from './fake-effects.js';
@@ -41,7 +41,10 @@ export type ThreadsWorld = {
   failures: () => string[];
   github: FakeGitHub;
   /** Another run on the same pull request, with its own state. */
-  nextRun: (state?: Partial<AuditState>) => {
+  nextRun: (
+    state?: Partial<AuditState>,
+    calls?: readonly ModelCallRecord[]
+  ) => {
     close: (published?: Partial<AuditSummary>) => Promise<void>;
     state: AuditState;
     sync: () => Promise<void>;
@@ -66,11 +69,12 @@ export const threadsWorld = (): ThreadsWorld => {
         .filter((line) => line.includes('finding-threads-failed'))
         .map((line) => (JSON.parse(line) as {call: string}).call),
     github,
-    nextRun: (given = {}) => {
+    nextRun: (given = {}, calls = []) => {
       const state = {...emptyAuditState(), ...given};
       const threads: FindingThreads = createFindingThreads({
         auditFolder: '/audit',
         base: 'base',
+        calls,
         machineryRoot: '/machinery',
         mainRoot: '/main',
         pr: 12,

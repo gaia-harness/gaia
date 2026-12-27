@@ -29693,7 +29693,7 @@ var materializeMachinery = (effects, input2) => {
   return { machineryRoot, ok: true };
 };
 var unquote = (value) => value.startsWith("'") && value.endsWith("'") ? value.slice(1, -1).replaceAll("''", "'") : value;
-var agentDefinitionArgument = (effects, { machineryRoot, name }) => {
+var agentDefinition = (effects, { machineryRoot, name }) => {
   const text = effects.readFile(
     path15.join(machineryRoot, ".claude/agents", `${name}.md`)
   );
@@ -29704,13 +29704,17 @@ var agentDefinitionArgument = (effects, { machineryRoot, name }) => {
   const fields = new Map(
     parts[1].split("\n").map((line) => /^([a-z]+):(.*)$/.exec(line)).filter((match) => match !== null).map((match) => [match[1] ?? "", unquote((match[2] ?? "").trim())])
   );
+  return { fields, prompt: (parts[2] ?? "").trim() };
+};
+var agentDefinitionArgument = (effects, { machineryRoot, name }) => {
+  const { fields, prompt } = agentDefinition(effects, { machineryRoot, name });
   const tools = fields.get("tools");
   const model = fields.get("model");
   return JSON.stringify({
     [name]: {
       description: fields.get("description") ?? name,
       ...model === void 0 ? {} : { model },
-      prompt: (parts[2] ?? "").trim(),
+      prompt,
       ...tools === void 0 ? {} : { tools: tools.split(",").map((tool) => tool.trim()) }
     }
   });
@@ -29785,6 +29789,20 @@ var judgeExit = (output2, {
     isTimedOut: isStopped2 && !isLingering,
     limitResetsAt: isRateLimited ? limitResetOf(printed) : void 0
   };
+};
+
+// src/audit/model-name.ts
+var AGENT = "agent:";
+var recordedModel = ({
+  agent,
+  model
+}) => model ?? (agent === void 0 ? "default" : `${AGENT}${agent}`);
+var shownModel = ({ effects, machineryRoot }, recorded) => {
+  const model = recorded.startsWith(AGENT) ? agentDefinition(effects, {
+    machineryRoot,
+    name: recorded.slice(AGENT.length)
+  }).fields.get("model") : recorded;
+  return model === void 0 || model === "default" ? void 0 : `${model.charAt(0).toUpperCase()}${model.slice(1)}`;
 };
 
 // src/audit/model-usage.ts
@@ -30255,7 +30273,7 @@ var callModel = async (context, spec) => {
     exitCode,
     kind: spec.kind,
     label: spec.label,
-    model: spec.model ?? (spec.agent ? `agent:${spec.agent}` : "default"),
+    model: recordedModel(spec),
     sessionId,
     step: spec.step,
     wallSeconds: Math.round((effects.now().getTime() - started) / 1e3)
@@ -45351,10 +45369,10 @@ var findingText = (finding) => {
 var reviewText = ({
   count,
   isFirst,
-  model
+  models
 }) => {
   const found = `${isFirst ? "" : "another "}${plural2(count, "finding")}`;
-  const by = model === void 0 ? "" : ` with ${model}`;
+  const by = isFirst && models.length > 0 ? ` with ${models.join(" and ")}` : "";
   return `**The GAIA audit is still running.** It found ${found} on lines of this pull request${by} and now goes on to fix what it can. It answers each thread as it settles the finding. The verdict comes in its summary comment.`;
 };
 var fixedText = (commit2) => `Fixed in ${commit2}.`;
@@ -46698,6 +46716,12 @@ var placedIn = ({ context, linesAt }, { effects }, finding) => {
   const lines2 = linesAt.get(raisedAt);
   return lines2 !== void 0 && isInDiff(lines2, file2, line) ? [{ file: file2, finding, line, raisedAt }] : [];
 };
+var FINDING_KINDS = /* @__PURE__ */ new Set(["pr-review", "prose-check", "review"]);
+var findingModels = ({ calls, machineryRoot }, { effects }) => [
+  ...new Set(
+    calls.filter(({ kind }) => FINDING_KINDS.has(kind)).map(({ model }) => shownModel({ effects, machineryRoot }, model)).filter((model) => model !== void 0)
+  )
+];
 var postBatch = async (run84, github, { commit: commit2, placed }) => {
   const id = await pullRequestId(run84, github);
   if (id === void 0) return;
@@ -46714,7 +46738,7 @@ var postBatch = async (run84, github, { commit: commit2, placed }) => {
   const text = reviewText({
     count: opening.length,
     isFirst: !run84.hasPosted,
-    model: void 0
+    models: findingModels(run84.context, github)
   });
   const reviewId = await postReview(github, id, {
     body: `${PLAIN_MARKER}
@@ -46892,7 +46916,10 @@ var auditStatusCommand = (status) => [
   "-f",
   `description=${status.description.slice(0, STATUS_DESCRIPTION_LIMIT)}`
 ];
-var stageOf = (label) => (label.split(/:|,| \(/u, 1)[0] ?? label).trim();
+var stageOf = (label) => {
+  const name = (label.split(/:|,| \(/u, 1)[0] ?? label).trim();
+  return name === "Fix" ? "Fixing" : name;
+};
 var createProgress = (context) => {
   const { auditFolder, effects, isVerbose, root } = context;
   const startedAt = effects.now().getTime();
@@ -46950,10 +46977,11 @@ var createProgress = (context) => {
     settle: (sha2) => {
       verdictHeads.add(sha2);
     },
-    stage: (name) => {
-      if (isStopped2 || name === current) return;
-      current = name;
-      appendEvent(effects, auditFolder, { kind: "stage", stage: name });
+    stage: (name, model) => {
+      const shown2 = model === void 0 ? name : `${name} (${model})`;
+      if (isStopped2 || shown2 === current) return;
+      current = shown2;
+      appendEvent(effects, auditFolder, { kind: "stage", model, stage: name });
       const description = announce();
       if (isVerbose) process.stderr.write(`gaia audit: ${description}
 `);
@@ -47925,7 +47953,10 @@ var callInSession = async (session, spec) => {
     },
     { ...spec, treeBefore },
     async (attempt) => {
-      session.stage(stageOf(attempt.label));
+      session.stage(
+        stageOf(attempt.label),
+        shownModel(session.model, recordedModel(attempt))
+      );
       return tracked(
         session,
         async () => callModel(session.model, {
@@ -48257,6 +48288,7 @@ var auditInRoot = async (effects, {
     threads: createFindingThreads({
       auditFolder: preflight.auditFolder,
       base: preflight.base,
+      calls,
       machineryRoot: preflight.machineryRoot,
       mainRoot: options.mainRoot,
       pr: options.pr,

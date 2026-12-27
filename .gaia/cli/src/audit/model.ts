@@ -10,6 +10,7 @@ import {unfinishedPark} from './audit-stop.js';
 import {judgeExit, outputOf, parseChildOutput} from './child-output.js';
 import type {Effects} from './effects.js';
 import {agentDefinitionArgument} from './machinery.js';
+import {recordedModel} from './model-name.js';
 import {ownSpend, usageBuckets} from './model-usage.js';
 import type {ModelCallRecord} from './state.js';
 import {appendEvent} from './state.js';
@@ -343,7 +344,7 @@ export const callModel = async (
     exitCode,
     kind: spec.kind,
     label: spec.label,
-    model: spec.model ?? (spec.agent ? `agent:${spec.agent}` : 'default'),
+    model: recordedModel(spec),
     sessionId,
     step: spec.step,
     wallSeconds: Math.round((effects.now().getTime() - started) / 1000),

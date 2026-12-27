@@ -7,7 +7,7 @@ import {readPullRequestId} from './finding-threads-github.js';
 import {matchThreads, writeThreads} from './finding-threads-store.js';
 import type {FindingThread} from './finding-threads-store.js';
 import {isCoveredBy, isFlagged, runSecuritySet} from './run-security.js';
-import type {Finding, FlowContext} from './state.js';
+import type {Finding, FlowContext, ModelCallRecord} from './state.js';
 
 export type ThreadsContext = Pick<
   FlowContext,
@@ -18,7 +18,10 @@ export type ThreadsContext = Pick<
   | 'pr'
   | 'root'
   | 'state'
->;
+> & {
+  /** The model calls made so far; the run adds to it. */
+  calls: readonly ModelCallRecord[];
+};
 
 export type ThreadsRun = {
   context: ThreadsContext;

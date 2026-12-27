@@ -47,18 +47,19 @@ export const findingText = (finding: Finding): string => {
   ].join('\n\n');
 };
 
-/** The body of the review that opens `count` threads, less its marker. */
+/** The body of the review that opens `count` threads, less its marker; the run's first names the `models` that found them. */
 export const reviewText = ({
   count,
   isFirst,
-  model,
+  models,
 }: {
   count: number;
   isFirst: boolean;
-  model: string | undefined;
+  models: readonly string[];
 }): string => {
   const found = `${isFirst ? '' : 'another '}${plural(count, 'finding')}`;
-  const by = model === undefined ? '' : ` with ${model}`;
+  const by =
+    isFirst && models.length > 0 ? ` with ${models.join(' and ')}` : '';
 
   return `**The GAIA audit is still running.** It found ${found} on lines of this pull request${by} and now goes on to fix what it can. It answers each thread as it settles the finding. The verdict comes in its summary comment.`;
 };

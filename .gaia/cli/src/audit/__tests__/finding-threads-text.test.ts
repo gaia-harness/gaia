@@ -37,11 +37,15 @@ test('only a comment that opens with the marker gives its key', () => {
 });
 
 test('a review says the audit is still running, what found its findings and where the verdict comes', () => {
-  const first = reviewText({count: 2, isFirst: true, model: 'Opus'});
+  const first = reviewText({
+    count: 2,
+    isFirst: true,
+    models: ['Opus', 'Fable'],
+  });
 
   expect(first).toContain('still running');
   expect(first).toContain('found 2 findings');
-  expect(first).toContain('with Opus');
+  expect(first).toContain('with Opus and Fable');
   expect(first).toContain('verdict comes in its summary comment');
 });
 

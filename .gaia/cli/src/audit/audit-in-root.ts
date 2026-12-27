@@ -153,6 +153,7 @@ export const auditInRoot = async (
     threads: createFindingThreads({
       auditFolder: preflight.auditFolder,
       base: preflight.base,
+      calls,
       machineryRoot: preflight.machineryRoot,
       mainRoot: options.mainRoot,
       pr: options.pr,

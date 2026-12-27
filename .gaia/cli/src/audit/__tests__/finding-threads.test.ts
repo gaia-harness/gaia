@@ -4,6 +4,7 @@ import {threadsFile} from '../finding-threads-store.js';
 import {REASON_TAGS} from '../reason-tags.js';
 import type {Finding} from '../state.js';
 import {findingOutcomes, PR_BODY_FILE} from '../state.js';
+import {call} from './comment-fixtures.js';
 import {
   FIX,
   raise,
@@ -41,6 +42,32 @@ describe('opening threads', () => {
     expect(world.shown()[0]).toEqual({isResolved: false, texts: [opening]});
     // A second look at the same findings asks GitHub nothing.
     expect(world.github.calls).toEqual(['post']);
+  });
+
+  test('the first review names the model of each call that finds, and no other', async () => {
+    const world = threadsWorld();
+    const run = world.nextRun({findings: [raise()]}, [
+      call('Brief', 1, {kind: 'brief', model: 'haiku'}),
+      call('Review', 1, {model: 'opus'}),
+      call('PR review', 1, {kind: 'pr-review', model: 'agent:pr-reviewer'}),
+    ]);
+
+    world.effects.files.set(
+      '/machinery/.claude/agents/pr-reviewer.md',
+      '---\nname: pr-reviewer\nmodel: fable\n---\nReview it.'
+    );
+    await run.sync();
+    run.state.findings.push(raise({line: 9, summary: OTHER_PROBLEM}));
+    await run.sync();
+
+    const [first, second] = world.github.reviews.map(({body}) => body);
+
+    expect(first).toContain(
+      'found 1 finding on lines of this pull request with Opus and Fable and now'
+    );
+    expect(second).toContain(
+      'found another 1 finding on lines of this pull request and now'
+    );
   });
 
   test('a refused review is logged and never posted again, since GitHub may hold it', async () => {

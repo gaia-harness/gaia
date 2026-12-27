@@ -26,8 +26,8 @@ export type AuditSession = {
   /** Calls and long steps started and not yet settled, so a stop can wait them out. */
   pendingCalls: Set<Promise<unknown>>;
   preflight: Preflight;
-  /** Announces a stage of a step that makes no model call (gates, the CI wait). */
-  stage: (name: string) => void;
+  /** Announces a stage, with the model at work; a step with no model call (gates, the CI wait) names none. */
+  stage: (name: string, model?: string) => void;
   state: AuditState;
   /** The run's own temp root, removed when the run ends unless `--keep-temp` or a hook script still runs in it. */
   temporaryRoot: string;
