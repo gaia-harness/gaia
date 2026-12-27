@@ -9,6 +9,7 @@ import path from 'node:path';
 import {CI_WAIT_STAGE} from './ci.js';
 import {auditKinds, auditLabel, totalCost} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
+import type {AuditOptions, Preflight} from './preflight.js';
 import {recordDirectory} from './record.js';
 import type {FlowContext, RecordVerdict} from './state.js';
 import {recordRoutes, recordVerdicts, tiers} from './state.js';
@@ -106,7 +107,7 @@ export const readRunEntries = ({
 };
 
 /** Lines the branch adds and removes since `base`; undefined when git cannot say. */
-export const changedLineCount = (
+const changedLineCount = (
   context: Pick<FlowContext, 'effects' | 'root'>,
   base: string
 ): number | undefined => {
@@ -119,6 +120,43 @@ export const changedLineCount = (
     .split(',')
     .slice(1)
     .reduce((sum, part) => sum + Number.parseInt(part, 10), 0);
+};
+
+export const runStartOf = (
+  effects: FlowContext['effects'],
+  options: AuditOptions,
+  {base, ciBefore}: Preflight
+): RunStart => ({
+  changed_lines: changedLineCount({effects, root: options.root}, base),
+  ...(ciBefore !== undefined && {
+    ci_before: ciBefore.map(({completedAt, startedAt}) => ({
+      completed_at: completedAt,
+      started_at: startedAt,
+    })),
+  }),
+  requested_audit: auditLabel({
+    isLoopRequested: options.isLoop,
+    isSpecialistRequested: options.isSpecialist,
+    route: 'none',
+  }),
+  started_at: effects.now().toISOString(),
+});
+
+/**
+ * Throws when the record folder cannot be made or written: the verdict record
+ * goes there at the end, so a run stops before a model call is paid for.
+ */
+export const requireRecordFolder = ({
+  effects,
+  mainRoot,
+}: RecordContext): void => {
+  const directory = recordDirectory(mainRoot);
+
+  effects.mkdir(directory);
+
+  if (effects.run('test', ['-w', directory]).exitCode !== 0) {
+    throw new Error(`the audit record folder cannot be written: ${directory}`);
+  }
 };
 
 /** Writes the entry a run keeps if it is killed: interrupted, with no cost and no end. */

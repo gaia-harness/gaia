@@ -1,11 +1,11 @@
-import {describe, expect, test} from 'vitest';
+import {describe, expect, test, vi} from 'vitest';
 import {AuditStop} from '../audit-stop.js';
 import {runAudit} from '../index.js';
 import {publishVerdict} from '../publish.js';
 import {readRunEntries, recordRunStart} from '../run-record.js';
 import {runsLines} from '../run-tally.js';
 import {timeStage} from '../state.js';
-import {fakeEffects, ok} from './fake-effects.js';
+import {fail, fakeEffects, ok} from './fake-effects.js';
 import {
   captureOutput,
   HEAD,
@@ -129,14 +129,31 @@ describe('the run record', () => {
       appendFile(filePath, text);
     };
 
-    await runAudit(effects, OPTIONS, async () => {});
+    // Read before the publish, which prints the same line for its own appends.
+    let stderrAtStart = '';
+
+    await runAudit(effects, OPTIONS, async () => {
+      stderrAtStart = output.stderr;
+    });
 
     expect(JSON.parse(files.get(RECORD) ?? '{}')).toMatchObject({
       verdict: 'clean',
     });
-    expect(output.stderr).toContain(
+    expect(stderrAtStart).toContain(
       'gaia audit: the run history was not written: Error: permission denied\n'
     );
+  });
+
+  test('a record folder that cannot be written stops the run before its flow', async () => {
+    const effects = passingEffects((call) =>
+      call.command === 'test' && call.args[0] === '-w' ? fail() : undefined
+    );
+    const flow = vi.fn(async () => {});
+
+    await expect(runAudit(effects, OPTIONS, flow)).rejects.toThrow(
+      'the audit record folder cannot be written'
+    );
+    expect(flow).not.toHaveBeenCalled();
   });
 
   let isLogRefused = false;
@@ -282,6 +299,16 @@ describe('the run record', () => {
     expect(
       readRunEntries({effects, mainRoot: '/main'})[0]?.ci_wait_seconds
     ).toBeUndefined();
+  });
+
+  test('a run with no recorded end is not called interrupted', () => {
+    const effects = fakeEffects({onRun: githubAt(HEAD)});
+
+    recordRunStart(contextFor(effects), HEAD);
+
+    expect(runsLines({effects, mainRoot: '/main'}, 12)[1]).toBe(
+      'Run 1, no recorded end: the time is not known'
+    );
   });
 
   test('a run says as it starts that there is no estimate yet', async () => {

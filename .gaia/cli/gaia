@@ -46907,6 +46907,31 @@ var changedLineCount = (context, base) => {
   if (diff.exitCode !== 0) return void 0;
   return diff.stdout.split(",").slice(1).reduce((sum2, part2) => sum2 + Number.parseInt(part2, 10), 0);
 };
+var runStartOf = (effects, options, { base, ciBefore }) => ({
+  changed_lines: changedLineCount({ effects, root: options.root }, base),
+  ...ciBefore !== void 0 && {
+    ci_before: ciBefore.map(({ completedAt, startedAt }) => ({
+      completed_at: completedAt,
+      started_at: startedAt
+    }))
+  },
+  requested_audit: auditLabel({
+    isLoopRequested: options.isLoop,
+    isSpecialistRequested: options.isSpecialist,
+    route: "none"
+  }),
+  started_at: effects.now().toISOString()
+});
+var requireRecordFolder = ({
+  effects,
+  mainRoot
+}) => {
+  const directory = recordDirectory(mainRoot);
+  effects.mkdir(directory);
+  if (effects.run("test", ["-w", directory]).exitCode !== 0) {
+    throw new Error(`the audit record folder cannot be written: ${directory}`);
+  }
+};
 var recordRunStart = (context, head) => {
   append(context, {
     ...context.run,
@@ -47376,7 +47401,8 @@ var tallyLine = (runs) => {
   ].join(", ");
 };
 var runTimeLine = (run84, index) => {
-  const label = `Run ${index + 1}, ${run84.verdict}:`;
+  const outcome = run84.ended_at === void 0 ? "no recorded end" : run84.verdict;
+  const label = `Run ${index + 1}, ${outcome}:`;
   if (run84.wall_seconds === void 0) return `${label} the time is not known`;
   const without = run84.ci_wait_seconds === void 0 ? "the CI wait is not known" : `${duration3(Math.max(0, run84.wall_seconds - Math.round(run84.ci_wait_seconds)))} without the CI wait`;
   return `${label} ${duration3(run84.wall_seconds)}; ${without}`;
@@ -47463,21 +47489,6 @@ var runsLines = (context, pr) => {
 
 // src/audit/audit-in-root.ts
 var elapsedSeconds = (startedAt, nowMs) => Math.max(0, Math.round((nowMs - startedAt) / 1e3));
-var runStartOf = (effects, options, { base, ciBefore }) => ({
-  changed_lines: changedLineCount({ effects, root: options.root }, base),
-  ...ciBefore !== void 0 && {
-    ci_before: ciBefore.map(({ completedAt, startedAt }) => ({
-      completed_at: completedAt,
-      started_at: startedAt
-    }))
-  },
-  requested_audit: auditLabel({
-    isLoopRequested: options.isLoop,
-    isSpecialistRequested: options.isSpecialist,
-    route: "none"
-  }),
-  started_at: effects.now().toISOString()
-});
 var auditInRoot = async (effects, {
   flow,
   options,
@@ -47496,6 +47507,7 @@ var auditInRoot = async (effects, {
     `gaia audit: ${estimateLine(readPastRuns({ effects, mainRoot: options.mainRoot }), run84.requested_audit)}
 `
   );
+  requireRecordFolder({ effects, mainRoot: options.mainRoot });
   try {
     recordRunStart(
       {

@@ -128,7 +128,9 @@ const tallyLine = (runs: readonly PastRun[]): string => {
 
 // One run's own start-to-verdict time, apart from the waits between runs.
 const runTimeLine = (run: PastRun, index: number): string => {
-  const label = `Run ${index + 1}, ${run.verdict}:`;
+  // A start row holds `interrupted`, which only an end row can confirm.
+  const outcome = run.ended_at === undefined ? 'no recorded end' : run.verdict;
+  const label = `Run ${index + 1}, ${outcome}:`;
 
   if (run.wall_seconds === undefined) return `${label} the time is not known`;
 
@@ -263,9 +265,10 @@ export const estimateLine = (
 };
 
 /**
- * What `gaia audit runs` prints: the pull request's tally, each run's time, the
- * time to the clean verdict once there is one, then the estimate of each audit
- * a person may pick next, the full loop only once the pull request has had one.
+ * What `gaia audit runs` prints: the pull request's tally, a line for each
+ * run's time, the line from the first run's start to the clean verdict once
+ * there is one, then the estimate of each audit a person may pick next, the full
+ * loop only once the pull request has had one.
  */
 export const runsLines = (context: RecordContext, pr: number): string[] => {
   const past = readPastRuns(context);
