@@ -1,5 +1,5 @@
 import {describe, expect, test, vi} from 'vitest';
-import {requiredChecksProblem, settlePreAuditCi, waitForCi} from '../ci.js';
+import {readStartChecks, settlePreAuditCi, waitForCi} from '../ci.js';
 import {
   instantSleeps,
   MOVED_HEAD,
@@ -507,7 +507,7 @@ const preAuditReads = (effects: FakeEffects): number =>
       (args[2] ?? '').includes(`commits/${OLD_HEAD}/check-runs`)
   ).length;
 
-describe('requiredChecksProblem', () => {
+describe('readStartChecks', () => {
   test('judges a commit status by its newest post, and does not wait for a check with no run when no Actions job runs', () => {
     const {context, effects} = setup({
       heads: {
@@ -522,7 +522,7 @@ describe('requiredChecksProblem', () => {
       wait: {exitCode: 0},
     });
 
-    expect(requiredChecksProblem(context, OLD_HEAD)).toBeUndefined();
+    expect(readStartChecks(context, OLD_HEAD).problem).toBeUndefined();
     // No gh read of the start check may hang the audit.
     expect(
       effects.runs
@@ -539,7 +539,7 @@ describe('requiredChecksProblem', () => {
     });
 
     expect(
-      requiredChecksProblem(context, OLD_HEAD, {isEveryRowRequired: true})
+      readStartChecks(context, OLD_HEAD, {isEveryRowRequired: true}).problem
     ).toBe(
       `required check path-filtered has no run on the head; start one there (workflow_dispatch where its workflow allows it) before an accepted park can end. If nothing can start it, an accept cannot end an audit of this pull request: delete .gaia/local/protected/audit/accept-${OLD_HEAD}.json and run the audit again for a full audit`
     );

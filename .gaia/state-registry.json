@@ -425,7 +425,7 @@
       "kind": "dir",
       "scope": "main-only",
       "keyed_by": null,
-      "why": "The verdict records, accepts, stopping files and local security records of `gaia audit run`, proofs included. Lives in the protected folder so Claude's tools cannot forge a clean verdict. Keyed by head or pull request, not branch, so no branch-spent reap applies.",
+      "why": "The verdict records, the record of every run, accepts, stopping files and local security records of `gaia audit run`, proofs included. Lives in the protected folder so Claude's tools cannot forge a clean verdict. Keyed by head or pull request, not branch, so no branch-spent reap applies.",
       "writer": "code",
       "retention": {
         "class": "keep"

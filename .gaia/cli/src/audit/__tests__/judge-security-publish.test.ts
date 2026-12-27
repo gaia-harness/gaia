@@ -210,6 +210,7 @@ const publishedSurfaces = ({
       mainRoot: context.mainRoot,
       pr: context.pr,
       root: context.root,
+      run: {audit: 'default', started_at: '2026-12-06T00:00:00.000Z'},
     },
     summary
   );

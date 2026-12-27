@@ -4,7 +4,7 @@ import type {AuditFlow} from '../index.js';
 import {runAudit} from '../index.js';
 import {stageOf} from '../progress.js';
 import type {FakeEffects} from './fake-effects.js';
-import {argvOf, fail} from './fake-effects.js';
+import {argvOf, fail, flushMacrotask} from './fake-effects.js';
 import {
   callSpec,
   captureOutput,
@@ -163,6 +163,29 @@ describe('progress', () => {
         .filter(({state: posted}) => posted === 'pending')
         .map(({description}) => description.split(' ', 1)[0])
     ).toEqual(['Review', 'Checks']);
+  });
+
+  test('the shown minutes go on during one long stage, and stop with the run', async () => {
+    const effects = passingEffects();
+
+    await runAudit(effects, OPTIONS, async (session) => {
+      session.stage('Waiting for CI');
+
+      for (let minute = 0; minute < 12; minute += 1) {
+        await flushMacrotask();
+        effects.advance(60_000);
+      }
+
+      await flushMacrotask();
+    });
+    effects.advance(60 * 60_000);
+    await flushMacrotask();
+
+    expect(
+      statusPosts(effects, 'GAIA-Audit progress')
+        .filter(({state: posted}) => posted === 'pending')
+        .map(({description}) => description.split(' · ', 2)[1])
+    ).toEqual(['0 min', '5 min', '10 min']);
   });
 
   test('stage lines reach stderr only with --progress', async () => {

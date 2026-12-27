@@ -1,0 +1,180 @@
+import {describe, expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
+import {runAudit} from '../index.js';
+import {publishVerdict} from '../publish.js';
+import {readRunEntries, recordRunStart} from '../run-record.js';
+import {runsLines} from '../run-tally.js';
+import {timeStage} from '../state.js';
+import {fakeEffects, ok} from './fake-effects.js';
+import {
+  captureOutput,
+  HEAD,
+  isCheckRunsRead,
+  OPTIONS,
+  output,
+  passingEffects,
+  throwing,
+} from './index-harness.js';
+import {contextFor, githubAt, summary} from './publish-world.js';
+
+captureOutput();
+
+const MINUTE = 60_000;
+
+const CHECK_TIMES = {
+  completed_at: '2026-12-05T23:50:00Z',
+  started_at: '2026-12-05T23:40:00Z',
+};
+
+describe('the run record', () => {
+  test('keeps an entry for each run, a rerun on the same head included, and none for a refused one', async () => {
+    let isRefused = false;
+    const effects = passingEffects((call) => {
+      if (isCheckRunsRead(call)) {
+        return ok(
+          JSON.stringify({
+            id: 1,
+            name: 'test',
+            state: 'success',
+            url: '',
+            ...CHECK_TIMES,
+          })
+        );
+      }
+
+      if (call.args.includes('--shortstat')) {
+        return ok(' 2 files changed, 10 insertions(+), 3 deletions(-)\n');
+      }
+
+      return isRefused && call.command === 'claude' ?
+          ok('2.1.100\n')
+        : undefined;
+    });
+
+    await runAudit(
+      effects,
+      OPTIONS,
+      throwing(new AuditStop('parked', 'a Major was left open'))
+    );
+    effects.advance(MINUTE);
+    await runAudit(
+      effects,
+      {...OPTIONS, isSpecialist: true},
+      async (session) => {
+        session.state.route = 'specialist';
+        await timeStage(
+          {
+            auditFolder: session.preflight.auditFolder,
+            effects,
+            state: session.state,
+          },
+          'Waiting for CI',
+          () => {
+            effects.advance(2 * MINUTE);
+          }
+        );
+      }
+    );
+    isRefused = true;
+    await runAudit(effects, OPTIONS, async () => {});
+
+    expect(readRunEntries({effects, mainRoot: '/main'})).toEqual([
+      expect.objectContaining({
+        audit: 'default',
+        changed_lines: 13,
+        ci_before: CHECK_TIMES,
+        head: HEAD,
+        verdict: 'parked',
+      }),
+      expect.objectContaining({
+        audit: 'specialist',
+        ci_wait_seconds: 120,
+        head: HEAD,
+        verdict: 'clean',
+        wall_seconds: 120,
+      }),
+    ]);
+  });
+
+  test('a run that never reached its publish stays on record as interrupted, with no cost', async () => {
+    const effects = passingEffects();
+    let lines: string[] = [];
+
+    // What a kill at this point would leave behind.
+    await runAudit(effects, OPTIONS, async () => {
+      lines = runsLines({effects, mainRoot: '/main'}, 12);
+    });
+
+    expect(lines[0]).toBe(
+      'Runs on this pull request, on this machine: 1 (1 not clean), at least $0.00, at least 0m00s'
+    );
+  });
+
+  test('the tally adds up a parked run, a rerun on its head and a clean run', () => {
+    const effects = fakeEffects({onRun: githubAt(HEAD)});
+    const runs = [
+      {costUsd: 4.5, verdict: 'parked', wallSeconds: 600},
+      {costUsd: 1.25, verdict: 'interrupted', wallSeconds: 65},
+      {costUsd: 6, verdict: 'clean', wallSeconds: 1200},
+    ] as const;
+
+    for (const [index, {costUsd, verdict, wallSeconds}] of runs.entries()) {
+      const context = {
+        ...contextFor(effects),
+        auditFolder: `/main/.gaia/local/runs/feat/x/audit/${index}`,
+        run: {
+          audit: 'default' as const,
+          started_at: effects.now().toISOString(),
+        },
+      };
+
+      recordRunStart(context, HEAD);
+      effects.advance(wallSeconds * 1000);
+      publishVerdict(
+        context,
+        summary({
+          calls: [
+            {
+              cliCostUsd: 0,
+              exitCode: 0,
+              kind: 'review',
+              label: 'Review',
+              model: 'm',
+              sessionId: `session-${index}`,
+              step: 'review',
+              usageByModel: {},
+              wallSeconds: 1,
+            },
+          ],
+          pricedCalls: [{costUsd, model: 'm'}],
+          route: 'default',
+          verdict,
+          wallSeconds,
+        })
+      );
+    }
+
+    expect(
+      readRunEntries({effects, mainRoot: '/main'}).map((entry) => [
+        entry.child_sessions,
+        entry.cost_usd,
+        entry.verdict,
+      ])
+    ).toEqual([
+      [['session-0'], 4.5, 'parked'],
+      [['session-1'], 1.25, 'interrupted'],
+      [['session-2'], 6, 'clean'],
+    ]);
+    expect(runsLines({effects, mainRoot: '/main'}, 12)[0]).toBe(
+      'Runs on this pull request, on this machine: 3 (2 not clean), $11.75, 31m05s'
+    );
+  });
+
+  test('a run prints its estimate as it starts, or that there is none yet', async () => {
+    await runAudit(passingEffects(), OPTIONS, async () => {});
+
+    expect(output.stderr).toContain(
+      'gaia audit: Next default audit: no estimate yet (0 of the 5 past runs it needs)\n'
+    );
+  });
+});

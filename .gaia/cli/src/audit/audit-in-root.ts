@@ -1,6 +1,7 @@
 import {authoredLines} from './authored-lines.js';
 import {autonomyFacts} from './autonomy.js';
 import {closingLines} from './closing-lines.js';
+import {auditLabel} from './comment-format.js';
 import {emptyBriefLine} from './comment-sources.js';
 import type {AuditSummary} from './comment.js';
 import type {Effects} from './effects.js';
@@ -17,6 +18,8 @@ import type {AuditOptions, Preflight} from './preflight.js';
 import {priceCalls} from './price-calls.js';
 import {createProgress} from './progress.js';
 import {publishVerdict} from './publish.js';
+import type {RunStart} from './run-record.js';
+import {changedLineCount, recordRunStart} from './run-record.js';
 import {publicCalls, withholdsNames} from './run-security.js';
 import type {Stop} from './run-stop.js';
 import {
@@ -26,6 +29,7 @@ import {
   withLeftCancelled,
   withMovedHead,
 } from './run-stop.js';
+import {estimateLine, readPastRuns} from './run-tally.js';
 import {callInSession} from './session-call.js';
 import type {AuditFlow, AuditSession} from './session.js';
 import {runUntilSignal, tracked} from './session.js';
@@ -40,6 +44,26 @@ import {refreshTestRows, seedTestRows} from './worthiness-recorded.js';
  */
 export const elapsedSeconds = (startedAt: number, nowMs: number): number =>
   Math.max(0, Math.round((nowMs - startedAt) / 1000));
+
+const runStartOf = (
+  effects: Effects,
+  options: AuditOptions,
+  {base, ciBefore}: Preflight
+): RunStart => ({
+  audit: auditLabel({
+    isLoopRequested: options.isLoop,
+    isSpecialistRequested: options.isSpecialist,
+    route: 'none',
+  }),
+  changed_lines: changedLineCount({effects, root: options.root}, base),
+  ...(ciBefore !== undefined && {
+    ci_before: {
+      completed_at: ciBefore.completedAt,
+      started_at: ciBefore.startedAt,
+    },
+  }),
+  started_at: effects.now().toISOString(),
+});
 
 /** The run inside its temp root: `effects` start every process with the root as `TMPDIR` and `CLAUDE_CODE_TMPDIR`. */
 export const auditInRoot = async (
@@ -64,6 +88,23 @@ export const auditInRoot = async (
     kind: 'start',
     pr: options.pr,
   });
+
+  const run = runStartOf(effects, options, preflight);
+
+  // Before the start row, so the estimate reads past runs alone.
+  process.stderr.write(
+    `gaia audit: ${estimateLine(readPastRuns({effects, mainRoot: options.mainRoot}), run.audit)}\n`
+  );
+  recordRunStart(
+    {
+      auditFolder: preflight.auditFolder,
+      effects,
+      mainRoot: options.mainRoot,
+      pr: options.pr,
+      run,
+    },
+    preflight.preAuditHead
+  );
 
   const calls: ModelCallRecord[] = [];
   const model: ModelContext = {
@@ -248,6 +289,7 @@ export const auditInRoot = async (
         mainRoot: options.mainRoot,
         pr: options.pr,
         root: options.root,
+        run,
         settleStatus: progress.settle,
       },
       summary

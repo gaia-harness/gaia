@@ -36,6 +36,8 @@ import {
 } from './record.js';
 import type {AuditRecord} from './record.js';
 import {rowLinks} from './row-links.js';
+import {recordRunEnd} from './run-record.js';
+import type {RunStart} from './run-record.js';
 import {markRunSecurity} from './run-security.js';
 import {writeSecurityRecord} from './security-record.js';
 import type {RecordVerdict} from './state.js';
@@ -53,6 +55,7 @@ export type PublishContext = {
   mainRoot: string;
   pr: number;
   root: string;
+  run: RunStart;
   /** Told each head the verdict status landed on, so its progress status closes as finished. */
   settleStatus?: (sha: string) => void;
 };
@@ -173,6 +176,7 @@ export const publishVerdict = (
   const replaced = replacedFindings(recordContext);
 
   const record = (verdict: RecordVerdict, reason: string): void => {
+    recordRunEnd(context, published, verdict);
     writeRecord(effects, mainRoot, {
       ...(published.accepted.length === 0 ?
         {}

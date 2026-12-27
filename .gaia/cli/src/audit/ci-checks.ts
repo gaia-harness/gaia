@@ -6,12 +6,15 @@ import type {FlowContext} from './state.js';
 import {GH_TIMEOUT_SECONDS} from './step-helpers.js';
 
 export type CheckRow = {
+  /** When a check run ended; a commit status carries no such time. */
+  completedAt?: string;
   id: number;
   /** A check run of a GitHub Actions job, which can carry annotations. */
   isActionsRun?: boolean;
   /** A GitHub Actions job that is queued or running, and needs no person to go on. */
   isRunningAction?: boolean;
   name: string;
+  startedAt?: string;
   state: CheckState;
   url: string;
 };
@@ -112,7 +115,7 @@ export const readRows = (
   };
   const runs = read(
     'check-runs',
-    '.check_runs[] | {app: .app.slug, id, name, state: .conclusion, status, url: .details_url}'
+    '.check_runs[] | {app: .app.slug, completed_at, id, name, started_at, state: .conclusion, status, url: .details_url}'
   );
   const statuses = read(
     'statuses',
@@ -133,11 +136,44 @@ export const readRows = (
   return [
     ...parseLines(runs).map((row) => ({
       ...toRow(checkRunState)(row),
+      ...(typeof row.completed_at === 'string' && {
+        completedAt: row.completed_at,
+      }),
+      ...(typeof row.started_at === 'string' && {startedAt: row.started_at}),
       isActionsRun: row.app === 'github-actions',
       isRunningAction: isRunningAction(row),
     })),
     ...newestPerName(parseLines(statuses).map(toRow(commitStatusState))),
   ];
+};
+
+/** When the checks of one head ran. */
+export type CiSpan = {completedAt: string; startedAt: string};
+
+/**
+ * From the first start to the last end of the `required` checks among `rows`.
+ * Undefined when none ran, or when one that did names no times, as a commit
+ * status never does. A required check with no run held nothing up.
+ */
+export const ciSpanOf = (
+  rows: readonly CheckRow[],
+  required: readonly string[]
+): CiSpan | undefined => {
+  const own = rows.filter((row) => required.includes(row.name));
+
+  if (own.some((row) => !row.startedAt || !row.completedAt)) return undefined;
+
+  // GitHub writes every time in one UTC format, so text order is time order.
+  const sorted = (times: readonly (string | undefined)[]): string[] =>
+    times
+      .filter((time) => time !== undefined)
+      .toSorted((first, second) => first.localeCompare(second));
+  const startedAt = sorted(own.map((row) => row.startedAt))[0];
+  const completedAt = sorted(own.map((row) => row.completedAt)).at(-1);
+
+  return startedAt === undefined || completedAt === undefined ?
+      undefined
+    : {completedAt, startedAt};
 };
 
 // GitHub creates a job that waits on others a moment after the last of them

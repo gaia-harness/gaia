@@ -1,0 +1,166 @@
+/**
+ * The run record: one entry for every `gaia audit run` that got past its
+ * preflight, in one append-only file. A verdict record is per head, so a rerun
+ * on the same head replaces it; an entry here is never replaced.
+ */
+import {z} from 'zod';
+import path from 'node:path';
+import {CI_WAIT_STAGE} from './ci.js';
+import {auditKinds, auditLabel, totalCost} from './comment-format.js';
+import type {AuditSummary} from './comment.js';
+import {recordDirectory} from './record.js';
+import type {FlowContext, RecordVerdict} from './state.js';
+import {recordRoutes, recordVerdicts} from './state.js';
+import {git, parseJson} from './step-helpers.js';
+
+const time = z.iso.datetime();
+
+/**
+ * Its fields are snake_case for a jq reader. An unknown field is ignored, so an
+ * older driver reads a newer one's entries.
+ */
+const runEntrySchema = z.object({
+  /** What the pull request's comment calls the run. */
+  audit: z.literal(auditKinds),
+  /** The run's own folder, which no other run shares: it names the run. */
+  audit_folder: z.string(),
+  /** Lines added and removed since the merge base when the run started. */
+  changed_lines: z.number().int().nonnegative().optional(),
+  /** Each model call's session, whose spend is the audit's and not the build's. */
+  child_sessions: z.array(z.string()).optional(),
+  /**
+   * From the first start to the last end of the required checks on the head the
+   * run started from; absent when GitHub gave no times for one of them.
+   */
+  ci_before: z.object({completed_at: time, started_at: time}).optional(),
+  /** How long the run itself waited for CI. */
+  ci_wait_seconds: z.number().nonnegative().optional(),
+  cost_usd: z.number().nonnegative().optional(),
+  /** Absent when the run ended before it could publish. */
+  ended_at: time.optional(),
+  /** A model call could not be fully priced, so `cost_usd` is a minimum. */
+  has_unpriced: z.literal(true).optional(),
+  head: z.string(),
+  pr: z.number().int().positive(),
+  route: z.literal(recordRoutes),
+  schema: z.literal(1),
+  started_at: time,
+  verdict: z.literal(recordVerdicts),
+  wall_seconds: z.number().int().nonnegative().optional(),
+});
+
+export type RecordContext = Pick<FlowContext, 'effects' | 'mainRoot'>;
+
+export type RunEntry = z.infer<typeof runEntrySchema>;
+
+/** What a run's entry holds from its start on. */
+export type RunStart = Pick<
+  RunEntry,
+  'audit' | 'changed_lines' | 'ci_before' | 'started_at'
+>;
+
+type RunContext = Pick<FlowContext, 'auditFolder' | 'pr'> &
+  RecordContext & {run: RunStart};
+
+const runRecordFile = (mainRoot: string): string =>
+  path.join(recordDirectory(mainRoot), 'runs.jsonl');
+
+const append = ({effects, mainRoot}: RecordContext, entry: RunEntry): void => {
+  effects.mkdir(recordDirectory(mainRoot));
+  effects.appendFile(runRecordFile(mainRoot), `${JSON.stringify(entry)}\n`);
+};
+
+/**
+ * Every run's entry. A run writes a row at its start and at each step of its
+ * publish; its last row stands.
+ */
+export const readRunEntries = ({
+  effects,
+  mainRoot,
+}: RecordContext): RunEntry[] => {
+  const entries = new Map<string, RunEntry>();
+  const text = effects.readFile(runRecordFile(mainRoot)) ?? '';
+
+  for (const line of text.split('\n')) {
+    const parsed = runEntrySchema.safeParse(parseJson(line));
+
+    if (parsed.success) entries.set(parsed.data.audit_folder, parsed.data);
+  }
+
+  return [...entries.values()];
+};
+
+/** Lines the branch adds and removes since `base`; undefined when git cannot say. */
+export const changedLineCount = (
+  context: Pick<FlowContext, 'effects' | 'root'>,
+  base: string
+): number | undefined => {
+  const diff = git(context, 'diff', '--shortstat', `${base}...HEAD`);
+
+  if (diff.exitCode !== 0) return undefined;
+
+  // ` 2 files changed, 10 insertions(+), 3 deletions(-)`, or nothing.
+  return diff.stdout
+    .split(',')
+    .slice(1)
+    .reduce((sum, part) => sum + Number.parseInt(part, 10), 0);
+};
+
+/** Writes the entry a run keeps if it is killed: interrupted, with no cost and no end. */
+export const recordRunStart = (context: RunContext, head: string): void => {
+  append(context, {
+    ...context.run,
+    audit_folder: context.auditFolder,
+    head,
+    pr: context.pr,
+    route: 'none',
+    schema: 1,
+    verdict: 'interrupted',
+  });
+};
+
+const stageTimeSchema = z.object({
+  kind: z.literal('stage-time'),
+  name: z.literal(CI_WAIT_STAGE),
+  seconds: z.number(),
+});
+
+const ciWaitSeconds = ({
+  auditFolder,
+  effects,
+}: Pick<FlowContext, 'auditFolder' | 'effects'>): number =>
+  (effects.readFile(path.join(auditFolder, 'events.jsonl')) ?? '')
+    .split('\n')
+    .reduce((sum, line) => {
+      const parsed = stageTimeSchema.safeParse(parseJson(line));
+
+      return parsed.success ? sum + parsed.data.seconds : sum;
+    }, 0);
+
+/** Completes the run's entry as it publishes. */
+export const recordRunEnd = (
+  context: RunContext,
+  summary: AuditSummary,
+  verdict: RecordVerdict
+): void => {
+  append(context, {
+    ...context.run,
+    audit: auditLabel(summary),
+    audit_folder: context.auditFolder,
+    child_sessions: summary.calls
+      .map((call) => call.sessionId)
+      .filter((id) => id !== ''),
+    ci_wait_seconds: ciWaitSeconds(context),
+    cost_usd: Number(totalCost(summary).toFixed(2)),
+    ended_at: context.effects.now().toISOString(),
+    ...(summary.pricedCalls.some((call) => call.isMinimum === true) && {
+      has_unpriced: true,
+    }),
+    head: summary.head,
+    pr: context.pr,
+    route: summary.route,
+    schema: 1,
+    verdict,
+    wall_seconds: summary.wallSeconds,
+  });
+};

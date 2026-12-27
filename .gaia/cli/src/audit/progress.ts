@@ -1,7 +1,9 @@
 /**
  * The audit's progress while it runs. Each new stage posts a pending
  * `GAIA-Audit progress` status on the audited head, logs a `stage` event, and
- * with `--progress` prints one stderr line. Nothing reaches stdout.
+ * with `--progress` prints one stderr line. While a stage lasts, its status is
+ * posted again at an interval, so the minutes it shows go on. Nothing reaches
+ * stdout.
  */
 import {money} from './comment-format.js';
 import type {Effects} from './effects.js';
@@ -18,6 +20,10 @@ const FINISHED_DESCRIPTION = 'audit finished; the verdict is on GAIA-Audit';
 // Never `GAIA-Audit` itself: that context is a required check, and the CI wait
 // holds on a pending one, which only the publish after the wait would replace.
 const PROGRESS_CONTEXT = 'GAIA-Audit progress';
+
+// GitHub takes 1,000 statuses for one commit and context, so the shown minutes
+// may lag by this much.
+const REFRESH_MILLISECONDS = 5 * 60_000;
 
 /** The `gh` command that posts one audit status, `GAIA-Audit` unless named. */
 export const auditStatusCommand = (status: {
@@ -76,6 +82,7 @@ export const createProgress = (context: {
   // order, and sibling calls announcing in turn cannot queue a burst.
   let latest: undefined | {description: string; sha: string};
   let posting: Promise<void> | undefined;
+  let cancelRefresh: (() => void) | undefined;
 
   const post = async (
     sha: string,
@@ -111,6 +118,24 @@ export const createProgress = (context: {
     posting = undefined;
   };
 
+  // Posts the current stage with the minutes and cost of now, and again after
+  // each interval until the next stage or the end.
+  const announce = (): string => {
+    cancelRefresh?.();
+    cancelRefresh = effects.setTimer(REFRESH_MILLISECONDS, announce);
+
+    const minutes = Math.floor((effects.now().getTime() - startedAt) / 60_000);
+    const description = `${current} · ${minutes} min · ${money(context.costSoFar())}`;
+    const sha = git({effects, root}, 'rev-parse', 'HEAD').stdout.trim();
+
+    if (sha !== '') {
+      latest = {description, sha};
+      posting ??= drain();
+    }
+
+    return description;
+  };
+
   return {
     clear: async () => {
       const heads = [...pendingHeads];
@@ -133,24 +158,15 @@ export const createProgress = (context: {
       if (isStopped || name === current) return;
 
       current = name;
-
-      const minutes = Math.floor(
-        (effects.now().getTime() - startedAt) / 60_000
-      );
-      const description = `${name} · ${minutes} min · ${money(context.costSoFar())}`;
-
       appendEvent(effects, auditFolder, {kind: 'stage', stage: name});
+
+      const description = announce();
+
       if (isVerbose) process.stderr.write(`gaia audit: ${description}\n`);
-
-      const sha = git({effects, root}, 'rev-parse', 'HEAD').stdout.trim();
-
-      if (sha === '') return;
-
-      latest = {description, sha};
-      posting ??= drain();
     },
     stop: async () => {
       isStopped = true;
+      cancelRefresh?.();
       latest = undefined;
       await posting;
     },

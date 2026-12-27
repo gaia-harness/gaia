@@ -1,5 +1,5 @@
 import {describe, expect, test} from 'vitest';
-import {requiredChecksProblem, settlePreAuditCi} from '../ci.js';
+import {readStartChecks, settlePreAuditCi} from '../ci.js';
 import {instantSleeps, OLD_HEAD, setup} from './ci-fixture.js';
 
 // A check run as GitHub reports it: `app` and `status` say who runs it and how
@@ -121,7 +121,7 @@ test.each([
       wait: {exitCode: 0},
     });
 
-    expect(requiredChecksProblem(context, OLD_HEAD) ?? MAY_START).toContain(
+    expect(readStartChecks(context, OLD_HEAD).problem ?? MAY_START).toContain(
       refusal
     );
   }
@@ -134,7 +134,7 @@ test('the refusal names a job that holds the audit, so a stuck one can be found'
     wait: {exitCode: 0},
   });
 
-  expect(requiredChecksProblem(context, OLD_HEAD)).toContain(
+  expect(readStartChecks(context, OLD_HEAD).problem).toContain(
     'such as stuck job;'
   );
 });
@@ -159,7 +159,7 @@ describe('a required check beside whatever else runs on the head', () => {
       };
 
       expect(
-        requiredChecksProblem(setup(options).context, OLD_HEAD) ?? MAY_START
+        readStartChecks(setup(options).context, OLD_HEAD).problem ?? MAY_START
       ).toContain(refusal);
 
       const {context, effects} = setup(options);

@@ -2,7 +2,8 @@
  * `gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>]
  * [--specialist | --loop] [--progress] [--keep-temp]`: the pre-merge audit as one command, the
  * default audit unless `--specialist`, or the full review-and-fix loop with `--loop`; `--progress` prints each stage to
- * stderr; `--keep-temp` keeps the run's temp root. Once a flow runs, the last stdout line is
+ * stderr; `--keep-temp` keeps the run's temp root. The run's first stderr line
+ * is its estimated cost and time. Once a flow runs, the last stdout line is
  * `audit <verdict> head <sha>`; after a default audit that read the
  * specialist-audit signal, the line before it is
  * `specialist audit offered: <reasons>` or `specialist audit not offered`.
@@ -22,6 +23,7 @@ import {resolveMainWorktreeRoot} from '../util/main-root.js';
 import {resolveRepoRoot} from '../util/repo-root.js';
 import {
   parseAuditArguments,
+  parseRunsArguments,
   parseSpecialistQuestionArguments,
 } from './arguments.js';
 import {auditFlow} from './audit-flow.js';
@@ -32,6 +34,7 @@ import {runGatePaths} from './gate-paths.js';
 import type {AuditOptions} from './preflight.js';
 import {runPreflight} from './preflight.js';
 import {EXIT} from './run-stop.js';
+import {runsLines} from './run-tally.js';
 import type {AuditFlow} from './session.js';
 import {runSpecialistQuestion} from './specialist-question.js';
 import {mktempDirectory, waitForHookScripts} from './step-helpers.js';
@@ -39,7 +42,7 @@ import {mktempDirectory, waitForHookScripts} from './step-helpers.js';
 export type {AuditFlow} from './session.js';
 
 const USAGE =
-  'usage: gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist | --loop] [--progress] [--keep-temp]\n       gaia audit gate-paths < <changed paths>\n       gaia audit specialist-question --pr <n> [--root <abs worktree>] [--answer yes|no]\n';
+  'usage: gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist | --loop] [--progress] [--keep-temp]\n       gaia audit gate-paths < <changed paths>\n       gaia audit specialist-question --pr <n> [--root <abs worktree>] [--answer yes|no]\n       gaia audit runs --pr <n> [--root <abs worktree>]\n';
 
 /** Runs preflight, then the audit in its own temp root; PR-facing output happens only under this call. */
 export const runAudit = async (
@@ -162,6 +165,25 @@ const askSpecialistQuestion = (args: readonly string[]): number => {
     : runSpecialistQuestion(realEffects, {...parsed.value, ...roots});
 };
 
+// Exit: 0, or 2 on a usage error or when no main checkout resolves.
+const printRuns = (args: readonly string[]): number => {
+  const parsed = parseRunsArguments(args, process.cwd());
+
+  if (!parsed.ok) return refuseArguments(parsed.message);
+
+  const roots = resolveRoots(parsed.root);
+
+  if (roots === undefined) return EXIT.refused;
+
+  const context = {effects: realEffects, mainRoot: roots.mainRoot};
+
+  for (const line of runsLines(context, parsed.pr)) {
+    process.stdout.write(`${line}\n`);
+  }
+
+  return EXIT.clean;
+};
+
 /** The `audit` subcommand. */
 export const run = async (args: string[]): Promise<number> => {
   if (args[0] === 'gate-paths') return runGatePaths(args.slice(1));
@@ -169,6 +191,8 @@ export const run = async (args: string[]): Promise<number> => {
   if (args[0] === 'specialist-question') {
     return askSpecialistQuestion(args.slice(1));
   }
+
+  if (args[0] === 'runs') return printRuns(args.slice(1));
 
   const parsed = parseAuditArguments(args, process.cwd());
 

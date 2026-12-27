@@ -14,7 +14,9 @@ import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
 import {isRecorderChanged} from './accept-recorder.js';
 import {acceptedPark, didParkRunEveryStage} from './accept.js';
-import {requiredChecksProblem} from './ci.js';
+import type {CiSpan} from './ci-checks.js';
+import {readStartChecks} from './ci.js';
+import type {StartChecks} from './ci.js';
 import type {Effects} from './effects.js';
 import {runBounded} from './gate.js';
 import type {MachineryResult} from './machinery.js';
@@ -54,6 +56,8 @@ export type Preflight = {
   /** The merge base the audit reviews from. */
   base: string;
   branch: string;
+  /** When the required checks on that head ran, if GitHub says. */
+  ciBefore?: CiSpan;
   /**
    * An accepted park ends this run, so every required check was held to have
    * a run. The flow ends on an accept only then: one recorded after this read
@@ -230,11 +234,35 @@ const checkedMachinery = (
     : {message: driverProblem, ok: false};
 };
 
+const checkStart = (
+  effects: Effects,
+  {isLoop, isSpecialist, pr, root}: AuditOptions,
+  {
+    head,
+    isEndedByAccept,
+    machineryRoot,
+  }: {head: string; isEndedByAccept: boolean; machineryRoot: string}
+): StartChecks => {
+  // Only the default audit's specialist-audit signal needs a valid file; the
+  // other audits' tier planning falls back to the full tier without one.
+  const problem =
+    checkClaudeVersion(effects) ??
+    (isSpecialist || isLoop ? undefined : (
+      signalFileProblem(effects, machineryRoot)
+    ));
+
+  return problem === undefined ?
+      readStartChecks({effects, machineryRoot, pr, root}, head, {
+        isEveryRowRequired: isEndedByAccept,
+      })
+    : {problem};
+};
+
 const checkPreflight = (
   effects: Effects,
   options: AuditOptions
 ): PreflightResult => {
-  const {isLoop, isSpecialist, mainRoot, pr, root} = options;
+  const {mainRoot, pr, root} = options;
 
   if (git(effects, root, ['status', '--porcelain', '--untracked-files=no'])) {
     return refuse('commit or discard tracked changes first');
@@ -322,16 +350,11 @@ const checkPreflight = (
     acceptedPark(accept, head) !== undefined &&
     !isRecorderChanged({base, effects, root}, head);
 
-  // Only the default audit's specialist-audit signal needs a valid file; the
-  // other audits' tier planning falls back to the full tier without one.
-  const problem =
-    checkClaudeVersion(effects) ??
-    (isSpecialist || isLoop ? undefined : (
-      signalFileProblem(effects, machineryRoot)
-    )) ??
-    requiredChecksProblem({effects, machineryRoot, pr, root}, head, {
-      isEveryRowRequired: isEndedByAccept,
-    });
+  const {ciBefore, problem} = checkStart(effects, options, {
+    head,
+    isEndedByAccept,
+    machineryRoot,
+  });
 
   if (problem !== undefined) return refuse(problem);
 
@@ -341,6 +364,7 @@ const checkPreflight = (
       auditFolder,
       base,
       branch,
+      ciBefore,
       isEndedByAccept,
       machineryRoot,
       preAuditHead: head,

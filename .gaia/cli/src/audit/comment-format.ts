@@ -88,15 +88,24 @@ export const listAnd = (items: readonly string[]): string =>
 export const capitalized = (text: string): string =>
   `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
+/** The audits a run can be. */
+export const auditKinds = ['default', 'loop', 'specialist'] as const;
+
+export type AuditKind = (typeof auditKinds)[number];
+
+/** What names a run's audit; `none` as the route names the one that was asked for. */
+type AuditRequest = Pick<
+  AuditSummary,
+  'isLoopRequested' | 'isSpecialistRequested' | 'route'
+>;
+
 /** The specialist audit ran, or was asked for and the run stopped before routing. */
-export const isSpecialistAudit = (summary: AuditSummary): boolean =>
+export const isSpecialistAudit = (summary: AuditRequest): boolean =>
   isSpecialistRoute(summary.route) ||
   (summary.route === 'none' && summary.isSpecialistRequested);
 
 /** The audit a run line names: the full loop, the specialist audit, or the default. */
-export const auditLabel = (
-  summary: AuditSummary
-): 'default' | 'loop' | 'specialist' => {
+export const auditLabel = (summary: AuditRequest): AuditKind => {
   if (summary.route === 'loop') return 'loop';
 
   if (summary.route === 'none' && summary.isLoopRequested === true) {
