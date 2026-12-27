@@ -14,6 +14,8 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+## [2.4.3] - 2026-12-27
+
 ### Changed
 
 - **The audit of a pull request that changes only wiki wording checks the wording instead of reviewing code:** `gaia audit run` checks that the changed sentences are true, and parks when one the pull request wrote is false and could not be fixed. Pages whose steps Claude executes, and any change to code in a page, still get the usual audit. **Action required:** if your wiki has its own pages that Claude follows step by step, add them to the `executedWiki` list in `.gaia/audit/path-classes.json`; without that list in the file, `gaia audit run` gives a wiki-only pull request the usual audit (#4336).
@@ -1198,7 +1200,8 @@ GAIA v1.0.0 is the inaugural public release of the GAIA React workflow, a Claude
 - **Quality gate.** Mandatory pre-commit pipeline: simplify, localization check, typecheck, lint, unit tests, E2E tests, dev smoke test, build. Zero warnings tolerated.
 - **Release tooling.** Tag-triggered `release.yml` builds a scrubbed tarball; `create-gaia` bootstrapper consumes it via `npx create-gaia@latest my-app`.
 
-[Unreleased]: https://github.com/gaia-harness/gaia/compare/v2.4.2...HEAD
+[Unreleased]: https://github.com/gaia-harness/gaia/compare/v2.4.3...HEAD
+[2.4.3]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.3
 [2.4.2]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.2
 [2.4.1]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.1
 [2.4.0]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.0
