@@ -3,7 +3,7 @@
  * never throws on a refusal, since no thread is worth a verdict. GitHub allows
  * one pending review for each person on a pull request, and refuses a new
  * review or reply beside it: a person's own is never touched, and one the audit
- * left, in an interrupted run or by a start whose answer was lost, is deleted.
+ * left is deleted.
  */
 import {z} from 'zod';
 import {callApi, callGraphql} from './finding-threads-api.js';
@@ -44,9 +44,9 @@ export const deleteReview = async (
   return data.deletePullRequestReview != null;
 };
 
-// Whether a pending review of the audit's own, left by an interrupted run or a
-// start whose answer was lost, was there and is gone. GitHub shows a pending
-// review to its author alone.
+// Whether a pending review of the audit's own, left by an interrupted run, a
+// start whose answer was lost or a delete that failed, was there and is gone.
+// GitHub shows a pending review to its author alone.
 const isOwnDraftCleared = async (
   github: ThreadsGitHub,
   pullRequest: string
@@ -250,7 +250,7 @@ export const reviewState = async (
 
 export type ThreadReply = {
   body: string;
-  /** Called when GitHub cannot say whether it took the review holding this reply. */
+  /** Called when GitHub cannot say whether it took the review holding this reply, and does not delete it either. */
   onUnconfirmed?: (review: string) => void;
   threadId: string;
 };

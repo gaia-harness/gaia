@@ -1,4 +1,3 @@
-/** Resolving and reopening the finding threads. */
 import {callGraphql} from './finding-threads-api.js';
 import type {ThreadsGitHub} from './finding-threads-api.js';
 

@@ -100,7 +100,7 @@ export type Finding = {
   echoedAccept?: string;
   failureScenario: string;
   file: string;
-  /** The run's last pushed fix commit when a fix round marked it `fixed`; for an earlier fix's repair, the last one before that round's. */
+  /** The run's last pushed fix commit when a fix marked it `fixed`; for a repair an earlier fix made, the last one before the marking fix's own. */
   fixCommit?: string;
   /** The other files its reviewer says the fix has to change (`fix-files.ts`). */
   fixFiles?: string[];
