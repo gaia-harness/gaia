@@ -188,7 +188,7 @@ describe('progress', () => {
     ).toEqual(['0 min', '5 min', '10 min']);
   });
 
-  test('a run that cannot record its stop posts no more status', async () => {
+  test('a run that cannot record its stop posts no more status and removes the child settings', async () => {
     const effects = passingEffects();
     const append = effects.appendFile;
     let isDiskFull = false;
@@ -213,6 +213,12 @@ describe('progress', () => {
 
     expect(isDiskFull).toBe(true);
     expect(statusPosts(effects, 'GAIA-Audit progress')).toHaveLength(1);
+    expect(effects.runs.map(argvOf)).toContainEqual([
+      'rm',
+      '-f',
+      expect.stringMatching(/write-settings\.json$/u),
+      expect.stringMatching(/read-only-settings\.json$/u),
+    ]);
   });
 
   test('stage lines reach stderr only with --progress', async () => {

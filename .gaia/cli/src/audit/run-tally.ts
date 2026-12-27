@@ -201,7 +201,8 @@ const spread = (
  * this repository's own past runs somebody asked the same audit of. Left out: a
  * run that audited less, stopped before it planned how much or cut a stage
  * short, that was interrupted or that called no model, and one whose cost or
- * time is not fully known.
+ * time is not fully known. A run that parked on its findings with only the
+ * CI wait left counts.
  */
 export const estimateLine = (
   runs: readonly PastRun[],

@@ -46996,10 +46996,10 @@ var publishVerdict = (context, summary) => {
     try {
       recordRunEnd(context, published, verdict);
     } catch (error62) {
-      appendEvent(effects, auditFolder, {
-        error: String(error62),
-        kind: "run-history-failed"
-      });
+      process.stderr.write(
+        `gaia audit: the run history was not written: ${String(error62)}
+`
+      );
     }
   };
   const record2 = (verdict, reason) => {
@@ -47550,9 +47550,9 @@ var auditInRoot = async (effects, {
 `);
     }
   } finally {
+    removeChildSettings(effects, preflight.auditFolder);
     await progress.stop();
   }
-  removeChildSettings(effects, preflight.auditFolder);
   try {
     refreshTestRows({
       auditFolder: preflight.auditFolder,

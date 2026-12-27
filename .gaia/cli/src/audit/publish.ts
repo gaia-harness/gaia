@@ -181,10 +181,10 @@ export const publishVerdict = (
     try {
       recordRunEnd(context, published, verdict);
     } catch (error) {
-      appendEvent(effects, auditFolder, {
-        error: String(error),
-        kind: 'run-history-failed',
-      });
+      // Not to `events.jsonl`: a full disk refuses that append too.
+      process.stderr.write(
+        `gaia audit: the run history was not written: ${String(error)}\n`
+      );
     }
   };
 

@@ -119,6 +119,8 @@ describe('the run record', () => {
     );
   });
 
+  let isLogRefused = false;
+
   test.each<
     [
       string,
@@ -136,6 +138,16 @@ describe('the run record', () => {
       'the history cannot be appended to',
       (filePath) => filePath.endsWith('runs.jsonl'),
       [true, 'clean', 'interrupted'],
+    ],
+    [
+      'no log can be appended to once the clean record is written',
+      (filePath, text) => {
+        isLogRefused ||=
+          filePath.endsWith('runs.jsonl') && text.includes('"clean"');
+
+        return isLogRefused && filePath.endsWith('.jsonl');
+      },
+      [true, 'clean', 'parked'],
     ],
   ])(
     'the history never outruns the verdict record when %s',
