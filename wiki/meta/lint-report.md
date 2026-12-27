@@ -1,25 +1,21 @@
 ---
 type: meta
-title: 'Lint Report 2026-12-25'
-created: 2026-12-25
-updated: 2026-12-25
+title: 'Lint Report 2026-12-27'
+created: 2026-12-27
+updated: 2026-12-27
 tags: [meta, lint]
 status: developing
 ---
 
-# Lint Report: 2026-12-25
+# Lint Report: 2026-12-27
 
 ## #11: Wiki drift check
 
-✓ Wiki in sync with HEAD (3f04d53).
+✓ Wiki in sync with HEAD (8c85034).
 
 ## #12: Dead repo-relative paths
 
 ✓ No dead repo-relative paths.
-
-## #13: FLOW/SPEC narrative-ref drift
-
-✓ No working-document ids in instruction files.
 
 ## #14: Orphan pages
 
@@ -36,3 +32,7 @@ status: developing
 ## #17: Broken wikilinks
 
 ✓ No broken wikilinks.
+
+## #13: FLOW/SPEC narrative-ref drift
+
+✓ No working-document ids in instruction files.
