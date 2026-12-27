@@ -116,6 +116,38 @@ test.each([
   }
 );
 
+test('a re-report adds the files it lists to the finding it repeats', () => {
+  const context = carrying('open');
+
+  addFindings(context, 'review', [{...RE_REPORT, fix_files: ['src/a.ts']}]);
+  addFindings(context, 'fix-review-1', [
+    {...RE_REPORT, fix_files: ['src/c.ts']},
+  ]);
+  addFindings(context, 'fix-review-2', [RE_REPORT]);
+
+  expect(context.state.findings).toEqual([
+    expect.objectContaining({fixFiles: ['src/a.ts', 'src/c.ts']}),
+  ]);
+});
+
+test('a re-report keeps the files listed before it under the cap, one slot a file', () => {
+  const context = carrying('open');
+  const others = ['1', '2', '3', '4', '5', '6'].map((name) => `src/${name}.ts`);
+
+  addFindings(context, 'review', [
+    {...RE_REPORT, fix_files: ['new: src/x.ts', ...others]},
+  ]);
+  addFindings(context, 'fix-review-1', [
+    {...RE_REPORT, fix_files: ['src/x.ts', 'src/last.ts', 'src/over.ts']},
+  ]);
+
+  expect(context.state.findings).toEqual([
+    expect.objectContaining({
+      fixFiles: ['new: src/x.ts', ...others, 'src/last.ts'],
+    }),
+  ]);
+});
+
 test.each([
   ['only the driver set its verdict', [], undefined],
   ['a challenger ruled on it', ['STANDS'], true],

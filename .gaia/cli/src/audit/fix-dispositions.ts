@@ -48,6 +48,7 @@ export const writeDispositions = (
         ...(readsEarlierNotes(context, finding) ? earlierNotes(finding) : {}),
         failure_mode: finding.failureScenario,
         finding_class: findingClass(finding),
+        fix_files: finding.fixFiles,
         line: finding.line ?? 0,
         member: 'code-review',
         path: finding.file || 'unknown',

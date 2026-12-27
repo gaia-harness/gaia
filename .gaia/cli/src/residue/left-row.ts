@@ -97,7 +97,7 @@ export const PROSE_CHECK_QUOTE = new RegExp(
 // and text follows it, and closes one only the other way round, or between two
 // spaces. So an inch mark (`5"`), a bare mark or a bracketed one (`("). `) opens
 // none. A span of a few punctuation marks or spaces (`". "`) needs no text.
-export const QUOTED_SPAN =
+const QUOTED_SPAN =
   /(?<![\p{L}\p{N}])"([^"\p{L}\p{N}]{1,3}|(?![\s)\]},;:!?]|\.(?:\s|$))[^"]*(?:(?<![\s([{])|(?<=\s)(?="(?:\s|$))))"(?![\p{L}\p{N}])/gu;
 
 // The first sentence of `problem`, kept whole across a double-quoted span unless
@@ -142,7 +142,7 @@ export const onOneLine = (summary: string): string =>
   summary.replaceAll(/\s+/g, ' ').trim();
 
 // A code span: a run of backticks, closed by the next run of the same length.
-export const CODE_SPAN = String.raw`(?<!\x60)(\x60+)(?!\x60).+?(?<!\x60)\1(?!\x60)`;
+const CODE_SPAN = String.raw`(?<!\x60)(\x60+)(?!\x60).+?(?<!\x60)\1(?!\x60)`;
 
 /** `summary` on one line, split at its trailing `Fix:` sentence. */
 const splitFix = (

@@ -214,13 +214,17 @@ describe('judgeFinding', () => {
 
   test('redirect with an approach stands; without one it reads as park', async () => {
     const kept = await judge(
-      ruled('redirect', {approach: 'validate in the parser'})
+      ruled('redirect', {
+        approach: 'validate in the parser',
+        fix_files: ['src/b.ts'],
+      })
     );
     const empty = await judge(ruled('redirect', {approach: '  '}));
 
     expect(kept.ruling).toMatchObject({
       approach: 'validate in the parser',
       decision: 'redirect',
+      fixFiles: ['src/b.ts'],
     });
     expect(empty.ruling).toMatchObject({asked: 'redirect', decision: 'park'});
   });

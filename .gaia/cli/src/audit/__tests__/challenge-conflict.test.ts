@@ -85,11 +85,11 @@ describe('a requirement conflict on a Critical or Major', () => {
   });
 
   test.each([
-    [PRECEDENCE, 'trim the name before saving it', 'fix'],
-    ['', undefined, 'park'],
+    [PRECEDENCE, 'trim the name before saving it', 'fix', ['src/names.ts']],
+    ['', undefined, 'park', ['src/old.ts']],
   ])(
     'a redirect quoting "%s" sets direction %s and ends in %s',
-    async (evidence, direction, result) => {
+    async (evidence, direction, result, fixFiles) => {
       const {context} = conflictContext(
         [
           '- R1 (pr body): names are kept as typed',
@@ -100,15 +100,17 @@ describe('a requirement conflict on a Critical or Major', () => {
           approach: 'trim the name before saving it',
           decision: 'redirect',
           evidence,
+          fix_files: ['src/names.ts'],
           reasoning: 'R2 wins and the finding rests on R2.',
         }
       );
-      const target = finding('r#1', 'Major');
+      const target = finding('r#1', 'Major', {fixFiles: ['src/old.ts']});
       const stop = await challengeSettling(context, target);
 
       expect(stop instanceof AuditStop ? 'park' : 'fix').toBe(result);
       expect(target.outcome).toBe('open');
       expect(target.direction).toBe(direction);
+      expect(target.fixFiles).toEqual(fixFiles);
       expect(target.isJudgeRedirected).toBe(
         direction === undefined ? undefined : true
       );

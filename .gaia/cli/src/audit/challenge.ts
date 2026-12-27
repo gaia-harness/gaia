@@ -16,6 +16,7 @@ import {
   publicName,
   publicStem,
 } from './finding-names.js';
+import {repliedFixFiles, setFixFiles} from './fix-files.js';
 import {threatModelFile} from './machinery.js';
 import {readPrompt} from './model.js';
 import type {Finding, FlowContext, Severity} from './state.js';
@@ -343,6 +344,8 @@ export const settleDispute = async (
 
     finding.direction =
       (colon === -1 ? line : line.slice(colon + 1)).trim() || line;
+    // The new direction may need other files than the reviewer's fix did.
+    setFixFiles(finding, repliedFixFiles(reply));
   } else if (
     keyword === 'BRIEF-CONTRADICTS' &&
     finding.challenger === 'requirement-conflict' &&

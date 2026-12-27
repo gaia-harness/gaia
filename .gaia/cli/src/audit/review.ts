@@ -10,6 +10,7 @@ import {recordedAccepts} from './accept-settle.js';
 import {isAcceptKey} from './accept.js';
 import {unfinishedPark} from './audit-stop.js';
 import {lastFindingNumber} from './finding-numbers.js';
+import {setFixFiles} from './fix-files.js';
 import {threatModelFile} from './machinery.js';
 import {minorLimits} from './minor-limits.js';
 import {readPrompt} from './model.js';
@@ -304,7 +305,7 @@ export const addFindings = (
       if (key === undefined) count += 1;
       else keyed.add(key);
 
-      return {
+      const finding: Finding = {
         category: stringOrEmpty(entry.category) || 'defect',
         failureScenario: stringOrEmpty(entry.failure_scenario),
         file,
@@ -322,6 +323,10 @@ export const addFindings = (
         ...(trackedFile === undefined ? {} : {trackedFile}),
         ...(isUnlisted ? {isUnlisted: true} : {}),
       };
+
+      setFixFiles(finding, entry.fix_files);
+
+      return finding;
     });
 
   findings.push(...added);

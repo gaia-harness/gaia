@@ -115,6 +115,12 @@ export const isRecord = (value: unknown): value is Record<string, unknown> =>
 export const stringOrEmpty = (value: unknown): string =>
   typeof value === 'string' ? value : '';
 
+/** The strings of a list; empty for anything that is not one. */
+export const stringList = (value: unknown): string[] =>
+  Array.isArray(value) ?
+    value.filter((item): item is string => typeof item === 'string')
+  : [];
+
 export const parseArray = (candidate: string): undefined | unknown[] => {
   try {
     const value: unknown = JSON.parse(candidate);

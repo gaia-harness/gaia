@@ -94,7 +94,7 @@ const COULD_NOT_FIX =
 const redirected = (overrides: Partial<Finding> = {}): Finding => {
   const target = finding({id: 'B1', outcome: 'open', ...overrides});
 
-  redirectFinding(target, 'trim only on save');
+  redirectFinding(target, {approach: 'trim only on save'});
 
   return target;
 };

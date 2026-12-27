@@ -8,6 +8,7 @@ import {confirmedFindings, publicName, publicStem} from './challenge.js';
 import {firstSentence} from './comment-format.js';
 import {redirectFinding} from './direction-check.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
+import type {JudgeRuling} from './judge.js';
 import {isProtectedCritical, parkProtectedCritical} from './leftover-settle.js';
 import {authoredOpenMinors, deferByDriver} from './minor-rubric.js';
 import type {RaisedIn} from './minor-rubric.js';
@@ -52,12 +53,12 @@ const offeredAlone = (
 // that round has run.
 const followRedirect = async (
   flow: Flow,
-  {approach, finding}: {approach: string; finding: Finding},
+  {finding, ruling}: {finding: Finding; ruling: JudgeRuling},
   raisedIn: RaisedIn
 ): Promise<void> => {
   const label = `judge-redirect-${publicStem(flow.context, finding)}`;
 
-  redirectFinding(finding, approach);
+  redirectFinding(finding, ruling);
 
   // Those the judge's park would have offered: this fix's own are not.
   const judged = new Set(standingSecurityTests(flow.context));
@@ -172,11 +173,7 @@ export const judgeStanding = async (
         finding.refutation = {by: 'Judge', reason};
       } else {
         // eslint-disable-next-line no-await-in-loop -- a redirect's fix and review must finish before the next ruling
-        await followRedirect(
-          flow,
-          {approach: ruling.approach, finding},
-          raisedIn
-        );
+        await followRedirect(flow, {finding, ruling}, raisedIn);
       }
     }
   }
