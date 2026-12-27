@@ -4,7 +4,9 @@ import type {ThreadsGitHub} from './finding-threads-api.js';
 import {threadsDue} from './finding-threads-due.js';
 import type {Due} from './finding-threads-due.js';
 import {
+  deleteReview,
   readOpenedThreads,
+  reviewState,
   sendReplies,
   setResolved,
 } from './finding-threads-github.js';
@@ -47,27 +49,80 @@ export const lookUpIds = async (
 
 const isReplyOwed = ({said, thread}: Due): boolean => said !== thread.said;
 
+const markSaid = (thread: Due['thread'], said: Due['said']): void => {
+  thread.said = said;
+
+  // The one reply that states the problem again.
+  if (said === 'raised-again') thread.shownProblem = thread.problem;
+};
+
+// Takes what `review` holds off hold: said when GitHub took it, else owed again.
+const release = (
+  {threads}: ThreadsRun,
+  review: string,
+  isSent: boolean
+): void => {
+  for (const thread of threads) {
+    const {unconfirmed} = thread;
+
+    if (unconfirmed?.review === review) {
+      if (isSent) markSaid(thread, unconfirmed.said);
+
+      delete thread.unconfirmed;
+    }
+  }
+};
+
+// Settles each reply an earlier look could not: on the pull request, or to be
+// sent again. It stays held while GitHub cannot say.
+const confirmReplies = async (
+  run: ThreadsRun,
+  github: ThreadsGitHub
+): Promise<void> => {
+  const reviews = new Set(
+    run.threads.flatMap(({unconfirmed}) => unconfirmed?.review ?? [])
+  );
+
+  for (const review of reviews) {
+    // eslint-disable-next-line no-await-in-loop -- one call at a time on the pull request
+    const state = await reviewState(github, review);
+    const isSettled =
+      state === 'sent' ||
+      state === 'gone' ||
+      // eslint-disable-next-line no-await-in-loop -- as above
+      (state === 'pending' && (await deleteReview(github, review)));
+
+    if (isSettled) {
+      release(run, review, state === 'sent');
+      saveThreads(run, github);
+    }
+  }
+};
+
 const reply = async (
   run: ThreadsRun,
   github: ThreadsGitHub,
   owed: readonly Owed[]
 ): Promise<void> => {
-  const replies = owed.filter(isReplyOwed).flatMap(({text, threadId}) => {
-    const body = markedText(run, github, {marker: PLAIN_MARKER, text});
+  const held: string[] = [];
+  const replies = owed
+    .filter(isReplyOwed)
+    .flatMap(({said, text, thread, threadId}) => {
+      const body = markedText(run, github, {marker: PLAIN_MARKER, text});
 
-    return body === undefined ? [] : [{body, threadId}];
-  });
+      const onUnconfirmed = (review: string): void => {
+        thread.unconfirmed = {review, said};
+        held.push(threadId);
+      };
+
+      return body === undefined ? [] : [{body, onUnconfirmed, threadId}];
+    });
   const landed = await sendReplies(github, run.context.pullRequestId, replies);
 
-  if (landed.size === 0) return;
+  if (landed.size === 0 && held.length === 0) return;
 
   for (const {said, thread, threadId} of owed) {
-    if (landed.has(threadId)) {
-      thread.said = said;
-
-      // The one reply that states the problem again.
-      if (said === 'raised-again') thread.shownProblem = thread.problem;
-    }
+    if (landed.has(threadId)) markSaid(thread, said);
   }
 
   saveThreads(run, github);
@@ -105,6 +160,8 @@ export const answerThreads = async (
 
     return threadsDue(run, published);
   };
+
+  await confirmReplies(run, github);
 
   if (takeDue().length === 0) return;
 

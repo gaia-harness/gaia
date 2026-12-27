@@ -108,6 +108,7 @@ export const settleFixed = (
   after = FIX
 ): void => {
   raised.outcome = 'fixed';
+  raised.fixCommit = after;
   state.fixes.push({
     after,
     before: RAISED_AT,

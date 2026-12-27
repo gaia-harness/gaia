@@ -27,7 +27,7 @@ type Placed = {
 
 const placedIn = (
   {context, linesAt}: ThreadsRun,
-  {effects}: ThreadsGitHub,
+  {effects, onFailure}: ThreadsGitHub,
   finding: Finding
 ): Placed[] => {
   const {file: cited, line, raisedAt, trackedFile: file} = finding;
@@ -42,7 +42,13 @@ const placedIn = (
   }
 
   if (!linesAt.has(raisedAt)) {
-    linesAt.set(raisedAt, pullRequestLines({...context, effects}, raisedAt));
+    const read = pullRequestLines({...context, effects}, raisedAt);
+
+    if (read === undefined) {
+      onFailure('read the pull request diff', `git gave none at ${raisedAt}`);
+    }
+
+    linesAt.set(raisedAt, read);
   }
 
   const lines = linesAt.get(raisedAt);
@@ -138,10 +144,16 @@ export const openThreads = async (
   run: ThreadsRun,
   github: ThreadsGitHub
 ): Promise<void> => {
-  const {context, known} = run;
+  const {context, known, linesAt} = run;
+
   const placed = context.state.findings
     .filter((finding) => !known.has(finding))
     .flatMap((finding) => placedIn(run, github, finding));
+
+  // A diff git could not give is read again at the next look.
+  for (const [commit, lines] of linesAt) {
+    if (lines === undefined) linesAt.delete(commit);
+  }
 
   for (const commit of new Set(placed.map(({raisedAt}) => raisedAt))) {
     // eslint-disable-next-line no-await-in-loop -- a person can post one review at a time

@@ -100,6 +100,8 @@ export type Finding = {
   echoedAccept?: string;
   failureScenario: string;
   file: string;
+  /** The pushed commit that repaired it, set when a fix round marks it `fixed`. */
+  fixCommit?: string;
   /** The other files its reviewer says the fix has to change (`fix-files.ts`). */
   fixFiles?: string[];
   id: string;

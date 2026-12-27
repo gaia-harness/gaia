@@ -5,7 +5,7 @@ import {emptyBriefLine} from './comment-sources.js';
 import type {AuditSummary} from './comment.js';
 import type {Effects} from './effects.js';
 import {exemptedFiles} from './exempted-files.js';
-import {createFindingThreads} from './finding-threads.js';
+import {createFindingThreads, finishThreads} from './finding-threads.js';
 import {
   removeChildSettings,
   writeChildIsolation,
@@ -238,10 +238,6 @@ export const auditInRoot = async (
 
   stop = withMovedHead(session, stop);
 
-  // With the raw effects, since the session's refuse a long step once the flow
-  // ended. An interrupted run leaves the threads as they are for the next one.
-  if (stop.verdict !== 'interrupted') await threads.sync(effects);
-
   const head = auditedHead(session);
   const summary: AuditSummary = {
     ...session.state,
@@ -286,6 +282,7 @@ export const auditInRoot = async (
   let {exitCode} = stop;
   let verdict: 'publish-failed' | RecordVerdict = stop.verdict;
   let securityRecord: string | undefined;
+  let publishedSummary: AuditSummary | undefined;
 
   try {
     const published = publishVerdict(
@@ -305,8 +302,7 @@ export const auditInRoot = async (
     );
 
     ({securityRecord, verdict} = published);
-
-    await threads.close(effects, published);
+    publishedSummary = published;
 
     if (verdict === 'parked' && exitCode === EXIT.clean) exitCode = EXIT.parked;
   } catch (error: unknown) {
@@ -322,6 +318,14 @@ export const auditInRoot = async (
     // leaves a clean status on a draft), so the line never claims the verdict
     // was handed off.
     verdict = 'publish-failed';
+  }
+
+  // After the verdict is written: these GitHub calls can take minutes, and an
+  // interrupt then must not lose it. With the raw effects, since the session's
+  // refuse a long step once the flow ended. An interrupted run leaves the
+  // threads as they are for the next one.
+  if (stop.verdict !== 'interrupted') {
+    await finishThreads(threads, effects, publishedSummary);
   }
 
   await progress.clear();

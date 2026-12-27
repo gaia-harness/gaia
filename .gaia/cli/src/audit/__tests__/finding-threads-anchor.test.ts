@@ -1,6 +1,6 @@
 /** The lines GitHub takes a review comment on, read from a real diff. */
 import {afterEach, expect, test, vi} from 'vitest';
-import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {realEffects} from '../effects.js';
@@ -26,7 +26,7 @@ test('a line counts when GitHub’s diff shows it, context included, whatever th
   // Each of these changes what a plain `git diff` prints.
   writeFileSync(
     config,
-    '[diff]\n\tnoprefix = true\n\tcontext = 9\n\tinterHunkContext = 9\n\trenames = false\n[color]\n\tui = always\n[user]\n\tname = t\n\temail = t@example.com\n'
+    '[diff]\n\tnoprefix = true\n\tcontext = 9\n\tinterHunkContext = 9\n\trenames = false\n\trenameLimit = 1\n\tindentHeuristic = false\n[color]\n\tui = always\n[user]\n\tname = t\n\temail = t@example.com\n'
   );
   vi.stubEnv('GIT_CONFIG_GLOBAL', config);
   vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
@@ -82,4 +82,41 @@ test('a line counts when GitHub’s diff shows it, context included, whatever th
   expect(
     pullRequestLines({base, effects: realEffects, root}, 'no-such-commit')
   ).toBeUndefined();
+});
+
+test('a block that could sit in two places is placed as GitHub places it, whatever the person’s git config says', () => {
+  mkdirSync(scratch, {recursive: true});
+
+  const config = path.join(scratch, 'config');
+
+  writeFileSync(
+    config,
+    '[diff]\n\tindentHeuristic = false\n[user]\n\tname = t\n\temail = t@example.com\n'
+  );
+  vi.stubEnv('GIT_CONFIG_GLOBAL', config);
+  vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
+
+  git(scratch, 'init', '-q', '-b', 'main', 'repo');
+
+  const root = path.join(scratch, 'repo');
+
+  write(root, 'src/slide.ts', '1\n2\n3\n4\n5\n/**\n * c\n */\nc();\n6\n7\n8\n');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-q', '-m', 'base');
+
+  const base = git(root, 'rev-parse', 'HEAD').trim();
+
+  write(
+    root,
+    'src/slide.ts',
+    '1\n2\n3\n4\n5\n/**\n * b\n */\nb();\n/**\n * c\n */\nc();\n6\n7\n8\n'
+  );
+  git(root, 'commit', '-q', '-a', '-m', 'head');
+
+  const lines = pullRequestLines(
+    {base, effects: realEffects, root},
+    git(root, 'rev-parse', 'HEAD').trim()
+  );
+
+  expect(lines?.get('src/slide.ts')).toEqual([{first: 3, last: 12}]);
 });

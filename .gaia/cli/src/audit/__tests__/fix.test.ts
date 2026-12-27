@@ -102,6 +102,8 @@ describe('runFix', () => {
       isCommitted: true,
     });
     expect(target.outcome).toBe('fixed');
+    // The commit its review thread names.
+    expect(target.fixCommit).toBe('head-2');
     expect(specs[0]).toMatchObject({
       kind: 'fixer',
       model: 'sonnet',

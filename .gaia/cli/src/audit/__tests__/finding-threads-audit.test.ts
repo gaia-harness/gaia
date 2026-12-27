@@ -71,6 +71,39 @@ test('a stopped run posts what it found and leaves it open; an interrupted one p
   expect(interrupted.github.calls).toEqual([]);
 });
 
+test('a parked run’s thread file holds the ids of the threads it posted', async () => {
+  const {effects, github} = setup();
+
+  await runAudit(effects, raising(raise(), stop('parked')));
+
+  const kept = [...effects.files].find(([file]) =>
+    /\/threads-\d+\.json$/.test(file)
+  );
+
+  expect(JSON.parse(kept?.[1] ?? '{}')).toMatchObject({
+    threads: [{commentId: expect.any(Number), threadId: github.threads[0]?.id}],
+  });
+});
+
+test('the verdict is written before the last thread update calls GitHub', async () => {
+  const {effects} = setup();
+  const {runAsync} = effects;
+  const written: boolean[] = [];
+
+  effects.runAsync = async (command, args, options) => {
+    if (argvOf({args, command, options}).includes('api')) {
+      written.push(summaryOf(effects) !== '');
+    }
+
+    return runAsync(command, args, options);
+  };
+
+  await runAudit(effects, raising(raise(), stop('parked')));
+
+  expect(written.length).toBeGreaterThan(0);
+  expect(written).not.toContain(false);
+});
+
 test('a run interrupted after posting leaves its thread to the next run, which ends it once clean', async () => {
   const {effects, github} = setup();
 

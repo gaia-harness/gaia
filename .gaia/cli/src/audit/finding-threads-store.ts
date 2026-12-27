@@ -6,11 +6,12 @@
  */
 import {z} from 'zod';
 import path from 'node:path';
+import {splitZStream} from '../util/git-z.js';
 import {lineAt} from './line-shift.js';
 import {isAbsent, recordDirectory} from './record.js';
 import {comparableFile, statedProblem} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
-import {parseJson} from './step-helpers.js';
+import {git, parseJson} from './step-helpers.js';
 
 /** What the audit last said on a thread; `found` is its opening comment. */
 const threadStatements = [
@@ -45,6 +46,10 @@ const threadSchema = z.object({
   shownProblem: z.string(),
   /** The GraphQL id replies and resolving take, once GitHub's threads were read. */
   threadId: z.string().optional(),
+  /** A reply GitHub gave no answer to, held until its review's state can be read. */
+  unconfirmed: z
+    .object({review: z.string(), said: z.literal(threadStatements)})
+    .optional(),
 });
 
 export type FindingThread = z.infer<typeof threadSchema>;
@@ -83,15 +88,37 @@ export const readThreads = (
   return kept.success ? kept.data.threads : undefined;
 };
 
+/**
+ * Writes `threads` over their own entries. Another run on the pull request may
+ * have added some since this one read the file: those stay, except a `dropped`
+ * one still with no review.
+ */
 export const writeThreads = (
   context: StoreContext,
-  threads: readonly FindingThread[]
+  threads: readonly FindingThread[],
+  dropped: ReadonlySet<string> = new Set()
 ): void => {
+  const file = threadsFile(context);
+
   context.effects.mkdir(recordDirectory(context.mainRoot));
-  context.effects.writeFile(
-    threadsFile(context),
-    `${JSON.stringify({schema: 1, threads}, null, 2)}\n`
-  );
+  context.effects.exclusively(`${file}.lock`, () => {
+    const kept = readThreads(context);
+
+    if (kept === undefined) {
+      throw new Error('the local thread file cannot be read');
+    }
+
+    const held = new Set(threads.map(({key}) => key));
+    const others = kept.filter(
+      ({key, reviewId}) =>
+        !held.has(key) && !(dropped.has(key) && reviewId === undefined)
+    );
+
+    context.effects.writeFile(
+      file,
+      `${JSON.stringify({schema: 1, threads: [...threads, ...others]}, null, 2)}\n`
+    );
+  });
 };
 
 // A finding taken from a record or an accept has only the path it cites. The
@@ -161,6 +188,59 @@ const isRaisedAgain = (
   );
 };
 
+// The path `file` of commit `from` has at `to`, when git shows it renamed.
+const renamedTo = (
+  context: Pick<FlowContext, 'effects' | 'root'>,
+  {file, from, to}: {file: string; from: string; to: string}
+): string | undefined => {
+  const diff = git(
+    context,
+    'diff',
+    '--name-status',
+    '-z',
+    '--find-renames',
+    '-l1000',
+    '--no-relative',
+    '--diff-filter=R',
+    from,
+    to
+  );
+
+  if (diff.exitCode !== 0) return undefined;
+
+  // A score, the old path and the new one for each rename.
+  const fields = splitZStream(diff.stdout);
+  const old = fields.findIndex(
+    (field, index) => index % 3 === 1 && field === file
+  );
+
+  return old === -1 ? undefined : fields[old + 1];
+};
+
+// Whether `finding` states the thread's problem in the file its own was renamed
+// to. A thread it does is moved to that file.
+const isMovedTo = (
+  context: Pick<FlowContext, 'effects' | 'root'>,
+  thread: FindingThread,
+  {raisedAt, summary, trackedFile}: Finding
+): boolean => {
+  const isMoved =
+    raisedAt !== undefined &&
+    trackedFile !== undefined &&
+    thread.problem !== '' &&
+    thread.problem === statedProblem(summary) &&
+    thread.raisedAt !== raisedAt &&
+    renamedTo(context, {
+      file: thread.file,
+      from: thread.raisedAt,
+      to: raisedAt,
+    }) === trackedFile;
+
+  if (isMoved) thread.file = trackedFile;
+
+  return isMoved;
+};
+
 /**
  * The thread of each finding that has one. A thread goes to one finding: the
  * one `known` gives it, while that finding is still in the run, else one in its
@@ -172,6 +252,9 @@ const isRaisedAgain = (
  * (`isRaisedAgain`), and the earlier finding keeps it too, so that no second
  * thread is opened for either. Settled findings come first in the result: the
  * last finding of a thread is the one it speaks for.
+ *
+ * A thread whose file git shows renamed since it was raised is found by its
+ * words under the new path, and its `file` is moved there.
  */
 export const matchThreads = (
   context: Pick<FlowContext, 'effects' | 'root'>,
@@ -202,6 +285,7 @@ export const matchThreads = (
       isAbout(thread, finding) && isSameLine(context, thread, finding),
     isAbout,
     (thread, finding) => isSameLine(context, thread, finding),
+    (thread, finding) => isMovedTo(context, thread, finding),
   ];
 
   for (const isMatch of passes) {

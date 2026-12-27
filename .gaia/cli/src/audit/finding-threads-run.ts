@@ -31,8 +31,8 @@ export type ThreadsContext = Pick<
 
 export type ThreadsRun = {
   context: ThreadsContext;
-  /** The commit of each finding's fix, kept from the first look after it: a later fix has a commit of its own. */
-  fixedIn: Map<Finding, string>;
+  /** The keys of the posts found not to be on the pull request, so a save does not bring them back. */
+  dropped: Set<string>;
   hasPosted: boolean;
   /** The thread of each finding that has one. */
   known: Map<Finding, FindingThread>;
@@ -42,10 +42,10 @@ export type ThreadsRun = {
 };
 
 export const saveThreads = (
-  {context, threads}: ThreadsRun,
+  {context, dropped, threads}: ThreadsRun,
   {effects}: ThreadsGitHub
 ): void => {
-  writeThreads({...context, effects}, threads);
+  writeThreads({...context, effects}, threads, dropped);
 };
 
 /**
@@ -63,17 +63,6 @@ export const securityTest = ({
   const set = runSecuritySet(state.findings, recordedAccepts(state));
 
   return (finding) => isFlagged(finding) || isCoveredBy(set, finding);
-};
-
-const noteFixes = ({context: {state}, fixedIn}: ThreadsRun): void => {
-  const commit = state.fixes.findLast(({isCommitted}) => isCommitted)?.after;
-
-  for (const finding of state.findings) {
-    if (finding.outcome !== 'fixed') fixedIn.delete(finding);
-    else if (commit !== undefined && !fixedIn.has(finding)) {
-      fixedIn.set(finding, commit);
-    }
-  }
 };
 
 /**
@@ -114,8 +103,6 @@ export const refreshThreads = (
       isSecurityNow({file, isSecurity, summary, trackedFile: file})
     );
   }
-
-  noteFixes(run);
 
   // Now, since a mark may be all that changed, and no call then follows it.
   if (JSON.stringify(threads) !== before) saveThreads(run, github);

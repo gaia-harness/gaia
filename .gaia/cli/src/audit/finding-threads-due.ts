@@ -84,17 +84,17 @@ const owedForFinding = (
   thread: FindingThread,
   {
     accepts,
-    fixedIn,
     published,
   }: {
     accepts: readonly Acceptance[];
-    fixedIn: string | undefined;
     published: AuditSummary | undefined;
   }
 ): Owed | undefined => {
   if (finding.outcome === 'fixed') {
-    return fixedIn === undefined ? undefined : (
-        {isResolved: true, said: 'fixed', text: fixedText(fixedIn)}
+    const {fixCommit} = finding;
+
+    return fixCommit === undefined ? undefined : (
+        {isResolved: true, said: 'fixed', text: fixedText(fixCommit)}
       );
   }
 
@@ -157,12 +157,7 @@ const owedForEarlier = (
  * finding's thread resolved without a word.
  */
 export const threadsDue = (
-  {
-    context,
-    fixedIn,
-    known,
-    threads,
-  }: Pick<ThreadsRun, 'context' | 'fixedIn' | 'known' | 'threads'>,
+  {context, known, threads}: Pick<ThreadsRun, 'context' | 'known' | 'threads'>,
   published?: AuditSummary
 ): Due[] => {
   const accepts = settlingAccepts(context.state);
@@ -171,6 +166,9 @@ export const threadsDue = (
   );
 
   return threads.flatMap((thread) => {
+    // Its last reply may be on the pull request already.
+    if (thread.unconfirmed !== undefined) return [];
+
     const finding = findingOf.get(thread);
     let owed: Owed | undefined;
 
@@ -179,11 +177,7 @@ export const threadsDue = (
     } else if (finding === undefined) {
       owed = owedForEarlier(thread, accepts, published);
     } else {
-      owed = owedForFinding(finding, thread, {
-        accepts,
-        fixedIn: fixedIn.get(finding),
-        published,
-      });
+      owed = owedForFinding(finding, thread, {accepts, published});
     }
 
     return (

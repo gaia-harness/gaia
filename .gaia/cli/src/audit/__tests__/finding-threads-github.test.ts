@@ -8,7 +8,8 @@ import {
   setResolved,
 } from '../finding-threads-github.js';
 import {keyedMarker, PLAIN_MARKER} from '../finding-threads-text.js';
-import {fakeEffects} from './fake-effects.js';
+import type {FakeEffects} from './fake-effects.js';
+import {argvOf, fakeEffects} from './fake-effects.js';
 import type {FakeGitHub} from './threads-github-world.js';
 import {fakeGitHub} from './threads-github-world.js';
 
@@ -147,6 +148,36 @@ test('a pending review an interrupted run left is cleared, and a person’s is n
     await sendReplies(github, 'PR', [{body: 'one', threadId: first}])
   ).toEqual(new Set());
   expect(world.reviews).toContainEqual(draft);
+});
+
+test('a start that lost its answer leaves no pending review behind', async () => {
+  const {github, world} = setup();
+  const [first = ''] = await opened(github);
+
+  world.refused.add('start-answer');
+  await sendReplies(github, 'PR', [{body: 'one', threadId: first}]);
+
+  expect(world.reviews.filter(({isPending}) => isPending)).toEqual([]);
+});
+
+test('every call to GitHub has a time limit of a minute at most', async () => {
+  const {github, world} = setup();
+  const effects = github.effects as FakeEffects;
+  const [first = ''] = await opened(github);
+
+  await sendReplies(github, 'PR', [{body: 'one', threadId: first}]);
+  await setResolved(github, [{isResolved: true, threadId: first}]);
+
+  const limits = effects.runs
+    .filter((call) => argvOf(call)[0] === 'gh')
+    .map(({options}) => options?.timeoutSeconds);
+
+  expect(limits).toHaveLength(world.calls.length);
+
+  for (const limit of limits) {
+    expect(limit).toBeGreaterThan(0);
+    expect(limit).toBeLessThanOrEqual(60);
+  }
 });
 
 test('threads are resolved and reopened, and a refused one is left out', async () => {

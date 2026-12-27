@@ -221,16 +221,25 @@ const applyEntry = async (
     entry,
   }: {committedPaths: readonly string[]; entry: FixerEntry}
 ): Promise<void> => {
+  // The last commit is this fix's own, or with none, the earlier one that
+  // already repaired the finding.
+  const markFixed = (): void => {
+    finding.outcome = 'fixed';
+    finding.fixCommit = session.context.state.fixes.findLast(
+      ({isCommitted}) => isCommitted
+    )?.after;
+  };
+
   if (entry.disposition === 'fixed') {
     const claimed =
       entry.changedPaths.length > 0 ? entry.changedPaths : [finding.file];
 
     if (claimed.some((file) => committedPaths.includes(file))) {
-      finding.outcome = 'fixed';
+      markFixed();
     } else if (
       claimed.some((file) => session.earlierPathsOf(finding).includes(file))
     ) {
-      finding.outcome = 'fixed';
+      markFixed();
       finding.notes.push(
         `fix ${session.round}: repaired by an earlier fix of the same round`
       );
@@ -249,14 +258,16 @@ const applyEntry = async (
     // A polish edit the fixer made anyway is fixed, so no residual row lists
     // it as left at the head. A committed file alone does not show it: the
     // commit may hold that file for another finding.
-    finding.outcome =
-      (
-        entry.changedPaths.includes(finding.file) &&
-        committedPaths.includes(finding.file) &&
-        isCitedLineCommitted(session, finding)
-      ) ?
-        'fixed'
-      : 'polish';
+    if (
+      entry.changedPaths.includes(finding.file) &&
+      committedPaths.includes(finding.file) &&
+      isCitedLineCommitted(session, finding)
+    ) {
+      markFixed();
+    } else {
+      finding.outcome = 'polish';
+    }
+
     finding.notes.push(entry.reason.slice(0, 400));
   } else if (entry.disposition === 'disputed') {
     await settleDispute(session.context, finding, entry.reason);

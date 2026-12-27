@@ -22,8 +22,25 @@ export type FindingThreads = {
    * review and whose finding it does not carry.
    */
   close: (effects: Effects, published: AuditSummary) => Promise<void>;
+  /**
+   * Records in the thread file the ids of the threads this run posted, which a
+   * post's answer does not hold.
+   */
+  recordIds: (effects: Effects) => Promise<void>;
   /** Opens a thread for each new finding, and answers each one settled since. */
   sync: (effects: Effects) => Promise<void>;
+};
+
+/** The run's last update of the threads, their ids, then their close when a verdict was published. */
+export const finishThreads = async (
+  threads: FindingThreads,
+  effects: Effects,
+  published: AuditSummary | undefined
+): Promise<void> => {
+  await threads.sync(effects);
+  await threads.recordIds(effects);
+
+  if (published !== undefined) await threads.close(effects, published);
 };
 
 /**
@@ -44,7 +61,7 @@ const openRun = async (
 
   const run: ThreadsRun = {
     context,
-    fixedIn: new Map(),
+    dropped: new Set(),
     hasPosted: false,
     known: new Map(),
     linesAt: new Map(),
@@ -55,6 +72,10 @@ const openRun = async (
   // by now, or never will be.
   if (threads.some(({reviewId}) => reviewId === undefined)) {
     if (!(await lookUpIds(run, github))) return undefined;
+
+    for (const {key, reviewId} of threads) {
+      if (reviewId === undefined) run.dropped.add(key);
+    }
 
     run.threads = threads.filter(({reviewId}) => reviewId !== undefined);
     saveThreads(run, github);
@@ -98,6 +119,10 @@ export const createFindingThreads = (
         answerThreads(opened, github, published)
       );
     },
+    recordIds: async (effects) =>
+      guarded(effects, async (opened, github) => {
+        if (opened.hasPosted) await lookUpIds(opened, github);
+      }),
     sync: async (effects) =>
       guarded(effects, async (opened, github) => {
         refreshThreads(opened, github);

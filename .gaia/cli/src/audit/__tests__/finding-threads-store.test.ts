@@ -182,6 +182,47 @@ test('an open finding raised again shares its thread only on its line', () => {
   ]);
 });
 
+test('a save keeps the threads another run added, less the ones it dropped', () => {
+  const store = {effects: fakeEffects(), mainRoot: '/main', pr: 12};
+  const own = thread();
+  const theirs = thread({key: 'k2'});
+  const lost = thread({key: 'k3', reviewId: undefined});
+
+  writeThreads(store, [theirs, lost]);
+  writeThreads(store, [own], new Set(['k3']));
+
+  expect(readThreads(store)).toEqual([own, theirs]);
+});
+
+test.each<[string, string, boolean]>([
+  ['the finding’s file', 'src/moved.ts', true],
+  ['another file', 'src/b.ts', false],
+])(
+  'a thread whose file was renamed to %s follows its words',
+  (_name, renamed, isMatched) => {
+    const renaming = {
+      effects: fakeEffects({
+        onRun: ({args}) =>
+          args.includes('--name-status') ?
+            ok(`R100\0src/own.ts\0${renamed}\0`)
+          : undefined,
+      }),
+      root: '/tree',
+    };
+    const entry = thread();
+    const again = raised({file: 'src/moved.ts', trackedFile: 'src/moved.ts'});
+
+    expect(
+      matchThreads(renaming, {
+        findings: [again],
+        known: new Map(),
+        threads: [entry],
+      }).get(again)
+    ).toBe(isMatched ? entry : undefined);
+    expect(entry.file).toBe(isMatched ? 'src/moved.ts' : 'src/own.ts');
+  }
+);
+
 test('the file gives back what was written, none when absent, undefined when unreadable', () => {
   const disk = {isThere: false};
   const effects = fakeEffects({

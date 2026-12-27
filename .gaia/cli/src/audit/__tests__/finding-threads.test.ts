@@ -43,6 +43,25 @@ describe('opening threads', () => {
     expect(world.github.calls).toEqual(['post']);
   });
 
+  test('a diff git cannot give is logged, and read again at the next look', async () => {
+    const world = threadsWorld();
+    const run = world.nextRun({findings: [raise()]});
+    const {run: answer} = world.effects;
+
+    world.effects.run = (command, args, options) =>
+      args.includes('--unified=3') ?
+        {exitCode: 128, stderr: 'bad object', stdout: ''}
+      : answer(command, args, options);
+    await run.sync();
+
+    expect(world.failures()).toEqual(['read the pull request diff']);
+
+    world.effects.run = answer;
+    await run.sync();
+
+    expect(world.github.threads).toHaveLength(1);
+  });
+
   test('the first review names the model of each call that finds, and no other', async () => {
     const world = threadsWorld();
     const run = world.nextRun({findings: [raise()]}, [
@@ -189,6 +208,32 @@ describe('answering threads', () => {
       {isResolved: true, texts: [opening, `Fixed in ${FIX}.`]},
     ]);
   });
+
+  test.each<[string, RefusedCall]>([
+    ['was taken', 'submit-answer'],
+    ['was not', 'submit'],
+  ])(
+    'a reply that %s, while GitHub cannot say, is checked before it is sent again',
+    async (_name, refused) => {
+      const world = threadsWorld();
+      const raised = raise();
+      const run = world.nextRun({findings: [raised]});
+
+      await run.sync();
+      settleFixed(run.state, raised);
+      world.github.refused.add(refused).add('state');
+      await run.sync();
+      world.github.refused.clear();
+      await run.sync();
+
+      expect(world.shown()).toEqual([
+        {isResolved: true, texts: [opening, `Fixed in ${FIX}.`]},
+      ]);
+      expect(world.github.reviews.filter(({isPending}) => isPending)).toEqual(
+        []
+      );
+    }
+  );
 
   test.each<[RefusedCall, string]>([
     ['start', 'start the replies'],

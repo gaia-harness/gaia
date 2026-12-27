@@ -20,7 +20,7 @@ export type FakeGitHub = {
   threads: FakeThread[];
 };
 
-/** The calls a test can make GitHub refuse; `answer` and `submit-answer` take a post or a submit and lose its answer. */
+/** The calls a test can make GitHub refuse; `answer`, `start-answer` and `submit-answer` take a post, a start or a submit and lose its answer. */
 export type RefusedCall =
   | 'answer'
   | 'post'
@@ -28,6 +28,8 @@ export type RefusedCall =
   | 'reply'
   | 'resolve'
   | 'start'
+  | 'start-answer'
+  | 'state'
   | 'submit'
   | 'submit-answer';
 
@@ -154,6 +156,8 @@ export const fakeGitHub = (): FakeGitHub => {
     world.reviews.push({body: body ?? '', id, isPending: true});
     drafts.set(id, []);
 
+    if (world.refused.has('start-answer')) return fail('timed out');
+
     return fields({addPullRequestReview: {pullRequestReview: {id: `${id}`}}});
   };
 
@@ -227,8 +231,8 @@ export const fakeGitHub = (): FakeGitHub => {
                     comments: {
                       nodes: comments.slice(0, 1).map(({body, review}) => ({
                         body,
-                        databaseId: Number(id.slice(1)) + 1000,
-                        pullRequestReview: {databaseId: review},
+                        fullDatabaseId: `${Number(id.slice(1)) + 1000}`,
+                        pullRequestReview: {fullDatabaseId: `${review}`},
                       })),
                     },
                     id,
@@ -278,9 +282,13 @@ export const fakeGitHub = (): FakeGitHub => {
           ({id}) => id === Number(variables.review)
         );
 
-        return fields({
-          node: {state: review?.isPending === true ? 'PENDING' : 'COMMENTED'},
-        });
+        return world.refused.has('state') ?
+            fail('gh: HTTP 502')
+          : fields({
+              node: {
+                state: review?.isPending === true ? 'PENDING' : 'COMMENTED',
+              },
+            });
       }
 
       case 'submit': {
