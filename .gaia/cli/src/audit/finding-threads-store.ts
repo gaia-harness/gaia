@@ -76,6 +76,9 @@ const takeNewer = (thread: FindingThread, disk: FindingThread): void => {
   if (base === undefined) return;
 
   const isSecurity = thread.isSecurity || disk.isSecurity;
+  // `line` counts in the commit `raisedAt`, so the two are taken or kept together.
+  const isMoved =
+    thread.line !== base.line || thread.raisedAt !== base.raisedAt;
   const fields = new Set(
     [thread, disk].flatMap(
       (entry) => Object.keys(entry) as (keyof FindingThread)[]
@@ -83,7 +86,12 @@ const takeNewer = (thread: FindingThread, disk: FindingThread): void => {
   );
 
   for (const field of fields) {
-    if (JSON.stringify(thread[field]) === JSON.stringify(base[field])) {
+    const isKeptPair = isMoved && (field === 'line' || field === 'raisedAt');
+
+    if (
+      !isKeptPair &&
+      JSON.stringify(thread[field]) === JSON.stringify(base[field])
+    ) {
       if (disk[field] === undefined) delete thread[field];
       else Object.assign(thread, {[field]: disk[field]});
     }
@@ -293,8 +301,9 @@ const isMovedTo = (
  * never matches: a later run can give it to a different finding.
  *
  * A finding with no thread of its own also gets one it raises again
- * (`isRaisedAgain`), a settled one only once that thread is resolved, and the
- * earlier finding keeps it too, so that no second thread is opened for either.
+ * (`isRaisedAgain`), a settled one only once that thread is resolved and only
+ * in its own words, since its reply does not state its problem. The earlier
+ * finding keeps the thread too, so that no second thread is opened for either.
  * A thread with no review may not be on the pull
  * request, so only its own words share it. Settled findings come first in the
  * result: the last finding of a thread is the one it speaks for.
@@ -360,7 +369,8 @@ export const matchThreads = (
         threads.find(
           (thread) =>
             taken.has(thread) &&
-            (thread.isResolved || !isSettled(finding)) &&
+            (!isSettled(finding) ||
+              (thread.isResolved && isAbout(thread, finding))) &&
             (thread.reviewId !== undefined || isAbout(thread, finding)) &&
             isRaisedAgain(context, {
               finding,

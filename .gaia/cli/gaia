@@ -44799,13 +44799,15 @@ var takeNewer = (thread, disk) => {
   const base = lastSaved.get(thread);
   if (base === void 0) return;
   const isSecurity = thread.isSecurity || disk.isSecurity;
+  const isMoved = thread.line !== base.line || thread.raisedAt !== base.raisedAt;
   const fields = new Set(
     [thread, disk].flatMap(
       (entry) => Object.keys(entry)
     )
   );
   for (const field2 of fields) {
-    if (JSON.stringify(thread[field2]) === JSON.stringify(base[field2])) {
+    const isKeptPair = isMoved && (field2 === "line" || field2 === "raisedAt");
+    if (!isKeptPair && JSON.stringify(thread[field2]) === JSON.stringify(base[field2])) {
       if (disk[field2] === void 0) delete thread[field2];
       else Object.assign(thread, { [field2]: disk[field2] });
     }
@@ -44941,7 +44943,7 @@ var matchThreads = (context, {
       take2(
         finding,
         threads.find(
-          (thread) => taken.has(thread) && (thread.isResolved || !isSettled(finding)) && (thread.reviewId !== void 0 || isAbout(thread, finding)) && isRaisedAgain(context, {
+          (thread) => taken.has(thread) && (!isSettled(finding) || thread.isResolved && isAbout(thread, finding)) && (thread.reviewId !== void 0 || isAbout(thread, finding)) && isRaisedAgain(context, {
             finding,
             holders: findings.filter(
               (holder) => matched.get(holder) === thread

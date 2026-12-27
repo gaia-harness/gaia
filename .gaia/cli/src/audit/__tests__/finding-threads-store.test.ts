@@ -194,22 +194,21 @@ test('a save keeps the threads another run added, less the ones it dropped', () 
   expect(readThreads(store)).toEqual([own, theirs]);
 });
 
-test('a save writes only what its run changed over another run’s thread', () => {
+test('a save never pairs its run’s commit with another run’s line', () => {
   const store = {effects: fakeEffects(), mainRoot: '/main', pr: 12};
 
   writeThreads(store, [thread()]);
 
   const own = readThreads(store) ?? [];
   const theirs = readThreads(store) ?? [];
-  const answered = {isResolved: true, isSecurity: true, said: 'fixed'} as const;
 
-  Object.assign(theirs[0] ?? {}, answered);
+  Object.assign(theirs[0] ?? {}, {line: 9, raisedAt: NEW});
   writeThreads(store, theirs);
-  Object.assign(own[0] ?? {}, {line: 9});
+  // Its line is the one it read, now in a later commit.
+  Object.assign(own[0] ?? {}, {raisedAt: 'c'.repeat(40)});
   writeThreads(store, own);
 
-  expect(readThreads(store)).toEqual([thread({...answered, line: 9})]);
-  expect(own).toEqual([thread({...answered, line: 9})]);
+  expect(readThreads(store)).toEqual([thread({raisedAt: 'c'.repeat(40)})]);
 });
 
 test.each<[string, Partial<FindingThread>]>([
@@ -248,7 +247,7 @@ test.each<[string, Partial<FindingThread>]>([
 );
 
 test.each<[string, Partial<FindingThread>, Partial<Finding>, boolean]>([
-  ['on its line', {}, {summary: OTHER_WORDS}, true],
+  ['on its line, in other words', {}, {summary: OTHER_WORDS}, false],
   ['in the same words', {}, {line: 40}, true],
   [
     'on its line, the thread not known to be on GitHub',
