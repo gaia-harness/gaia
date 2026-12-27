@@ -18,10 +18,10 @@ tags: [module, styles, tailwind]
 
 Each role token holds its light and dark values, so components write one utility, not a `dark:` pair. Which colors a component may use: `apps/web/.claude/skills/react-code/SKILL.md` (`## Components`). The token values are a replaceable placeholder ([[Design System]], [[shadcn Component Layer]]).
 
-## Dark mode pipeline (no React state)
+## Dark mode pipeline
 
 > [!key-insight] Cookie + inline pre-paint script, not React state
-> Dark mode is wired through a cookie read server-side and a synchronous inline script that sets `<html class="dark">` before first paint. `apps/web/app/hooks/use-theme.ts` tracks OS changes post-hydration via `useSyncExternalStore`. No React state, no flash of incorrect theme on hydration. See [[Theme Flow]].
+> Dark mode is wired through a cookie read server-side and a synchronous inline script that sets `<html class="dark">` before first paint. `apps/web/app/hooks/use-theme.ts` tracks OS changes post-hydration via `useSyncExternalStore`. React state holds only the choice being saved; no flash of incorrect theme on hydration. See [[Theme Flow]].
 
 The pipeline:
 

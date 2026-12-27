@@ -1,6 +1,7 @@
 import type {SubmitEventHandler} from 'react';
 import {use} from 'react';
 import {useTranslation} from 'react-i18next';
+import {useHref} from 'react-router';
 import {Monitor, Moon, Sun} from 'lucide-react';
 import type {LucideIcon} from 'lucide-react';
 import {ACTION_PATHS} from '~/action-paths';
@@ -41,8 +42,9 @@ const ThemeSwitch = ({userPreference}: ThemeSwitchProps) => {
   const mode = optimisticMode ?? userPreference ?? 'system';
   const next = NEXT_MODE[mode];
   const ThemeIcon = ICONS[mode];
+  const actionHref = useHref(ACTION_PATHS.themeSwitch);
   const savePreference = useSavePreference({
-    action: ACTION_PATHS.themeSwitch,
+    action: actionHref,
     setPending: (isPending) => {
       setPendingTheme(isPending ? next : undefined);
     },
@@ -56,11 +58,7 @@ const ThemeSwitch = ({userPreference}: ThemeSwitchProps) => {
   };
 
   return (
-    <form
-      action={ACTION_PATHS.themeSwitch}
-      method="POST"
-      onSubmit={handleSubmitTheme}
-    >
+    <form action={actionHref} method="POST" onSubmit={handleSubmitTheme}>
       <input name="theme" type="hidden" value={next} />
       <Button
         aria-label={t(LABEL_KEYS[mode])}

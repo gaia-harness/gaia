@@ -86,7 +86,15 @@ const language = getLanguage(context);
 ```
 
 ```ts
-headers.append('Set-Cookie', await languageCookie.serialize(language));
+// Only on a change: a load sent before a language save, answering after it,
+// would otherwise put the old language back.
+const storedLanguage: unknown = await languageCookie.parse(
+  request.headers.get('Cookie')
+);
+
+if (storedLanguage !== language) {
+  headers.append('Set-Cookie', await languageCookie.serialize(language));
+}
 ```
 
 Keep `headers.set('Vary', 'Cookie');`: the page still depends on the visitor's theme and toast cookies.
@@ -286,6 +294,7 @@ Edit every match until the grep prints only files Section C deletes:
 - `apps/web/app/routes/_public._index.tsx`: delete the loader, which only translates the title and description, the `useLoaderData` call, and the `useLoaderData`, `getInstance` and `Route` imports, then write both strings into the `<title>` and `<meta>` elements.
 - `apps/web/app/pages/index/tests/page.stories.tsx`: delete the `import i18next from 'i18next';` line, the `~/languages` import and the language-select check with its comments (`languageSelect`, `languageCount` and the `if`/`else`), and replace each `i18next.t(...)` call with the string it names.
 - `apps/web/test/root-toast.server.test.ts`: delete the `i18nextMiddleware` import and call `loader(args)` directly, so `runRootLoader` ends with `return loader(args);`.
+- `apps/web/test/root-language-cookie.server.test.ts`: delete it.
 - Any other test: delete it when it tests only the i18n setup, otherwise replace what it imports with the literal it names.
 
 ---

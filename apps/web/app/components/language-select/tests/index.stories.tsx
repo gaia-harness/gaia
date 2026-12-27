@@ -212,6 +212,9 @@ await otherTab.init({
 });
 
 export const ChangedOutside = meta.story({
+  beforeEach: async () => {
+    await otherTab.changeLanguage(DEFAULT_LOCALE);
+  },
   render: ({languages}) => (
     <I18nextProvider i18n={otherTab}>
       <LanguageSelect languages={languages} />

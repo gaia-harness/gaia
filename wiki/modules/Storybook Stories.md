@@ -8,7 +8,7 @@ depends_on:
   - '[[Storybook]]'
   - '[[MSW]]'
 created: 2026-04-20
-updated: 2026-12-23
+updated: 2026-12-28
 tags: [module, storybook, testing]
 ---
 
@@ -46,7 +46,7 @@ One `theme` global (`light` or `dark`) selects the theme everywhere, and `ThemeD
 
 ## Test data: MSW
 
-`msw-storybook-addon` is wired: `.storybook/main.ts` serves `public/` as a static directory (so built Storybook and Chromatic find `mockServiceWorker.js`), and `.storybook/preview.ts` lists `addonMsw()` in `definePreview`'s `addons`. Handlers read a mutation body with `request.json()`. Seed data comes from the `@msw/data` collections in `apps/web/test/mocks/database`. See `apps/web/.claude/rules/storybook.md` for how a story installs handlers, [[Stories as Tests]] for the doctrine, and [[MSW Handlers]] for the handler structure.
+`msw-storybook-addon` is wired: `.storybook/main.ts` serves `public/` as a static directory (so built Storybook and Chromatic find `mockServiceWorker.js`), and `.storybook/preview.ts` lists `addonMsw()` in `definePreview`'s `addons`. Seed data comes from the `@msw/data` collections in `apps/web/test/mocks/database`. See `apps/web/.claude/rules/storybook.md` for how a story installs handlers, [[Stories as Tests]] for the doctrine, and [[MSW Handlers]] for the handler structure.
 
 When TanStack Query is on, a Storybook decorator (`.storybook/decorators/query-client-decorator.tsx`) gives each story a fresh QueryClient. See [[Data Loading]].
 

@@ -11,11 +11,11 @@ tags: [module, state]
 
 # State
 
-`apps/web/app/state/index.tsx` defines a single `<State>` component that `root.tsx` renders around `<App />`. It is the designated composition point: consumers nest their own providers inside `<State>` as they add slices. Which mechanism holds a piece of state is in the `react-code` skill (`apps/web/.claude/skills/react-code/SKILL.md`, `## State`).
+`apps/web/app/state/index.tsx` defines a single `<State>` component that `root.tsx` renders around `<App />`. It is the designated composition point: consumers nest their own providers inside `<State>` as they add slices, without touching `root.tsx`. Which mechanism holds a piece of state is in the `react-code` skill (`apps/web/.claude/skills/react-code/SKILL.md`, `## State`).
 
 ## What the template ships
 
-`<State>` provides one value, `PendingThemeContext` (`apps/web/app/state/pending-theme.ts`): the theme choice being saved. It is the hook point where consumers register their own providers (auth, feature flags, etc.) without touching `root.tsx`.
+`<State>` provides one value, `PendingThemeContext` (`apps/web/app/state/pending-theme.ts`): the theme choice being saved.
 
 When TanStack Query is on (`gaia init configure-data-layer --query true`), `<State>` wraps its children in `QueryProvider` (`query-provider.tsx` in `apps/web/app/state/`, written by that command), which obtains the QueryClient once per render tree. That provider is server data, not a state slice; see [[Data Loading]].
 

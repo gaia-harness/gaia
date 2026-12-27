@@ -26,7 +26,15 @@ export const loader = async ({context, request, url}: Route.LoaderArgs) => {
 
   const {headers, toast} = await getToast(request);
 
-  headers.append('Set-Cookie', await languageCookie.serialize(language));
+  // Only on a change: a load sent before a language save, answering after it,
+  // would otherwise put the old language back.
+  const storedLanguage: unknown = await languageCookie.parse(
+    request.headers.get('Cookie')
+  );
+
+  if (storedLanguage !== language) {
+    headers.append('Set-Cookie', await languageCookie.serialize(language));
+  }
 
   headers.set('Vary', 'Cookie');
 

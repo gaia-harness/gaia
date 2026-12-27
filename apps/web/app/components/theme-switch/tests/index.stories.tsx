@@ -86,7 +86,7 @@ const failFirstSave = ({msw}: {msw: Pick<SetupWorker, 'use'>}) => {
       async () => {
         await delay(ANSWER_DELAY_MILLISECONDS);
 
-        return HttpResponse.error();
+        return new HttpResponse(null, {status: 500});
       },
       {once: true}
     )

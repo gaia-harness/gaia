@@ -1,3 +1,4 @@
+import {startTransition} from 'react';
 import {useTranslation} from 'react-i18next';
 import {useRevalidator} from 'react-router';
 import {tryCatch} from '~/utils/function';
@@ -12,8 +13,10 @@ type SavePreferenceOptions = {
 
 const isOk = (response: Response): boolean => response.ok;
 
+type Save = {controller: AbortController; isStored: Promise<boolean>};
+
 // Per action, so every control that saves one preference shares one order.
-const latestSaves = new Map<string, AbortController>();
+const latestSaves = new Map<string, Save>();
 
 // A plain `fetch`, not a React Router submission: the router replaces the page
 // with the error boundary when an action fails, and reloads it when the route's
@@ -26,28 +29,40 @@ export const useSavePreference = ({
   const {t} = useTranslation('errors');
   const {revalidate} = useRevalidator();
 
-  // Resolves to nothing when a newer choice took over.
-  return async (formData: FormData): Promise<boolean | undefined> => {
+  // Resolves to the outcome of the latest save, so a control whose own save was
+  // superseded still learns whether a choice was stored.
+  return async (formData: FormData): Promise<boolean> => {
     // The last choice wins: an older request must not set its cookie after it.
-    latestSaves.get(action)?.abort();
-    const save = new AbortController();
+    latestSaves.get(action)?.controller.abort();
+    const controller = new AbortController();
+    const isLatest = () => latestSaves.get(action)?.controller === controller;
+
+    const send = async (): Promise<boolean> => {
+      const [error, response] = await tryCatch(fetch, action, {
+        body: formData,
+        method: 'POST',
+        redirect: 'manual',
+        signal: controller.signal,
+      });
+      const newer = latestSaves.get(action);
+
+      if (newer && newer.controller !== controller) return newer.isStored;
+
+      return !error && isSaved(response);
+    };
+    const save = {controller, isStored: send()};
     latestSaves.set(action, save);
     setPending?.(true);
 
-    const [error, response] = await tryCatch(fetch, action, {
-      body: formData,
-      method: 'POST',
-      redirect: 'manual',
-      signal: save.signal,
-    });
-    const isStored = !error && isSaved(response);
+    const isStored = await save.isStored;
 
-    if (latestSaves.get(action) !== save) return;
+    if (!isLatest()) return isStored;
 
     if (isStored) await revalidate();
     else notify.error(t('saveFailed'));
 
-    if (latestSaves.get(action) === save) setPending?.(false);
+    // A transition, so this commits together with the revalidated data.
+    if (isLatest()) startTransition(() => setPending?.(false));
 
     return isStored;
   };

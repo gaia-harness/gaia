@@ -48,7 +48,7 @@ Run `gaia scaffold route --help` for the flag set.
 
 ### Action paths
 
-`apps/web/app/action-paths.ts` exports `ACTION_PATHS`, the single source of truth for every path the app posts to under `actions.*`/`resources.*` (e.g. `themeSwitch: '/resources/theme-switch'`). React Router derives each path from its route file's name, so a hand-copied literal at a call site goes stale silently the moment that file renames: the submission 404s, or a story renders the router's error boundary. The components and the test router stub all read `ACTION_PATHS` instead of keeping their own copies, and `apps/web/test/action-paths.test.ts` resolves the app's real route config to assert every declared path still resolves to a served route.
+`apps/web/app/action-paths.ts` exports `ACTION_PATHS`, the single source of truth for every path the app posts to under `actions.*`/`resources.*` (e.g. `themeSwitch: '/resources/theme-switch'`). React Router derives each path from its route file's name, so a hand-copied literal at a call site goes stale silently the moment that file renames: the submission 404s. The components and the test router stub all read `ACTION_PATHS` instead of keeping their own copies, and `apps/web/test/action-paths.test.ts` resolves the app's real route config to assert every declared path still resolves to a served route.
 
 ## Server-side i18n in loaders
 

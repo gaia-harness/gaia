@@ -17,7 +17,7 @@ Dark mode is wired through cookie + OS `matchMedia`. The cookie is the source of
 3. **Loader**: `apps/web/app/root.tsx` returns `requestInfo: {origin, path, userPreferences: {theme}}`.
 4. **Document**: `apps/web/app/components/document/index.tsx` calls `useOptionalTheme()` and renders `<html className={theme === 'dark' && 'dark'}>` with `suppressHydrationWarning`. The pre-paint script owns the `dark` class during hydration; React takes over post-hydration without a flash.
 5. **System theme hook**: `apps/web/app/hooks/use-theme.ts` exports `useSystemTheme()` via `useSyncExternalStore`. Returns `undefined` on the server/first-hydration render (matching SSR) then resolves to the live `matchMedia` value on the client. Tracks OS changes reactively.
-6. **Switcher**: `apps/web/app/components/theme-switch/index.tsx` is the switcher component. `apps/web/app/hooks/use-theme.ts` exports `useOptionalTheme`, `useSystemTheme`, and `useOptimisticThemeMode`. `apps/web/app/routes/resources.theme-switch.tsx` exports `ThemeFormSchema` and the `action` that writes the cookie.
+6. **Switcher**: `apps/web/app/components/theme-switch/index.tsx` is the switcher component. `apps/web/app/hooks/use-theme.ts` exports `useOptionalTheme`, `useSystemTheme`, and `useOptimisticThemeMode`. `apps/web/app/routes/resources.theme-switch.tsx` exports `ThemeFormSchema` and the `action` that writes the cookie. With JavaScript, `apps/web/app/hooks/use-save-preference.ts` sends the choice with `fetch` and revalidates, so a failed save keeps the page and shows a message.
 7. **Storybook**: the `theme` global, set from the toolbar, drives a decorator that toggles the same `dark` class on `<html>`. See [[Storybook Stories]].
 
 ## Theme priority (`useOptionalTheme` resolver)
@@ -39,6 +39,6 @@ optimistic in-flight save ('light' | 'dark' | 'system')
 
 ## No-JS path
 
-The switcher is a plain `<form>`, so without JavaScript it is a normal HTML POST. With JavaScript, `apps/web/app/hooks/use-save-preference.ts` sends it with `fetch` and revalidates, so a failed save keeps the page and shows a message. The shipped `ThemeSwitch` posts only the `theme` field, so the action returns a `data()` response with the `set-cookie` header and no navigation.
+Without JavaScript the switcher is a normal HTML POST: the action sets the cookie and the browser shows its `data()` response, since it does not redirect.
 
 See [[State]], [[Sessions]], [[Storybook Stories]], [[Styles]], [[Dark Mode Modernization]].
