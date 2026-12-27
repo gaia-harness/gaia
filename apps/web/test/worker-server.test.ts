@@ -35,23 +35,69 @@ afterEach(() => {
   fs.rmSync(directory, {force: true, recursive: true});
 });
 
+const ZOMBIE_DEADLINE_MILLISECONDS = 10_000;
+
+// A process's name, and its state, which starts with the state letter. Read by
+// the test's own code, so a fault in how the code under test reads a state cannot
+// also satisfy the setup.
+const readProcessStatus = (processId: number) => {
+  if (process.platform === 'linux') {
+    const stat = fs.readFileSync(`/proc/${processId}/stat`, 'utf8');
+    const nameEnd = stat.lastIndexOf(')');
+
+    return {
+      name: stat.slice(stat.indexOf('(') + 1, nameEnd),
+      state: stat.slice(nameEnd + 1).trim(),
+    };
+  }
+
+  const [state = '', name = ''] = spawnSync(
+    '/bin/ps',
+    ['-o', 'stat=', '-o', 'comm=', '-p', String(processId)],
+    {encoding: 'utf8'}
+  )
+    .stdout.trim()
+    .split(/\s+/);
+
+  return {name: path.basename(name), state};
+};
+
 // A parent that never reaps (a container whose PID 1 is node, here a shell that
 // execs `sleep`) leaves an exited child as a zombie, which a signal probe still
 // finds.
 const startZombie = async (): Promise<number> => {
-  const parent = spawn('/bin/sh', ['-c', 'sleep 0 & echo $!; exec sleep 30'], {
-    stdio: ['ignore', 'pipe', 'ignore'],
-  });
+  const parent = spawn(
+    '/bin/sh',
+    ['-c', 'sleep 30 >/dev/null & echo $!; exec sleep 30'],
+    {stdio: ['ignore', 'pipe', 'ignore']}
+  );
   onTestFinished(() => {
     parent.kill('SIGKILL');
   });
 
   const [output] = (await once(parent.stdout, 'data')) as [Buffer];
+  const childProcessId = Number(String(output).trim());
+  onTestFinished(() => {
+    process.kill(childProcessId, 'SIGKILL');
+  });
 
-  // Lets `sleep 0` exit, so the child is a zombie when the caller reads it.
-  await delay(200);
+  // A shell can reap a child that exits before the `exec`, leaving no process at
+  // all, so the child is ended only once the shell has become `sleep`.
+  await expect
+    .poll(() => readProcessStatus(parent.pid!).name, {
+      message: 'The shell never replaced itself with `sleep`',
+      timeout: ZOMBIE_DEADLINE_MILLISECONDS,
+    })
+    .toBe('sleep');
+  process.kill(childProcessId, 'SIGKILL');
+  await expect
+    .poll(() => readProcessStatus(childProcessId).state, {
+      message: 'The ended child never became a zombie',
+      timeout: ZOMBIE_DEADLINE_MILLISECONDS,
+    })
+    .toMatch(/^Z/);
 
-  return Number(String(output).trim());
+  return childProcessId;
 };
 
 // The answer to a signal probe of another user's process.
