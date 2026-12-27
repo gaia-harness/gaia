@@ -180,7 +180,7 @@ fi
 
 if [ "$plan" = true ]; then
   echo delta
-  [ "${#lint_paths[@]}" -eq 0 ] || printf '%s\n' "${lint_paths[@]}"
+  [ "${#lint_paths[@]}" -eq 0 ] || printf '%s\n' ${lint_paths[@]+"${lint_paths[@]}"}
   while IFS= read -r path; do
     [ -z "$path" ] || echo "member $path"
   done <<<"$members"
@@ -193,12 +193,12 @@ if [ -n "$members" ]; then
   while IFS= read -r path; do
     [ -z "$path" ] || member_filters+=(--filter "./$path")
   done <<<"$members"
-  pnpm -C "$root" "${member_filters[@]}" --if-present --no-bail run lint || status=1
+  pnpm -C "$root" ${member_filters[@]+"${member_filters[@]}"} --if-present --no-bail run lint || status=1
 fi
 if [ "${#lint_paths[@]}" -gt 0 ]; then
   fix_option=--fix-dry-run
   [ "$working_tree" = false ] || fix_option=--fix
   echo "frontend-lint-delta: linting ${#lint_paths[@]} changed file(s)"
-  pnpm -C "$root/apps/web" exec eslint "$fix_option" --max-warnings=0 --no-warn-ignored -- "${lint_paths[@]}" || status=1
+  pnpm -C "$root/apps/web" exec eslint "$fix_option" --max-warnings=0 --no-warn-ignored -- ${lint_paths[@]+"${lint_paths[@]}"} || status=1
 fi
 exit "$status"
