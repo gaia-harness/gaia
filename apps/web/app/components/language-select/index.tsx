@@ -11,6 +11,8 @@ import {
   useHref,
   useLocation,
   useNavigate,
+  useNavigation,
+  useRevalidator,
   useRouteLoaderData,
 } from 'react-router';
 import {cn} from 'cn';
@@ -38,6 +40,8 @@ const LanguageSelect = ({
   const actionHref = useHref(ACTION_PATHS.setLanguage);
   const location = useLocation();
   const navigate = useNavigate();
+  const navigation = useNavigation();
+  const {revalidate} = useRevalidator();
   // `?lng` wins over the cookie in language detection, so a saved choice takes
   // effect only on a URL without it.
   const searchParameters = new URLSearchParams(location.search);
@@ -48,15 +52,29 @@ const LanguageSelect = ({
       `?${searchParameters.toString()}`.replace(/\?$/, '')
     : location.search;
   const redirectUrl = `${location.pathname}${search}${location.hash}`;
+  // Read when a save ends, because the user may have moved to another page.
+  const urlToReplaceRef = useRef<string>(undefined);
+  useEffect(() => {
+    urlToReplaceRef.current =
+      hasLanguageParameter && navigation.state === 'idle' ?
+        redirectUrl
+      : undefined;
+
+    return () => {
+      urlToReplaceRef.current = undefined;
+    };
+  });
   const savePreference = useSavePreference({
     action: actionHref,
     // The action answers a saved language with a redirect.
     isSaved: (response) => response.type === 'opaqueredirect',
-    reload:
-      hasLanguageParameter ?
-        async () =>
-          navigate(redirectUrl, {preventScrollReset: true, replace: true})
-      : undefined,
+    reload: async () => {
+      const url = urlToReplaceRef.current;
+
+      return url === undefined ? revalidate() : (
+          navigate(url, {preventScrollReset: true, replace: true})
+        );
+    },
   });
   const loadedLanguage = useRouteLoaderData<{language?: string}>(
     'root'

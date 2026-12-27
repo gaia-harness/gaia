@@ -1,4 +1,5 @@
 import {I18nextProvider} from 'react-i18next';
+import {Link} from 'react-router';
 import i18next from 'i18next';
 import {delay, http, HttpResponse} from 'msw';
 import {expect, fireEvent, fn, waitFor, within} from 'storybook/test';
@@ -45,6 +46,7 @@ const meta = preview.type<{args: StoryArgs}>().meta({
       if (!onLoad) return {};
 
       return {
+        destinations: ['/about'],
         id: 'root',
         initialEntry: `/?lng=${DEFAULT_LOCALE}`,
         loader: async ({request}) => {
@@ -264,7 +266,8 @@ ChangedOutside.test(
   }
 );
 
-const THIRD_LANGUAGE = 'fr';
+// Neither of the other two, whatever the default locale is.
+const THIRD_LANGUAGE = (DEFAULT_LOCALE as string) === 'fr' ? 'es' : 'fr';
 
 export const ChangedWhileChoosing = ChangedOutside.extend({
   args: {
@@ -320,5 +323,30 @@ LanguageInUrl.test(
     await waitFor(async () => {
       await expect(select).toHaveValue(DEFAULT_LOCALE);
     });
+  }
+);
+
+export const LeftWhileSaving = meta.story({
+  args: {actionDelayMilliseconds: SETTLE_MILLISECONDS * 4, onLoad: fn()},
+  render: ({languages}) => (
+    <>
+      <LanguageSelect languages={languages} />
+      <Link to="/about">About</Link>
+    </>
+  ),
+});
+
+LeftWhileSaving.test(
+  'stays on the page the user moved to during the save',
+  async ({args, canvas, userEvent}) => {
+    await userEvent.selectOptions(await findSelect(canvas), OTHER_LANGUAGE);
+    await userEvent.click(canvas.getByRole('link', {name: 'About'}));
+    await canvas.findByText('Navigated to /about');
+
+    await waitFor(async () => {
+      await expect(args.onSubmit).toHaveBeenCalledTimes(1);
+    });
+    await settle();
+    await expect(canvas.getByText('Navigated to /about')).toBeInTheDocument();
   }
 );
