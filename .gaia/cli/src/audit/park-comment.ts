@@ -89,6 +89,12 @@ const acceptBullet = (
         '  '
       ),
     ]),
+    ...(findings.length === 1 ?
+      []
+    : [
+        '',
+        '  When one reason covers several findings, one line can name them all: put a list or a range in place of the number, such as `1,2` or `1-2`.',
+      ]),
   ];
 };
 

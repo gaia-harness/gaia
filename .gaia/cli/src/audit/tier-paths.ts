@@ -6,7 +6,7 @@
  */
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {CLI_BUNDLES, isBundleRebuilt} from './bundle-check.js';
-import {protectedPathStatus} from './fix-commit.js';
+import {protectedPathStatuses} from './fix-commit.js';
 import {ENFORCEMENT_LIST_PATH, tryReadEnforcementPaths} from './fix-routing.js';
 import {changedPaths, globMatcher} from './path-classes.js';
 import type {PathClassesResult} from './path-classes.js';
@@ -105,21 +105,26 @@ export const fullAuditNeeds = (
   }
 
   const enforced = new Set([...enforcement, ...atHead]);
+  const statuses = protectedPathStatuses(
+    context,
+    files.filter((file) => !enforced.has(file)),
+    {alsoRoot: context.root}
+  );
 
   return files.flatMap((file) => {
     if (enforced.has(file)) {
       return [{reason: `${file} is an enforcement path`}];
     }
 
-    const status = protectedPathStatus(context, file, {alsoRoot: context.root});
+    const status = statuses.get(file);
 
     if (status === 'protected') {
       return [{protectedFile: file, reason: `${file} is protected`}];
     }
 
-    return status === 'unknown' ?
-        [{reason: `whether ${file} is protected could not be read`}]
-      : [];
+    return status === 'not-protected' ?
+        []
+      : [{reason: `whether ${file} is protected could not be read`}];
   });
 };
 

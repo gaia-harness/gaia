@@ -10,10 +10,10 @@
     ".gaia/scripts/verify-cli-bundle-fresh.sh": "5e382de5a7871718c57514f72854126b91fa36ae1f66e86a7f2a74a90c78c45f",
     "apps/web/gaia.package.json": "4c56107594eacfbb2d64ebdf9cd1f7b9cf21fd3c61d77b28ef7e37be99bb9d43"
   },
-  "revision": "c4c0f7d4c185f0447e82c185b9e5799bb64837c4",
+  "revision": "c98b8d6e03386c91babc284b059adfe43bb19bae",
   "scripts": [
     "be79161dd7b2a0eaef42e291b855f8390637887a1ad58774c55839f36a5e3529",
-    "c34ee97daa82209a80cb85566e03d8879f0f1257d6cdc62c65cb4c027c6d3560",
-    "e6ad132c7e48ef2e22dfa39c3dc0e6fb48e52dc2106b4c9a12f21ea6524a7f63"
+    "e6ad132c7e48ef2e22dfa39c3dc0e6fb48e52dc2106b4c9a12f21ea6524a7f63",
+    "fcf7a01f15547c265f371dff88397980b191f8ff9b594d9bb4e9d5a26aa3b292"
   ]
 }

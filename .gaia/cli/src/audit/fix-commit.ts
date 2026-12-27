@@ -3,6 +3,7 @@
  * dispositions read back onto the findings it was given.
  */
 import path from 'node:path';
+import {splitZStream} from '../util/git-z.js';
 import {settleDispute} from './challenge.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {commitPaths} from './fix-declared.js';
@@ -29,65 +30,107 @@ const COMMIT_TIMEOUT_SECONDS = 1800;
 
 const PROTECTED_PATH_TIMEOUT_SECONDS = 60;
 
-// `$2` is the merge base's machinery, `$3` a tree whose own protected set also
-// counts (or empty), `$4` the file. That tree's two data files are read by the
-// merge base's library: a temporary data directory stands in for the library's
-// own, so none of the tree's code runs.
-const PROTECTED_PATH_SCRIPT = `. "$1" || exit 2
+// Prints `<status> <path>`, NUL-ended, for each path after `$3`. `$2` is the
+// merge base's machinery, `$3` a tree whose own protected set also counts (or
+// empty). The paths are arguments, not stdin, because a replay tape
+// (`audit-floor/tape.ts`) knows a call by its arguments. That tree's two data files are read by the merge
+// base's library: a temporary data directory stands in for the library's own,
+// so none of the tree's code runs.
+const PROTECTED_PATHS_SCRIPT = `. "$1" || exit 2
 globs=$(autonomy_protected_globs "$2") || exit 2
-autonomy_protected_match "$4" "$globs"
-status=$?
-[ "$status" -eq 1 ] && [ -n "$3" ] || exit "$status"
-data=$(mktemp -d "\${TMPDIR:-/tmp}/protected-path.XXXXXX") || exit 2
-trap 'rm -rf "$data"' EXIT
-mkdir "$data/.gaia" && ln -s "$2/.claude" "$data/.claude" || exit 2
-cp "$3/.gaia/autonomy-protected-paths.json" "$data/.gaia/" || exit 2
-_autonomy_data_directory="$data/.gaia"
-globs=$(autonomy_protected_globs "$3") || exit 2
-autonomy_protected_match "$4" "$globs"`;
+if [ -n "$3" ]; then
+  data=$(mktemp -d "\${TMPDIR:-/tmp}/protected-path.XXXXXX") || exit 2
+  trap 'rm -rf "$data"' EXIT
+  mkdir "$data/.gaia" && ln -s "$2/.claude" "$data/.claude" || exit 2
+  cp "$3/.gaia/autonomy-protected-paths.json" "$data/.gaia/" || exit 2
+  _autonomy_data_directory="$data/.gaia"
+  tree_globs=$(autonomy_protected_globs "$3") || exit 2
+  globs="$globs"$'\\n'"$tree_globs"
+fi
+shift 3
+for file in "$@"; do
+  if autonomy_protected_match "$file" "$globs"; then
+    printf 'protected %s\\0' "$file"
+  else
+    printf 'not-protected %s\\0' "$file"
+  fi
+done`;
+
+type ProtectedPathStatus = 'not-protected' | 'protected' | 'unknown';
 
 /**
- * Whether `.gaia/autonomy-protected-paths.json` protects `file`, by the merge
- * base's set and, given `alsoRoot`, by that tree's set too; `unknown` when a
- * protected set could not be read or the read timed out.
+ * Whether `.gaia/autonomy-protected-paths.json` protects each of `files`, by
+ * the merge base's set and, given `alsoRoot`, by that tree's set too, read once
+ * for all of them. A file is `unknown` when a protected set could not be read,
+ * the read timed out, or it gave no answer for that file.
  */
-export const protectedPathStatus = (
+export const protectedPathStatuses = (
   context: FlowContext,
-  file: string,
+  files: readonly string[],
   {alsoRoot = ''}: {alsoRoot?: string} = {}
-): 'not-protected' | 'protected' | 'unknown' => {
-  const relative =
-    file.startsWith(`${context.root}/`) ?
-      file.slice(context.root.length + 1)
-    : file.replace(/^\.\//, '');
+): ReadonlyMap<string, ProtectedPathStatus> => {
+  const statuses = new Map<string, ProtectedPathStatus>();
+  const relativePaths = new Map<string, string>();
 
-  if (relative === '' || relative.startsWith('/')) return 'not-protected';
+  for (const file of files) {
+    const relative =
+      file.startsWith(`${context.root}/`) ?
+        file.slice(context.root.length + 1)
+      : file.replace(/^\.\//, '');
 
-  // Exit 1 is "not protected"; exit 2 is a library or protected set that
-  // could not be read, which must not pass for "not protected" without a trace.
-  const {exitCode} = context.effects.run(
+    if (relative === '' || relative.startsWith('/')) {
+      statuses.set(file, 'not-protected');
+    } else {
+      relativePaths.set(file, relative);
+    }
+  }
+
+  if (relativePaths.size === 0) return statuses;
+
+  const {exitCode, stdout} = context.effects.run(
     'bash',
     [
       '-c',
-      PROTECTED_PATH_SCRIPT,
+      PROTECTED_PATHS_SCRIPT,
       'confirm-protected-path',
       path.join(context.machineryRoot, '.gaia/scripts/autonomy-lib.sh'),
       // The merge base's copy, so the audited branch cannot shorten the set
       // through its own `.gaia/packages.json`; `alsoRoot` only adds to it.
       context.machineryRoot,
       alsoRoot,
-      relative,
+      ...relativePaths.values(),
     ],
     {timeoutSeconds: PROTECTED_PATH_TIMEOUT_SECONDS}
   );
+  // A failed read may have answered for some paths before it stopped.
+  const answers = new Set(exitCode === 0 ? splitZStream(stdout) : []);
+  const unread: string[] = [];
 
-  if (exitCode === 0) return 'protected';
-  if (exitCode === 1) return 'not-protected';
+  for (const [file, relative] of relativePaths) {
+    if (answers.has(`protected ${relative}`)) {
+      statuses.set(file, 'protected');
+    } else if (answers.has(`not-protected ${relative}`)) {
+      statuses.set(file, 'not-protected');
+    } else {
+      statuses.set(file, 'unknown');
+      unread.push(relative);
+    }
+  }
 
-  logEvent(context, {exitCode, file: relative, kind: 'protected-set-unread'});
+  if (unread.length > 0) {
+    logEvent(context, {exitCode, files: unread, kind: 'protected-set-unread'});
+  }
 
-  return 'unknown';
+  return statuses;
 };
+
+/** `protectedPathStatuses` for one file. */
+export const protectedPathStatus = (
+  context: FlowContext,
+  file: string,
+  options: {alsoRoot?: string} = {}
+): ProtectedPathStatus =>
+  protectedPathStatuses(context, [file], options).get(file) ?? 'unknown';
 
 /**
  * Whether the protected set protects `file`. An unreadable set reads as not

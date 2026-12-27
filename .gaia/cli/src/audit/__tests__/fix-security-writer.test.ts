@@ -3,6 +3,7 @@ import {AuditStop} from '../audit-stop.js';
 import {renderComment} from '../comment.js';
 import {runFix} from '../fix.js';
 import {settleLeftovers} from '../leftover-settle.js';
+import {threatModelFile} from '../machinery.js';
 import {behaviors, testFile} from './fix-security-fixtures.js';
 import {
   AUDIT,
@@ -35,6 +36,9 @@ describe('the security writer', () => {
       kind: 'security-writer',
       shape: 'agentWrite',
     });
+    expect(specs[1]?.prompt).toContain(
+      `Threat model: ${threatModelFile(context.machineryRoot)}`
+    );
     expect(outcome.isCommitted).toBe(true);
     expect(world.runs).toContainEqual([
       'pnpm',

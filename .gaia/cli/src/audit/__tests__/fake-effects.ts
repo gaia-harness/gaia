@@ -57,6 +57,24 @@ export const fail = (stderr = 'failed', exitCode = 1): ProcessResult => ({
   stdout: '',
 });
 
+// `bash -c <script> <name> <library> <machinery> <tree>`, then the paths.
+const PROTECTION_PATHS_START = 6;
+
+/** The protected-path read's answer for each path its arguments name. */
+export const protectionAnswer = (
+  args: readonly string[],
+  protectedPaths: readonly string[]
+): ProcessResult =>
+  ok(
+    args
+      .slice(PROTECTION_PATHS_START)
+      .map(
+        (file) =>
+          `${protectedPaths.includes(file) ? 'protected' : 'not-protected'} ${file}\0`
+      )
+      .join('')
+  );
+
 /**
  * `onRun` answers each `run`, and each `runAsync` `onRunAsync` leaves
  * unanswered; an unanswered one exits 0 with no output, except that `mktemp`

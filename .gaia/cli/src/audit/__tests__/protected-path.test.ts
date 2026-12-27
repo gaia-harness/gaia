@@ -4,9 +4,13 @@ import {mkdtempSync, rmSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {realEffects} from '../effects.js';
-import {isProtectedPath, protectedPathStatus} from '../fix-commit.js';
+import {
+  isProtectedPath,
+  protectedPathStatus,
+  protectedPathStatuses,
+} from '../fix-commit.js';
 import {materializeMachinery} from '../machinery.js';
-import {fakeEffects} from './fake-effects.js';
+import {fakeEffects, protectionAnswer} from './fake-effects.js';
 import {flowContext} from './fix-world.js';
 
 // Copying the machinery and sourcing its library each start several processes.
@@ -96,5 +100,45 @@ describe('isProtectedPath', () => {
       'unknown'
     );
     expect(protectedPathStatus(context, '')).toBe('not-protected');
+  });
+});
+
+describe('protectedPathStatuses', () => {
+  test('several paths, one with a space and one with a newline, are read by one bash', () => {
+    const context = contextWithMachinery(materializedMachinery());
+    const {runs} = context.effects as ReturnType<typeof fakeEffects>;
+    const hook = '.claude/hooks/autonomy-gate.sh';
+    const spaced = 'src/a file.ts';
+    const split = `src/new\n${hook}`;
+
+    expect([
+      ...protectedPathStatuses(context, [spaced, hook, split], {
+        alsoRoot: REPOSITORY_ROOT,
+      }),
+    ]).toEqual([
+      [spaced, 'not-protected'],
+      [hook, 'protected'],
+      [split, 'not-protected'],
+    ]);
+    expect(runs.map(({command}) => command)).toEqual(['bash']);
+  });
+
+  test.each([
+    ['the answer leaves the path out', 0],
+    ['the read failed after it answered', 124],
+  ])('a path is unknown when %s', (_kind, exitCode) => {
+    const effects = fakeEffects({
+      onRun: ({args}) => ({
+        ...protectionAnswer(exitCode === 0 ? args.slice(0, -1) : args, []),
+        exitCode,
+      }),
+    });
+    const context = flowContext(effects, async () => {
+      throw new Error('no model call');
+    });
+
+    expect(
+      protectedPathStatuses(context, ['src/a.ts', 'src/b.ts']).get('src/b.ts')
+    ).toBe('unknown');
   });
 });
