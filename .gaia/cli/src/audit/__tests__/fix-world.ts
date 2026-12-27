@@ -101,6 +101,10 @@ export const SCRATCH = '/scratch';
 
 const RESULT_FILE = `${SCRATCH}/fixer-result.json`;
 
+// The lint step's command line ends with the audit's own base.
+const stepKey = (argv: readonly string[]): string =>
+  argv.join(' ').replace(/ --base \S+$/, '');
+
 const stepNames = new Map(
   [
     cliBundleStep,
@@ -496,7 +500,7 @@ const answerBounded = (
     return exit(world.securityRuns.shift() ?? 0);
   }
 
-  const name = stepNames.get(argv.join(' '));
+  const name = stepNames.get(stepKey(argv));
 
   if (name !== undefined) {
     const code = world.gate[name]?.shift() ?? 0;
@@ -766,7 +770,7 @@ export const commits = (world: World): string[][] =>
 
 export const ranGateSteps = (world: World): string[] =>
   world.runs
-    .map((argv) => stepNames.get(argv.join(' ')))
+    .map((argv) => stepNames.get(stepKey(argv)))
     .filter((name): name is string => name !== undefined);
 
 /** `step`, answered by a CLI call that returned no session id. */

@@ -78,7 +78,9 @@ describe('the unused-export check in the fix tier', () => {
     const {files, runAsync} = effects;
 
     effects.runAsync = async (command, args, options) =>
-      args.includes('--working-tree') ? knip : runAsync(command, args, options);
+      args.includes('.gaia/scripts/push-knip.sh') ? knip : (
+        runAsync(command, args, options)
+      );
 
     const result = await runGate(
       flowContext(effects, scriptedCalls([]).call),

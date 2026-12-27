@@ -65,7 +65,7 @@ const cliLint =
       );
     }
 
-    if (args.includes('--filter')) return otherMembers();
+    if (args.includes('--skip-member')) return otherMembers();
 
     if (!args.includes('lint')) return ok();
 

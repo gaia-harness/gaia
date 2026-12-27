@@ -9,6 +9,7 @@ import type {Effects} from '../effects.js';
 import {realEffects} from '../effects.js';
 import {MANIFEST} from '../fix-companions.js';
 import {runFix} from '../fix.js';
+import {lintStep} from '../gate.js';
 import type {AuditState, Finding} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import {fakeEffects, ok, protectionAnswer} from './fake-effects.js';
@@ -146,6 +147,11 @@ const partlyRealEffects = (
 
     if (command === 'bash' && args[0] === '.gaia/tests/verify-harness.sh') {
       return harness(root);
+    }
+
+    // The lint step answers as `pnpm lint` does.
+    if (command === 'bash' && args[0] === lintStep.args[0]) {
+      return pnpm(root, ['lint', ...args.slice(1)], undefined);
     }
 
     if (command === 'pnpm') return pnpm(root, args, options?.input);

@@ -95,6 +95,7 @@
     ".gaia/scripts/worktree-ports-lib.sh",
     ".githooks/**",
     ".gaia/scripts/precommit-packages.sh",
+    ".gaia/scripts/frontend-lint-delta.sh",
     ".gaia/scripts/check-settings-drift.sh",
     ".gaia/scripts/check-hook-scope-manifest.sh"
   ],
