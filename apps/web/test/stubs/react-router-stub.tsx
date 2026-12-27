@@ -106,7 +106,7 @@ const decorator =
         ...(id === undefined ? {} : {id}),
         path,
       },
-      // Every path the app submits a fetcher to. One the router cannot match
+      // Every path in the app's action list. One the router cannot match
       // answers 404 and replaces the story with its error boundary, so a story
       // rendering that control fails in a way that looks unrelated to it.
       // Reading the app's own declarations is the one app dependency this file

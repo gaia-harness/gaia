@@ -8,7 +8,7 @@ depends_on:
   - '[[fs-routes]]'
   - '[[React Router]]'
 created: 2026-04-20
-updated: 2026-10-07
+updated: 2026-12-28
 tags: [module, routing]
 ---
 
@@ -25,7 +25,7 @@ Routes are flat, dot-delimited files directly in `apps/web/app/routes/`; there a
 - `actions`: root-level form actions (no UI), e.g. `actions.set-language.ts`
 - `resources`: no-UI resource routes that handle a form submission and write a cookie or return data, e.g. `resources.theme-switch.tsx`
 
-Both `actions.*` and `resources.*` hold no-UI server-side form endpoints. Use `actions.*` for a route whose job is to mutate state and redirect; use `resources.*` for a route that also serves as a data/cookie endpoint a fetcher posts to without navigating.
+Both `actions.*` and `resources.*` hold no-UI server-side form endpoints. Use `actions.*` for a route whose job is to mutate state and redirect; use `resources.*` for a route that also serves as a data/cookie endpoint a script posts to without navigating.
 
 `apps/web/app/routes/_session/` ships only a `README.md`. The folder holds no `route.*` or `index.*` module, so fs-routes skips it entirely; it isn't a route. To guard the group, add a `_session.tsx` layout route to `apps/web/app/routes/` with a loader that throws `redirect('/login')` when the user isn't authenticated, and add children as `apps/web/app/routes/_session.<name>.tsx`; a parent loader guards neither a child's action nor a child's loader on a single-fetch request, so each write action guards itself and a protected read is guarded in its own loader or in middleware. Choose any auth provider: Supabase, Clerk, Auth0, custom sessions. The README walks through the setup.
 
@@ -46,9 +46,9 @@ The page component is named `<PascalName>Page` and lives in `page.tsx` of a fold
 
 Run `gaia scaffold route --help` for the flag set.
 
-### Fetcher action paths
+### Action paths
 
-`apps/web/app/action-paths.ts` exports `ACTION_PATHS`, the single source of truth for every path a fetcher submits to under `actions.*`/`resources.*` (e.g. `themeSwitch: '/resources/theme-switch'`). React Router derives each path from its route file's name, so a hand-copied literal at a call site goes stale silently the moment that file renames: the submission 404s, an optimistic update stops applying while the POST still succeeds, or a story renders the router's error boundary. The component, the optimistic-mode matcher, and the test router stub all read `ACTION_PATHS` instead of keeping their own copies, and `apps/web/test/action-paths.test.ts` resolves the app's real route config to assert every declared path still resolves to a served route.
+`apps/web/app/action-paths.ts` exports `ACTION_PATHS`, the single source of truth for every path the app posts to under `actions.*`/`resources.*` (e.g. `themeSwitch: '/resources/theme-switch'`). React Router derives each path from its route file's name, so a hand-copied literal at a call site goes stale silently the moment that file renames: the submission 404s, or a story renders the router's error boundary. The components and the test router stub all read `ACTION_PATHS` instead of keeping their own copies, and `apps/web/test/action-paths.test.ts` resolves the app's real route config to assert every declared path still resolves to a served route.
 
 ## Server-side i18n in loaders
 

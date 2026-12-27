@@ -1,8 +1,11 @@
 import i18next from 'i18next';
-import {expect, fn, userEvent, waitFor} from 'storybook/test';
+import {delay, http, HttpResponse} from 'msw';
+import type {SetupWorker} from 'msw/browser';
+import {expect, fn, userEvent, waitFor, within} from 'storybook/test';
 import stubs from 'test/stubs';
 import preview from '#.storybook/preview';
 import {ACTION_PATHS} from '~/action-paths';
+import {Toaster} from '~/components/ui/toast';
 import ThemeSwitch from '..';
 import type {ThemeSwitchProps} from '..';
 
@@ -12,20 +15,19 @@ type StoryArgs = ThemeSwitchProps & {
 
 const meta = preview.type<{args: StoryArgs}>().meta({
   args: {onSubmit: fn()},
+  beforeEach: ({args, msw}) => {
+    msw.use(
+      http.post(ACTION_PATHS.themeSwitch, async ({request}) => {
+        const formData = await request.formData();
+
+        args.onSubmit(formData.get('theme'));
+
+        return HttpResponse.json({result: 'success'});
+      })
+    );
+  },
   component: ThemeSwitch,
-  decorators: [
-    stubs.reactRouter(({args}) => ({
-      actions: {
-        [ACTION_PATHS.themeSwitch]: async ({request}) => {
-          const formData = await request.formData();
-
-          args.onSubmit(formData.get('theme'));
-
-          return null;
-        },
-      },
-    })),
-  ],
+  decorators: [stubs.reactRouter(), stubs.state()],
   parameters: {
     wrap: 'p-4',
   },
@@ -71,5 +73,92 @@ Cycle.test(
 
       await expect(args.onSubmit).toHaveBeenLastCalledWith(next);
     }
+  }
+);
+
+// Long enough to see the choice shown before the server answers.
+const ANSWER_DELAY_MILLISECONDS = 200;
+
+const failFirstSave = ({msw}: {msw: Pick<SetupWorker, 'use'>}) => {
+  msw.use(
+    http.post(
+      ACTION_PATHS.themeSwitch,
+      async () => {
+        await delay(ANSWER_DELAY_MILLISECONDS);
+
+        return HttpResponse.error();
+      },
+      {once: true}
+    )
+  );
+};
+
+export const SaveFailure = meta.story({
+  beforeEach: failFirstSave,
+  render: () => (
+    <>
+      <input aria-label="Draft" />
+      <ThemeSwitch userPreference="light" />
+      <Toaster />
+    </>
+  ),
+});
+
+SaveFailure.test(
+  'goes back, keeps typed text, reports the failure and saves on the next try',
+  async ({args, canvas, canvasElement, userEvent: user}) => {
+    const draft = canvas.getByRole('textbox', {name: 'Draft'});
+    const unchosen = {name: i18next.t('theme.enableDarkMode')};
+
+    await user.type(draft, 'unsaved words');
+    await user.click(canvas.getByRole('button', unchosen));
+    await canvas.findByRole('button', {
+      name: i18next.t('theme.useSystemTheme'),
+    });
+
+    await within(canvasElement.ownerDocument.body).findAllByText(
+      i18next.t('saveFailed', {ns: 'errors'})
+    );
+    await expect(draft).toHaveValue('unsaved words');
+
+    await user.click(await canvas.findByRole('button', unchosen));
+
+    await waitFor(async () => {
+      await expect(args.onSubmit).toHaveBeenLastCalledWith('dark');
+    });
+  }
+);
+
+export const PressedTwice = meta.story({
+  beforeEach: failFirstSave,
+  render: () => (
+    <>
+      <ThemeSwitch userPreference="light" />
+      <Toaster />
+    </>
+  ),
+});
+
+PressedTwice.test(
+  'ignores the answer to an older choice',
+  async ({args, canvas, canvasElement, userEvent: user}) => {
+    await user.click(
+      canvas.getByRole('button', {name: i18next.t('theme.enableDarkMode')})
+    );
+    await user.click(
+      await canvas.findByRole('button', {
+        name: i18next.t('theme.useSystemTheme'),
+      })
+    );
+
+    await waitFor(async () => {
+      await expect(args.onSubmit).toHaveBeenLastCalledWith('system');
+    });
+    await delay(ANSWER_DELAY_MILLISECONDS * 2);
+    await expect(
+      within(canvasElement.ownerDocument.body).queryAllByText(
+        i18next.t('saveFailed', {ns: 'errors'})
+      )
+    ).toHaveLength(0);
   }
 );

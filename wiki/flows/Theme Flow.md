@@ -2,7 +2,7 @@
 type: flow
 status: active
 created: 2026-04-20
-updated: 2026-12-22
+updated: 2026-12-28
 tags: [flow, theme, dark-mode]
 ---
 
@@ -23,12 +23,12 @@ Dark mode is wired through cookie + OS `matchMedia`. The cookie is the source of
 ## Theme priority (`useOptionalTheme` resolver)
 
 ```text
-optimistic in-flight submission ('light' | 'dark' | 'system')
+optimistic in-flight save ('light' | 'dark' | 'system')
   → user cookie preference
     → OS matchMedia via useSyncExternalStore
 ```
 
-`useOptimisticThemeMode()` reads pending `useFetchers()` and returns the in-flight theme without Zod. `'system'` falls through to the OS `matchMedia` value.
+`useOptimisticThemeMode()` returns the choice `ThemeSwitch` holds in `PendingThemeContext` (`apps/web/app/state/pending-theme.ts`) while it is being saved. `'system'` falls through to the OS `matchMedia` value.
 
 ## Hydration safety
 
@@ -39,6 +39,6 @@ optimistic in-flight submission ('light' | 'dark' | 'system')
 
 ## No-JS path
 
-The `<fetcher.Form>` falls back to a normal HTML POST. The shipped `ThemeSwitch` posts only the `theme` field, so the action returns a `data()` response with the `set-cookie` header and no navigation.
+The switcher is a plain `<form>`, so without JavaScript it is a normal HTML POST. With JavaScript, `apps/web/app/hooks/use-save-preference.ts` sends it with `fetch` and revalidates, so a failed save keeps the page and shows a message. The shipped `ThemeSwitch` posts only the `theme` field, so the action returns a `data()` response with the `set-cookie` header and no navigation.
 
 See [[State]], [[Sessions]], [[Storybook Stories]], [[Styles]], [[Dark Mode Modernization]].

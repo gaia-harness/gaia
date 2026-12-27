@@ -4,13 +4,13 @@ status: active
 priority: 2
 date: 2026-04-26
 created: 2026-04-26
-updated: 2026-12-22
+updated: 2026-12-28
 tags: [decision, theme, dark-mode]
 ---
 
 # Decision: Modernize Dark Mode (Cookie + Optimistic UI)
 
-GAIA's original dark-mode implementation was inherited from a 2022-era pattern: a React `ThemeProvider` context, `localStorage` for client-side persistence, a cookie for SSR, and a 30+ line inline blocking script (`clientThemeCode`) to repaint the wrong-themed page on first paint. The current pattern is cookie-as-truth + a small inline pre-paint `matchMedia` script + a `useSyncExternalStore` OS-theme hook + optimistic `useFetchers()` UI.
+GAIA's original dark-mode implementation was inherited from a 2022-era pattern: a React `ThemeProvider` context, `localStorage` for client-side persistence, a cookie for SSR, and a 30+ line inline blocking script (`clientThemeCode`) to repaint the wrong-themed page on first paint. The current pattern is cookie-as-truth + a small inline pre-paint `matchMedia` script + a `useSyncExternalStore` OS-theme hook + optimistic UI.
 
 ## Why
 

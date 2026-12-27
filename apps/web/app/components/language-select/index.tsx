@@ -1,10 +1,11 @@
 import type {KeyboardEventHandler} from 'react';
-import {useRef} from 'react';
+import {useEffect, useRef} from 'react';
 import {useTranslation} from 'react-i18next';
-import {useFetcher, useLocation} from 'react-router';
+import {useLocation} from 'react-router';
 import {cn} from 'cn';
 import {ACTION_PATHS} from '~/action-paths';
 import {NativeSelect, NativeSelectOption} from '~/components/ui/native-select';
+import {useSavePreference} from '~/hooks/use-save-preference';
 import {LANGUAGES} from '~/languages';
 
 // Native select intentional: this is a non-Conform chrome control, not a form field.
@@ -26,7 +27,11 @@ const LanguageSelect = ({
     t,
   } = useTranslation();
 
-  const fetcher = useFetcher();
+  const savePreference = useSavePreference({
+    action: ACTION_PATHS.setLanguage,
+    // The action answers a saved language with a redirect.
+    isSaved: (response) => response.type === 'opaqueredirect',
+  });
   const location = useLocation();
   const formRef = useRef<HTMLFormElement>(null);
   // A closed native select changes value on Arrow keys in Windows browsers, so a
@@ -39,6 +44,17 @@ const LanguageSelect = ({
   // language: that would drop a pick back to it made while a submission is in
   // flight, and an Enter commit followed by leaving the select would submit twice.
   const submittedLanguageRef = useRef(language);
+
+  const showLanguageInForce = () => {
+    submittedLanguageRef.current = language;
+
+    const select = formRef.current?.elements.namedItem('language');
+
+    if (select instanceof HTMLSelectElement) select.value = language;
+  };
+
+  // The language can change outside the select, as from another tab.
+  useEffect(showLanguageInForce, [language]);
 
   // A single configured language offers nothing to switch, so render nothing.
   // The switcher appears once a second locale is added (LANGUAGES grows via the
@@ -62,10 +78,9 @@ const LanguageSelect = ({
     if (selectedLanguage === submittedLanguageRef.current) return;
 
     submittedLanguageRef.current = selectedLanguage;
-    await fetcher.submit(form, {
-      action: ACTION_PATHS.setLanguage,
-      method: 'POST',
-    });
+    const isSaved = await savePreference(new FormData(form));
+
+    if (isSaved === false) showLanguageInForce();
 
     onChange?.();
   };
@@ -93,7 +108,7 @@ const LanguageSelect = ({
   };
 
   return (
-    <fetcher.Form
+    <form
       ref={formRef}
       action={ACTION_PATHS.setLanguage}
       className={cn('flex-none', className)}
@@ -116,7 +131,7 @@ const LanguageSelect = ({
           </NativeSelectOption>
         ))}
       </NativeSelect>
-    </fetcher.Form>
+    </form>
   );
 };
 

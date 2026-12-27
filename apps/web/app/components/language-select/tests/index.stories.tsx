@@ -1,9 +1,12 @@
+import {I18nextProvider} from 'react-i18next';
 import i18next from 'i18next';
-import {expect, fireEvent, fn, waitFor} from 'storybook/test';
+import {delay, http, HttpResponse} from 'msw';
+import {expect, fireEvent, fn, waitFor, within} from 'storybook/test';
 import stubs from 'test/stubs';
 import preview from '#.storybook/preview';
 import {ACTION_PATHS} from '~/action-paths';
-import {DEFAULT_LOCALE} from '~/i18n';
+import {Toaster} from '~/components/ui/toast';
+import i18nConfig, {DEFAULT_LOCALE} from '~/i18n';
 import LanguageSelect from '..';
 
 const OTHER_LANGUAGE = (DEFAULT_LOCALE as string) === 'ja' ? 'en' : 'ja';
@@ -20,26 +23,20 @@ const meta = preview.type<{args: StoryArgs}>().meta({
     languages: [DEFAULT_LOCALE, OTHER_LANGUAGE],
     onSubmit: fn(),
   },
+  beforeEach: ({args, msw}) => {
+    msw.use(
+      http.post(ACTION_PATHS.setLanguage, async ({request}) => {
+        const formData = await request.formData();
+
+        await delay(args.actionDelayMilliseconds);
+        args.onSubmit(formData.get('language'));
+
+        return new HttpResponse(null, {headers: {location: '/'}, status: 302});
+      })
+    );
+  },
   component: LanguageSelect,
-  decorators: [
-    stubs.reactRouter(({args}) => ({
-      actions: {
-        [ACTION_PATHS.setLanguage]: async ({request}) => {
-          const formData = await request.formData();
-
-          if (args.actionDelayMilliseconds) {
-            await new Promise((resolve) => {
-              setTimeout(resolve, args.actionDelayMilliseconds);
-            });
-          }
-
-          args.onSubmit(formData.get('language'));
-
-          return null;
-        },
-      },
-    })),
-  ],
+  decorators: [stubs.reactRouter()],
   parameters: {
     wrap: 'p-4',
   },
@@ -164,5 +161,76 @@ InFlightSubmit.test(
     await waitFor(async () => {
       await expect(args.onSubmit).toHaveBeenLastCalledWith(DEFAULT_LOCALE);
     });
+  }
+);
+
+export const SaveFailure = meta.story({
+  beforeEach: ({msw}) => {
+    msw.use(
+      http.post(
+        ACTION_PATHS.setLanguage,
+        () => new HttpResponse(null, {status: 500}),
+        {once: true}
+      )
+    );
+  },
+  render: ({languages}) => (
+    <>
+      <LanguageSelect languages={languages} />
+      <Toaster />
+    </>
+  ),
+});
+
+SaveFailure.test(
+  'shows the language in force and submits the same choice again',
+  async ({args, canvas, canvasElement, userEvent}) => {
+    const select = await findSelect(canvas);
+
+    await userEvent.selectOptions(select, OTHER_LANGUAGE);
+    await within(canvasElement.ownerDocument.body).findAllByText(
+      i18next.t('saveFailed', {ns: 'errors'})
+    );
+    await waitFor(async () => {
+      await expect(select).toHaveValue(DEFAULT_LOCALE);
+    });
+
+    await userEvent.selectOptions(select, OTHER_LANGUAGE);
+
+    await expectSubmittedOnce(args.onSubmit, OTHER_LANGUAGE);
+  }
+);
+
+// Its own instance, which accepts a language the project does not ship and
+// leaves the other stories' language alone.
+const otherTab = i18next.createInstance();
+
+await otherTab.init({
+  ...i18nConfig,
+  lng: DEFAULT_LOCALE,
+  supportedLngs: false,
+});
+
+export const ChangedOutside = meta.story({
+  render: ({languages}) => (
+    <I18nextProvider i18n={otherTab}>
+      <LanguageSelect languages={languages} />
+    </I18nextProvider>
+  ),
+});
+
+ChangedOutside.test(
+  'follows a language changed outside the select',
+  async ({args, canvas, userEvent}) => {
+    const select = await findSelect(canvas);
+
+    await otherTab.changeLanguage(OTHER_LANGUAGE);
+    await waitFor(async () => {
+      await expect(select).toHaveValue(OTHER_LANGUAGE);
+    });
+
+    await userEvent.selectOptions(select, DEFAULT_LOCALE);
+
+    await expectSubmittedOnce(args.onSubmit, DEFAULT_LOCALE);
   }
 );

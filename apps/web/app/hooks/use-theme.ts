@@ -1,8 +1,6 @@
-import {useSyncExternalStore} from 'react';
-import {useFetchers} from 'react-router';
-import {ACTION_PATHS} from '~/action-paths';
+import {use, useSyncExternalStore} from 'react';
+import {PendingThemeContext} from '~/state/pending-theme';
 import {useOptionalRequestInfo} from '~/utils/request-info';
-import {isThemePreference} from '~/utils/theme';
 import type {ThemePreference} from '~/utils/theme';
 import type {Theme} from '~/utils/theme.server';
 
@@ -29,16 +27,8 @@ export const useSystemTheme = (): Theme | undefined =>
     getColorSchemeServerSnapshot
   );
 
-export const useOptimisticThemeMode = (): ThemePreference | undefined => {
-  const fetchers = useFetchers();
-  const themeFetcher = fetchers.find(
-    (fetcher) => fetcher.formAction === ACTION_PATHS.themeSwitch
-  );
-  const theme = themeFetcher?.formData?.get('theme');
-  if (isThemePreference(theme)) return theme;
-
-  return undefined;
-};
+export const useOptimisticThemeMode = (): ThemePreference | undefined =>
+  use(PendingThemeContext).pendingTheme;
 
 export const useOptionalTheme = (): Theme | undefined => {
   const requestInfo = useOptionalRequestInfo();
