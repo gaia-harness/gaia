@@ -1,38 +1,31 @@
 /** A Minor off the pull request's own lines that breaks a requirement it states: fixed in the run, once a second reading of the brief agrees. */
 import {describe, expect, test} from 'vitest';
+import {deferralTag} from '../comment-deferred.js';
 import {runDefaultFlow} from '../default-flow.js';
 import {runFix} from '../fix.js';
 import {unacceptedAuthored} from '../minor-rubric.js';
 import type {CallResult} from '../model.js';
 import {dropReRaised} from '../re-raised-minors.js';
 import {brokenRequirementTag, REASON_TAGS} from '../reason-tags.js';
+import type {RecordFinding} from '../record.js';
 import {withCarriedRequirement} from '../requirement-claim.js';
 import {recheckFindings} from '../review-scope.js';
 import {addFindings} from '../review.js';
 import {runFlow} from '../run.js';
-import type {Finding, FlowContext} from '../state.js';
-import {emptyAuditState} from '../state.js';
+import type {FlowContext} from '../state.js';
 import {callResult} from './challenge-fixtures.js';
 import {harness as defaultHarness} from './default-flow-harness.js';
 import {treeWorld} from './fix-drop-world.js';
-import {commits, finding, fixer, flowContext} from './fix-world.js';
+import {commits, fixer, flowContext} from './fix-world.js';
+import {breaking, contextWith, Q5, RAW} from './requirement-breaks-fixtures.js';
 import {harness as specialistHarness} from './run-harness.js';
 
-const Q5 = {
-  id: 'Q5',
-  text: 'Every text a user sees exists in English and Japanese.',
-};
 const REQUIRED = `BRIEF-REQUIRES: "${Q5.text}"`;
-const RAW = {
-  failure_scenario: 'a Japanese page names an English landmark',
-  file: 'src/c.ts',
-  line: 1,
-  severity: 'Minor',
-  summary: 'the landmark has no Japanese name',
-};
 
 type Run = {
   briefReply?: Partial<CallResult>;
+  /** A finding an earlier run's record holds. */
+  carried?: RecordFinding;
   changes?: string[];
   flow: 'default' | 'specialist';
   /** The challenger answers each finding with a downgrade to Minor. */
@@ -43,6 +36,7 @@ type Run = {
 /** One audit whose first review raises `raws`; only src/d.ts holds the pull request's own lines. */
 const audit = async ({
   briefReply = {result: REQUIRED},
+  carried,
   changes = ['src/c.ts'],
   flow,
   isDowngrading = false,
@@ -95,6 +89,19 @@ const audit = async ({
     ({file}) => file === 'src/d.ts'
   );
   context.state.requirements = [{...Q5, source: 'issue #1'}];
+
+  if (carried !== undefined) {
+    context.state.tier = {
+      ancestor: 'a'.repeat(40),
+      // A specialist audit narrows only from an earlier specialist one.
+      isSpecialistSeed: flow === 'specialist',
+      paths: [carried.file],
+      priorFindings: [carried],
+      reason: 'delta',
+      tier: 'delta',
+    };
+  }
+
   steps.runFix = runFix;
 
   if (isDowngrading) {
@@ -170,6 +177,24 @@ describe.each(['default', 'specialist'] as const)('in the %s audit', (flow) => {
     }
   );
 
+  test('a carried finding whose requirement id changed is matched by text and fixed', async () => {
+    const {context} = await audit({
+      carried: {
+        ...RAW,
+        id: 'review#9',
+        outcome: 'open',
+        requirement: {admitted: true, id: 'Q2', text: Q5.text},
+        severity: 'Minor',
+      },
+      flow,
+      raws: [{...RAW, id: 'review#9'}],
+    });
+
+    expect(context.state.findings).toMatchObject([
+      {id: 'review#9', outcome: 'fixed', requirement: Q5},
+    ]);
+  });
+
   test('a fix past its budget is dropped, costs no other finding its own and never parks', async () => {
     const {context} = await audit({
       changes: ['src/d.ts', 'src/c.ts', 'src/e.ts'],
@@ -209,22 +234,6 @@ test('a Major the challenger downgrades off its lines is checked, then fixed', a
   expect(questions).toBe(1);
   expect(context.state.findings[0]?.outcome).toBe('fixed');
 });
-
-const contextWith = (requirements: readonly {id: string; text: string}[]) => ({
-  state: {
-    ...emptyAuditState(),
-    requirements: requirements.map((entry) => ({...entry, source: 'issue'})),
-  },
-});
-
-const breaking = (overrides: Partial<Finding> = {}): Finding =>
-  finding({
-    admittedAs: 'requirement',
-    file: 'src/c.ts',
-    requirement: Q5,
-    severity: 'Minor',
-    ...overrides,
-  });
 
 describe('a finding carried to a later run', () => {
   test('is matched by the text of its requirement, not by its id', () => {
@@ -308,6 +317,20 @@ describe('a finding carried to a later run', () => {
   });
 });
 
+test.each([1, 2] as const)(
+  'a requirement break deferred under criterion %s is tagged as one',
+  (criterion) => {
+    expect(
+      deferralTag(
+        breaking({
+          deferral: {by: 'judge', criterion, reason: 'r'},
+          outcome: 'deferred',
+        })
+      )
+    ).toBe(REASON_TAGS.requirementDeclined);
+  }
+);
+
 test.each([
   ['its fix was too large', {outcome: 'scope-exceeded'}, 'requirementTooLarge'],
   [
@@ -326,6 +349,28 @@ test.each([
     {notes: ['fix 1 was abandoned']},
     'requirementFailed',
   ],
+  [
+    'its repair was lost in an undo',
+    {
+      notes: ['fix 1: its repair went with another fix that failed the checks'],
+    },
+    'requirementFailed',
+  ],
+  [
+    'its claimed repair was not committed',
+    {
+      notes: [
+        'fix 1: the fixer claimed a repair the committed tree does not show',
+      ],
+    },
+    'requirementFailed',
+  ],
+  [
+    'the fixer of an earlier run declined it',
+    {notes: ['cannot_fix: no', 'carried from an earlier run']},
+    'requirementDeclined',
+  ],
+  ['no fix ever took it', {outcome: 'open'}, 'requirementNotTried'],
   ['nothing fixed it', {}, 'requirementLate'],
 ] as const)(
   'a leftover says it breaks a requirement and that %s',

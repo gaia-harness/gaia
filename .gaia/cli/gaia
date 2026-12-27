@@ -35185,6 +35185,7 @@ var REASON_TAGS = {
   requirementDeclined: "Breaks a stated requirement: the fixer declined it",
   requirementFailed: "Breaks a stated requirement: its fix failed the checks",
   requirementLate: "Breaks a stated requirement: raised after the last fix round",
+  requirementNotTried: "Breaks a stated requirement: the run stopped before its fix",
   requirementOutOfReach: "Breaks a stated requirement: the audit may not edit a file its fix needs",
   requirementTooLarge: "Breaks a stated requirement: its fix was too large"
 };
@@ -35199,18 +35200,19 @@ var criterionTag = {
 var GATE_DECLINE = "cannot_fix: gate:";
 var NO_FIXER_MAY_EDIT = "which no fixer may edit";
 var mayNotEdit = ({ notes, outcome }) => outcome === "protected" || notes.some((note) => note.endsWith(NO_FIXER_MAY_EDIT));
+var isFailedFixNote = (note) => isAbandonedFixNote(note) || /^fix \d+:/.test(note) || note.startsWith(GATE_DECLINE);
 var brokenRequirementTag = (finding) => {
   if (finding.outcome === "scope-exceeded") {
     return REASON_TAGS.requirementTooLarge;
   }
   if (mayNotEdit(finding)) return REASON_TAGS.requirementOutOfReach;
-  const notes = thisRunNotes(finding);
-  if (notes.some(
-    (note) => isAbandonedFixNote(note) || note.startsWith(GATE_DECLINE)
-  )) {
-    return REASON_TAGS.requirementFailed;
+  const own2 = thisRunNotes(finding);
+  const notes = own2.some((note) => isFailedFixNote(note) || isFixerNote(note)) ? own2 : finding.notes;
+  if (notes.some(isFailedFixNote)) return REASON_TAGS.requirementFailed;
+  if (finding.outcome === "polish" || notes.some(isFixerNote)) {
+    return REASON_TAGS.requirementDeclined;
   }
-  return finding.outcome === "polish" || notes.some(isFixerNote) ? REASON_TAGS.requirementDeclined : REASON_TAGS.requirementLate;
+  return finding.outcome === "open" ? REASON_TAGS.requirementNotTried : REASON_TAGS.requirementLate;
 };
 var leftStandingTag = (finding, isAuthored) => finding.requirement === void 0 ? finding.outcome === "scope-exceeded" || mayNotEdit(finding) || !isAuthored(finding) ? REASON_TAGS.outOfScope : REASON_TAGS.anotherRun : brokenRequirementTag(finding);
 
@@ -36478,7 +36480,7 @@ var settleCarriedLeftovers = (state, standing, {
       state.leftovers.push(
         leftoverOf(
           finding,
-          isAcceptedFinding(accepts, finding) ? REASON_TAGS.kept : leftStandingTag(finding, () => isCarriedAuthored)
+          isAcceptedFinding(accepts, finding) ? REASON_TAGS.kept : leftStandingTag(carried, () => isCarriedAuthored)
         )
       );
     } else {
@@ -42320,7 +42322,7 @@ var routeOnce = (context) => {
   }
   return elements;
 };
-var STORED_COMPLAINTS = /* @__PURE__ */ new Set(["delete", "file", "fix"]);
+var STORED_COMPLAINTS = /* @__PURE__ */ new Set(["delete", "file", "fix", "settled"]);
 var isFileCommittedSince = (context, file2, judgedAt) => {
   const { exitCode, stdout } = git(
     context,
@@ -45928,7 +45930,7 @@ var deferralTag = (finding) => {
   if (tag === REASON_TAGS.outOfScope) {
     return notes.includes(PAST_REACH_NOTE) ? REASON_TAGS.requirementOutOfReach : REASON_TAGS.requirementTooLarge;
   }
-  return tag === REASON_TAGS.anotherRun ? REASON_TAGS.requirementLate : tag;
+  return tag === REASON_TAGS.anotherRun ? REASON_TAGS.requirementLate : REASON_TAGS.requirementDeclined;
 };
 var carriedRow = (prior) => ({
   category: "defect",

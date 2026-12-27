@@ -34,7 +34,10 @@ export const deferralTag = (finding: Finding): ReasonTag => {
       : REASON_TAGS.requirementTooLarge;
   }
 
-  return tag === REASON_TAGS.anotherRun ? REASON_TAGS.requirementLate : tag;
+  // Criteria 1 and 2 leave a finding the run could have fixed and did not.
+  return tag === REASON_TAGS.anotherRun ?
+      REASON_TAGS.requirementLate
+    : REASON_TAGS.requirementDeclined;
 };
 
 // A narrow run can carry an earlier run's deferred findings in its record

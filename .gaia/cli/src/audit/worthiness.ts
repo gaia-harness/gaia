@@ -170,7 +170,7 @@ export const routeOnce = (context: FlowContext): RouteElement[] | undefined => {
 };
 
 // Routes that act on a stored verdict other than a keep.
-const STORED_COMPLAINTS = new Set(['delete', 'file', 'fix']);
+const STORED_COMPLAINTS = new Set(['delete', 'file', 'fix', 'settled']);
 
 // The first parent only, so a change that a merge brought in counts from the merge.
 const isFileCommittedSince = (

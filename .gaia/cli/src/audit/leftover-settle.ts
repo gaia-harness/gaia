@@ -359,7 +359,8 @@ export const settleCarriedLeftovers = (
           finding,
           isAcceptedFinding(accepts, finding) ?
             REASON_TAGS.kept
-          : leftStandingTag(finding, () => isCarriedAuthored)
+            // The carried outcome still says whether a fix ever took it.
+          : leftStandingTag(carried, () => isCarriedAuthored)
         )
       );
     } else {

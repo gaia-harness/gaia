@@ -22,6 +22,8 @@ export const REASON_TAGS = {
   requirementFailed: 'Breaks a stated requirement: its fix failed the checks',
   requirementLate:
     'Breaks a stated requirement: raised after the last fix round',
+  requirementNotTried:
+    'Breaks a stated requirement: the run stopped before its fix',
   requirementOutOfReach:
     'Breaks a stated requirement: the audit may not edit a file its fix needs',
   requirementTooLarge: 'Breaks a stated requirement: its fix was too large',
@@ -56,6 +58,13 @@ const mayNotEdit = ({notes, outcome}: Pick<Finding, 'notes' | 'outcome'>) =>
   outcome === 'protected' ||
   notes.some((note) => note.endsWith(NO_FIXER_MAY_EDIT));
 
+// A fix round of this run took the finding's repair back, or the repair the
+// fixer claimed is not in the commit.
+const isFailedFixNote = (note: string): boolean =>
+  isAbandonedFixNote(note) ||
+  /^fix \d+:/.test(note) ||
+  note.startsWith(GATE_DECLINE);
+
 /** The tag of a finding left standing that breaks a stated requirement: why its fix did not land. */
 export const brokenRequirementTag = (
   finding: Pick<Finding, 'notes' | 'outcome'>
@@ -66,18 +75,22 @@ export const brokenRequirementTag = (
 
   if (mayNotEdit(finding)) return REASON_TAGS.requirementOutOfReach;
 
-  const notes = thisRunNotes(finding);
+  // This run's answer stands over one carried from an earlier run.
+  const own = thisRunNotes(finding);
+  const notes =
+    own.some((note) => isFailedFixNote(note) || isFixerNote(note)) ? own : (
+      finding.notes
+    );
 
-  if (
-    notes.some(
-      (note) => isAbandonedFixNote(note) || note.startsWith(GATE_DECLINE)
-    )
-  ) {
-    return REASON_TAGS.requirementFailed;
+  if (notes.some(isFailedFixNote)) return REASON_TAGS.requirementFailed;
+
+  if (finding.outcome === 'polish' || notes.some(isFixerNote)) {
+    return REASON_TAGS.requirementDeclined;
   }
 
-  return finding.outcome === 'polish' || notes.some(isFixerNote) ?
-      REASON_TAGS.requirementDeclined
+  // Still open with no word from a fixer: the run ended before any fix took it.
+  return finding.outcome === 'open' ?
+      REASON_TAGS.requirementNotTried
     : REASON_TAGS.requirementLate;
 };
 

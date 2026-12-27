@@ -26,6 +26,24 @@ describe.each(['default', 'specialist'] as const)('in the %s audit', (flow) => {
     expect(rows(context)).toEqual([]);
   });
 
+  test('is asked about again when that run recorded it as a residual and a commit has changed its file since', async () => {
+    const settled = routed('settled', {
+      artifact: ARTIFACT,
+      judgedAt: '2026-01-02T00:00:00.500Z',
+    });
+    const {asked, stop} = await audit({
+      answers: {'saves a row': routed('keep')},
+      flow,
+      lastCommitAt: AFTER,
+      routes: [[settled], [settled], [routed('keep')]],
+    });
+
+    expect(stop).toBeUndefined();
+    expect(asked.filter((step) => !step.startsWith('fix'))).toEqual([
+      'test-judge',
+    ]);
+  });
+
   test('is raised with the new reason when it is not met', async () => {
     const {context} = await audit({
       answers: {'saves a row': routed('fix', {artifact: 'still hollow'})},

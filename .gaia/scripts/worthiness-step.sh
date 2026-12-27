@@ -15,7 +15,8 @@
 # signal tell apart two tests in one file that share a name. A test judged again
 # at a new signal replaces the row at its line, reason included. A residual
 # settlement counts only while its test's row stands, so a test whose row was
-# dropped routes again when it is reverted. prune drops a row only when its test
+# dropped routes again when it is reverted, and a keep at the current signal
+# routes keep whatever was settled. prune drops a row only when its test
 # is gone or rewritten, moves each row it keeps to its test's current line, and
 # keeps every row of a file it cannot read signals for. A finished prune prints
 # {"unread": [<those files>]}; the audit driver takes a prune without that line
@@ -112,10 +113,10 @@ split("\n") | map(select(length > 0) | index("\t") as $tab | {path: .[:$tab], te
      elif $state == "computed" then authored_in($ranges; $record.path)
      else true end) as $authored
   | verdict_for($record.path; $test.fullName; $test.signal) as $stored
-  | (if is_settled($record.path; $test.fullName; $test.signal)
+  | (if $stored.verdict == "keep" then "keep"
+     elif is_settled($record.path; $test.fullName; $test.signal)
          and is_listed($record.path; $test.fullName; $test.signal) then "settled"
      elif $stored == null then "evaluate"
-     elif $stored.verdict == "keep" then "keep"
      elif $stored.verdict == "delete" then "delete"
      elif $authored then "fix"
      else "file" end) as $route

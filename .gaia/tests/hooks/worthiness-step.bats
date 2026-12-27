@@ -394,6 +394,11 @@ ${tool##*/}: stub cause $status_code
   run_route
   expect_field residual-settles "$WIDGET" first .route settled
 
+  # A keep given after the settlement answers the complaint it recorded.
+  seed "$WIDGET" "first" keep
+  run_route
+  expect_field keep-over-settlement "$WIDGET" first .route keep
+
   sed 's/expect(value).toBeTruthy();/expect(value).toBeDefined();/' "$REPO/$WIDGET" >"$BATS_TEST_TMPDIR/edited"
   cp "$BATS_TEST_TMPDIR/edited" "$REPO/$WIDGET"
   commit_paths "$WIDGET"
