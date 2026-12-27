@@ -236,8 +236,8 @@ export const auditAreaTag = (filePath: string): string => {
   return isContainer && segments.length > 2 ? `${first}/${second}` : first;
 };
 
-// The two `path=` values that name no file: a finding with no path, and one
-// about the pull request's body, its space written as a finding line writes it.
+// The two fixed `path=` values that name no file: a finding with no path, and
+// one about the pull request's body, its space written as a finding line writes it.
 const FILELESS_PATHS = new Set([
   EMPTY_FIELD_VALUE,
   PR_BODY_FILE.replaceAll(' ', '-'),

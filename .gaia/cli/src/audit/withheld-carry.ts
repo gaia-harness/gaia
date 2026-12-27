@@ -19,7 +19,7 @@ const mayBeAccepted = (state: AuditState, raised: Finding): boolean =>
   );
 
 // The `problemKey` of each security finding in `raised` this run fixed or counts
-// as its own.
+// as its own, less any that `mayBeAccepted`.
 const problemsRaised = (
   {state}: FlowContext,
   raised: readonly Finding[]

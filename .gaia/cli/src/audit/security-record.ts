@@ -14,6 +14,7 @@ import {
   statedProblem,
 } from './run-security.js';
 import type {Finding} from './state.js';
+import {PR_BODY_FILE} from './state.js';
 import {parseJson} from './step-helpers.js';
 
 /**
@@ -137,16 +138,18 @@ export const siteKey = ({
 };
 
 /**
- * The file a finding cites and the problem it states, as two runs' findings
- * compare. Undefined when either is missing or the file is not cited as tracked
- * (`isTrackedSpelling`): nothing then shows that two findings are one.
+ * The file a finding cites, or the pull request's description, and the problem
+ * it states, as two runs' findings compare. Undefined when either is missing or
+ * the file is not cited as tracked (`isTrackedSpelling`): nothing then shows
+ * that two findings are one.
  */
 export const problemKey = (
   finding: Pick<Finding, 'file' | 'isUnlisted' | 'summary' | 'trackedFile'>
 ): string | undefined => {
   const problem = statedProblem(finding.summary);
+  const isExact = finding.file === PR_BODY_FILE || isTrackedSpelling(finding);
 
-  return finding.file === '' || problem === '' || !isTrackedSpelling(finding) ?
+  return finding.file === '' || problem === '' || !isExact ?
       undefined
     : JSON.stringify([finding.file, problem]);
 };

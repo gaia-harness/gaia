@@ -32785,7 +32785,8 @@ var siteKey = ({
 };
 var problemKey = (finding) => {
   const problem = statedProblem(finding.summary);
-  return finding.file === "" || problem === "" || !isTrackedSpelling(finding) ? void 0 : JSON.stringify([finding.file, problem]);
+  const isExact = finding.file === PR_BODY_FILE || isTrackedSpelling(finding);
+  return finding.file === "" || problem === "" || !isExact ? void 0 : JSON.stringify([finding.file, problem]);
 };
 var countProblems = (entries) => new Set(
   entries.map(

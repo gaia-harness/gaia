@@ -5,7 +5,8 @@ import {NO_RESIDUALS} from '../comment-opening.js';
 import {runLoopStagesAfterAcceptedPark} from '../loop-flow.js';
 import {publishVerdict} from '../publish.js';
 import {problemKey} from '../security-record.js';
-import type {AuditState} from '../state.js';
+import type {AuditState, Finding} from '../state.js';
+import {PR_BODY_FILE} from '../state.js';
 import {RECORD} from './accept-heads-world.js';
 import {rerun} from './accepted-park-world.js';
 import type {FakeEffects} from './fake-effects.js';
@@ -96,17 +97,28 @@ describe('a Minor a park withheld', () => {
     ['the specialist route', runStagesAfterAcceptedPark],
     ['the full loop', runLoopStagesAfterAcceptedPark],
   ])('over a cut-short park, in %s', (_route, runStages) => {
-    test('is no longer counted once the rerun’s PR review raised it again', async () => {
-      const {context: rerunContext} = await rerun([], {
-        prReview: [flagged({id: 'pr-review#1', outcome: 'recorded'})],
-        runStages,
-        securityRecord: [flagged()],
-        withheldDeferred: 1,
-      });
+    test.each<[string, Partial<Finding>]>([
+      ['a tracked file', {}],
+      [
+        'the pull request’s description',
+        {file: PR_BODY_FILE, trackedFile: undefined},
+      ],
+    ])(
+      'is no longer counted once the rerun’s PR review raised it again on %s',
+      async (_name, cited) => {
+        const {context: rerunContext} = await rerun([], {
+          prReview: [
+            flagged({id: 'pr-review#1', outcome: 'recorded', ...cited}),
+          ],
+          runStages,
+          securityRecord: [flagged(cited)],
+          withheldDeferred: 1,
+        });
 
-      expect(rerunContext.state.hasPrReviewRun).toBe(true);
-      expect(rerunContext.state.withheldDeferred).toBeUndefined();
-    });
+        expect(rerunContext.state.hasPrReviewRun).toBe(true);
+        expect(rerunContext.state.withheldDeferred).toBeUndefined();
+      }
+    );
 
     // The record can hold one finding twice, and a rerun can raise one twice, so
     // one problem in one file takes off one, whatever the ids and lines.
