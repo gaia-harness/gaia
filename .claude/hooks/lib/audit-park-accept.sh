@@ -10,7 +10,8 @@
 # beside the verdict records: every finding the line names, or none. The driver
 # reads them on its next run.
 
-# _gaia_parked_head <record directory> <pr>: the head of the PR's last park.
+# _gaia_parked_head <record directory> <pr>: the head in the PR's stopping
+# file. A later clean run rewrites that file, so its head need not have parked.
 _gaia_parked_head() {
   jq -r --argjson pr "$2" 'select(.schema == 1 and .pr == $pr) | .head | strings | select(test("^[0-9a-f]{40}$"))' "$1/stopping-$2.json" 2>/dev/null
 }
@@ -23,7 +24,8 @@ _gaia_audited_branch() {
 }
 
 # gaia_parked_checkout <main root> <parsed line>: the folder that holds the
-# branch the line's PR parked on. rc 1 when no park or no such folder is found.
+# branch the line's PR was audited on. rc 1 when no stopping file, record or such
+# folder is found.
 gaia_parked_checkout() {
   local record_directory="$1/.gaia/local/protected/audit" pr head branch_key
   read -r _ pr _ <<<"$2"
