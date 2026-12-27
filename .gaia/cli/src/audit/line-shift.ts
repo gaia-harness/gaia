@@ -49,7 +49,7 @@ export const shiftedLine = (line: number, hunks: readonly Hunk[]): number =>
   }, line);
 
 /** Whether one of `hunks` removed or rewrote a line of the old side. */
-export const isLineRemoved = (line: number, hunks: readonly Hunk[]): boolean =>
+const isLineRemoved = (line: number, hunks: readonly Hunk[]): boolean =>
   hunks.some(({removed, start}) => line >= start && line < start + removed);
 
 /**

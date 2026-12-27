@@ -17,7 +17,7 @@ import type {Finding} from './state.js';
 // earlier run deferred and this run re-reported has none; still deferred, so
 // only another run settles it. Its row keeps the key either way, or it would
 // show nowhere.
-const deferralTag = ({deferral}: Finding): ReasonTag =>
+export const deferralTag = ({deferral}: Finding): ReasonTag =>
   deferral === undefined ?
     REASON_TAGS.anotherRun
   : criterionTag[deferral.criterion];
