@@ -23,7 +23,7 @@ page_block() {
 
 # The paragraph of the page that opens with the bolded step name.
 page_value_sets_paragraph() {
-  grep -m1 '^\*\*Value sets\*\*' "$PAGE"
+  grep -m1 '^[0-9]*\. \*\*Value sets\*\*' "$PAGE"
 }
 
 # The command the page states for the step: the first backticked `... value-sets`.
@@ -61,7 +61,7 @@ run_page_command() {
   printf '%s\n' "$paragraph" | grep -qF 'gaia value-sets' || { echo "no command"; return 1; }
   printf '%s\n' "$paragraph" | grep -qF 'whatever is staged' || { echo "not on every commit"; return 1; }
   printf '%s\n' "$paragraph" | grep -qF 'Exit 1 (findings) or 2 (cannot run) blocks the commit' || { echo "no blocking exits"; return 1; }
-  [ "$(grep -n '^\*\*Value sets\*\*' "$PAGE" | head -1 | cut -d: -f1)" -lt "$(grep -n '^## When to skip the gate' "$PAGE" | head -1 | cut -d: -f1)" ]
+  [ "$(grep -n '^[0-9]*\. \*\*Value sets\*\*' "$PAGE" | head -1 | cut -d: -f1)" -lt "$(grep -n '^## When to skip the gate' "$PAGE" | head -1 | cut -d: -f1)" ]
   grep -qF '| Value sets ' "$PAGE" || { echo "no result row"; return 1; }
   grep -qF 'the value-set step runs even then' "$PAGE" || grep -qF 'The value-set step runs even then' "$PAGE" || { echo "skip section silent"; return 1; }
 

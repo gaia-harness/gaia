@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-10-28
-updated: 2026-12-24
+updated: 2026-12-28
 tags: [concept, claude, github]
 ---
 
@@ -29,6 +29,7 @@ These are principles, not a form. Use the ones the issue needs.
 - **Use a numbered list for steps** that happen in order, a bulleted list for parallel items, and a **table** for measurements, comparisons or anything with columns. Numbers buried in a sentence are hard to compare.
 - **Put paths, commands, labels, identifiers and literal values in code spans**, so they can be copied and searched.
 - **Make it self-contained.** Name the files, commands, measurements and run ids the reader needs. Never point at this session, a local scratch file, or something only one machine holds.
+- **Never require the wiki to describe a behavior.** An issue may require an instruction, a decision or its reason there. The audit takes its requirements from the issues a pull request closes, so it must keep any description one of them asks for.
 - **Include anything the reader needs**, whether or not the lists below ask for it. They are prompts for what is usually missing, not a limit on what belongs.
 
 ## What each kind of issue usually needs

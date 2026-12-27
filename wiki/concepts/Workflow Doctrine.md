@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-10-01
-updated: 2026-12-23
+updated: 2026-12-28
 tags: [concept, claude, workflow, doctrine]
 ---
 
@@ -27,7 +27,7 @@ Pick the model that fits the task: the reasoning it needs, and how closely the w
 
 Haiku costs a twentieth of Sonnet for prompts up to 100k tokens and five times its own rate above that. Sonnet costs half of Opus. Rates: `.gaia/scripts/token-rates.json`.
 
-**Never set an effort level** on an agent or a dispatch: no `effort:` in agent frontmatter, no `effort` parameter on the `Agent` tool. Effort is the user's choice, and every subagent runs at the session's level (`CLAUDE_CODE_EFFORT_LEVEL`, when set, overrides it). The one exception is the level `high` that `/code-review` gets in the audit and in the self-review before it ([[PR Merge Workflow#Before the first audit: verify your own work]]): it sets the depth of the review.
+**Never set an effort level** on an agent or a dispatch: no `effort:` in agent frontmatter, no `effort` parameter on the `Agent` tool. Effort is the user's choice, and every subagent runs at the session's level (`CLAUDE_CODE_EFFORT_LEVEL`, when set, overrides it). The one exception is the level `high` that `/code-review` gets in the audit: it sets the depth of the review.
 
 The main thread dispatches every subagent. An agent does not dispatch another one, although Claude Code allows it.
 

@@ -4,7 +4,7 @@ status: active
 priority: 1
 date: 2026-04-20
 created: 2026-04-20
-updated: 2026-12-23
+updated: 2026-12-28
 tags: [decision, ci, quality]
 ---
 
@@ -14,11 +14,9 @@ Claude runs these steps before any `git commit`. The pre-commit hook runs only s
 
 ## Steps
 
-**Value sets**: `.gaia/cli/gaia value-sets`, on every commit, whatever is staged. Exit 1 (findings) or 2 (cannot run) blocks the commit. How to fix a finding: [[Duplicate Value Set Check]].
+Decide by [When to skip the gate](#when-to-skip-the-gate) whether steps 2 to 9 run. Steps 3 to 5 cover every workspace member, steps 6 to 8 the web app only.
 
-Then decide by [When to skip the gate](#when-to-skip-the-gate) whether steps 1 to 9 run. Steps 3 to 5 cover every workspace member, steps 6 to 8 the web app only.
-
-1. **Simplify**: run the `simplify` skill and apply the changes you agree with.
+1. **Value sets**: `.gaia/cli/gaia value-sets`, on every commit, whatever is staged. Exit 1 (findings) or 2 (cannot run) blocks the commit. How to fix a finding: [[Duplicate Value Set Check]].
 2. **Localization check**: no user-facing string hardcoded, no key without a value.
 3. `pnpm typecheck`: no errors in any member.
 4. `pnpm lint`: no errors, no warnings.
@@ -44,7 +42,6 @@ The table, which is due as well when a step holds the commit:
 | Step          | Result |
 | ------------- | ------ |
 | Value sets    | ...    |
-| Simplify      | ...    |
 | Localization  | ...    |
 | Type checking | ...    |
 | Linting       | ...    |
@@ -63,7 +60,7 @@ Quick check:
 (quick_check_list="$(mktemp)" && git diff --cached --name-only -z >"$quick_check_list" && "$(git rev-parse --show-toplevel)/.gaia/cli/gaia" audit gate-paths <"$quick_check_list"; quick_check_status=$?; rm -f "$quick_check_list"; exit "$quick_check_status")
 ```
 
-- **Exit 40**: nothing staged can change a result of steps 1 to 9. Go to step 10. The value-set step runs even then.
+- **Exit 40**: nothing staged can change a result of steps 2 to 9. Go to step 10. The value-set step runs even then.
 - **Any other exit**, an error included: run the gate.
 
 <!-- gaia:maintainer-only:start -->
@@ -78,6 +75,6 @@ grep -vE '^\.gaia/(cli|tests|scripts)/'
 
 ## The audit's tiers
 
-`gaia audit run` runs these steps itself: a fix tier after each of its fixes and a final tier once before its worthiness pass, both without steps 1 and 2. Where a specialist audit reviews each fix, step 5 runs after the fix's commit, beside its review, and the run cannot end clean until it passes.
+`gaia audit run` runs these steps itself: a fix tier after each of its fixes and a final tier once before its worthiness pass, both without step 2. Where a specialist audit reviews each fix, step 5 runs after the fix's commit, beside its review, and the run cannot end clean until it passes.
 
 See [[Pre-commit Hooks]], [[Stories as Tests]], [[PR Merge Workflow]].
