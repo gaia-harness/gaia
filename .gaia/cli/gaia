@@ -30545,7 +30545,7 @@ var PROSE_CRITERIA = [
   "no-op",
   "truthful"
 ];
-var proseSummary = ({ criterion, fix, text }) => `${PROSE_CHECK_PREFIX} (${criterion}): "${text}" Fix: ${fix}`;
+var proseSummary = ({ criterion, fix, text }) => `${PROSE_CHECK_PREFIX} (${criterion}): "${text}" Fix: ${fix.trim() === "" ? "delete it" : fix}`;
 var PROSE_OPENING = new RegExp(`^${PROSE_CHECK_OPENING}`);
 var isProseSummary = (summary) => PROSE_OPENING.test(summary);
 var PROSE_SUMMARY = new RegExp(
@@ -32833,21 +32833,19 @@ var lastFindingNumber = ({
   ].filter((id) => id.startsWith(`${source}#`)).map((id) => Number(id.slice(source.length + 1)) || 0)
 );
 
-// src/audit/minor-limits.ts
+// src/audit/prompt-parts.ts
 import path29 from "node:path";
-var MINOR_LIMITS_PROMPT = "minor-limits";
-var minorLimits = (context, designChoicesFile = context.designChoicesFile ?? "") => {
+var promptPart = (context, name, values) => {
   const file2 = path29.join(
     context.machineryRoot,
     ".gaia/audit/prompts",
-    `${MINOR_LIMITS_PROMPT}.md`
+    `${name}.md`
   );
-  return context.effects.readFile(file2) === void 0 ? [] : [
-    readPrompt(context, MINOR_LIMITS_PROMPT, {
-      DESIGN_CHOICES_FILE: designChoicesFile
-    }).trim()
-  ];
+  return context.effects.readFile(file2) === void 0 ? [] : [readPrompt(context, name, values).trim()];
 };
+var minorLimits = (context, designChoicesFile = context.designChoicesFile ?? "") => promptPart(context, "minor-limits", { DESIGN_CHOICES_FILE: designChoicesFile });
+var wordingRepair = (context) => promptPart(context, "wording-repair", {});
+var withWordingRepair = (context, prompt) => [prompt.trimEnd(), ...wordingRepair(context)].join("\n\n");
 
 // src/audit/tier.ts
 import path43 from "node:path";
@@ -35152,6 +35150,7 @@ var reviewPrompt = (context, { range, scope, step }) => {
       THREAT_MODEL_FILE: threatModelFile(machineryRoot)
     }).trim(),
     ...minorLimits(context),
+    ...wordingRepair(context),
     ...scope === void 0 ? [] : [scopePrompt(context, scope)],
     ...checklists.map(({ body }) => body)
   ].join("\n\n");
@@ -36290,26 +36289,29 @@ var rule = async (context, { finding, isConflict, why }) => {
     kind: "judge",
     label: `Judge: ${publicName(finding)}`,
     model: "opus",
-    prompt: readPrompt(context, "judge", {
-      BRIEF_FILE: context.briefFile,
-      CHALLENGER: finding.challengerText ?? "none",
-      FINDING: JSON.stringify(
-        {
-          failure_scenario: finding.failureScenario,
-          file: finding.file,
-          line: finding.line,
-          notes: finding.notes,
-          severity: finding.severity,
-          summary: finding.summary
-        },
-        void 0,
-        2
-      ),
-      FIXES: fixes,
-      REVIEWS: JSON.stringify(reviews, void 0, 2),
-      THREAT_MODEL_FILE: threatModelFile(context.machineryRoot),
-      WHY: why
-    }),
+    prompt: withWordingRepair(
+      context,
+      readPrompt(context, "judge", {
+        BRIEF_FILE: context.briefFile,
+        CHALLENGER: finding.challengerText ?? "none",
+        FINDING: JSON.stringify(
+          {
+            failure_scenario: finding.failureScenario,
+            file: finding.file,
+            line: finding.line,
+            notes: finding.notes,
+            severity: finding.severity,
+            summary: finding.summary
+          },
+          void 0,
+          2
+        ),
+        FIXES: fixes,
+        REVIEWS: JSON.stringify(reviews, void 0, 2),
+        THREAT_MODEL_FILE: threatModelFile(context.machineryRoot),
+        WHY: why
+      })
+    ),
     shape: "readOnly",
     step
   });
@@ -40575,7 +40577,7 @@ ${readPrompt(session.context, "fixer-protected-path", {})}` : "";
     ROUND: String(session.round),
     SCRATCH: session.scratch,
     TREE: gitText(session.context, "rev-parse", "HEAD^{tree}")
-  }) + protectedPrompt + maintainerFixerPrompts(session.context);
+  }) + protectedPrompt + maintainerFixerPrompts(session.context) + ["", ...wordingRepair(session.context)].join("\n");
   const first = await callFixer(session, session.fixerPrompt);
   if (!first.isOk && session.fixerSession === void 0) {
     await restartFixer(session);
@@ -40871,7 +40873,7 @@ var MAXIMUM_PROSE_ROUNDS = 3;
 var proseBudget = () => ({
   checksLeft: MAXIMUM_PROSE_ROUNDS
 });
-var proseDirection = (fix) => `A prose finding: the sentence is the defect. Make this replacement, editing only that text or the neighbouring prose it contradicts; change no code: ${fix}`;
+var proseDirection = (fix) => `A prose finding: the sentence is the defect. ${fix.trim() === "" ? "Delete that text, and nothing else but what the deletion leaves dangling; change no code." : `Make this replacement, editing only that text or the neighbouring prose it contradicts; change no code: ${fix}`}`;
 var proseCheckSteps = { runFix, runGate };
 var unchecked = (context, why) => {
   context.state.leftovers.push({
@@ -40929,10 +40931,13 @@ var readProse = async (context, { range, step }) => {
     kind: "prose-check",
     label: "Prose check",
     model: "opus",
-    prompt: readPrompt(context, "prose-check", {
-      NEIGHBOURS_FILE: neighboursFile,
-      RANGE: range
-    }),
+    prompt: withWordingRepair(
+      context,
+      readPrompt(context, "prose-check", {
+        NEIGHBOURS_FILE: neighboursFile,
+        RANGE: range
+      })
+    ),
     shape: "readOnly",
     step
   });
@@ -42458,6 +42463,7 @@ var attemptReview = async (context, paths, previous) => {
       SCRATCH: paths.scratch
     }),
     ...minorLimits(context, path76.join(paths.bundle, DESIGN_CHOICES_COPY)),
+    ...wordingRepair(context),
     ...paths.recheck === void 0 ? [] : [paths.recheck],
     `Time limit: ${deadlineSecondsFor(PR_REVIEW_KIND)} seconds`,
     ...previous === void 0 ? [] : restartLines(previous, previousReport)
@@ -44191,22 +44197,25 @@ var judgeMinors = async (context, findings) => {
     kind: "judge",
     label: "Judge: unfixed Minors",
     model: "opus",
-    prompt: readPrompt(context, PROMPT3, {
-      BRIEF_FILE: context.briefFile,
-      FINDINGS: JSON.stringify(
-        findings.map((finding) => ({
-          failure_scenario: finding.failureScenario,
-          file: finding.file,
-          id: finding.id,
-          line: finding.line,
-          notes: finding.notes,
-          summary: finding.summary
-        })),
-        void 0,
-        2
-      ),
-      THREAT_MODEL_FILE: threatModelFile(context.machineryRoot)
-    }),
+    prompt: withWordingRepair(
+      context,
+      readPrompt(context, PROMPT3, {
+        BRIEF_FILE: context.briefFile,
+        FINDINGS: JSON.stringify(
+          findings.map((finding) => ({
+            failure_scenario: finding.failureScenario,
+            file: finding.file,
+            id: finding.id,
+            line: finding.line,
+            notes: finding.notes,
+            summary: finding.summary
+          })),
+          void 0,
+          2
+        ),
+        THREAT_MODEL_FILE: threatModelFile(context.machineryRoot)
+      })
+    ),
     shape: "readOnly",
     step: freshStep(context, PROMPT3)
   });

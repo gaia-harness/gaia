@@ -14,6 +14,7 @@ import {redirectFinding} from './direction-check.js';
 import {fixFilesField} from './fix-files.js';
 import {threatModelFile} from './machinery.js';
 import {readPrompt} from './model.js';
+import {withWordingRepair} from './prompt-parts.js';
 import {oneLine} from './requirement-quotes.js';
 import {isHeldAsSecurity} from './run-security.js';
 import type {Finding, FlowContext, Requirement} from './state.js';
@@ -219,26 +220,29 @@ const rule = async (
     kind: 'judge',
     label: `Judge: ${publicName(finding)}`,
     model: 'opus',
-    prompt: readPrompt(context, 'judge', {
-      BRIEF_FILE: context.briefFile,
-      CHALLENGER: finding.challengerText ?? 'none',
-      FINDING: JSON.stringify(
-        {
-          failure_scenario: finding.failureScenario,
-          file: finding.file,
-          line: finding.line,
-          notes: finding.notes,
-          severity: finding.severity,
-          summary: finding.summary,
-        },
-        undefined,
-        2
-      ),
-      FIXES: fixes,
-      REVIEWS: JSON.stringify(reviews, undefined, 2),
-      THREAT_MODEL_FILE: threatModelFile(context.machineryRoot),
-      WHY: why,
-    }),
+    prompt: withWordingRepair(
+      context,
+      readPrompt(context, 'judge', {
+        BRIEF_FILE: context.briefFile,
+        CHALLENGER: finding.challengerText ?? 'none',
+        FINDING: JSON.stringify(
+          {
+            failure_scenario: finding.failureScenario,
+            file: finding.file,
+            line: finding.line,
+            notes: finding.notes,
+            severity: finding.severity,
+            summary: finding.summary,
+          },
+          undefined,
+          2
+        ),
+        FIXES: fixes,
+        REVIEWS: JSON.stringify(reviews, undefined, 2),
+        THREAT_MODEL_FILE: threatModelFile(context.machineryRoot),
+        WHY: why,
+      })
+    ),
     shape: 'readOnly',
     step,
   });

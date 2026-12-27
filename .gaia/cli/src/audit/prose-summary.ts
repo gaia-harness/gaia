@@ -22,7 +22,7 @@ export const PROSE_CRITERIA = [
 type ProseReport = {criterion: string; fix: string; text: string};
 
 export const proseSummary = ({criterion, fix, text}: ProseReport): string =>
-  `${PROSE_CHECK_PREFIX} (${criterion}): "${text}" Fix: ${fix}`;
+  `${PROSE_CHECK_PREFIX} (${criterion}): "${text}" Fix: ${fix.trim() === '' ? 'delete it' : fix}`;
 
 const PROSE_OPENING = new RegExp(`^${PROSE_CHECK_OPENING}`);
 

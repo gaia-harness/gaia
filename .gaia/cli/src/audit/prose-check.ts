@@ -13,6 +13,7 @@ import type {FixOutcome} from './fix.js';
 import {runGate} from './gate.js';
 import {readPrompt} from './model.js';
 import {listNeighbours} from './neighbours.js';
+import {withWordingRepair} from './prompt-parts.js';
 import {
   FIX_COMMITTED_NOTHING,
   foldRepeats,
@@ -52,7 +53,11 @@ export const proseBudget = (): ProseBudget => ({
 // A prose finding is the wrong sentence itself, not polish the fixer may
 // decline, and its repair is that sentence alone.
 const proseDirection = (fix: string): string =>
-  `A prose finding: the sentence is the defect. Make this replacement, editing only that text or the neighbouring prose it contradicts; change no code: ${fix}`;
+  `A prose finding: the sentence is the defect. ${
+    fix.trim() === '' ?
+      'Delete that text, and nothing else but what the deletion leaves dangling; change no code.'
+    : `Make this replacement, editing only that text or the neighbouring prose it contradicts; change no code: ${fix}`
+  }`;
 
 /** The steps the check orders; vitest swaps in fakes. */
 type ProseCheckSteps = {runFix: typeof runFix; runGate: typeof runGate};
@@ -180,10 +185,13 @@ export const readProse = async (
     kind: 'prose-check',
     label: 'Prose check',
     model: 'opus',
-    prompt: readPrompt(context, 'prose-check', {
-      NEIGHBOURS_FILE: neighboursFile,
-      RANGE: range,
-    }),
+    prompt: withWordingRepair(
+      context,
+      readPrompt(context, 'prose-check', {
+        NEIGHBOURS_FILE: neighboursFile,
+        RANGE: range,
+      })
+    ),
     shape: 'readOnly',
     step,
   });

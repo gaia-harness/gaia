@@ -16,6 +16,7 @@ import {fixFilesField} from './fix-files.js';
 import {RULING_REASONING_LIMIT} from './judge.js';
 import {THREAT_MODEL_PAGE, threatModelFile} from './machinery.js';
 import {readPrompt} from './model.js';
+import {withWordingRepair} from './prompt-parts.js';
 import {comparableFile} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
@@ -160,22 +161,25 @@ export const judgeMinors = async (
     kind: 'judge',
     label: 'Judge: unfixed Minors',
     model: 'opus',
-    prompt: readPrompt(context, PROMPT, {
-      BRIEF_FILE: context.briefFile,
-      FINDINGS: JSON.stringify(
-        findings.map((finding) => ({
-          failure_scenario: finding.failureScenario,
-          file: finding.file,
-          id: finding.id,
-          line: finding.line,
-          notes: finding.notes,
-          summary: finding.summary,
-        })),
-        undefined,
-        2
-      ),
-      THREAT_MODEL_FILE: threatModelFile(context.machineryRoot),
-    }),
+    prompt: withWordingRepair(
+      context,
+      readPrompt(context, PROMPT, {
+        BRIEF_FILE: context.briefFile,
+        FINDINGS: JSON.stringify(
+          findings.map((finding) => ({
+            failure_scenario: finding.failureScenario,
+            file: finding.file,
+            id: finding.id,
+            line: finding.line,
+            notes: finding.notes,
+            summary: finding.summary,
+          })),
+          undefined,
+          2
+        ),
+        THREAT_MODEL_FILE: threatModelFile(context.machineryRoot),
+      })
+    ),
     shape: 'readOnly',
     step: freshStep(context, PROMPT),
   });

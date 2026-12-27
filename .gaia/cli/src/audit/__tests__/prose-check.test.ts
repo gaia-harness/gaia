@@ -113,6 +113,29 @@ describe('runProseCheck', () => {
     expect(tiers).toEqual(['final']);
   });
 
+  test('a finding with no replacement text orders a deletion, and its row says so', async () => {
+    const {context} = contextAt('head-2', {
+      findings: [
+        {criterion: 'truthful', file: 'a.ts', fix: ' ', line: 1, text: 'old'},
+      ],
+    });
+
+    await runProseCheck(context, 'head-1', {
+      runFix: async () => ({
+        after: 'head-2',
+        before: 'head-2',
+        heldOut: [],
+        isCommitted: false,
+      }),
+      runGate: noFix,
+    });
+
+    const [finding] = context.state.findings;
+
+    expect(finding?.direction).toContain('Delete that text');
+    expect(finding?.summary).toMatch(/Fix: delete it$/);
+  });
+
   test('a finding left in the code shows its replacement as the suggested fix', async () => {
     const {context} = contextAt('head-2', {
       findings: [

@@ -37,6 +37,7 @@ import {parkOnMovedHead} from './head-check.js';
 import {isFixableMinor} from './minor-rubric.js';
 import {readPrompt} from './model.js';
 import {fixerNeighbours, listedFiles} from './neighbours.js';
+import {wordingRepair} from './prompt-parts.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
 import {logEvent, PR_BODY_FILE} from './state.js';
 import {gitText} from './step-helpers.js';
@@ -104,7 +105,8 @@ const fixAndCommit = async (
       TREE: gitText(session.context, 'rev-parse', 'HEAD^{tree}'),
     }) +
     protectedPrompt +
-    maintainerFixerPrompts(session.context);
+    maintainerFixerPrompts(session.context) +
+    ['', ...wordingRepair(session.context)].join('\n');
 
   const first = await callFixer(session, session.fixerPrompt);
 

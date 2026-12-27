@@ -249,6 +249,7 @@
     ".gaia/audit/prompts/security-writer-refused.md": "owned",
     ".gaia/audit/prompts/security-writer-restart.md": "owned",
     ".gaia/audit/prompts/security-writer.md": "owned",
+    ".gaia/audit/prompts/wording-repair.md": "owned",
     ".gaia/audit/prompts/worthiness.md": "owned",
     ".gaia/autonomy-human-only-headers.json": "owned",
     ".gaia/autonomy-park-reasons.json": "owned",

@@ -8,7 +8,6 @@ import path from 'node:path';
 import {AuditStop, unfinishedPark} from './audit-stop.js';
 import {rerunStep} from './call-retry.js';
 import {guardDenialsFile} from './isolation.js';
-import {minorLimits} from './minor-limits.js';
 import type {CallResult} from './model.js';
 import {deadlineSecondsFor, readPrompt} from './model.js';
 import {buildBundle, DESIGN_CHOICES_COPY, script} from './pr-review-bundle.js';
@@ -20,6 +19,7 @@ import {
   stopReason,
   withEarlier,
 } from './pr-review-report.js';
+import {minorLimits, wordingRepair} from './prompt-parts.js';
 import {isCarried} from './re-report.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
@@ -134,6 +134,7 @@ const attemptReview = async (
       SCRATCH: paths.scratch,
     }),
     ...minorLimits(context, path.join(paths.bundle, DESIGN_CHOICES_COPY)),
+    ...wordingRepair(context),
     ...(paths.recheck === undefined ? [] : [paths.recheck]),
     `Time limit: ${deadlineSecondsFor(PR_REVIEW_KIND)} seconds`,
     ...(previous === undefined ? [] : restartLines(previous, previousReport)),
