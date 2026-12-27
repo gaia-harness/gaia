@@ -166,6 +166,39 @@ Default.test(
   }
 );
 
+// A ref is attached before the select's mount effect runs, as a value the
+// browser restored on reload is.
+export const RestoredValue = meta.story({
+  render: ({languages}) => (
+    <div
+      ref={(node) => {
+        const select = node?.querySelector('select');
+
+        if (select) select.value = OTHER_LANGUAGE;
+      }}
+    >
+      <LanguageSelect languages={languages} />
+    </div>
+  ),
+});
+
+RestoredValue.test(
+  'shows the language in force over a restored value and saves nothing',
+  async ({args, canvas, userEvent}) => {
+    const select = await findSelect(canvas);
+
+    await waitFor(async () => {
+      await expect(select).toHaveValue(DEFAULT_LOCALE);
+    });
+    await userEvent.tab();
+    await expect(select).toHaveFocus();
+    await userEvent.tab();
+
+    await settle();
+    await expect(args.onSubmit).not.toHaveBeenCalled();
+  }
+);
+
 export const InFlightSubmit = meta.story({
   args: {actionDelayMilliseconds: SETTLE_MILLISECONDS},
 });

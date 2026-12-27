@@ -107,8 +107,11 @@ const LanguageSelect = ({
 
     if (!(select instanceof HTMLSelectElement)) return;
 
-    // A keyboard choice still waiting for Enter or blur stays.
-    const isStaged = select.value !== submittedLanguageRef.current;
+    // A keyboard choice still waiting for Enter or blur stays. A value the
+    // browser restored, or one picked before hydration, is not a choice.
+    const isStaged =
+      isKeyboardInputRef.current &&
+      select.value !== submittedLanguageRef.current;
     submittedLanguageRef.current = i18n.language;
 
     if (!isStaged) select.value = i18n.language;
