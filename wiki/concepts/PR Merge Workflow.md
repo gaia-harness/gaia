@@ -128,7 +128,12 @@ Then read the log's last line, `audit <verdict> head <sha>`:
 
 **The oracle results.** After a `--specialist` or `--loop` audit, whatever its verdict, read `oracles/results.md` in the record's `audit_folder` when it exists. Tell the user each high or critical advisory, and each oracle that failed or did not finish.
 
-**Fix these first.** The merge question offers this when the summary comment's `Residuals (found, not fixed)` list has a row tagged `Would need another audit run` whose `gaia-debt-key` class is `audit-recorded`, `audit-polish` or `audit-deferred`. No other row counts. It fixes those rows, commits, and runs the audit again. Its description gives the estimate from **The cost so far** for the audit it runs again, and says that a rerun which reads only what changed can cost less. Recommend it only when such a row is **Critical** or **Major**.
+**Fix these first.** The merge question offers this only when the summary comment's `Residuals (found, not fixed)` list has one of these rows:
+
+- one whose tag starts `Breaks a stated requirement:`
+- a **Critical** or **Major** one tagged `Would need another audit run`
+
+No other row counts. It is the person's choice: never fix a leftover on this pull request without it. It fixes those rows, commits, and runs the audit again. Its description says that it costs another audit, gives the estimate from **The cost so far**, and says that a rerun which reads only what changed can cost less. Recommend it only when such a row is **Critical** or **Major**.
 
 ### 4. Merge
 
