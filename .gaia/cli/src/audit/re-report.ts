@@ -14,6 +14,7 @@ import {
 import type {RecordFinding} from './record.js';
 import {repoRelative, trackedPath} from './repo-relative.js';
 import type {TrackedIndex} from './repo-relative.js';
+import {claimRequirement, withCarriedRequirement} from './requirement-claim.js';
 import {
   comparableFile,
   findingFile,
@@ -162,11 +163,23 @@ export const citedLine = (line: unknown): number | undefined =>
     line
   : undefined;
 
+/** The requirement a record says its finding breaks, and whether a check agreed. */
+export const carriedRequirement = ({
+  requirement,
+}: RecordFinding): Pick<Finding, 'admittedAs' | 'requirement'> =>
+  requirement === undefined ?
+    {}
+  : {
+      ...(requirement.admitted === true ? {admittedAs: 'requirement'} : {}),
+      requirement: {id: requirement.id, text: requirement.text},
+    };
+
 /** What every flow that carries a record's finding into this run keeps of it. */
 export const carriedFields = (
   prior: RecordFinding & {id: string}
 ): Omit<Finding, 'category' | 'failureScenario' | 'notes' | 'outcome'> => ({
   ...carriedDeferral(prior),
+  ...carriedRequirement(prior),
   file: prior.file,
   id: prior.id,
   ...(prior.challenged === true ? {isCarriedChallenged: true} : {}),
@@ -218,7 +231,7 @@ const adoptCarried = (
   if (prior === undefined) return undefined;
 
   const trackedFile = trackedPath(prior.file, tracked);
-  const finding: Finding = {
+  const finding = withCarriedRequirement(context, {
     ...carriedFields(prior),
     category: stringOrEmpty(entry.category) || (prior.category ?? 'defect'),
     failureScenario: stringOrEmpty(entry.failure_scenario),
@@ -227,7 +240,7 @@ const adoptCarried = (
     // A settled outcome stays, and a finding parked unfixed stays open: only a
     // fixed one reopens as a fix that did not hold.
     outcome: prior.outcome ?? 'open',
-  };
+  });
   const kept = keptForFix(context, finding, prior);
 
   finding.failureScenario ||= kept.failure_scenario ?? '';
@@ -273,6 +286,7 @@ const adoptCarried = (
 // What a re-report of the same place says of it: new wording, and the files its
 // fix still needs.
 const takeStatement = (
+  context: FlowContext,
   original: Finding,
   entry: Record<string, unknown>
 ): void => {
@@ -283,6 +297,7 @@ const takeStatement = (
   }
 
   addFixFiles(original, entry.fix_files);
+  claimRequirement(context, original, entry.requirement);
 };
 
 /** What a re-report did to the finding this run already holds under its id. */
@@ -333,7 +348,7 @@ export const absorbReReport = (
 
   addOnce(context, original);
 
-  if (!isElsewhere) takeStatement(original, entry);
+  if (!isElsewhere) takeStatement(context, original, entry);
 
   // One note per reopening: the judge counts the fixes that did not hold.
   if (original.outcome === 'fixed') {

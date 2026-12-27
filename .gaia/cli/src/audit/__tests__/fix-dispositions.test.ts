@@ -1,5 +1,5 @@
 import {beforeEach, describe, expect, test, vi} from 'vitest';
-import {settleDispute} from '../challenge.js';
+import {settleDispute} from '../brief-dispute.js';
 import {runFix} from '../fix.js';
 import {PROSE_SOURCE} from '../state.js';
 import {fail} from './fake-effects.js';
@@ -13,7 +13,7 @@ import {
   worldEffects,
 } from './fix-world.js';
 
-vi.mock(import('../challenge.js'), async (importOriginal) => ({
+vi.mock(import('../brief-dispute.js'), async (importOriginal) => ({
   ...(await importOriginal()),
   settleDispute: vi.fn(async () => {}),
 }));

@@ -7,7 +7,8 @@ import {leftRowLines} from '../residue/left-row.js';
 import type {RowLabel, RowLinks} from '../residue/left-row.js';
 import {DEFERRED_END, DEFERRED_START} from '../residue/leftovers.js';
 import {listText} from './comment-format.js';
-import {carriedDeferral} from './re-report.js';
+import {PAST_REACH_NOTE} from './minor-rubric.js';
+import {carriedDeferral, carriedRequirement} from './re-report.js';
 import {criterionTag, REASON_TAGS} from './reason-tags.js';
 import type {ReasonTag} from './reason-tags.js';
 import type {RecordFinding} from './record.js';
@@ -17,10 +18,24 @@ import type {Finding} from './state.js';
 // earlier run deferred and this run re-reported has none; still deferred, so
 // only another run settles it. Its row keeps the key either way, or it would
 // show nowhere.
-export const deferralTag = ({deferral}: Finding): ReasonTag =>
-  deferral === undefined ?
-    REASON_TAGS.anotherRun
-  : criterionTag[deferral.criterion];
+export const deferralTag = (finding: Finding): ReasonTag => {
+  const {deferral, notes, requirement} = finding;
+  const tag =
+    deferral === undefined ?
+      REASON_TAGS.anotherRun
+    : criterionTag[deferral.criterion];
+
+  if (requirement === undefined) return tag;
+
+  // Criterion 3 is a fix past its budget or in a file no fixer may edit.
+  if (tag === REASON_TAGS.outOfScope) {
+    return notes.includes(PAST_REACH_NOTE) ?
+        REASON_TAGS.requirementOutOfReach
+      : REASON_TAGS.requirementTooLarge;
+  }
+
+  return tag === REASON_TAGS.anotherRun ? REASON_TAGS.requirementLate : tag;
+};
 
 // A narrow run can carry an earlier run's deferred findings in its record
 // without re-reporting them; the row is rebuilt from the record so the comment,
@@ -28,6 +43,7 @@ export const deferralTag = ({deferral}: Finding): ReasonTag =>
 const carriedRow = (prior: RecordFinding): Finding => ({
   category: 'defect',
   ...carriedDeferral(prior),
+  ...carriedRequirement(prior),
   failureScenario: prior.failure_scenario ?? '',
   file: prior.file,
   id: prior.id ?? '',

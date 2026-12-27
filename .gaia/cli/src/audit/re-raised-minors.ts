@@ -96,6 +96,21 @@ const isRaiseTaken = (
   );
 };
 
+// One defect breaks one requirement, which is checked once: whichever of the two
+// stays has what is known of it.
+const shareRequirement = (prior: Finding, raised: Finding): void => {
+  if (raised.requirement === undefined) return;
+
+  if (prior.requirement === undefined) {
+    prior.requirement = raised.requirement;
+  } else if (
+    prior.admittedAs !== undefined &&
+    prior.requirement.text === raised.requirement.text
+  ) {
+    raised.admittedAs = prior.admittedAs;
+  }
+};
+
 // Settles one raise of `prior` and returns the finding the caller drops. When
 // `isRaiseTaken`, `prior` gives way to the raise, so the defect is fixed in this
 // run; a deferred one the full loop takes is settled again with the raise; any
@@ -105,6 +120,8 @@ const foldOne = (
   {prior, raised}: {prior: Finding; raised: Finding}
 ): Finding => {
   const isDeferred = prior.outcome === 'deferred';
+
+  shareRequirement(prior, raised);
 
   if (isRaiseTaken(context, {prior, raised})) {
     const fixerNotes = prior.notes.filter(isFixerNote);

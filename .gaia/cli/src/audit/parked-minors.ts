@@ -18,6 +18,7 @@ import {
   recordDirectory,
 } from './record.js';
 import type {AuditRecord, RecordFinding, ReplacedFields} from './record.js';
+import {withCarriedRequirement} from './requirement-claim.js';
 import {LEFT_STANDING} from './review-scope.js';
 import type {AuditState, Finding, FlowContext, Leftover} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
@@ -346,12 +347,15 @@ export const parkedStanding = (context: FlowContext): Finding[] => {
 
   return [
     ...parkedMinors(context, {isOutcomeKept: true})
+      .map((finding) => withCarriedRequirement(context, finding))
       .filter((finding) => finding.outcome !== 'deferred' || isKept(finding))
       .map((finding): Finding =>
         finding.outcome === 'open' && !isFixableMinor(context, finding) ?
           {...finding, outcome: 'recorded'}
         : finding
       ),
-    ...parkedRecordedMajors(context, context.state),
+    ...parkedRecordedMajors(context, context.state).map((finding) =>
+      withCarriedRequirement(context, finding)
+    ),
   ];
 };

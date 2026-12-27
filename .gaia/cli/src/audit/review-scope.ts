@@ -274,6 +274,7 @@ export const writeWholeRangeScope = (
 });
 
 const toRecordFinding = ({
+  admittedAs,
   category,
   challenger,
   deferral,
@@ -288,6 +289,7 @@ const toRecordFinding = ({
   outcome,
   question,
   raisedAt,
+  requirement,
   severity,
   source,
   summary,
@@ -318,6 +320,14 @@ const toRecordFinding = ({
     outcome,
     ...(question === undefined ? {} : {question}),
     ...(raisedAt === undefined ? {} : {raised_at: raisedAt}),
+    ...(requirement === undefined ?
+      {}
+    : {
+        requirement: {
+          ...(admittedAs === 'requirement' ? {admitted: true} : {}),
+          ...requirement,
+        },
+      }),
     severity,
     ...(isSibling === true || source === 'sibling' ? {sibling: true} : {}),
     summary,

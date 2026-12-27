@@ -1,1 +1,1 @@
-Also review the change against the requirements in {{BRIEF_FILE}} and report every place it violates a requirement there.
+Also review the change against the requirements in {{BRIEF_FILE}} and report every place it violates a requirement there. When a finding breaks a requirement that that file states with an id, give it a "requirement" field: `{"id": "<its id>", "text": "<its text, copied word for word>"}`. Name only a requirement that itself demands the repair, and leave the field out for any other finding.

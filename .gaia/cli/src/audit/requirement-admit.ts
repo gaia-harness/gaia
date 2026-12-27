@@ -1,0 +1,95 @@
+/**
+ * The findings a fix round takes although the pull request did not write their
+ * lines, because each breaks a requirement the pull request states.
+ */
+import {settlingAccepts} from './accept-settle.js';
+import {isAcceptedFinding} from './accept.js';
+import {askBrief, briefVerdict} from './brief-dispute.js';
+import {settleEach} from './challenge.js';
+import {repliedFixFiles, setFixFiles} from './fix-files.js';
+import {unchangedSiblings} from './fix-siblings.js';
+import {isFixableMinor, isSecurityHeld} from './minor-rubric.js';
+import type {Finding, FlowContext} from './state.js';
+import {
+  isCriticalOrMajor,
+  logEvent,
+  PR_BODY_FILE,
+  PROSE_SOURCE,
+} from './state.js';
+import {snapshotTree} from './tree-check.js';
+
+// Whether only the exception for a broken requirement gets `finding` a fix.
+const needsAdmission = (
+  context: FlowContext,
+  finding: Finding,
+  siblings: readonly Finding[]
+): boolean =>
+  finding.outcome === 'open' &&
+  finding.requirement !== undefined &&
+  finding.admittedAs === undefined &&
+  finding.file !== PR_BODY_FILE &&
+  finding.source !== PROSE_SOURCE &&
+  !isAcceptedFinding(settlingAccepts(context.state), finding) &&
+  !isSecurityHeld(context, finding) &&
+  (siblings.includes(finding) ||
+    (!isCriticalOrMajor(finding) && !isFixableMinor(context, finding)));
+
+const admitOne = async (
+  context: FlowContext,
+  finding: Finding,
+  treeBefore: string
+): Promise<void> => {
+  const reply = await askBrief(context, finding, {
+    label: 'Requirement check',
+    treeBefore,
+    why: `the review says it breaks requirement ${finding.requirement?.id ?? ''}, "${finding.requirement?.text ?? ''}". A real requirement can be named for an unrelated defect, so answer BRIEF-REQUIRES only when that requirement itself demands this repair.`,
+  });
+  const isAdmitted =
+    reply !== undefined && briefVerdict(reply)?.keyword === 'BRIEF-REQUIRES';
+
+  if (isAdmitted) {
+    finding.admittedAs = 'requirement';
+
+    const files = repliedFixFiles(reply);
+
+    if (files !== undefined) setFixFiles(finding, files);
+  } else {
+    delete finding.requirement;
+  }
+
+  logEvent(context, {
+    finding: finding.id,
+    isAdmitted,
+    kind: 'requirement-check',
+  });
+};
+
+/**
+ * Admits to the fix each open finding whose stated requirement a second reading
+ * of the brief agrees it breaks. Any other answer, and a call that failed,
+ * takes the claim back, so the finding is handled as one that made none.
+ */
+export const admitRequirementBreaks = async (
+  context: FlowContext,
+  findings: readonly Finding[]
+): Promise<void> => {
+  const claiming = findings.filter(
+    ({requirement}) => requirement !== undefined
+  );
+
+  if (claiming.length === 0) return;
+
+  const siblings = unchangedSiblings(context, claiming);
+  const asked = claiming.filter((finding) =>
+    needsAdmission(context, finding, siblings)
+  );
+
+  if (asked.length === 0) return;
+
+  const treeBefore = snapshotTree(context.effects, context.root);
+  const [failure] = await settleEach(asked, async (finding) =>
+    admitOne(context, finding, treeBefore)
+  );
+
+  if (failure !== undefined) throw failure;
+};

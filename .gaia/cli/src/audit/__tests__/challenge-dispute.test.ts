@@ -1,5 +1,6 @@
 import {describe, expect, test} from 'vitest';
-import {applyChallengerReply, settleDispute} from '../challenge.js';
+import {settleDispute} from '../brief-dispute.js';
+import {applyChallengerReply} from '../challenge.js';
 import type {Finding, FlowContext} from '../state.js';
 import type {Spec} from './challenge-fixtures.js';
 import {
@@ -32,7 +33,9 @@ describe('settleDispute', () => {
       shape: 'agentRead',
       step: 'dispute-r-1',
     });
-    expect(specs[0]?.prompt).toContain("The fixer's reason: out of scope");
+    expect(specs[0]?.prompt).toContain(
+      'Why it is asked: the fixer declined to repair it: out of scope'
+    );
     expect(specs[0]?.prompt).toContain('/run/audit/t/brief.md');
   });
 

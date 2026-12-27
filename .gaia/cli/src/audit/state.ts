@@ -80,6 +80,8 @@ export const recordRoutes = [...auditRoutes, 'none'] as const;
 export type CaptureKind = (typeof captureKinds)[number];
 
 export type Finding = {
+  /** Why a fix round takes it although it is off the pull request's own lines (`requirement-admit.ts`). */
+  admittedAs?: 'requirement';
   category: string;
   challenger?: ChallengerVerdict;
   /** The challenger's verdict line, as it wrote it. */
@@ -154,6 +156,8 @@ export type Finding = {
   raisedAt?: string;
   /** Who refuted it and why, set with a `refuted` or `disputed` outcome. */
   refutation?: {by: 'Challenger' | 'Judge' | 'Requirements'; reason: string};
+  /** The stated requirement it breaks, in the brief's own words (`requirement-claim.ts`). */
+  requirement?: Pick<Requirement, 'id' | 'text'>;
   severity: Severity;
   /** The step that raised it: a review, the PR review, CI. */
   source: string;

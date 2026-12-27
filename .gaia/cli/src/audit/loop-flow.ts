@@ -32,6 +32,7 @@ import {
 } from './minor-rubric.js';
 import type {DeferralCriterion} from './minor-rubric.js';
 import {isKeptDeferred, parkedMinors} from './parked-minors.js';
+import {withCarriedRequirement} from './requirement-claim.js';
 import {fixAndHold, reviewFix} from './run-repair.js';
 import type {Flow} from './run-repair.js';
 import {finishFlow} from './run.js';
@@ -268,11 +269,13 @@ export const runLoopStagesAfterAcceptedPark = async (
       // One a person's accept settles at this head is never fixed again. A deferred one
       // is tracked work whatever its authorship reads at this head.
       const isKept = isKeptDeferred(flow.context.state);
-      const carried = parkedMinors(flow.context).filter((finding) =>
-        finding.outcome === 'deferred' ?
-          isKept(finding)
-        : loop.isUnacceptedAuthored(finding)
-      );
+      const carried = parkedMinors(flow.context)
+        .map((finding) => withCarriedRequirement(flow.context, finding))
+        .filter((finding) =>
+          finding.outcome === 'deferred' ?
+            isKept(finding)
+          : loop.isUnacceptedAuthored(finding)
+        );
 
       flow.context.state.findings.push(...carried);
       await carryWithheldDeferred(context, async () => {

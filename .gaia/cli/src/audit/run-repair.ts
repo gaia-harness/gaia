@@ -20,6 +20,7 @@ import {recordLeft} from './prose-check.js';
 import {NO_FIX_LANDED} from './prose-repeats.js';
 import {foldTriedMinors} from './re-raised-minors.js';
 import {isCarriedJudged} from './re-report.js';
+import {admitRequirementBreaks} from './requirement-admit.js';
 import {fixReviewRange, isRecheckedOnceFixed} from './scoped-review.js';
 import {isRecordedPreexisting} from './security-record.js';
 import {fulfilledOrThrow} from './side-by-side.js';
@@ -232,6 +233,7 @@ export const challenge = async (
   {context, steps}: Flow,
   findings: readonly Finding[]
 ): Promise<void> => {
+  await admitRequirementBreaks(context, findings);
   recordUnchangedSiblings(context, findings);
   settleAcceptedOverBudget(settlingAccepts(context.state), findings);
   settleAcceptedConflicts(context.state.headAccepts ?? [], findings);

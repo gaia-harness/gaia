@@ -1,0 +1,263 @@
+/** A Minor off the pull request's own lines that breaks a requirement it states: fixed in the run, once a second reading of the brief agrees. */
+import {describe, expect, test} from 'vitest';
+import {runDefaultFlow} from '../default-flow.js';
+import {runFix} from '../fix.js';
+import {unacceptedAuthored} from '../minor-rubric.js';
+import type {CallResult} from '../model.js';
+import {brokenRequirementTag, REASON_TAGS} from '../reason-tags.js';
+import {withCarriedRequirement} from '../requirement-claim.js';
+import {recheckFindings} from '../review-scope.js';
+import {addFindings} from '../review.js';
+import {runFlow} from '../run.js';
+import type {Finding, FlowContext} from '../state.js';
+import {emptyAuditState} from '../state.js';
+import {callResult} from './challenge-fixtures.js';
+import {harness as defaultHarness} from './default-flow-harness.js';
+import {treeWorld} from './fix-drop-world.js';
+import {commits, finding, fixer, flowContext} from './fix-world.js';
+import {harness as specialistHarness} from './run-harness.js';
+
+const Q5 = {
+  id: 'Q5',
+  text: 'Every text a user sees exists in English and Japanese.',
+};
+const REQUIRED = `BRIEF-REQUIRES: "${Q5.text}"`;
+const RAW = {
+  failure_scenario: 'a Japanese page names an English landmark',
+  file: 'src/c.ts',
+  line: 1,
+  severity: 'Minor',
+  summary: 'the landmark has no Japanese name',
+};
+
+type Run = {
+  briefReply?: Partial<CallResult>;
+  changes?: string[];
+  flow: 'default' | 'specialist';
+  raws: Record<string, unknown>[];
+};
+
+/** One audit whose first review raises `raws`; only src/d.ts holds the pull request's own lines. */
+const audit = async ({
+  briefReply = {result: REQUIRED},
+  changes = ['src/c.ts'],
+  flow,
+  raws,
+}: Run): Promise<{
+  commitCount: number;
+  context: FlowContext;
+  questions: number;
+}> => {
+  const {context, steps} =
+    flow === 'default' ?
+      defaultHarness({})
+    : specialistHarness({route: 'specialist'});
+  const {effects, world} = treeWorld();
+  let questions = 0;
+  let isRaised = false;
+
+  Object.assign(
+    context,
+    flowContext(
+      effects,
+      async (spec) => {
+        if (spec.kind === 'dispute') {
+          questions += 1;
+
+          return callResult(briefReply);
+        }
+
+        fixer(world, effects, {
+          changes,
+          entries: context.state.findings
+            .filter(({outcome}) => outcome === 'open')
+            .map(({file, id}) => ({
+              changed_paths:
+                file === 'src/c.ts' ?
+                  changes.filter((path) => path !== 'src/d.ts')
+                : [file],
+              disposition: 'fixed',
+              finding_class: `defect/${id}`,
+            })),
+        })(spec);
+
+        return callResult({});
+      },
+      {state: context.state}
+    )
+  );
+  context.isUnacceptedAuthored = unacceptedAuthored(
+    context,
+    ({file}) => file === 'src/d.ts'
+  );
+  context.state.requirements = [{...Q5, source: 'issue #1'}];
+  steps.runFix = runFix;
+
+  steps.runReview = async (reviewed, {step}) => {
+    if (isRaised) return [];
+
+    isRaised = true;
+
+    return addFindings(reviewed, step, raws);
+  };
+
+  await ('runSpecialistFlow' in steps ?
+    runDefaultFlow(context, steps)
+  : runFlow(context, steps));
+
+  return {commitCount: commits(world).length, context, questions};
+};
+
+describe.each(['default', 'specialist'] as const)('in the %s audit', (flow) => {
+  test('a Minor off its lines that breaks a confirmed requirement is fixed', async () => {
+    const {commitCount, context, questions} = await audit({
+      flow,
+      raws: [{...RAW, requirement: Q5}],
+    });
+
+    expect(context.state.findings[0]?.outcome).toBe('fixed');
+    expect(commitCount).toBe(1);
+    expect(questions).toBe(1);
+    expect(context.state.leftovers).toEqual([]);
+  });
+
+  test.each([
+    ['names no requirement', undefined, {}, 0],
+    ['names an unknown id', {...Q5, id: 'Q6'}, {}, 0],
+    [
+      'gives a text the id does not have',
+      {...Q5, text: 'Every page is fast.'},
+      {},
+      0,
+    ],
+    ['breaks nothing the brief states', Q5, {result: 'BRIEF-SILENT: x'}, 1],
+    ['gets no answer from the check', Q5, {isOk: false}, 2],
+  ])(
+    'one that %s is only recorded',
+    async (_name, requirement, briefReply, asked) => {
+      const {commitCount, context, questions} = await audit({
+        ...(requirement === undefined ? {} : {briefReply}),
+        flow,
+        raws: [{...RAW, requirement}],
+      });
+
+      expect(context.state.findings[0]?.outcome).toBe('recorded');
+      expect(commitCount).toBe(0);
+      expect(questions).toBe(asked);
+      expect(context.state.leftovers).toMatchObject([
+        {tag: REASON_TAGS.outOfScope},
+      ]);
+      expect(context.state.leftovers[0]?.requirement).toBeUndefined();
+    }
+  );
+
+  test('a fix past its budget is dropped, costs no other finding its own and never parks', async () => {
+    const {context} = await audit({
+      changes: ['src/d.ts', 'src/c.ts', 'src/e.ts'],
+      flow,
+      raws: [
+        {...RAW, requirement: Q5},
+        {...RAW, file: 'src/d.ts', summary: 'a small defect'},
+      ],
+    });
+
+    expect(context.state.findings.map(({outcome}) => outcome)).toEqual([
+      'scope-exceeded',
+      'fixed',
+    ]);
+    expect(context.state.leftovers).toMatchObject([
+      {requirement: Q5.text, tag: REASON_TAGS.requirementTooLarge},
+    ]);
+  });
+});
+
+test('a sibling in an unchanged file that breaks a requirement is fixed too', async () => {
+  const {context} = await audit({
+    flow: 'default',
+    raws: [{...RAW, requirement: Q5, sibling: true}],
+  });
+
+  expect(context.state.findings[0]?.outcome).toBe('fixed');
+});
+
+const contextWith = (requirements: readonly {id: string; text: string}[]) => ({
+  state: {
+    ...emptyAuditState(),
+    requirements: requirements.map((entry) => ({...entry, source: 'issue'})),
+  },
+});
+
+const breaking = (overrides: Partial<Finding> = {}): Finding =>
+  finding({
+    admittedAs: 'requirement',
+    file: 'src/c.ts',
+    requirement: Q5,
+    severity: 'Minor',
+    ...overrides,
+  });
+
+describe('a finding carried to a later run', () => {
+  test('is matched by the text of its requirement, not by its id', () => {
+    const context = contextWith([
+      {id: 'Q5', text: 'Every page is fast to load.'},
+      {id: 'R9', text: Q5.text},
+    ]);
+
+    expect(withCarriedRequirement(context, breaking())).toMatchObject({
+      admittedAs: 'requirement',
+      requirement: {id: 'R9', text: Q5.text},
+    });
+  });
+
+  test('loses the claim when the brief no longer states it', () => {
+    const carried = withCarriedRequirement(contextWith([]), breaking());
+
+    expect(carried.requirement).toBeUndefined();
+    expect(carried.admittedAs).toBeUndefined();
+  });
+
+  test('keeps the requirement and the check in the record', () => {
+    const {effects} = treeWorld();
+    const context = flowContext(effects, async () => callResult({}));
+
+    context.state.findings.push(breaking());
+
+    expect(recheckFindings(context.state.findings)).toMatchObject([
+      {requirement: {admitted: true, ...Q5}},
+    ]);
+  });
+});
+
+test.each([
+  ['its fix was too large', {outcome: 'scope-exceeded'}, 'requirementTooLarge'],
+  [
+    'the audit may not edit its file',
+    {outcome: 'protected'},
+    'requirementOutOfReach',
+  ],
+  ['the fixer declined it', {notes: ['cannot_fix: no']}, 'requirementDeclined'],
+  [
+    'a check failed on its fix',
+    {notes: ['cannot_fix: gate: unit']},
+    'requirementFailed',
+  ],
+  [
+    'its round was abandoned',
+    {notes: ['fix 1 was abandoned']},
+    'requirementFailed',
+  ],
+  ['nothing fixed it', {}, 'requirementLate'],
+] as const)(
+  'a leftover says it breaks a requirement and that %s',
+  (_name, overrides, tag) => {
+    expect(
+      brokenRequirementTag(
+        breaking({
+          outcome: 'recorded',
+          ...overrides,
+          notes: [...('notes' in overrides ? overrides.notes : [])],
+        })
+      )
+    ).toBe(REASON_TAGS[tag]);
+  }
+);

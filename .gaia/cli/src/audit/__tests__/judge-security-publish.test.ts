@@ -1,6 +1,7 @@
 import {describe, expect, test} from 'vitest';
 import {AuditStop} from '../audit-stop.js';
-import {challengeFindings, settleDispute} from '../challenge.js';
+import {settleDispute} from '../brief-dispute.js';
+import {challengeFindings} from '../challenge.js';
 import type {AuditSummary} from '../comment.js';
 import type {FlowSteps} from '../flow-steps.js';
 import {judgeFinding, settleConflicts} from '../judge.js';

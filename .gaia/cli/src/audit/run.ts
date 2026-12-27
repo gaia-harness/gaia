@@ -34,6 +34,7 @@ import {parkOnLeftovers, settleLeftovers} from './leftover-settle.js';
 import {authoredOpenMinors} from './minor-rubric.js';
 import {proseBudget} from './prose-check.js';
 import {foldTriedMinors} from './re-raised-minors.js';
+import {admitRequirementBreaks} from './requirement-admit.js';
 import {
   fixAndHold,
   openFindings,
@@ -60,6 +61,8 @@ const lightRoute = async (
 ): Promise<boolean> => {
   const {context} = flow;
   const accepts = settlingAccepts(context.state);
+
+  await admitRequirementBreaks(context, findings);
 
   // Settled here, so none forces the switch and the unchallenged fix leaves
   // alone what a person accepted.

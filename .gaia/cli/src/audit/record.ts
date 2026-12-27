@@ -55,6 +55,14 @@ const recordFindingSchema = z.strictObject({
     .string()
     .regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)
     .optional(),
+  /** The stated requirement it breaks; `admitted` when a check of the brief agreed, so a fix takes it wherever its line sits. */
+  requirement: z
+    .strictObject({
+      admitted: z.boolean().optional(),
+      id: z.string(),
+      text: z.string(),
+    })
+    .optional(),
   severity: z.literal(severities),
   /** It repeats another finding's defect, so an unchanged file is left alone. */
   sibling: z.boolean().optional(),

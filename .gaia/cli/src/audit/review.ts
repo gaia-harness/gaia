@@ -23,6 +23,7 @@ import {
   trackedPath,
 } from './repo-relative.js';
 import type {TrackedIndex} from './repo-relative.js';
+import {claimRequirement} from './requirement-claim.js';
 import type {ReviewScope} from './review-scope.js';
 import {markRunSecurity, runSecuritySet} from './run-security.js';
 import {scopePrompt} from './scope-prompt.js';
@@ -326,6 +327,7 @@ export const addFindings = (
       };
 
       setFixFiles(finding, entry.fix_files);
+      claimRequirement(context, finding, entry.requirement);
 
       return finding;
     });

@@ -54,7 +54,8 @@ type MinorContext = Pick<
 >;
 
 /**
- * `isAuthored`, less the findings a person's accept settles at this head
+ * `isAuthored`, with the findings admitted to a fix from elsewhere
+ * (`Finding.admittedAs`) and less the findings a person's accept settles at this head
  * (`settlingAccepts`), which are never fixed, judged or deferred again.
  */
 export const unacceptedAuthored =
@@ -64,7 +65,7 @@ export const unacceptedAuthored =
   ): ((finding: Finding) => boolean) =>
   (finding) =>
     !isAcceptedFinding(settlingAccepts(context.state), finding) &&
-    isAuthored(finding);
+    (finding.admittedAs !== undefined || isAuthored(finding));
 
 // A Minor on the pull request's own lines that this rubric governs.
 const isTakenMinor = (

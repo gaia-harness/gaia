@@ -24,6 +24,7 @@ import {settleConflicts} from './judge.js';
 import {parkOnLeftovers, settleLeftovers} from './leftover-settle.js';
 import {recordPreexisting} from './preexisting-settle.js';
 import {runProseCheck} from './prose-check.js';
+import {admitRequirementBreaks} from './requirement-admit.js';
 import {fixRound} from './run-repair.js';
 import {runReview} from './run-review.js';
 import {isHeldAsSecurity} from './run-security.js';
@@ -181,6 +182,8 @@ export const runDefaultFlow = async (
   // The fix runs before the challenger here, so an accepted conflict is
   // settled first or the fix would try to repair it.
   settleAcceptedConflicts(context.state.headAccepts ?? [], findings);
+  await admitRequirementBreaks(context, findings);
+
   const open = findings.filter((finding) => finding.outcome === 'open');
 
   if (open.length > 0) {
