@@ -85,7 +85,7 @@ const LanguageSelect = ({
   // commits it (WCAG 3.2.2 On Input). A pointer change is already a committed
   // choice and submits at once.
   const isKeyboardInputRef = useRef(false);
-  // The current language updates only after the save and its revalidation, so
+  // The current language updates only after the save and the reload that follows, so
   // a choice is compared against the last one submitted (or the one in force,
   // after a failed save or an outside change), never the current language: that
   // would drop a pick back to it made while a submission is in flight, and an

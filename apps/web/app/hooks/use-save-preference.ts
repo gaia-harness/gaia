@@ -42,8 +42,7 @@ export const useSavePreference = ({
   return async (formData: FormData): Promise<boolean> => {
     // The last choice wins: an older request must not set its cookie after it.
     latestSaves.get(action)?.controller.abort();
-    // A repeated failure would only update an open toast with the same text,
-    // which a screen reader does not announce.
+    // The earlier failure's message is out of date once another save starts.
     if (failureToastId !== undefined) notify.dismiss(failureToastId);
 
     const controller = new AbortController();
