@@ -51,8 +51,8 @@
 # comments prints
 #   {"pr":<n>,"comments":[{kind,author,permission,created_at,url,body}],
 #    "withheld":[{author,permission,count}]}
-# over the PR's conversation comments, review comments and review bodies,
-# oldest first. permission is the author's repository permission
+# over the PR's conversation comments, review comments and review bodies, less
+# what the audit wrote on its own finding threads, oldest first. permission is the author's repository permission
 # (`gh api repos/{owner}/{repo}/collaborators/<login>/permission`), `none` when
 # the lookup fails. In an unattended run a comment whose author's permission is not
 # admin or write is withheld: counted by author, its body never printed.
