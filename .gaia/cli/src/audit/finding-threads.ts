@@ -27,8 +27,11 @@ export type FindingThreads = {
    * post's answer does not hold.
    */
   recordIds: (effects: Effects) => Promise<void>;
-  /** Opens a thread for each new finding, and answers each one settled since. */
-  sync: (effects: Effects) => Promise<void>;
+  /**
+   * Opens a thread for each new finding, and answers each one settled since.
+   * `isEnded`: the verdict is published, so a new review says the audit ended.
+   */
+  sync: (effects: Effects, isEnded?: boolean) => Promise<void>;
 };
 
 /** The run's last update of the threads, their ids, then their close when a verdict was published. */
@@ -37,7 +40,7 @@ export const finishThreads = async (
   effects: Effects,
   published: AuditSummary | undefined
 ): Promise<void> => {
-  await threads.sync(effects);
+  await threads.sync(effects, published !== undefined);
   await threads.recordIds(effects);
 
   if (published !== undefined) await threads.close(effects, published);
@@ -123,10 +126,10 @@ export const createFindingThreads = (
       guarded(effects, async (opened, github) => {
         if (opened.hasPosted) await lookUpIds(opened, github);
       }),
-    sync: async (effects) =>
+    sync: async (effects, isEnded) =>
       guarded(effects, async (opened, github) => {
         refreshThreads(opened, github);
-        await openThreads(opened, github);
+        await openThreads(opened, github, isEnded);
         await answerThreads(opened, github);
       }),
   };

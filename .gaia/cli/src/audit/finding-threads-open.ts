@@ -77,7 +77,11 @@ const findingModels = (
 const postBatch = async (
   run: ThreadsRun,
   github: ThreadsGitHub,
-  {commit, placed}: {commit: string; placed: readonly Placed[]}
+  {
+    commit,
+    isEnded,
+    placed,
+  }: {commit: string; isEnded: boolean; placed: readonly Placed[]}
 ): Promise<void> => {
   // Asked here, right before the post: a published comment stays public.
   const isSecurityNow = securityTest(run.context);
@@ -121,6 +125,7 @@ const postBatch = async (
 
   const text = reviewText({
     count: opening.length,
+    isEnded,
     isFirst: !run.hasPosted,
     models: run.hasPosted ? [] : findingModels(run.context, github),
   });
@@ -142,7 +147,8 @@ const postBatch = async (
 /** Opens the threads the findings still lack, as one review for each commit they were raised on. */
 export const openThreads = async (
   run: ThreadsRun,
-  github: ThreadsGitHub
+  github: ThreadsGitHub,
+  isEnded = false
 ): Promise<void> => {
   const {context, known, linesAt} = run;
 
@@ -159,6 +165,7 @@ export const openThreads = async (
     // eslint-disable-next-line no-await-in-loop -- a person can post one review at a time
     await postBatch(run, github, {
       commit,
+      isEnded,
       placed: placed.filter(({raisedAt}) => raisedAt === commit),
     });
   }

@@ -23,6 +23,7 @@ export type FakeGitHub = {
 /** The calls a test can make GitHub refuse; `answer`, `start-answer` and `submit-answer` take a post, a start or a submit and lose its answer. */
 export type RefusedCall =
   | 'answer'
+  | 'delete'
   | 'post'
   | 'read'
   | 'reply'
@@ -202,9 +203,16 @@ export const fakeGitHub = (): FakeGitHub => {
 
     switch (named) {
       case 'delete': {
-        world.reviews = world.reviews.filter(
-          ({id}) => id !== Number(variables.review)
+        const id = Number(variables.review);
+        const isSubmitted = world.reviews.some(
+          (review) => review.id === id && !review.isPending
         );
+
+        if (world.refused.has('delete') || isSubmitted) {
+          return fields({deletePullRequestReview: null});
+        }
+
+        world.reviews = world.reviews.filter((review) => review.id !== id);
 
         return fields({deletePullRequestReview: {}});
       }

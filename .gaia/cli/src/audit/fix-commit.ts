@@ -221,13 +221,13 @@ const applyEntry = async (
     entry,
   }: {committedPaths: readonly string[]; entry: FixerEntry}
 ): Promise<void> => {
-  // The last commit is this fix's own, or with none, the latest earlier one. For
-  // a finding an earlier fix of the round repaired, it can be a later commit
-  // than that repair.
-  const markFixed = (): void => {
+  // The last commit is this fix's own, or with none, the latest earlier one. A
+  // repair by an earlier fix is not in this fix's commit, so it is passed over.
+  const markFixed = (isByEarlierFix = false): void => {
     finding.outcome = 'fixed';
     finding.fixCommit = session.context.state.fixes.findLast(
-      ({isCommitted}) => isCommitted
+      ({isCommitted, round}) =>
+        isCommitted && !(isByEarlierFix && round === session.round)
     )?.after;
   };
 
@@ -240,7 +240,7 @@ const applyEntry = async (
     } else if (
       claimed.some((file) => session.earlierPathsOf(finding).includes(file))
     ) {
-      markFixed();
+      markFixed(true);
       finding.notes.push(
         `fix ${session.round}: repaired by an earlier fix of the same round`
       );

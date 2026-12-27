@@ -104,6 +104,15 @@ test('the verdict is written before the last thread update calls GitHub', async 
   expect(written).not.toContain(false);
 });
 
+test('a review posted after the verdict says the audit has ended', async () => {
+  const {effects, github} = setup();
+
+  await runAudit(effects, raising(raise(), stop('parked')));
+
+  expect(github.reviews[0]?.body).toContain('has ended');
+  expect(github.reviews[0]?.body).not.toContain('still running');
+});
+
 test('a run interrupted after posting leaves its thread to the next run, which ends it once clean', async () => {
   const {effects, github} = setup();
 

@@ -209,9 +209,10 @@ describe('answering threads', () => {
     ]);
   });
 
-  test.each<[string, RefusedCall]>([
-    ['was taken', 'submit-answer'],
-    ['was not', 'submit'],
+  test.each<[string, RefusedCall[]]>([
+    ['was taken', ['submit-answer']],
+    ['was not', ['submit']],
+    ['was not, in a review that stays pending', ['submit', 'delete']],
   ])(
     'a reply that %s, while GitHub cannot say, is checked before it is sent again',
     async (_name, refused) => {
@@ -221,7 +222,10 @@ describe('answering threads', () => {
 
       await run.sync();
       settleFixed(run.state, raised);
-      world.github.refused.add(refused).add('state');
+
+      for (const name of [...refused, 'state'] as const) {
+        world.github.refused.add(name);
+      }
       await run.sync();
       world.github.refused.clear();
       await run.sync();

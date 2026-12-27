@@ -308,10 +308,23 @@ const submitReview = async (
   return state === 'sent' || state === 'unknown' ? state : 'unsent';
 };
 
+// GitHub deletes only a review it did not take, so a delete that fails tells
+// each reply that it may be on the pull request.
+const deleteOrTell = async (
+  github: ThreadsGitHub,
+  review: string,
+  replies: readonly ThreadReply[]
+): Promise<void> => {
+  if (await deleteReview(github, review)) return;
+
+  for (const {onUnconfirmed} of replies) onUnconfirmed?.(review);
+};
+
 /**
  * Sends `replies` as one review, so they notify once, and returns the threads
  * whose reply is on the pull request. When GitHub cannot say whether it took
- * the review, none are returned and each reply in it is told.
+ * the review and does not delete it either, none are returned and each reply in
+ * it is told.
  */
 export const sendReplies = async (
   github: ThreadsGitHub,
@@ -352,9 +365,11 @@ export const sendReplies = async (
     if (state === 'sent') return landed;
 
     if (state === 'unknown') {
-      for (const {onUnconfirmed, threadId} of replies) {
-        if (landed.has(threadId)) onUnconfirmed?.(review);
-      }
+      await deleteOrTell(
+        github,
+        review,
+        replies.filter(({threadId}) => landed.has(threadId))
+      );
 
       return new Set();
     }

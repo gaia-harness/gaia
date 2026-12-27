@@ -130,6 +130,32 @@ test.each(['reply', 'submit'] as const)(
   }
 );
 
+test.each<[string, 'submit' | 'submit-answer', number]>([
+  ['not taken is deleted, so nothing is held', 'submit', 0],
+  ['taken stays, and its reply is held', 'submit-answer', 1],
+])(
+  'while GitHub cannot say what became of a review, one %s',
+  async (_name, refused, heldCount) => {
+    const {github, world} = setup();
+    const [first = ''] = await opened(github);
+    const held: string[] = [];
+
+    world.refused.add(refused).add('state');
+    await sendReplies(github, 'PR', [
+      {
+        body: 'one',
+        onUnconfirmed: (review) => {
+          held.push(review);
+        },
+        threadId: first,
+      },
+    ]);
+
+    expect(held).toHaveLength(heldCount);
+    expect(world.reviews.filter(({isPending}) => isPending)).toEqual([]);
+  }
+);
+
 test('a pending review an interrupted run left is cleared, and a person’s is not', async () => {
   const {github, world} = setup();
 

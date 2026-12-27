@@ -32550,10 +32550,10 @@ var applyEntry = async (session, finding, {
   committedPaths,
   entry
 }) => {
-  const markFixed = () => {
+  const markFixed = (isByEarlierFix = false) => {
     finding.outcome = "fixed";
     finding.fixCommit = session.context.state.fixes.findLast(
-      ({ isCommitted }) => isCommitted
+      ({ isCommitted, round }) => isCommitted && !(isByEarlierFix && round === session.round)
     )?.after;
   };
   if (entry.disposition === "fixed") {
@@ -32561,7 +32561,7 @@ var applyEntry = async (session, finding, {
     if (claimed.some((file2) => committedPaths.includes(file2))) {
       markFixed();
     } else if (claimed.some((file2) => session.earlierPathsOf(finding).includes(file2))) {
-      markFixed();
+      markFixed(true);
       finding.notes.push(
         `fix ${session.round}: repaired by an earlier fix of the same round`
       );
@@ -44791,6 +44791,27 @@ var threadFileSchema = external_exports.object({
   schema: external_exports.literal(1),
   threads: external_exports.array(threadSchema)
 });
+var lastSaved = /* @__PURE__ */ new WeakMap();
+var remember = (thread) => {
+  lastSaved.set(thread, structuredClone(thread));
+};
+var takeNewer = (thread, disk) => {
+  const base = lastSaved.get(thread);
+  if (base === void 0) return;
+  const isSecurity = thread.isSecurity || disk.isSecurity;
+  const fields = new Set(
+    [thread, disk].flatMap(
+      (entry) => Object.keys(entry)
+    )
+  );
+  for (const field2 of fields) {
+    if (JSON.stringify(thread[field2]) === JSON.stringify(base[field2])) {
+      if (disk[field2] === void 0) delete thread[field2];
+      else Object.assign(thread, { [field2]: disk[field2] });
+    }
+  }
+  thread.isSecurity = isSecurity;
+};
 var threadsFile = ({
   mainRoot,
   pr
@@ -44802,7 +44823,9 @@ var readThreads = (context) => {
     return isAbsent(context.effects, file2) ? [] : void 0;
   }
   const kept = threadFileSchema.safeParse(parseJson(text));
-  return kept.success ? kept.data.threads : void 0;
+  if (!kept.success) return void 0;
+  for (const thread of kept.data.threads) remember(thread);
+  return kept.data.threads;
 };
 var writeThreads = (context, threads, dropped = /* @__PURE__ */ new Set()) => {
   const file2 = threadsFile(context);
@@ -44811,6 +44834,10 @@ var writeThreads = (context, threads, dropped = /* @__PURE__ */ new Set()) => {
     const kept = readThreads(context);
     if (kept === void 0) {
       throw new Error("the local thread file cannot be read");
+    }
+    for (const thread of threads) {
+      const disk = kept.find(({ key }) => key === thread.key);
+      if (disk !== void 0) takeNewer(thread, disk);
     }
     const held = new Set(threads.map(({ key }) => key));
     const others = kept.filter(
@@ -44821,6 +44848,7 @@ var writeThreads = (context, threads, dropped = /* @__PURE__ */ new Set()) => {
       `${JSON.stringify({ schema: 1, threads: [...threads, ...others] }, null, 2)}
 `
     );
+    for (const thread of threads) remember(thread);
   });
 };
 var isInFile = ({ file: file2 }, { file: cited, trackedFile }) => trackedFile === void 0 ? cited === file2 || comparableFile(cited) === file2 : trackedFile === file2;
@@ -44904,12 +44932,16 @@ var matchThreads = (context, {
       }
     }
   }
-  for (const finding of findings) {
-    if (!matched.has(finding) && !isSettled(finding)) {
+  const bySettled = [
+    ...findings.filter((finding) => isSettled(finding)),
+    ...findings.filter((finding) => !isSettled(finding))
+  ];
+  for (const finding of bySettled) {
+    if (!matched.has(finding)) {
       take2(
         finding,
         threads.find(
-          (thread) => taken.has(thread) && isRaisedAgain(context, {
+          (thread) => taken.has(thread) && (thread.isResolved || !isSettled(finding)) && (thread.reviewId !== void 0 || isAbout(thread, finding)) && isRaisedAgain(context, {
             finding,
             holders: findings.filter(
               (holder) => matched.get(holder) === thread
@@ -44920,10 +44952,6 @@ var matchThreads = (context, {
       );
     }
   }
-  const bySettled = [
-    ...findings.filter((finding) => isSettled(finding)),
-    ...findings.filter((finding) => !isSettled(finding))
-  ];
   return new Map(
     bySettled.flatMap((finding) => {
       const thread = matched.get(finding);
@@ -45561,12 +45589,14 @@ var findingText = (finding) => {
 };
 var reviewText = ({
   count,
+  isEnded = false,
   isFirst,
   models
 }) => {
   const found = plural2(count, isFirst ? "finding" : "more finding");
   const by = models.length > 0 ? ` with ${listAnd(models)}` : "";
-  return `**The GAIA audit is still running.** It found ${found} on lines of this pull request${by} and fixes what it can. It answers each thread as it settles the finding. The verdict comes in its summary comment.`;
+  const onLines = `It found ${found} on lines of this pull request${by}`;
+  return isEnded ? `**The GAIA audit has ended.** ${onLines}. The verdict is in its summary comment.` : `**The GAIA audit is still running.** ${onLines} and fixes what it can. It answers each thread as it settles the finding. The verdict comes in its summary comment.`;
 };
 var fixedText = (commit2) => `Fixed in ${commit2}.`;
 var FIXED_EARLIER_TEXT = "Fixed in an earlier run of the audit.";
@@ -45893,6 +45923,10 @@ var submitReview = async (github, review) => {
   const state = await reviewState(github, review);
   return state === "sent" || state === "unknown" ? state : "unsent";
 };
+var deleteOrTell = async (github, review, replies) => {
+  if (await deleteReview(github, review)) return;
+  for (const { onUnconfirmed } of replies) onUnconfirmed?.(review);
+};
 var sendReplies = async (github, pullRequest, replies) => {
   if (replies.length === 0) return /* @__PURE__ */ new Set();
   const started = await pastOwnDraft(
@@ -45920,9 +45954,11 @@ var sendReplies = async (github, pullRequest, replies) => {
     const state = await submitReview(github, review);
     if (state === "sent") return landed;
     if (state === "unknown") {
-      for (const { onUnconfirmed, threadId } of replies) {
-        if (landed.has(threadId)) onUnconfirmed?.(review);
-      }
+      await deleteOrTell(
+        github,
+        review,
+        replies.filter(({ threadId }) => landed.has(threadId))
+      );
       return /* @__PURE__ */ new Set();
     }
   }
@@ -46811,7 +46847,11 @@ var findingModels = ({ calls, machineryRoot }, { effects }) => [
     calls.filter(({ kind }) => FINDING_KINDS.has(kind)).map(({ model }) => shownModel({ effects, machineryRoot }, model)).filter((model) => model !== void 0)
   )
 ];
-var postBatch = async (run84, github, { commit: commit2, placed }) => {
+var postBatch = async (run84, github, {
+  commit: commit2,
+  isEnded,
+  placed
+}) => {
   const isSecurityNow = securityTest(run84.context);
   const opening = placed.filter(({ finding }) => !isSecurityNow(finding)).flatMap((entry) => {
     const key = randomUUID3().replaceAll("-", "");
@@ -46842,6 +46882,7 @@ var postBatch = async (run84, github, { commit: commit2, placed }) => {
   saveThreads(run84, github);
   const text = reviewText({
     count: opening.length,
+    isEnded,
     isFirst: !run84.hasPosted,
     models: run84.hasPosted ? [] : findingModels(run84.context, github)
   });
@@ -46856,7 +46897,7 @@ ${text}`,
   for (const thread of threads) thread.reviewId = reviewId;
   saveThreads(run84, github);
 };
-var openThreads = async (run84, github) => {
+var openThreads = async (run84, github, isEnded = false) => {
   const { context, known, linesAt } = run84;
   const placed = context.state.findings.filter((finding) => !known.has(finding)).flatMap((finding) => placedIn(run84, github, finding));
   for (const [commit2, lines2] of linesAt) {
@@ -46865,6 +46906,7 @@ var openThreads = async (run84, github) => {
   for (const commit2 of new Set(placed.map(({ raisedAt }) => raisedAt))) {
     await postBatch(run84, github, {
       commit: commit2,
+      isEnded,
       placed: placed.filter(({ raisedAt }) => raisedAt === commit2)
     });
   }
@@ -46872,7 +46914,7 @@ var openThreads = async (run84, github) => {
 
 // src/audit/finding-threads.ts
 var finishThreads = async (threads, effects, published) => {
-  await threads.sync(effects);
+  await threads.sync(effects, published !== void 0);
   await threads.recordIds(effects);
   if (published !== void 0) await threads.close(effects, published);
 };
@@ -46928,9 +46970,9 @@ var createFindingThreads = (context) => {
     recordIds: async (effects) => guarded(effects, async (opened, github) => {
       if (opened.hasPosted) await lookUpIds(opened, github);
     }),
-    sync: async (effects) => guarded(effects, async (opened, github) => {
+    sync: async (effects, isEnded) => guarded(effects, async (opened, github) => {
       refreshThreads(opened, github);
-      await openThreads(opened, github);
+      await openThreads(opened, github, isEnded);
       await answerThreads(opened, github);
     })
   };

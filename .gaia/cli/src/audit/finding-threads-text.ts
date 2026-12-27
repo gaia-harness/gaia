@@ -53,20 +53,25 @@ export const findingText = (finding: Finding): string => {
   ].join('\n\n');
 };
 
-/** The body of the review that opens `count` threads, less its marker, naming any `models` that found them. */
+/** The body of the review that opens `count` threads, less its marker, naming any `models` that found them. `isEnded`: the verdict is already published. */
 export const reviewText = ({
   count,
+  isEnded = false,
   isFirst,
   models,
 }: {
   count: number;
+  isEnded?: boolean;
   isFirst: boolean;
   models: readonly string[];
 }): string => {
   const found = plural(count, isFirst ? 'finding' : 'more finding');
   const by = models.length > 0 ? ` with ${listAnd(models)}` : '';
+  const onLines = `It found ${found} on lines of this pull request${by}`;
 
-  return `**The GAIA audit is still running.** It found ${found} on lines of this pull request${by} and fixes what it can. It answers each thread as it settles the finding. The verdict comes in its summary comment.`;
+  return isEnded ?
+      `**The GAIA audit has ended.** ${onLines}. The verdict is in its summary comment.`
+    : `**The GAIA audit is still running.** ${onLines} and fixes what it can. It answers each thread as it settles the finding. The verdict comes in its summary comment.`;
 };
 
 export const fixedText = (commit: string): string => `Fixed in ${commit}.`;

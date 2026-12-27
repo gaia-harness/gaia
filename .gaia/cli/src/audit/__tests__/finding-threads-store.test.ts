@@ -194,6 +194,91 @@ test('a save keeps the threads another run added, less the ones it dropped', () 
   expect(readThreads(store)).toEqual([own, theirs]);
 });
 
+test('a save writes only what its run changed over another run’s thread', () => {
+  const store = {effects: fakeEffects(), mainRoot: '/main', pr: 12};
+
+  writeThreads(store, [thread()]);
+
+  const own = readThreads(store) ?? [];
+  const theirs = readThreads(store) ?? [];
+  const answered = {isResolved: true, isSecurity: true, said: 'fixed'} as const;
+
+  Object.assign(theirs[0] ?? {}, answered);
+  writeThreads(store, theirs);
+  Object.assign(own[0] ?? {}, {line: 9});
+  writeThreads(store, own);
+
+  expect(readThreads(store)).toEqual([thread({...answered, line: 9})]);
+  expect(own).toEqual([thread({...answered, line: 9})]);
+});
+
+test.each<[string, Partial<FindingThread>]>([
+  ['moved its line', {line: 9}],
+  ['changed nothing', {}],
+  ['said something else on it', {said: 'left'}],
+])(
+  'a save by a run that %s keeps another run’s security mark and answer',
+  (_name, changed) => {
+    const store = {effects: fakeEffects(), mainRoot: '/main', pr: 12};
+
+    writeThreads(store, [thread()]);
+
+    const own = readThreads(store) ?? [];
+    const theirs = readThreads(store) ?? [];
+    const answered = {
+      isResolved: true,
+      isSecurity: true,
+      said: 'fixed',
+    } as const;
+    const merged = thread({...answered, ...changed});
+
+    Object.assign(theirs[0] ?? {}, answered);
+    writeThreads(store, theirs);
+    Object.assign(own[0] ?? {}, changed);
+    writeThreads(store, own);
+
+    expect(readThreads(store)).toEqual([merged]);
+    expect(own).toEqual([merged]);
+
+    // The mark outlasts that run's next save too.
+    writeThreads(store, own);
+
+    expect(readThreads(store)).toEqual([merged]);
+  }
+);
+
+test.each<[string, Partial<FindingThread>, Partial<Finding>, boolean]>([
+  ['on its line', {}, {summary: OTHER_WORDS}, true],
+  ['in the same words', {}, {line: 40}, true],
+  [
+    'on its line, the thread not known to be on GitHub',
+    {reviewId: undefined},
+    {summary: OTHER_WORDS},
+    false,
+  ],
+  [
+    'in the same words, the thread not known to be on GitHub',
+    {reviewId: undefined},
+    {},
+    true,
+  ],
+])(
+  'a settled repeat of a fixed finding %s takes its thread or none',
+  (_name, kept, found, isShared) => {
+    const fixed = raised({outcome: 'fixed'});
+    const again = raised({...found, outcome: 'refuted'});
+    const entry = thread({isResolved: true, ...kept});
+
+    expect(
+      matchThreads(context, {
+        findings: [fixed, again],
+        known: new Map([[fixed, entry]]),
+        threads: [entry],
+      }).get(again)
+    ).toBe(isShared ? entry : undefined);
+  }
+);
+
 test.each<[string, string, boolean]>([
   ['the finding’s file', 'src/moved.ts', true],
   ['another file', 'src/b.ts', false],

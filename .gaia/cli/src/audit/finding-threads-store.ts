@@ -61,6 +61,37 @@ const threadFileSchema = z.object({
 
 type StoreContext = Pick<FlowContext, 'effects' | 'mainRoot' | 'pr'>;
 
+// Each entry as its run last read or wrote it, which tells that run's own
+// changes from what another run on the pull request has written since.
+const lastSaved = new WeakMap<FindingThread, FindingThread>();
+
+const remember = (thread: FindingThread): void => {
+  lastSaved.set(thread, structuredClone(thread));
+};
+
+// Gives `thread` each field of `disk` that its own run did not change.
+const takeNewer = (thread: FindingThread, disk: FindingThread): void => {
+  const base = lastSaved.get(thread);
+
+  if (base === undefined) return;
+
+  const isSecurity = thread.isSecurity || disk.isSecurity;
+  const fields = new Set(
+    [thread, disk].flatMap(
+      (entry) => Object.keys(entry) as (keyof FindingThread)[]
+    )
+  );
+
+  for (const field of fields) {
+    if (JSON.stringify(thread[field]) === JSON.stringify(base[field])) {
+      if (disk[field] === undefined) delete thread[field];
+      else Object.assign(thread, {[field]: disk[field]});
+    }
+  }
+
+  thread.isSecurity = isSecurity;
+};
+
 /** Where the pull request's threads are kept. */
 export const threadsFile = ({
   mainRoot,
@@ -85,13 +116,18 @@ export const readThreads = (
 
   const kept = threadFileSchema.safeParse(parseJson(text));
 
-  return kept.success ? kept.data.threads : undefined;
+  if (!kept.success) return undefined;
+
+  for (const thread of kept.data.threads) remember(thread);
+
+  return kept.data.threads;
 };
 
 /**
  * Writes `threads` over their own entries. Another run on the pull request may
- * have added some since this one read the file: those stay, except a `dropped`
- * one still with no review.
+ * have written since this one read the file: each field this run did not change
+ * is taken into `threads` from there, a security mark stays on either way, and
+ * entries it added stay, except a `dropped` one still with no review.
  */
 export const writeThreads = (
   context: StoreContext,
@@ -108,6 +144,12 @@ export const writeThreads = (
       throw new Error('the local thread file cannot be read');
     }
 
+    for (const thread of threads) {
+      const disk = kept.find(({key}) => key === thread.key);
+
+      if (disk !== undefined) takeNewer(thread, disk);
+    }
+
     const held = new Set(threads.map(({key}) => key));
     const others = kept.filter(
       ({key, reviewId}) =>
@@ -118,6 +160,8 @@ export const writeThreads = (
       file,
       `${JSON.stringify({schema: 1, threads: [...threads, ...others]}, null, 2)}\n`
     );
+
+    for (const thread of threads) remember(thread);
   });
 };
 
@@ -248,10 +292,12 @@ const isMovedTo = (
  * two defects can share a line, and an exact match of both before either. An id
  * never matches: a later run can give it to a different finding.
  *
- * An unsettled finding with no thread of its own also gets one it raises again
- * (`isRaisedAgain`), and the earlier finding keeps it too, so that no second
- * thread is opened for either. Settled findings come first in the result: the
- * last finding of a thread is the one it speaks for.
+ * A finding with no thread of its own also gets one it raises again
+ * (`isRaisedAgain`), a settled one only once that thread is resolved, and the
+ * earlier finding keeps it too, so that no second thread is opened for either.
+ * A thread with no review may not be on the pull
+ * request, so only its own words share it. Settled findings come first in the
+ * result: the last finding of a thread is the one it speaks for.
  *
  * A thread whose file git shows renamed since it was raised is found by its
  * words under the new path, and its `file` is moved there.
@@ -301,13 +347,21 @@ export const matchThreads = (
     }
   }
 
-  for (const finding of findings) {
-    if (!matched.has(finding) && !isSettled(finding)) {
+  const bySettled = [
+    ...findings.filter((finding) => isSettled(finding)),
+    ...findings.filter((finding) => !isSettled(finding)),
+  ];
+
+  // Settled first, so that an open one is judged against every settled holder.
+  for (const finding of bySettled) {
+    if (!matched.has(finding)) {
       take(
         finding,
         threads.find(
           (thread) =>
             taken.has(thread) &&
+            (thread.isResolved || !isSettled(finding)) &&
+            (thread.reviewId !== undefined || isAbout(thread, finding)) &&
             isRaisedAgain(context, {
               finding,
               holders: findings.filter(
@@ -319,11 +373,6 @@ export const matchThreads = (
       );
     }
   }
-
-  const bySettled = [
-    ...findings.filter((finding) => isSettled(finding)),
-    ...findings.filter((finding) => !isSettled(finding)),
-  ];
 
   return new Map(
     bySettled.flatMap((finding) => {

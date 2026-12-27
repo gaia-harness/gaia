@@ -87,6 +87,41 @@ describe('runFix', () => {
     ]);
   });
 
+  test('a repair by an earlier fix of the round keeps that fix’s commit', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        changes: ['src/a.ts'],
+        entries: [
+          {changed_paths: ['src/a.ts'], disposition: 'fixed'},
+          {
+            changed_paths: ['src/e.ts'],
+            disposition: 'fixed',
+            finding_class: 'defect/review#2',
+          },
+        ],
+      }),
+    ]);
+    const context = flowContext(effects, call);
+    const own = finding();
+    const earlier = finding({id: 'review#2'});
+
+    context.state.fixes.push({
+      after: 'head-1',
+      before: 'head-0',
+      isCommitted: true,
+      label: 'review',
+      outcome: 'committed',
+      round: 1,
+    });
+    await runFix(context, 'review-minors', [own, earlier], {
+      earlierPathsOf: () => ['src/e.ts'],
+    });
+
+    expect([own.fixCommit, earlier.fixCommit]).toEqual(['head-2', 'head-1']);
+  });
+
   test('a fixed finding is committed through the hooks and pushed', async () => {
     const world = newWorld();
     const effects = worldEffects(world);
