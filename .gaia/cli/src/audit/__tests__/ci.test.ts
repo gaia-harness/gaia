@@ -547,6 +547,21 @@ describe('readStartChecks', () => {
     });
   });
 
+  test('does not say when CI ran when one required check names no times', () => {
+    const {context} = setup({
+      heads: {
+        [OLD_HEAD]: {
+          runs: [timed('test', '14:00', '14:05')],
+          statuses: [{id: 2, name: 'build', state: 'success', url: ''}],
+        },
+      },
+      required: ['build', 'test'],
+      wait: {exitCode: 0},
+    });
+
+    expect(readStartChecks(context, OLD_HEAD).ciBefore).toBeUndefined();
+  });
+
   test('judges a commit status by its newest post, and does not wait for a check with no run when no Actions job runs', () => {
     const {context, effects} = setup({
       heads: {

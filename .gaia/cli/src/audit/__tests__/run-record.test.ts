@@ -119,6 +119,26 @@ describe('the run record', () => {
     );
   });
 
+  test('a run whose history cannot be written still audits and publishes', async () => {
+    const effects = passingEffects();
+    const {appendFile, files} = effects;
+
+    effects.appendFile = (filePath, text) => {
+      if (filePath.endsWith('runs.jsonl')) throw new Error('permission denied');
+
+      appendFile(filePath, text);
+    };
+
+    await runAudit(effects, OPTIONS, async () => {});
+
+    expect(JSON.parse(files.get(RECORD) ?? '{}')).toMatchObject({
+      verdict: 'clean',
+    });
+    expect(output.stderr).toContain(
+      'gaia audit: the run history was not written: Error: permission denied\n'
+    );
+  });
+
   let isLogRefused = false;
 
   test.each<

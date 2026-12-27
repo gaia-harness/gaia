@@ -47496,16 +47496,23 @@ var auditInRoot = async (effects, {
     `gaia audit: ${estimateLine(readPastRuns({ effects, mainRoot: options.mainRoot }), run84.requested_audit)}
 `
   );
-  recordRunStart(
-    {
-      auditFolder: preflight.auditFolder,
-      effects,
-      mainRoot: options.mainRoot,
-      pr: options.pr,
-      run: run84
-    },
-    preflight.preAuditHead
-  );
+  try {
+    recordRunStart(
+      {
+        auditFolder: preflight.auditFolder,
+        effects,
+        mainRoot: options.mainRoot,
+        pr: options.pr,
+        run: run84
+      },
+      preflight.preAuditHead
+    );
+  } catch (error62) {
+    process.stderr.write(
+      `gaia audit: the run history was not written: ${String(error62)}
+`
+    );
+  }
   const calls = [];
   const model = {
     auditFolder: preflight.auditFolder,

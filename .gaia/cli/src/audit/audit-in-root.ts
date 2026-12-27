@@ -95,16 +95,25 @@ export const auditInRoot = async (
   process.stderr.write(
     `gaia audit: ${estimateLine(readPastRuns({effects, mainRoot: options.mainRoot}), run.requested_audit)}\n`
   );
-  recordRunStart(
-    {
-      auditFolder: preflight.auditFolder,
-      effects,
-      mainRoot: options.mainRoot,
-      pr: options.pr,
-      run,
-    },
-    preflight.preAuditHead
-  );
+
+  // The history feeds shown costs alone, so a failed append does not stop the
+  // audit.
+  try {
+    recordRunStart(
+      {
+        auditFolder: preflight.auditFolder,
+        effects,
+        mainRoot: options.mainRoot,
+        pr: options.pr,
+        run,
+      },
+      preflight.preAuditHead
+    );
+  } catch (error: unknown) {
+    process.stderr.write(
+      `gaia audit: the run history was not written: ${String(error)}\n`
+    );
+  }
 
   const calls: ModelCallRecord[] = [];
   const model: ModelContext = {
