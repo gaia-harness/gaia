@@ -91,7 +91,12 @@ const meta = preview.type<{args: Setup}>().meta({
     );
   },
   loaders: [({args}) => createStoryRouter(args)],
-  parameters: {wrap: 'p-4'},
+  parameters: {
+    // Keeps Storybook from printing the rendered props as source: the router is
+    // cyclic, and that overflows the stack in a built Storybook, not in Vitest.
+    docs: {source: {type: 'code'}},
+    wrap: 'p-4',
+  },
   render: (_, {loaded}) => (
     <RouterProvider
       router={(loaded as ReturnType<typeof createStoryRouter>).router}

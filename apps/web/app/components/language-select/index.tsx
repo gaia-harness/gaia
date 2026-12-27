@@ -153,8 +153,8 @@ const LanguageSelect = ({
     reload: async () => {
       const replacement = replacementRef.current;
 
-      // The user can leave for a page without this select, which unmounts it.
-      // The address bar is then the one place left that says where they are.
+      // This select has unmounted, so its `location` is stale and the address
+      // bar is the one place left that says where the user is.
       if (!isMountedRef.current) {
         const url = removeLanguageParameter(
           removeBasename(window.location, rootHref)
