@@ -263,9 +263,9 @@ export const estimateLine = (
 };
 
 /**
- * What `gaia audit runs` prints: the pull request's tally, then the estimate
- * of each audit a person may pick next, the full loop only once the pull
- * request has had one.
+ * What `gaia audit runs` prints: the pull request's tally, each run's time, the
+ * time to the clean verdict once there is one, then the estimate of each audit
+ * a person may pick next, the full loop only once the pull request has had one.
  */
 export const runsLines = (context: RecordContext, pr: number): string[] => {
   const past = readPastRuns(context);

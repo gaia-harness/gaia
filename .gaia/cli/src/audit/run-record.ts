@@ -1,7 +1,8 @@
 /**
  * The run record: one entry for every `gaia audit run` that got past its
- * preflight, in one append-only file. A verdict record is per head, so a rerun
- * on the same head replaces it; an entry here is never replaced.
+ * preflight and could write one, in one append-only file. A verdict record is
+ * per head, so a rerun on the same head replaces it; an entry here is never
+ * replaced.
  */
 import {z} from 'zod';
 import path from 'node:path';
