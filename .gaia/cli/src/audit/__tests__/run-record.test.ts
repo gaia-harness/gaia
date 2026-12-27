@@ -178,6 +178,20 @@ describe('the run record', () => {
     );
   });
 
+  test('a run that stopped inside a CI wait records no wait', async () => {
+    const effects = passingEffects();
+
+    await runAudit(effects, OPTIONS, async (session) => {
+      session.stage('Waiting for CI');
+
+      throw new AuditStop('interrupted', 'the run was stopped');
+    });
+
+    expect(
+      readRunEntries({effects, mainRoot: '/main'})[0]?.ci_wait_seconds
+    ).toBeUndefined();
+  });
+
   test('a run says as it starts that there is no estimate yet', async () => {
     await runAudit(passingEffects(), OPTIONS, async () => {});
 

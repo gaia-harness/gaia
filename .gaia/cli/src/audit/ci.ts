@@ -99,7 +99,7 @@ export type StartChecks = {
 };
 
 /**
- * Whether an audit may start on `head`, and when its required checks ran. It
+ * Whether an audit may start on `head`, and when CI ran there. It
  * may not start on a required check red, cancelled or not yet finished there.
  * The CI wait lists a check already red at the starting head as pre-existing
  * and never fixes it, so a run started on one is spent for nothing. Checks

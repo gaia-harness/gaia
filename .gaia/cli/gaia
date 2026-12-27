@@ -46818,7 +46818,7 @@ var runEntrySchema = external_exports.object({
    * required check ran there, or GitHub gave no times for one that did.
    */
   ci_before: external_exports.array(external_exports.object({ completed_at: time3, started_at: time3 })).optional(),
-  /** How long the run itself waited for CI. */
+  /** How long the run itself waited for CI; absent when it ended inside a wait. */
   ci_wait_seconds: external_exports.number().nonnegative().optional(),
   cost_usd: external_exports.number().nonnegative().optional(),
   /** Absent when the run ended before it could publish. */
@@ -46875,18 +46875,31 @@ var recordRunStart = (context, head) => {
     verdict: "interrupted"
   });
 };
-var stageTimeSchema = external_exports.object({
-  kind: external_exports.literal("stage-time"),
-  name: external_exports.literal(CI_WAIT_STAGE),
-  seconds: external_exports.number()
-});
+var ciWaitEventSchema = external_exports.union([
+  external_exports.object({ kind: external_exports.literal("stage"), stage: external_exports.string() }),
+  external_exports.object({
+    kind: external_exports.literal("stage-time"),
+    name: external_exports.literal(CI_WAIT_STAGE),
+    seconds: external_exports.number()
+  })
+]);
 var ciWaitSeconds = ({
   auditFolder,
   effects
-}) => (effects.readFile(path94.join(auditFolder, "events.jsonl")) ?? "").split("\n").reduce((sum2, line) => {
-  const parsed = stageTimeSchema.safeParse(parseJson(line));
-  return parsed.success ? sum2 + parsed.data.seconds : sum2;
-}, 0);
+}) => {
+  const events = effects.readFile(path94.join(auditFolder, "events.jsonl")) ?? "";
+  let isWaiting = false;
+  let seconds = 0;
+  for (const line of events.split("\n")) {
+    const { data: event } = ciWaitEventSchema.safeParse(parseJson(line));
+    if (event?.kind === "stage") isWaiting = event.stage === CI_WAIT_STAGE;
+    if (event?.kind === "stage-time") {
+      isWaiting = false;
+      seconds += event.seconds;
+    }
+  }
+  return isWaiting ? void 0 : seconds;
+};
 var recordRunEnd = (context, summary, verdict) => {
   append(context, {
     ...context.run,
@@ -47236,6 +47249,7 @@ import path96 from "node:path";
 var MINIMUM_PAST_RUNS = 5;
 var olderRecordSchema = external_exports.object(
   auditRecordSchema.pick({
+    accepted: true,
     audit_folder: true,
     cost_usd: true,
     head: true,
@@ -47253,7 +47267,7 @@ var olderRuns = (context, recorded) => (listRecords(context) ?? []).filter((name
     parseJson(context.effects.readFile(file2) ?? "")
   );
   if (!parsed.success || recorded.has(parsed.data.audit_folder)) return [];
-  const { written_at: writtenAt, ...record2 } = parsed.data;
+  const { accepted, tier, written_at: writtenAt, ...record2 } = parsed.data;
   const audit = auditLabel({
     isSpecialistRequested: false,
     route: record2.route
@@ -47268,7 +47282,10 @@ var olderRuns = (context, recorded) => (listRecords(context) ?? []).filter((name
       schema: 1,
       started_at: new Date(
         Date.parse(writtenAt) - (record2.wall_seconds ?? 0) * 1e3
-      ).toISOString()
+      ).toISOString(),
+      // Such a record says `full` where the run planned no tier: one that
+      // stopped before its route, or a rerun on accepts.
+      tier: record2.route === "none" || accepted !== void 0 ? void 0 : tier
     }
   ];
 });

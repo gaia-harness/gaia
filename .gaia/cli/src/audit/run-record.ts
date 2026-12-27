@@ -35,7 +35,7 @@ const runEntrySchema = z.object({
   ci_before: z
     .array(z.object({completed_at: time, started_at: time}))
     .optional(),
-  /** How long the run itself waited for CI. */
+  /** How long the run itself waited for CI; absent when it ended inside a wait. */
   ci_wait_seconds: z.number().nonnegative().optional(),
   cost_usd: z.number().nonnegative().optional(),
   /** Absent when the run ended before it could publish. */
@@ -129,23 +129,37 @@ export const recordRunStart = (context: RunContext, head: string): void => {
   });
 };
 
-const stageTimeSchema = z.object({
-  kind: z.literal('stage-time'),
-  name: z.literal(CI_WAIT_STAGE),
-  seconds: z.number(),
-});
+const ciWaitEventSchema = z.union([
+  z.object({kind: z.literal('stage'), stage: z.string()}),
+  z.object({
+    kind: z.literal('stage-time'),
+    name: z.literal(CI_WAIT_STAGE),
+    seconds: z.number(),
+  }),
+]);
 
+// Undefined when the run stopped inside a CI wait, whose time is then not logged.
 const ciWaitSeconds = ({
   auditFolder,
   effects,
-}: Pick<FlowContext, 'auditFolder' | 'effects'>): number =>
-  (effects.readFile(path.join(auditFolder, 'events.jsonl')) ?? '')
-    .split('\n')
-    .reduce((sum, line) => {
-      const parsed = stageTimeSchema.safeParse(parseJson(line));
+}: Pick<FlowContext, 'auditFolder' | 'effects'>): number | undefined => {
+  const events = effects.readFile(path.join(auditFolder, 'events.jsonl')) ?? '';
+  let isWaiting = false;
+  let seconds = 0;
 
-      return parsed.success ? sum + parsed.data.seconds : sum;
-    }, 0);
+  for (const line of events.split('\n')) {
+    const {data: event} = ciWaitEventSchema.safeParse(parseJson(line));
+
+    if (event?.kind === 'stage') isWaiting = event.stage === CI_WAIT_STAGE;
+
+    if (event?.kind === 'stage-time') {
+      isWaiting = false;
+      seconds += event.seconds;
+    }
+  }
+
+  return isWaiting ? undefined : seconds;
+};
 
 /** Completes the run's entry as it publishes. */
 export const recordRunEnd = (

@@ -206,6 +206,17 @@ describe('the estimate', () => {
     );
   });
 
+  test.each([
+    ['stopped before its route', {route: 'none'}],
+    ['was a rerun on accepts', {accepted: [{id: 'review#1', reason: 'kept'}]}],
+  ])('leaves out an older record whose run %s', (_title, overrides) => {
+    expect(
+      linesOf(runsCosting([1, 2, 3, 4]), [olderRecord(overrides)])
+    ).toContain(
+      'Next default audit: no estimate yet (4 of the 5 past full runs it needs)'
+    );
+  });
+
   test('covers the full loop once the pull request has had one', () => {
     expect(linesOf([entry(0, {requested_audit: 'loop'})]).at(-1)).toBe(
       'Next loop audit: no estimate yet (1 of the 5 past full runs it needs)'

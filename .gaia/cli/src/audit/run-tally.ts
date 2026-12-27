@@ -23,6 +23,7 @@ type PastRun = RunEntry & {
 // Not strict, so a record with another driver's fields still counts.
 const olderRecordSchema = z.object(
   auditRecordSchema.pick({
+    accepted: true,
     audit_folder: true,
     cost_usd: true,
     head: true,
@@ -49,7 +50,7 @@ const olderRuns = (
 
       if (!parsed.success || recorded.has(parsed.data.audit_folder)) return [];
 
-      const {written_at: writtenAt, ...record} = parsed.data;
+      const {accepted, tier, written_at: writtenAt, ...record} = parsed.data;
       const audit = auditLabel({
         isSpecialistRequested: false,
         route: record.route,
@@ -66,6 +67,12 @@ const olderRuns = (
           started_at: new Date(
             Date.parse(writtenAt) - (record.wall_seconds ?? 0) * 1000
           ).toISOString(),
+          // Such a record says `full` where the run planned no tier: one that
+          // stopped before its route, or a rerun on accepts.
+          tier:
+            record.route === 'none' || accepted !== undefined ?
+              undefined
+            : tier,
         } satisfies PastRun,
       ];
     });
