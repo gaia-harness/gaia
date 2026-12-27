@@ -46992,8 +46992,17 @@ var publishVerdict = (context, summary) => {
   const stopping = published.verdict === "parked" && published.head === statusHead ? numberStopping(published.stoppingFindings, published.findings) : [];
   const recordContext = { effects, mainRoot, pr, preAuditHead: published.head };
   const replaced = replacedFindings(recordContext);
+  const appendRunHistory = (verdict) => {
+    try {
+      recordRunEnd(context, published, verdict);
+    } catch (error62) {
+      appendEvent(effects, auditFolder, {
+        error: String(error62),
+        kind: "run-history-failed"
+      });
+    }
+  };
   const record2 = (verdict, reason) => {
-    recordRunEnd(context, published, verdict);
     writeRecord(effects, mainRoot, {
       ...published.accepted.length === 0 ? {} : {
         accepted: published.accepted.map(
@@ -47024,6 +47033,7 @@ var publishVerdict = (context, summary) => {
       wall_seconds: published.wallSeconds,
       written_at: effects.now().toISOString()
     });
+    appendRunHistory(verdict);
   };
   const isClean = published.verdict === "clean";
   record2(
@@ -47318,8 +47328,10 @@ var tallyLine = (runs) => {
   const cost = money(sum(runs.map((run84) => run84.cost_usd ?? 0)));
   const wall = duration3(sum(runs.map((run84) => run84.wall_seconds ?? 0)));
   const notClean = runs.filter((run84) => run84.verdict !== "clean").length;
+  const unfinished = runs.filter((run84) => run84.ended_at === void 0).length;
+  const unfinishedNote = unfinished === 0 ? "" : `, ${unfinished} of them running or killed`;
   return [
-    `${label} ${runs.length} (${notClean} not clean)`,
+    `${label} ${runs.length} (${notClean} not clean${unfinishedNote})`,
     `${isCostLow ? "at least " : ""}${cost}`,
     `${isTimeLow ? "at least " : ""}${wall}`
   ].join(", ");

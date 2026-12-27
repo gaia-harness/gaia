@@ -175,8 +175,20 @@ export const publishVerdict = (
   // twice.
   const replaced = replacedFindings(recordContext);
 
+  // The run history takes a verdict only once the record holds it. It feeds
+  // shown costs alone, so a failed append does not fail the publish.
+  const appendRunHistory = (verdict: RecordVerdict): void => {
+    try {
+      recordRunEnd(context, published, verdict);
+    } catch (error) {
+      appendEvent(effects, auditFolder, {
+        error: String(error),
+        kind: 'run-history-failed',
+      });
+    }
+  };
+
   const record = (verdict: RecordVerdict, reason: string): void => {
-    recordRunEnd(context, published, verdict);
     writeRecord(effects, mainRoot, {
       ...(published.accepted.length === 0 ?
         {}
@@ -209,6 +221,7 @@ export const publishVerdict = (
       wall_seconds: published.wallSeconds,
       written_at: effects.now().toISOString(),
     });
+    appendRunHistory(verdict);
   };
 
   // The merge gate reads only the record, so a clean one is written last,

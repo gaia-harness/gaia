@@ -13,6 +13,7 @@ import {
   OPTIONS,
   output,
   passingEffects,
+  RECORD,
   throwing,
 } from './index-harness.js';
 import {contextFor, githubAt, summary} from './publish-world.js';
@@ -114,9 +115,68 @@ describe('the run record', () => {
     });
 
     expect(lines[0]).toBe(
-      'Runs on this pull request, on this machine: 1 (1 not clean), at least $0.00, at least 0m00s'
+      'Runs on this pull request, on this machine: 1 (1 not clean, 1 of them running or killed), at least $0.00, at least 0m00s'
     );
   });
+
+  test.each<
+    [
+      string,
+      (filePath: string, text: string) => boolean,
+      [boolean, string, string],
+    ]
+  >([
+    [
+      'the clean record cannot be written',
+      (filePath, text) =>
+        filePath === RECORD && text.includes('"verdict": "clean"'),
+      [false, 'parked', 'parked'],
+    ],
+    [
+      'the history cannot be appended to',
+      (filePath) => filePath.endsWith('runs.jsonl'),
+      [true, 'clean', 'interrupted'],
+    ],
+  ])(
+    'the history never outruns the verdict record when %s',
+    (_title, isRefused, outcome) => {
+      const effects = fakeEffects({onRun: githubAt(HEAD)});
+      const context = contextFor(effects);
+      const {appendFile, files, writeFile} = effects;
+
+      recordRunStart(context, HEAD);
+
+      effects.appendFile = (filePath, text) => {
+        if (isRefused(filePath, text)) throw new Error('disk full');
+
+        appendFile(filePath, text);
+      };
+
+      effects.writeFile = (filePath, text) => {
+        if (isRefused(filePath, text)) throw new Error('disk full');
+
+        writeFile(filePath, text);
+      };
+
+      let isPublished = true;
+
+      try {
+        publishVerdict(context, summary());
+      } catch {
+        isPublished = false;
+      }
+
+      const record = JSON.parse(files.get(RECORD) ?? '{}') as {
+        verdict?: string;
+      };
+
+      expect([
+        isPublished,
+        record.verdict,
+        readRunEntries({effects, mainRoot: '/main'})[0]?.verdict,
+      ]).toEqual(outcome);
+    }
+  );
 
   test('the tally adds up a parked run, a rerun on its head and a clean run', () => {
     const effects = fakeEffects({onRun: githubAt(HEAD)});

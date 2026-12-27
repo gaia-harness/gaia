@@ -113,9 +113,14 @@ const tallyLine = (runs: readonly PastRun[]): string => {
   const cost = money(sum(runs.map((run) => run.cost_usd ?? 0)));
   const wall = duration(sum(runs.map((run) => run.wall_seconds ?? 0)));
   const notClean = runs.filter((run) => run.verdict !== 'clean').length;
+  // A row with no end is a run still going or one that was killed, and nothing
+  // on record tells the two apart.
+  const unfinished = runs.filter((run) => run.ended_at === undefined).length;
+  const unfinishedNote =
+    unfinished === 0 ? '' : `, ${unfinished} of them running or killed`;
 
   return [
-    `${label} ${runs.length} (${notClean} not clean)`,
+    `${label} ${runs.length} (${notClean} not clean${unfinishedNote})`,
     `${isCostLow ? 'at least ' : ''}${cost}`,
     `${isTimeLow ? 'at least ' : ''}${wall}`,
   ].join(', ');
