@@ -2,17 +2,20 @@
  * The GitHub calls behind the finding threads. Each returns what landed and
  * never throws on a refusal, since no thread is worth a verdict. GitHub allows
  * one pending review for each person on a pull request, and refuses a new
- * review or reply beside it: a person's own is never touched, and one an
- * interrupted run left is deleted.
+ * review or reply beside it: a person's own is never touched, and one the audit
+ * left, in an interrupted run or by a start whose answer was lost, is deleted.
  */
 import {z} from 'zod';
 import {callApi, callGraphql} from './finding-threads-api.js';
 import type {ThreadsGitHub} from './finding-threads-api.js';
+import {landedOf} from './finding-threads-resolve.js';
 import {
   markerKey,
   PLAIN_MARKER,
   THREAD_MARKER,
 } from './finding-threads-text.js';
+
+export {setResolved} from './finding-threads-resolve.js';
 
 // Past this many pages of a hundred threads the read gives up, so a cursor that
 // never ends cannot hold the audit.
@@ -41,8 +44,9 @@ export const deleteReview = async (
   return data.deletePullRequestReview != null;
 };
 
-// Whether a pending review an interrupted run left was there and is gone. GitHub
-// shows a pending review to its author alone.
+// Whether a pending review of the audit's own, left by an interrupted run or a
+// start whose answer was lost, was there and is gone. GitHub shows a pending
+// review to its author alone.
 const isOwnDraftCleared = async (
   github: ThreadsGitHub,
   pullRequest: string
@@ -257,18 +261,6 @@ const startedSchema = z.object({
   }),
 });
 
-// The thread ids of the items whose own field, `item<index>`, came back: one
-// refused item leaves the others to land.
-const landedOf = <Item extends {threadId: string}>(
-  items: readonly Item[],
-  data: Record<string, unknown>
-): Set<string> =>
-  new Set(
-    items
-      .filter((_item, index) => data[`item${index}`] != null)
-      .map(({threadId}) => threadId)
-  );
-
 // Adds each reply to the pending `review`, as the field `item<index>`.
 const addReplies = async (
   github: ThreadsGitHub,
@@ -372,29 +364,4 @@ export const sendReplies = async (
   await deleteReview(github, review);
 
   return new Set();
-};
-
-/** Resolves or reopens each thread, and returns the ones GitHub changed. */
-export const setResolved = async (
-  github: ThreadsGitHub,
-  changes: readonly {isResolved: boolean; threadId: string}[]
-): Promise<ReadonlySet<string>> => {
-  if (changes.length === 0) return new Set();
-
-  const declared = changes.map((_change, index) => `$thread${index}:ID!`);
-  const fields = changes.map(
-    ({isResolved}, index) =>
-      `item${index}:${isResolved ? 'resolveReviewThread' : 'unresolveReviewThread'}(input:{threadId:$thread${index}}){thread{id}}`
-  );
-  const {data, reason} = await callGraphql(
-    github,
-    `mutation(${declared.join(',')}){${fields.join(' ')}}`,
-    Object.fromEntries(
-      changes.map(({threadId}, index) => [`thread${index}`, threadId])
-    )
-  );
-
-  if (reason !== undefined) github.onFailure('resolve or reopen', reason);
-
-  return landedOf(changes, data);
 };

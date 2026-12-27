@@ -221,8 +221,9 @@ const applyEntry = async (
     entry,
   }: {committedPaths: readonly string[]; entry: FixerEntry}
 ): Promise<void> => {
-  // The last commit is this fix's own, or with none, the earlier one that
-  // already repaired the finding.
+  // The last commit is this fix's own, or with none, the latest earlier one. For
+  // a finding an earlier fix of the round repaired, it can be a later commit
+  // than that repair.
   const markFixed = (): void => {
     finding.outcome = 'fixed';
     finding.fixCommit = session.context.state.fixes.findLast(

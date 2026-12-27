@@ -45707,6 +45707,27 @@ var callGraphql = async (github, query, variables) => {
   };
 };
 
+// src/audit/finding-threads-resolve.ts
+var landedOf = (items, data) => new Set(
+  items.filter((_item, index) => data[`item${index}`] != null).map(({ threadId }) => threadId)
+);
+var setResolved = async (github, changes) => {
+  if (changes.length === 0) return /* @__PURE__ */ new Set();
+  const declared = changes.map((_change, index) => `$thread${index}:ID!`);
+  const fields = changes.map(
+    ({ isResolved }, index) => `item${index}:${isResolved ? "resolveReviewThread" : "unresolveReviewThread"}(input:{threadId:$thread${index}}){thread{id}}`
+  );
+  const { data, reason } = await callGraphql(
+    github,
+    `mutation(${declared.join(",")}){${fields.join(" ")}}`,
+    Object.fromEntries(
+      changes.map(({ threadId }, index) => [`thread${index}`, threadId])
+    )
+  );
+  if (reason !== void 0) github.onFailure("resolve or reopen", reason);
+  return landedOf(changes, data);
+};
+
 // src/audit/finding-threads-github.ts
 var THREAD_PAGES_LIMIT = 50;
 var pendingSchema = external_exports.object({
@@ -45843,9 +45864,6 @@ var startedSchema = external_exports.object({
     pullRequestReview: external_exports.object({ id: external_exports.string() })
   })
 });
-var landedOf = (items, data) => new Set(
-  items.filter((_item, index) => data[`item${index}`] != null).map(({ threadId }) => threadId)
-);
 var addReplies = async (github, review, replies) => {
   const declared = replies.map(
     (_reply, index) => `$thread${index}:ID!,$body${index}:String!`
@@ -45910,22 +45928,6 @@ var sendReplies = async (github, pullRequest, replies) => {
   }
   await deleteReview(github, review);
   return /* @__PURE__ */ new Set();
-};
-var setResolved = async (github, changes) => {
-  if (changes.length === 0) return /* @__PURE__ */ new Set();
-  const declared = changes.map((_change, index) => `$thread${index}:ID!`);
-  const fields = changes.map(
-    ({ isResolved }, index) => `item${index}:${isResolved ? "resolveReviewThread" : "unresolveReviewThread"}(input:{threadId:$thread${index}}){thread{id}}`
-  );
-  const { data, reason } = await callGraphql(
-    github,
-    `mutation(${declared.join(",")}){${fields.join(" ")}}`,
-    Object.fromEntries(
-      changes.map(({ threadId }, index) => [`thread${index}`, threadId])
-    )
-  );
-  if (reason !== void 0) github.onFailure("resolve or reopen", reason);
-  return landedOf(changes, data);
 };
 
 // src/audit/comment.ts
