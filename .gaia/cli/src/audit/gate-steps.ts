@@ -18,6 +18,8 @@ export type GateStep = {
   command: string;
   /** Added to the driver's environment for this step. */
   env?: Readonly<Record<string, string>>;
+  /** A step run in this one's place, and judged instead, when `applies` matches this one's result. */
+  fallback?: {applies: (result: ProcessResult) => boolean; step: GateStep};
   /** Keeps all of the step's stdout in the gate log, not only its end. */
   isLoggedWhole?: boolean;
   /** Whether a failure is run once more after the steps beside it end, and the second result judged: for a step that reads files one of them rewrites. */
@@ -95,17 +97,34 @@ const judgeStep = (step: GateStep, result: ProcessResult): StepRun => {
   }
 };
 
+const commandLineOf = ({args, command}: GateStep): string =>
+  [command, ...args].join(' ');
+
+const runCommand = async (
+  context: StepContext,
+  step: GateStep
+): Promise<ProcessResult> =>
+  runBoundedAsync(context, step.timeoutSeconds, {
+    argv: [step.command, ...step.args],
+    env: step.env && {...process.env, ...step.env},
+  });
+
 const runStep = async (
   context: StepContext,
   step: GateStep
-): Promise<StepRun> =>
-  judgeStep(
-    step,
-    await runBoundedAsync(context, step.timeoutSeconds, {
-      argv: [step.command, ...step.args],
-      env: step.env && {...process.env, ...step.env},
-    })
-  );
+): Promise<StepRun> => {
+  const result = await runCommand(context, step);
+
+  if (!step.fallback?.applies(result)) return judgeStep(step, result);
+
+  const {step: fallback} = step.fallback;
+  const run = judgeStep(fallback, await runCommand(context, fallback));
+
+  return {
+    ...run,
+    log: `===== ${fallback.name}: ${commandLineOf(fallback)}\n${run.log}`,
+  };
+};
 
 const readySteps = (planned: PlannedGateStep): readonly GateStep[] => {
   const ready = typeof planned === 'function' ? planned() : planned;
@@ -123,7 +142,7 @@ const runTogether = async (
   for (const step of ready) {
     context.effects.appendFile(
       logFile,
-      `===== ${step.name}: ${[step.command, ...step.args].join(' ')}\n`
+      `===== ${step.name}: ${commandLineOf(step)}\n`
     );
   }
 

@@ -319,7 +319,7 @@ describe('runGate fix tier', () => {
     }
   );
 
-  test('a branch without the lint script is skipped, not failed', async () => {
+  test('a branch without the lint script is not failed for that', async () => {
     const {context, effects} = gateIn(['src/a.ts']);
     const {runAsync} = effects;
 
@@ -336,6 +336,33 @@ describe('runGate fix tier', () => {
 
     expect(result.isPassing).toBe(true);
   });
+
+  test.each([
+    [2, 'unknown argument: --working-tree'],
+    [127, 'bash: frontend-lint-delta.sh: No such file or directory'],
+  ])(
+    'a lint script too old or missing (exit %i) is replaced by a full lint that can fail',
+    async (exitCode, stderr) => {
+      const {context, effects} = gateIn(['src/a.ts']);
+      const {runAsync} = effects;
+
+      effects.runAsync = async (command, args, options) => {
+        if (args.includes(lintStep.args[0] ?? '')) {
+          return {exitCode, stderr, stdout: ''};
+        }
+
+        return command === 'pnpm' && args.join(' ') === 'lint' ?
+            {exitCode: 1, stderr: 'lint error in packages/lib', stdout: ''}
+          : runAsync(command, args, options);
+      };
+
+      const result = await runGate(context, 'fix', 'fix-1-1');
+
+      expect(result).toMatchObject({failedStep: 'lint', isPassing: false});
+      expect(result.failedLog).toContain('===== lint: pnpm lint\n');
+      expect(result.failedLog).toContain('lint error in packages/lib');
+    }
+  );
 
   test('the gate page names the command the lint step runs', () => {
     const page = readFileSync(

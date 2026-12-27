@@ -54,7 +54,7 @@ export const cliBundleStep: GateStep = {
 };
 
 // An audited branch without the script, or with a copy that predates the flag,
-// lints nothing: not a finding, and the fix commit's hook and CI still lint.
+// lints everything instead: CI and the commit hook do not cover every member.
 const isOlderLintScript = ({exitCode, stderr}: ProcessResult): boolean =>
   (exitCode === 2 && stderr.includes('unknown argument: --working-tree')) ||
   (exitCode === 127 && stderr.includes('frontend-lint-delta.sh: No such file'));
@@ -68,11 +68,10 @@ export const lintStep: GateStep = {
     '--working-tree',
   ],
   command: 'bash',
-  isSkipped: isOlderLintScript,
-  judge: (result) => ({
-    isFailing: result.exitCode !== 0 && !isOlderLintScript(result),
-    log: '',
-  }),
+  fallback: {
+    applies: isOlderLintScript,
+    step: {args: ['lint'], command: 'pnpm', name: 'lint', timeoutSeconds: 900},
+  },
   name: 'lint',
   timeoutSeconds: 900,
 };

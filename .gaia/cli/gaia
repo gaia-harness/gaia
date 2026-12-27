@@ -32507,13 +32507,22 @@ ${result.stderr.slice(-LOG_TAIL_CHARACTERS)}
     };
   }
 };
-var runStep = async (context, step) => judgeStep(
-  step,
-  await runBoundedAsync(context, step.timeoutSeconds, {
-    argv: [step.command, ...step.args],
-    env: step.env && { ...process.env, ...step.env }
-  })
-);
+var commandLineOf = ({ args, command }) => [command, ...args].join(" ");
+var runCommand = async (context, step) => runBoundedAsync(context, step.timeoutSeconds, {
+  argv: [step.command, ...step.args],
+  env: step.env && { ...process.env, ...step.env }
+});
+var runStep = async (context, step) => {
+  const result = await runCommand(context, step);
+  if (!step.fallback?.applies(result)) return judgeStep(step, result);
+  const { step: fallback } = step.fallback;
+  const run84 = judgeStep(fallback, await runCommand(context, fallback));
+  return {
+    ...run84,
+    log: `===== ${fallback.name}: ${commandLineOf(fallback)}
+${run84.log}`
+  };
+};
 var readySteps = (planned) => {
   const ready = typeof planned === "function" ? planned() : planned;
   return "sideBySide" in ready ? ready.sideBySide : [ready];
@@ -32522,7 +32531,7 @@ var runTogether = async (context, ready, logFile) => {
   for (const step of ready) {
     context.effects.appendFile(
       logFile,
-      `===== ${step.name}: ${[step.command, ...step.args].join(" ")}
+      `===== ${step.name}: ${commandLineOf(step)}
 `
     );
   }
@@ -32640,11 +32649,10 @@ var lintStep = {
     "--working-tree"
   ],
   command: "bash",
-  isSkipped: isOlderLintScript,
-  judge: (result) => ({
-    isFailing: result.exitCode !== 0 && !isOlderLintScript(result),
-    log: ""
-  }),
+  fallback: {
+    applies: isOlderLintScript,
+    step: { args: ["lint"], command: "pnpm", name: "lint", timeoutSeconds: 900 }
+  },
   name: "lint",
   timeoutSeconds: 900
 };
@@ -60202,8 +60210,8 @@ var exactFilesGlob = (files) => {
   );
   return escaped.length === 1 ? escaped[0] ?? "" : `{${escaped.join(",")}}`;
 };
-var runCsfFactoriesCodemod = (runCommand, options) => {
-  const result = runCommand(
+var runCsfFactoriesCodemod = (runCommand2, options) => {
+  const result = runCommand2(
     "pnpm",
     [
       "dlx",
@@ -60240,8 +60248,8 @@ var findMswMigrateBin = (workDir) => {
   const bin = typeof parsed.bin === "string" ? parsed.bin : parsed.bin?.["msw-storybook-addon"];
   return bin === void 0 ? void 0 : path145.join(path145.dirname(packageJsonPath), bin);
 };
-var runMswMigrate = (runCommand, options) => {
-  const result = runCommand(
+var runMswMigrate = (runCommand2, options) => {
+  const result = runCommand2(
     "node",
     [options.binPath, "migrate", "--glob", options.glob],
     { cwd: options.workDir }
@@ -60298,7 +60306,7 @@ var repairStories = (context, workDir, facts) => {
   return { failures, notes, refusedExports, repaired };
 };
 var convert = (context) => {
-  const { packageDir, plan, repairs, runCommand, storybookVersion, ts } = context;
+  const { packageDir, plan, repairs, runCommand: runCommand2, storybookVersion, ts } = context;
   const workspace = createWorkspace(packageDir);
   try {
     const facts = /* @__PURE__ */ new Map();
@@ -60315,7 +60323,7 @@ var convert = (context) => {
     const notes = [];
     if (plan.stories.length > 0) {
       const glob = exactFilesGlob(plan.stories);
-      const codemod = runCsfFactoriesCodemod(runCommand, {
+      const codemod = runCsfFactoriesCodemod(runCommand2, {
         glob,
         storybookVersion,
         workDir: workspace.workDir
@@ -60324,7 +60332,7 @@ var convert = (context) => {
       const mswBin = findMswMigrateBin(workspace.workDir);
       if (mswBin !== void 0) {
         notes.push(
-          ...runMswMigrate(runCommand, {
+          ...runMswMigrate(runCommand2, {
             binPath: mswBin,
             glob,
             workDir: workspace.workDir
@@ -60345,7 +60353,7 @@ var convert = (context) => {
       ...plan.configEdits.map((edit) => edit.relative)
     ];
     if (written.length > 0) {
-      runCommand(
+      runCommand2(
         "pnpm",
         ["-C", packageDir, "exec", "eslint", "--fix", ...written],
         { cwd: packageDir }
@@ -60571,8 +60579,8 @@ var parseEslintFiles = (json2, context) => {
     return void 0;
   }
 };
-var runTypecheck = (runCommand, context) => {
-  const outcome = runCommand("pnpm", ["-C", context.packageDir, "typecheck"], {
+var runTypecheck = (runCommand2, context) => {
+  const outcome = runCommand2("pnpm", ["-C", context.packageDir, "typecheck"], {
     cwd: context.repoRoot
   });
   if (outcome.exitCode === 0) return { files: [], result: "pass" };
@@ -60582,8 +60590,8 @@ ${outcome.stderr}`, context),
     result: "fail"
   };
 };
-var runLint = (runCommand, context, relativeFiles) => {
-  const outcome = runCommand(
+var runLint = (runCommand2, context, relativeFiles) => {
+  const outcome = runCommand2(
     "pnpm",
     [
       "-C",
@@ -60614,13 +60622,13 @@ var judgeStoryFile = (repoRelativePath, fileResult) => {
     tests: assertions.length
   };
 };
-var runStoryTests = (runCommand, context) => {
+var runStoryTests = (runCommand2, context) => {
   const outputDir = mkdtempSync2(
     path147.join(tmpdir4(), "gaia-migrate-csf4-report-")
   );
   const outputFile = path147.join(outputDir, "report.json");
   try {
-    runCommand(
+    runCommand2(
       "pnpm",
       [
         "-C",
@@ -60746,7 +60754,7 @@ ${listLines(dirty)}`,
   };
 };
 var runMigrateCsf4 = (options, deps) => {
-  const { repairs, runCommand } = deps;
+  const { repairs, runCommand: runCommand2 } = deps;
   const refuse5 = (packagePath2, refusal) => {
     deps.writeErr(
       `migrate-csf4 refused (${refusal.reason}): ${refusal.message}
@@ -60801,7 +60809,7 @@ var runMigrateCsf4 = (options, deps) => {
       packageDir,
       plan,
       repairs,
-      runCommand,
+      runCommand: runCommand2,
       storybookVersion,
       ts
     });
@@ -60842,9 +60850,9 @@ var runMigrateCsf4 = (options, deps) => {
     ...inventory.storyFiles,
     ...[findPreviewPath(packageDir), findMainPath(packageDir)].filter((entry) => entry !== void 0).map((entry) => path148.relative(packageDir, entry))
   ];
-  report2.typecheck = runTypecheck(runCommand, context);
-  report2.lint = runLint(runCommand, context, lintTargets);
-  report2.files = runStoryTests(runCommand, {
+  report2.typecheck = runTypecheck(runCommand2, context);
+  report2.lint = runLint(runCommand2, context, lintTargets);
+  report2.files = runStoryTests(runCommand2, {
     ...context,
     storyFiles: inventory.storyFiles
   });

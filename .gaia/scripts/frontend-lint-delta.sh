@@ -46,6 +46,7 @@ base=""
 plan=false
 working_tree=false
 skip_member=""
+delta_file=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --root | --base | --skip-member)
@@ -76,9 +77,10 @@ if [ -z "$root" ] || [ ! -d "$root" ]; then
   echo "frontend-lint-delta: --root must name an existing directory" >&2
   exit 2
 fi
-# A lint runs the package scripts and ESLint config under --root, so only the
-# checkout holding this script is linted.
-if [ "$plan" = false ]; then
+# A lint runs the package scripts and ESLint config under --root, and a
+# working-tree diff runs the programs that repository's git config names, so
+# only a plan of a committed range may read another checkout.
+if [ "$plan" = false ] || [ "$working_tree" = true ]; then
   script_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
   if [ "$(cd "$root" && pwd -P)" != "$script_root" ]; then
     echo "frontend-lint-delta: --root must be the checkout holding this script, ${script_root}" >&2
@@ -98,6 +100,8 @@ lint_everything() {
     exit 0
   fi
   echo "frontend-lint-delta: $1, linting every frontend file"
+  # exec replaces the shell, so the EXIT trap never removes this file.
+  [ -z "$delta_file" ] || rm -f "$delta_file"
   if [ -n "$skip_member" ]; then
     exec pnpm -C "$root" -r --filter "!./$skip_member" --if-present --no-bail run lint
   fi
