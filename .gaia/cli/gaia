@@ -44766,6 +44766,8 @@ var threadStatements = [
 var threadSchema = external_exports.object({
   /** The opening comment's REST id, once GitHub's threads were read. */
   commentId: external_exports.number().int().optional(),
+  /** The problems the thread's text states besides `shownProblem`. */
+  earlierProblems: external_exports.array(external_exports.string()).optional(),
   file: external_exports.string(),
   isResolved: external_exports.boolean(),
   /** Never unset: a finding marked security once gets no word on its thread again. */
@@ -44780,7 +44782,7 @@ var threadSchema = external_exports.object({
   /** The REST id of the review that opened it; none until GitHub is known to hold it. */
   reviewId: external_exports.number().int().optional(),
   said: external_exports.literal(threadStatements),
-  /** The problem as the thread's own text states it. */
+  /** The problem as the thread's text last stated it. */
   shownProblem: external_exports.string(),
   /** The GraphQL id replies and resolving take, once GitHub's threads were read. */
   threadId: external_exports.string().optional(),
@@ -46685,8 +46687,14 @@ var refreshThreads = (run84, github) => {
     }
   }
   for (const thread of threads) {
-    const { file: file2, isSecurity, problem, shownProblem } = thread;
-    thread.isSecurity = [problem, shownProblem].some(
+    const {
+      earlierProblems = [],
+      file: file2,
+      isSecurity,
+      problem,
+      shownProblem
+    } = thread;
+    thread.isSecurity = [problem, shownProblem, ...earlierProblems].some(
       (summary) => isSecurityNow({ file: file2, isSecurity, summary, trackedFile: file2 })
     );
   }
@@ -46714,7 +46722,13 @@ var lookUpIds = async (run84, github) => {
 var isReplyOwed = ({ said, thread }) => said !== thread.said;
 var markSaid = (thread, said) => {
   thread.said = said;
-  if (said === "raised-again") thread.shownProblem = thread.problem;
+  if (said === "raised-again" && thread.problem !== thread.shownProblem) {
+    thread.earlierProblems = [
+      ...thread.earlierProblems ?? [],
+      thread.shownProblem
+    ];
+    thread.shownProblem = thread.problem;
+  }
 };
 var release2 = ({ threads }, review, isSent) => {
   for (const thread of threads) {
