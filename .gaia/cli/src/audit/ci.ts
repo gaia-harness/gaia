@@ -5,8 +5,9 @@
  */
 import path from 'node:path';
 import {AuditStop, unfinishedPark} from './audit-stop.js';
-import type {CheckRow} from './ci-checks.js';
+import type {CheckRow, CiSpan} from './ci-checks.js';
 import {
+  ciSpansOf,
   isUnfinished,
   readRows,
   readSettledRows,
@@ -44,7 +45,7 @@ const WAIT_ATTEMPTS = (WAIT_BOUND_MINUTES * 60) / WAIT_INTERVAL_SECONDS + 1;
 const WAIT_DEADLINE_SECONDS = (WAIT_BOUND_MINUTES + 15) * 60;
 
 // Both waits take this stage name, so progress and the stage-time events show them as one stage.
-const CI_WAIT_STAGE = 'Waiting for CI';
+export const CI_WAIT_STAGE = 'Waiting for CI';
 
 // Checks from one workflow run share its log: `runs` holds each run's log and
 // job times, fetched once.
@@ -90,19 +91,27 @@ const failureLogTail = (
   return tail === '' ? `the failed job's log is empty (${row?.url})` : tail;
 };
 
+export type StartChecks = {
+  /** When CI ran on the head, if GitHub says. */
+  ciBefore?: CiSpan[];
+  /** Why the audit may not start. */
+  problem?: string;
+};
+
 /**
- * Why an audit may not start on `head`: a required check red, cancelled or
- * not yet finished there. The CI wait lists a check already red at the
- * starting head as pre-existing and never fixes it, so a run started on one
- * is spent for nothing. Checks that cannot be read refuse too. With
- * `isEveryRowRequired`, for a start that waits for no CI of its own, a
- * required check that never started on the head refuses as well.
+ * Whether an audit may start on `head`, and when CI ran there. It
+ * may not start on a required check red, cancelled or not yet finished there.
+ * The CI wait lists a check already red at the starting head as pre-existing
+ * and never fixes it, so a run started on one is spent for nothing. Checks
+ * that cannot be read refuse too. With `isEveryRowRequired`, for a start that
+ * waits for no CI of its own, a required check that never started on the head
+ * refuses as well.
  */
-export const requiredChecksProblem = (
+export const readStartChecks = (
   context: CiReadContext,
   head: string,
   {isEveryRowRequired = false}: {isEveryRowRequired?: boolean} = {}
-): string | undefined => {
+): StartChecks => {
   const required = readRequiredNames(context);
   const rows =
     required === undefined ? undefined : (
@@ -110,21 +119,28 @@ export const requiredChecksProblem = (
     );
 
   if (required === undefined || rows === undefined) {
-    return `cannot read PR ${context.pr}'s required checks with gh`;
+    return {
+      problem: `cannot read PR ${context.pr}'s required checks with gh`,
+    };
   }
 
   const red = required.find((name) => stateOf(rows, name) === 'fail');
 
   if (red !== undefined) {
-    return `required check ${red} is red or cancelled on the head; fix or rerun it, then run the audit again`;
+    return {
+      problem: `required check ${red} is red or cancelled on the head; fix or rerun it, then run the audit again`,
+    };
   }
 
   const unfinished = required.find((name) => isUnfinished(rows, name));
 
   if (unfinished !== undefined) {
-    return rows.some((row) => row.name === unfinished) ?
-        `required check ${unfinished} has not passed on the head yet; wait for every required check to pass, then run the audit again`
-      : `required check ${unfinished} has no run on the head yet and may be waiting for the GitHub Actions jobs still queued or running there, such as ${rows.find((row) => row.isRunningAction)?.name}; wait for them to finish, or cancel one that is stuck, then run the audit again`;
+    return {
+      problem:
+        rows.some((row) => row.name === unfinished) ?
+          `required check ${unfinished} has not passed on the head yet; wait for every required check to pass, then run the audit again`
+        : `required check ${unfinished} has no run on the head yet and may be waiting for the GitHub Actions jobs still queued or running there, such as ${rows.find((row) => row.isRunningAction)?.name}; wait for them to finish, or cancel one that is stuck, then run the audit again`,
+    };
   }
 
   // Waiting never ends a check that has not started.
@@ -133,9 +149,11 @@ export const requiredChecksProblem = (
       required.find((name) => stateOf(rows, name) === 'pending')
     : undefined;
 
-  return unstarted === undefined ? undefined : (
-      `required check ${unstarted} has no run on the head; start one there (workflow_dispatch where its workflow allows it) before an accepted park can end. If nothing can start it, an accept cannot end an audit of this pull request: delete .gaia/local/protected/audit/accept-${head}.json and run the audit again for a full audit`
-    );
+  return unstarted === undefined ?
+      {ciBefore: ciSpansOf(rows, required)}
+    : {
+        problem: `required check ${unstarted} has no run on the head; start one there (workflow_dispatch where its workflow allows it) before an accepted park can end. If nothing can start it, an accept cannot end an audit of this pull request: delete .gaia/local/protected/audit/accept-${head}.json and run the audit again for a full audit`,
+      };
 };
 
 const unreadable = (): AuditStop =>
@@ -313,21 +331,19 @@ export const settlePreAuditCi = async (context: FlowContext): Promise<void> => {
 
 const waitOnce = async (context: FlowContext): Promise<CiWait> => {
   context.stage?.(CI_WAIT_STAGE);
-  const waited = await timeStage(context, CI_WAIT_STAGE, async () =>
-    context.effects.runAsync(
-      'bash',
-      [
-        path.join(context.machineryRoot, '.gaia/scripts/pr-wait-merge.sh'),
-        '--pr',
-        String(context.pr),
-        '--until-green',
-        '--attempts',
-        String(WAIT_ATTEMPTS),
-        '--interval',
-        String(WAIT_INTERVAL_SECONDS),
-      ],
-      {cwd: context.root, timeoutSeconds: WAIT_DEADLINE_SECONDS}
-    )
+  const waited = await context.effects.runAsync(
+    'bash',
+    [
+      path.join(context.machineryRoot, '.gaia/scripts/pr-wait-merge.sh'),
+      '--pr',
+      String(context.pr),
+      '--until-green',
+      '--attempts',
+      String(WAIT_ATTEMPTS),
+      '--interval',
+      String(WAIT_INTERVAL_SECONDS),
+    ],
+    {cwd: context.root, timeoutSeconds: WAIT_DEADLINE_SECONDS}
   );
 
   logEvent(context, {exitCode: waited.exitCode, kind: 'ci-wait'});
@@ -380,13 +396,7 @@ const waitOnce = async (context: FlowContext): Promise<CiWait> => {
   );
 };
 
-/**
- * Waits for CI after the last push. Checks still unfinished at the bound are
- * rerun once and waited for again. Parks when they do not finish then either,
- * and on a conflict, a closed pull request, a refusal or a base branch that
- * requires no check, where nothing is rerun.
- */
-export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
+const waitWithRerun = async (context: FlowContext): Promise<CiResult> => {
   const first = await waitOnce(context);
 
   if (first.kind !== 'unfinished') return first;
@@ -410,3 +420,12 @@ export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
 
   return second;
 };
+
+/**
+ * Waits for CI after the last push. Checks still unfinished at the bound are
+ * rerun once and waited for again. Parks when they do not finish then either,
+ * and on a conflict, a closed pull request, a refusal or a base branch that
+ * requires no check, where nothing is rerun.
+ */
+export const waitForCi = async (context: FlowContext): Promise<CiResult> =>
+  timeStage(context, CI_WAIT_STAGE, async () => waitWithRerun(context));

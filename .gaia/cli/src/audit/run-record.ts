@@ -1,0 +1,237 @@
+/**
+ * The run record: one entry for every `gaia audit run` that got past its
+ * preflight and could write one, in one append-only file. A verdict record is
+ * per head, so a rerun on the same head replaces it; an entry here is never
+ * replaced.
+ */
+import {z} from 'zod';
+import path from 'node:path';
+import {CI_WAIT_STAGE} from './ci.js';
+import {auditKinds, auditLabel, totalCost} from './comment-format.js';
+import type {AuditSummary} from './comment.js';
+import type {AuditOptions, Preflight} from './preflight.js';
+import {recordDirectory} from './record.js';
+import type {FlowContext, RecordVerdict} from './state.js';
+import {recordRoutes, recordVerdicts, tiers} from './state.js';
+import {git, parseJson} from './step-helpers.js';
+
+const time = z.iso.datetime();
+
+/**
+ * Its fields are snake_case for a jq reader. An unknown field is ignored, so an
+ * older driver reads a newer one's entries.
+ */
+const runEntrySchema = z.object({
+  /** What the pull request's comment calls the run. */
+  audit: z.literal(auditKinds),
+  /** The run's own folder, which no other run shares: it names the run. */
+  audit_folder: z.string(),
+  /** Lines added and removed since the merge base when the run started. */
+  changed_lines: z.number().int().nonnegative().optional(),
+  /** Each model call's session, whose spend is the audit's and not the build's. */
+  child_sessions: z.array(z.string()).optional(),
+  /**
+   * The spans in which CI ran on the head the run started from; absent when no
+   * required check ran there, or GitHub gave no times for one that did.
+   */
+  ci_before: z
+    .array(z.object({completed_at: time, started_at: time}))
+    .optional(),
+  /**
+   * How long the run itself waited for CI; absent when the run ended before it
+   * could publish, or published before a wait's time was logged.
+   */
+  ci_wait_seconds: z.number().nonnegative().optional(),
+  cost_usd: z.number().nonnegative().optional(),
+  /** Absent when the run ended before it could publish. */
+  ended_at: time.optional(),
+  /** A model call could not be fully priced, so `cost_usd` is a minimum. */
+  has_unpriced: z.literal(true).optional(),
+  head: z.string(),
+  /** `AuditState.isEveryStageRun`; absent when the run ended before it could publish. */
+  is_every_stage_run: z.boolean().optional(),
+  pr: z.number().int().positive(),
+  /** What the person asked for; a default audit that escalates is still one. */
+  requested_audit: z.literal(auditKinds),
+  route: z.literal(recordRoutes),
+  schema: z.literal(1),
+  started_at: time,
+  /**
+   * Absent when the run planned none. A rerun of only the stages an accepted
+   * park cut short is never `full`.
+   */
+  tier: z.literal(tiers).optional(),
+  verdict: z.literal(recordVerdicts),
+  wall_seconds: z.number().int().nonnegative().optional(),
+});
+
+export type RecordContext = Pick<FlowContext, 'effects' | 'mainRoot'>;
+
+export type RunEntry = z.infer<typeof runEntrySchema>;
+
+/** What a run's entry holds from its start on. */
+export type RunStart = Pick<
+  RunEntry,
+  'changed_lines' | 'ci_before' | 'requested_audit' | 'started_at'
+>;
+
+type RunContext = Pick<FlowContext, 'auditFolder' | 'pr'> &
+  RecordContext & {run: RunStart};
+
+const runRecordFile = (mainRoot: string): string =>
+  path.join(recordDirectory(mainRoot), 'runs.jsonl');
+
+const append = ({effects, mainRoot}: RecordContext, entry: RunEntry): void => {
+  effects.mkdir(recordDirectory(mainRoot));
+  effects.appendFile(runRecordFile(mainRoot), `${JSON.stringify(entry)}\n`);
+};
+
+/**
+ * Every run's entry. A run writes a row at its start and again as it publishes;
+ * its last row stands.
+ */
+export const readRunEntries = ({
+  effects,
+  mainRoot,
+}: RecordContext): RunEntry[] => {
+  const entries = new Map<string, RunEntry>();
+  const text = effects.readFile(runRecordFile(mainRoot)) ?? '';
+
+  for (const line of text.split('\n')) {
+    const parsed = runEntrySchema.safeParse(parseJson(line));
+
+    if (parsed.success) entries.set(parsed.data.audit_folder, parsed.data);
+  }
+
+  return [...entries.values()];
+};
+
+/** Lines the branch adds and removes since `base`; undefined when git cannot say. */
+const changedLineCount = (
+  context: Pick<FlowContext, 'effects' | 'root'>,
+  base: string
+): number | undefined => {
+  const diff = git(context, 'diff', '--shortstat', `${base}...HEAD`);
+
+  if (diff.exitCode !== 0) return undefined;
+
+  // ` 2 files changed, 10 insertions(+), 3 deletions(-)`, or nothing.
+  return diff.stdout
+    .split(',')
+    .slice(1)
+    .reduce((sum, part) => sum + Number.parseInt(part, 10), 0);
+};
+
+export const runStartOf = (
+  effects: FlowContext['effects'],
+  options: AuditOptions,
+  {base, ciBefore}: Preflight
+): RunStart => ({
+  changed_lines: changedLineCount({effects, root: options.root}, base),
+  ...(ciBefore !== undefined && {
+    ci_before: ciBefore.map(({completedAt, startedAt}) => ({
+      completed_at: completedAt,
+      started_at: startedAt,
+    })),
+  }),
+  requested_audit: auditLabel({
+    isLoopRequested: options.isLoop,
+    isSpecialistRequested: options.isSpecialist,
+    route: 'none',
+  }),
+  started_at: effects.now().toISOString(),
+});
+
+/**
+ * Throws when the record folder cannot be made or written: the verdict record
+ * goes there at the end, so a run stops before a model call is paid for.
+ */
+export const requireRecordFolder = ({
+  effects,
+  mainRoot,
+}: RecordContext): void => {
+  const directory = recordDirectory(mainRoot);
+
+  effects.mkdir(directory);
+
+  if (effects.run('test', ['-w', directory]).exitCode !== 0) {
+    throw new Error(`the audit record folder cannot be written: ${directory}`);
+  }
+};
+
+/** Writes the entry a run keeps if it is killed: interrupted, with no cost and no end. */
+export const recordRunStart = (context: RunContext, head: string): void => {
+  append(context, {
+    ...context.run,
+    audit: context.run.requested_audit,
+    audit_folder: context.auditFolder,
+    head,
+    pr: context.pr,
+    route: 'none',
+    schema: 1,
+    verdict: 'interrupted',
+  });
+};
+
+const ciWaitEventSchema = z.union([
+  z.object({kind: z.literal('stage'), stage: z.string()}),
+  z.object({
+    kind: z.literal('stage-time'),
+    name: z.literal(CI_WAIT_STAGE),
+    seconds: z.number(),
+  }),
+]);
+
+// Undefined when a CI wait's time is not logged yet: a signal does not end the
+// sleep between two reads, so the run can publish before the wait settles.
+const ciWaitSeconds = ({
+  auditFolder,
+  effects,
+}: Pick<FlowContext, 'auditFolder' | 'effects'>): number | undefined => {
+  const events = effects.readFile(path.join(auditFolder, 'events.jsonl')) ?? '';
+  let isWaiting = false;
+  let seconds = 0;
+
+  for (const line of events.split('\n')) {
+    const {data: event} = ciWaitEventSchema.safeParse(parseJson(line));
+
+    if (event?.kind === 'stage') isWaiting = event.stage === CI_WAIT_STAGE;
+
+    if (event?.kind === 'stage-time') {
+      isWaiting = false;
+      seconds += event.seconds;
+    }
+  }
+
+  return isWaiting ? undefined : seconds;
+};
+
+/** Completes the run's entry as it publishes. */
+export const recordRunEnd = (
+  context: RunContext,
+  summary: AuditSummary,
+  verdict: RecordVerdict
+): void => {
+  append(context, {
+    ...context.run,
+    audit: auditLabel(summary),
+    audit_folder: context.auditFolder,
+    child_sessions: summary.calls
+      .map((call) => call.sessionId)
+      .filter((id) => id !== ''),
+    ci_wait_seconds: ciWaitSeconds(context),
+    cost_usd: Number(totalCost(summary).toFixed(2)),
+    ended_at: context.effects.now().toISOString(),
+    ...(summary.pricedCalls.some((call) => call.isMinimum === true) && {
+      has_unpriced: true,
+    }),
+    head: summary.head,
+    is_every_stage_run: summary.isEveryStageRun,
+    pr: context.pr,
+    route: summary.route,
+    schema: 1,
+    ...(summary.tier !== undefined && {tier: summary.tier.tier}),
+    verdict,
+    wall_seconds: summary.wallSeconds,
+  });
+};

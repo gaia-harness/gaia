@@ -14,9 +14,9 @@
 # audit driver's record directory and of the run folder (minus the main
 # session's notes, `run_folder_listing` owns which), and HEAD's GAIA-Audit
 # commit statuses (another integration's status landing during the review is
-# not the reviewer's write). The record listing leaves out records provably
-# another pull request's, since every lane's worktree shares that directory
-# (`audit_listing` owns the rule).
+# not the reviewer's write). The record listing leaves out the run history and
+# records provably another pull request's, since every worktree shares that
+# directory (`audit_listing` owns the rule).
 # compare captures the same state again into --after, from the root, run
 # folder and head the snapshot recorded, and reports the first difference
 # in this order: the tree, HEAD, the audit state and run folder, the
@@ -142,14 +142,17 @@ track_scratch_directory() {
 }
 
 # audit_listing <root> <main-root> <head> <pr>: folder_listing's JSON for the
-# audit driver's record directory, minus the files provably another pull
-# request's, since every lane's worktree writes to that one directory. A file
-# is dropped only when it is one of:
+# audit driver's record directory, minus the run history and the files provably
+# another pull request's, since every worktree writes to that one directory. A
+# file is dropped only when it is one of:
 #   - a head-keyed file (record-<sha>.json, accept-<sha>.json) whose sha is
 #     absent from <head>'s last 500 commits;
 #   - a pull-request-keyed file (stopping-<n>.json, security-<n>.json,
 #     security-<n>.<time>.json, security-preexisting-<n>-<time>-<random>.json,
 #     security-seen-<n>, suite-owed-<n>) of another pull request;
+#   - runs.jsonl, the history every pull request's audit appends to. It feeds
+#     the shown costs alone: nothing that decides a verdict, an accept or a
+#     merge may read it, since a reviewer write to it passes here;
 #   - an atomic-write temp file (<name>.tmp.<hex>), an in-flight write no
 #     reader opens; its rename lands as a real file the check sees.
 # Everything else stays, including any file that cannot be attributed. A
@@ -172,7 +175,7 @@ audit_listing() {
 
   while IFS= read -r file; do
     name="${file#"$record_directory"/}"
-    if [[ "$name" =~ ^[^/]+\.tmp\.[0-9a-f]+$ ]]; then
+    if [ "$name" = runs.jsonl ] || [[ "$name" =~ ^[^/]+\.tmp\.[0-9a-f]+$ ]]; then
       printf '%s\n' "$file" >>"$scratch/dropped"
     elif [[ "$name" =~ ^(stopping|security|security-preexisting|security-seen|suite-owed)-([0-9]+)([-.][^/]*)?$ ]]; then
       [ "${BASH_REMATCH[2]}" = "$pr" ] || printf '%s\n' "$file" >>"$scratch/dropped"
@@ -207,7 +210,9 @@ capture_state() {
   jq -R . <<<"$exempt" | jq -s 'map(select(. != ""))' >"$values/exempt"
   audit_listing "$root" "$main_root" "$scope_head" "$pr" >"$values/audit"
   run_folder_listing "$main_root" "$run_folder" "$exempt" >"$values/runs"
-  statuses=$( (cd "$root" && gh api "repos/{owner}/{repo}/commits/$head/statuses") 2>/dev/null | jq -S -c 'map(select(.context == "GAIA-Audit"))') || {
+  # The audit posts its progress on the same head, so GitHub's default page of
+  # 30 could lose an older GAIA-Audit status while the review runs.
+  statuses=$( (cd "$root" && gh api "repos/{owner}/{repo}/commits/$head/statuses?per_page=100") 2>/dev/null | jq -S -c 'map(select(.context == "GAIA-Audit"))') || {
     rm -rf "$values"
     usage_error "gh could not read the commit statuses for $head"
   }

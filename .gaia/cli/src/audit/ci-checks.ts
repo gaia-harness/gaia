@@ -6,12 +6,15 @@ import type {FlowContext} from './state.js';
 import {GH_TIMEOUT_SECONDS} from './step-helpers.js';
 
 export type CheckRow = {
+  /** When a check run ended; a commit status carries no such time. */
+  completedAt?: string;
   id: number;
   /** A check run of a GitHub Actions job, which can carry annotations. */
   isActionsRun?: boolean;
   /** A GitHub Actions job that is queued or running, and needs no person to go on. */
   isRunningAction?: boolean;
   name: string;
+  startedAt?: string;
   state: CheckState;
   url: string;
 };
@@ -112,7 +115,7 @@ export const readRows = (
   };
   const runs = read(
     'check-runs',
-    '.check_runs[] | {app: .app.slug, id, name, state: .conclusion, status, url: .details_url}'
+    '.check_runs[] | {app: .app.slug, completed_at, id, name, started_at, state: .conclusion, status, url: .details_url}'
   );
   const statuses = read(
     'statuses',
@@ -133,11 +136,70 @@ export const readRows = (
   return [
     ...parseLines(runs).map((row) => ({
       ...toRow(checkRunState)(row),
+      ...(typeof row.completed_at === 'string' && {
+        completedAt: row.completed_at,
+      }),
+      ...(typeof row.started_at === 'string' && {startedAt: row.started_at}),
       isActionsRun: row.app === 'github-actions',
       isRunningAction: isRunningAction(row),
     })),
     ...newestPerName(parseLines(statuses).map(toRow(commitStatusState))),
   ];
+};
+
+/** A time in which checks ran. */
+export type CiSpan = {completedAt: string; startedAt: string};
+
+/**
+ * When checks ran on the head, from the first start to the last end of the
+ * `required` ones, as spans that do not overlap: a time in which nothing ran,
+ * such as the hours before somebody reran a flake, is in none. Between those two
+ * times every check counts, since a required one may wait on a job that is not.
+ * Undefined when no required check ran, or when one that did names no times, as
+ * a commit status never does.
+ */
+export const ciSpansOf = (
+  rows: readonly CheckRow[],
+  required: readonly string[]
+): CiSpan[] | undefined => {
+  const timed = rows
+    .map(({completedAt = '', name, startedAt = ''}) => ({
+      end: Date.parse(completedAt),
+      name,
+      start: Date.parse(startedAt),
+    }))
+    .filter(({end, start}) => !Number.isNaN(end) && !Number.isNaN(start));
+  const own = timed.filter(({name}) => required.includes(name));
+
+  if (
+    own.length === 0 ||
+    own.length < rows.filter(({name}) => required.includes(name)).length
+  ) {
+    return undefined;
+  }
+
+  const from = Math.min(...own.map(({start}) => start));
+  const to = Math.max(...own.map(({end}) => end));
+  const spans: {end: number; start: number}[] = [];
+
+  for (const row of timed.toSorted(
+    (first, second) => first.start - second.start
+  )) {
+    const start = Math.max(row.start, from);
+    const end = Math.min(row.end, to);
+    const last = spans.at(-1);
+
+    if (last !== undefined && start <= last.end) {
+      last.end = Math.max(last.end, end);
+    } else if (start < end) {
+      spans.push({end, start});
+    }
+  }
+
+  return spans.map(({end, start}) => ({
+    completedAt: new Date(end).toISOString(),
+    startedAt: new Date(start).toISOString(),
+  }));
 };
 
 // GitHub creates a job that waits on others a moment after the last of them

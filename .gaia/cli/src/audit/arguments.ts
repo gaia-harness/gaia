@@ -71,6 +71,19 @@ export const parseSpecialistQuestionArguments = (
   };
 };
 
+/** Parses `runs --pr <n> [--root <dir>]`. */
+export const parseRunsArguments = (
+  argv: readonly string[],
+  currentDirectory: string
+): ReturnType<typeof checkPullRequestAndRoot> => {
+  const parsed = parseValueFlags(argv, {'--pr': 'pr', '--root': 'root'});
+
+  if (!parsed.ok) return parsed;
+  if (parsed.state.json) return {message: 'unknown flag: --json', ok: false};
+
+  return checkPullRequestAndRoot(parsed.state.collected, currentDirectory);
+};
+
 /** Parses `run --pr <n> [--root <dir>] [--base <branch>] [--specialist | --loop] [--progress] [--keep-temp]`. */
 export const parseAuditArguments = (
   argv: readonly string[],

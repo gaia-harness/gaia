@@ -17,6 +17,7 @@ import type {AuditOptions, Preflight} from './preflight.js';
 import {priceCalls} from './price-calls.js';
 import {createProgress} from './progress.js';
 import {publishVerdict} from './publish.js';
+import {recordRunStart, requireRecordFolder, runStartOf} from './run-record.js';
 import {publicCalls, withholdsNames} from './run-security.js';
 import type {Stop} from './run-stop.js';
 import {
@@ -26,6 +27,7 @@ import {
   withLeftCancelled,
   withMovedHead,
 } from './run-stop.js';
+import {estimateLine, readPastRuns} from './run-tally.js';
 import {callInSession} from './session-call.js';
 import type {AuditFlow, AuditSession} from './session.js';
 import {runUntilSignal, tracked} from './session.js';
@@ -64,6 +66,34 @@ export const auditInRoot = async (
     kind: 'start',
     pr: options.pr,
   });
+
+  const run = runStartOf(effects, options, preflight);
+
+  // Before the start row, so the estimate reads past runs alone.
+  process.stderr.write(
+    `gaia audit: ${estimateLine(readPastRuns({effects, mainRoot: options.mainRoot}), run.requested_audit)}\n`
+  );
+
+  requireRecordFolder({effects, mainRoot: options.mainRoot});
+
+  // The history feeds shown costs alone, so a failed append does not stop the
+  // audit.
+  try {
+    recordRunStart(
+      {
+        auditFolder: preflight.auditFolder,
+        effects,
+        mainRoot: options.mainRoot,
+        pr: options.pr,
+        run,
+      },
+      preflight.preAuditHead
+    );
+  } catch (error: unknown) {
+    process.stderr.write(
+      `gaia audit: the run history was not written: ${String(error)}\n`
+    );
+  }
 
   const calls: ModelCallRecord[] = [];
   const model: ModelContext = {
@@ -160,12 +190,13 @@ export const auditInRoot = async (
     if (stop.detail !== undefined) {
       process.stderr.write(`gaia audit: driver error: ${stop.detail}\n`);
     }
+  } finally {
+    // Its refresh timer keeps the process alive, so a throw above must still
+    // cancel it. A pending post landing late would also replace the closing
+    // progress status that `progress.clear` posts below.
+    await progress.stop();
+    removeChildSettings(effects, preflight.auditFolder);
   }
-
-  removeChildSettings(effects, preflight.auditFolder);
-
-  // A pending post landing after the verdict's status would replace it.
-  await progress.stop();
 
   // A finished run still owes its verdict, with the rows as they stand.
   try {
@@ -248,6 +279,7 @@ export const auditInRoot = async (
         mainRoot: options.mainRoot,
         pr: options.pr,
         root: options.root,
+        run,
         settleStatus: progress.settle,
       },
       summary

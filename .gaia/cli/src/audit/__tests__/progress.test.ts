@@ -4,7 +4,7 @@ import type {AuditFlow} from '../index.js';
 import {runAudit} from '../index.js';
 import {stageOf} from '../progress.js';
 import type {FakeEffects} from './fake-effects.js';
-import {argvOf, fail} from './fake-effects.js';
+import {argvOf, fail, flushMacrotask} from './fake-effects.js';
 import {
   callSpec,
   captureOutput,
@@ -163,6 +163,62 @@ describe('progress', () => {
         .filter(({state: posted}) => posted === 'pending')
         .map(({description}) => description.split(' ', 1)[0])
     ).toEqual(['Review', 'Checks']);
+  });
+
+  test('the shown minutes go on during one long stage, and stop with the run', async () => {
+    const effects = passingEffects();
+
+    await runAudit(effects, OPTIONS, async (session) => {
+      session.stage('Waiting for CI');
+
+      for (let minute = 0; minute < 12; minute += 1) {
+        await flushMacrotask();
+        effects.advance(60_000);
+      }
+
+      await flushMacrotask();
+    });
+    effects.advance(60 * 60_000);
+    await flushMacrotask();
+
+    expect(
+      statusPosts(effects, 'GAIA-Audit progress')
+        .filter(({state: posted}) => posted === 'pending')
+        .map(({description}) => description.split(' · ', 2)[1])
+    ).toEqual(['0 min', '5 min', '10 min']);
+  });
+
+  test('a run that cannot record its stop posts no more status and removes the child settings', async () => {
+    const effects = passingEffects();
+    const append = effects.appendFile;
+    let isDiskFull = false;
+
+    effects.appendFile = (file, text) => {
+      if (isDiskFull && file.endsWith('events.jsonl')) {
+        throw new Error('no space left on device');
+      }
+
+      append(file, text);
+    };
+
+    await runAudit(effects, OPTIONS, async (session) => {
+      session.stage('Checks');
+      await flushMacrotask();
+      isDiskFull = true;
+
+      throw new Error('the stage failed');
+    }).catch(() => undefined);
+    effects.advance(60 * 60_000);
+    await flushMacrotask();
+
+    expect(isDiskFull).toBe(true);
+    expect(statusPosts(effects, 'GAIA-Audit progress')).toHaveLength(1);
+    expect(effects.runs.map(argvOf)).toContainEqual([
+      'rm',
+      '-f',
+      expect.stringMatching(/write-settings\.json$/u),
+      expect.stringMatching(/read-only-settings\.json$/u),
+    ]);
   });
 
   test('stage lines reach stderr only with --progress', async () => {

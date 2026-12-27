@@ -1,5 +1,5 @@
 import {describe, expect, test, vi} from 'vitest';
-import {requiredChecksProblem, settlePreAuditCi, waitForCi} from '../ci.js';
+import {readStartChecks, settlePreAuditCi, waitForCi} from '../ci.js';
 import {
   instantSleeps,
   MOVED_HEAD,
@@ -507,7 +507,61 @@ const preAuditReads = (effects: FakeEffects): number =>
       (args[2] ?? '').includes(`commits/${OLD_HEAD}/check-runs`)
   ).length;
 
-describe('requiredChecksProblem', () => {
+const timed = (name: string, startedAt: string, completedAt: string) => ({
+  completed_at: `2026-12-06T${completedAt}:00Z`,
+  id: 1,
+  name,
+  started_at: `2026-12-06T${startedAt}:00Z`,
+  state: 'success',
+  url: '',
+});
+
+describe('readStartChecks', () => {
+  test('says when CI ran, without the hours before a rerun or an advisory check that outlasts the required ones', () => {
+    const {context} = setup({
+      heads: {
+        [OLD_HEAD]: {
+          runs: [
+            timed('test', '14:00', '14:05'),
+            timed('build', '10:00', '10:02'),
+            timed('shard', '10:01', '10:10'),
+            timed('advisory', '14:04', '16:00'),
+          ],
+        },
+      },
+      required: ['build', 'test'],
+      wait: {exitCode: 0},
+    });
+
+    expect(readStartChecks(context, OLD_HEAD)).toEqual({
+      ciBefore: [
+        {
+          completedAt: '2026-12-06T10:10:00.000Z',
+          startedAt: '2026-12-06T10:00:00.000Z',
+        },
+        {
+          completedAt: '2026-12-06T14:05:00.000Z',
+          startedAt: '2026-12-06T14:00:00.000Z',
+        },
+      ],
+    });
+  });
+
+  test('does not say when CI ran when one required check names no times', () => {
+    const {context} = setup({
+      heads: {
+        [OLD_HEAD]: {
+          runs: [timed('test', '14:00', '14:05')],
+          statuses: [{id: 2, name: 'build', state: 'success', url: ''}],
+        },
+      },
+      required: ['build', 'test'],
+      wait: {exitCode: 0},
+    });
+
+    expect(readStartChecks(context, OLD_HEAD).ciBefore).toBeUndefined();
+  });
+
   test('judges a commit status by its newest post, and does not wait for a check with no run when no Actions job runs', () => {
     const {context, effects} = setup({
       heads: {
@@ -522,7 +576,7 @@ describe('requiredChecksProblem', () => {
       wait: {exitCode: 0},
     });
 
-    expect(requiredChecksProblem(context, OLD_HEAD)).toBeUndefined();
+    expect(readStartChecks(context, OLD_HEAD).problem).toBeUndefined();
     // No gh read of the start check may hang the audit.
     expect(
       effects.runs
@@ -539,7 +593,7 @@ describe('requiredChecksProblem', () => {
     });
 
     expect(
-      requiredChecksProblem(context, OLD_HEAD, {isEveryRowRequired: true})
+      readStartChecks(context, OLD_HEAD, {isEveryRowRequired: true}).problem
     ).toBe(
       `required check path-filtered has no run on the head; start one there (workflow_dispatch where its workflow allows it) before an accepted park can end. If nothing can start it, an accept cannot end an audit of this pull request: delete .gaia/local/protected/audit/accept-${OLD_HEAD}.json and run the audit again for a full audit`
     );

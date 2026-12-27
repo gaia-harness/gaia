@@ -27,7 +27,13 @@ setup() {
   printf 'one\n' >"$FIXTURE/.gaia/local/protected/audit/notes.json"
   git -C "$FIXTURE" add -A
   git -C "$FIXTURE" commit -q -m init
-  printf '#!/usr/bin/env bash\ncat "%s"\n' "$SCRATCH/statuses.json" >"$BATS_TEST_TMPDIR/bin/gh"
+  # Like GitHub, it answers only the first page: 30 statuses unless asked for more.
+  cat >"$BATS_TEST_TMPDIR/bin/gh" <<EOF
+#!/usr/bin/env bash
+size=30
+[[ "\$*" =~ per_page=([0-9]+) ]] && size=\${BASH_REMATCH[1]}
+jq ".[:\$size]" "$SCRATCH/statuses.json"
+EOF
   chmod +x "$BATS_TEST_TMPDIR/bin/gh"
   printf '[{"context":"GAIA-Audit","state":"success"}]' >"$SCRATCH/statuses.json"
   export PATH="$BATS_TEST_TMPDIR/bin:$PATH"
@@ -49,6 +55,15 @@ compare_after() {
   take_snapshot
   printf '[]' >"$REVIEWER_OUTPUT"
   printf '[{"context":"GAIA-Audit","state":"success"},{"context":"chromatic","state":"pending"}]' >"$SCRATCH/statuses.json"
+  run compare_after
+  [ "$status" -eq 0 ]
+}
+
+@test "compare still finds GAIA-Audit behind 99 newer commit statuses" {
+  take_snapshot
+  printf '[]' >"$REVIEWER_OUTPUT"
+  jq '[range(99) | {context: "GAIA-Audit progress", state: "pending"}] + .' "$SCRATCH/statuses.json" >"$SCRATCH/later.json"
+  mv "$SCRATCH/later.json" "$SCRATCH/statuses.json"
   run compare_after
   [ "$status" -eq 0 ]
 }
@@ -111,7 +126,7 @@ arm_branch_history() {
   FOREIGN_SHA=$(printf 'b%.0s' $(seq 1 40))
 }
 
-@test "compare ignores records another lane writes for another pull request or a head outside this branch's history" {
+@test "compare ignores the run history and records another worktree writes for another pull request or a head outside this branch's history" {
   arm_branch_history
   take_snapshot
   printf '[]' >"$REVIEWER_OUTPUT"
@@ -120,6 +135,7 @@ arm_branch_history() {
   printf '{}\n' >"$RECORD_DIRECTORY/stopping-8.json"
   printf '{}\n' >"$RECORD_DIRECTORY/security-8.json"
   : >"$RECORD_DIRECTORY/security-seen-8"
+  printf '{}\n' >"$RECORD_DIRECTORY/runs.jsonl"
   : >"$RECORD_DIRECTORY/suite-owed-8"
   printf '{}\n' >"$RECORD_DIRECTORY/security-8.2026-12-25T00-00-00.000Z.json"
   printf '{}\n' >"$RECORD_DIRECTORY/security-preexisting-8-2026-12-25T00-00-00.000Z-0123abcd.json"

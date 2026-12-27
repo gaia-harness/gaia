@@ -104,6 +104,12 @@ describe('waitForCi on a check that never finishes', () => {
 
     await expect(waitForCi(context)).resolves.toEqual({kind: 'green'});
     expect(ghRuns()).toEqual(['cancel 99', 'rerun 99']);
+    // One event over both waits and the rerun between them.
+    expect(
+      context.effects
+        .readFile(`${context.auditFolder}/events.jsonl`)
+        ?.match(/"stage-time"/g)
+    ).toHaveLength(1);
   });
 
   test('reruns a check with a pending run although another run of that name passed', async () => {
