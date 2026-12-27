@@ -2,8 +2,8 @@
  * The last worthiness pass, after the final gate and before the CI wait. The
  * test judge beside the first review (`test-judge.ts`) has judged most tests by
  * then, so this one asks only about those with no verdict at their current
- * content, and about each one a fix claimed to have tightened. Its verdicts
- * are recorded only: a `fix` or `delete` becomes a leftover for
+ * content, and about those whose stored complaint a later change may have met.
+ * Its verdicts are recorded only: a `fix` or `delete` becomes a leftover for
  * `/gaia-residue`, never an edit, and the merge-time presence check stays the
  * independent second gate.
  */
@@ -15,6 +15,7 @@ import {
   keepJudgedTests,
   pruneRecordedTests,
   recordVerdicts,
+  routeFirst,
   routeOnce,
   runWorthinessStep,
   testOf,
@@ -36,17 +37,20 @@ const isTightened = (
 
 // A fix can meet a complaint with a second test and leave the judged one as it
 // was, so the stored verdict still matches the test's content but predates the
-// fix.
-const askAgainAfterFix = (
+// fix. The judge beside the review may also have left an outdated verdict
+// unanswered.
+const askAgain = (
   {state}: FlowContext,
   element: RouteElement
 ): RouteElement => {
-  const finding = state.findings.find((candidate) =>
-    isTightened(candidate, element)
-  );
+  const complaint =
+    state.findings.find((candidate) => isTightened(candidate, element))
+      ?.failureScenario ??
+    state.judgedTests?.find((judged) => testOf(judged) === testOf(element))
+      ?.complaint;
 
-  return finding === undefined ? element : (
-      {...element, complaint: finding.failureScenario, route: 'evaluate'}
+  return complaint === undefined ? element : (
+      {...element, complaint, route: 'evaluate'}
     );
 };
 
@@ -113,7 +117,7 @@ const evaluateAndRecord = async (
   return recordExit === 0;
 };
 
-/** Asks about the tests in `routed` that need it, and routes again; `outdated` holds those a fix was meant to tighten that got no new verdict. */
+/** Asks about the tests in `routed` that need it, and routes again; `outdated` holds those asked about again that got no new verdict. */
 const askEvaluator = async (
   context: FlowContext,
   routed: readonly RouteElement[]
@@ -150,13 +154,16 @@ const askEvaluator = async (
 };
 
 const judgeTests = async (context: FlowContext): Promise<void> => {
-  const routed = routeOnce(context);
+  const routed =
+    context.state.judgedTests === undefined ?
+      routeFirst(context)
+    : routeOnce(context);
 
   if (routed === undefined) return;
 
   const answer = await askEvaluator(
     context,
-    routed.map((element) => askAgainAfterFix(context, element))
+    routed.map((element) => askAgain(context, element))
   );
 
   if (answer === undefined) return;

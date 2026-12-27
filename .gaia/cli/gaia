@@ -42310,6 +42310,25 @@ var routeOnce = (context) => {
   }
   return elements;
 };
+var STORED_COMPLAINTS = /* @__PURE__ */ new Set(["delete", "file", "fix"]);
+var isFileCommittedSince = (context, file2, judgedAt) => {
+  const { exitCode, stdout } = git(
+    context,
+    "--literal-pathspecs",
+    "log",
+    "-1",
+    "--first-parent",
+    "--format=%ct",
+    "HEAD",
+    "--",
+    file2
+  );
+  return exitCode !== 0 || Number(stdout) * 1e3 > Date.parse(judgedAt);
+};
+var routeFirst = (context) => routeOnce(context)?.map((element2) => {
+  const { artifact, file: file2, judgedAt, route } = element2;
+  return STORED_COMPLAINTS.has(route) && !!judgedAt && isFileCommittedSince(context, file2, judgedAt) ? { ...element2, complaint: artifact ?? "", route: "evaluate" } : element2;
+});
 var evaluatorFiles = (auditFolder, step) => ({
   routeFile: path75.join(auditFolder, step, "route.json"),
   verdictFile: path75.join(auditFolder, step, "verdicts.json")
@@ -42402,9 +42421,15 @@ var weakTestFindings = (context, elements) => {
   return added;
 };
 var recordJudgment = (context, routed, asked) => {
-  if (asked !== void 0) recordVerdicts2(context, asked);
-  const elements = asked === void 0 ? routed : routeOnce(context);
-  if (elements === void 0) return [];
+  const recordExit = asked === void 0 ? 0 : recordVerdicts2(context, asked);
+  const stored = asked === void 0 ? routed : routeOnce(context);
+  if (stored === void 0) return [];
+  const unanswered = new Map(
+    routed.filter(({ complaint }) => recordExit !== 0 && complaint !== void 0).map((element2) => [testOf(element2), element2])
+  );
+  const elements = stored.map(
+    (element2) => unanswered.get(testOf(element2)) ?? element2
+  );
   keepJudgedTests(
     context,
     elements,
@@ -42413,7 +42438,7 @@ var recordJudgment = (context, routed, asked) => {
   return weakTestFindings(context, elements);
 };
 var reviewWithTestJudge = async (context, review) => {
-  const routed = context.state.judgedTests === void 0 ? routeOnce(context) : void 0;
+  const routed = context.state.judgedTests === void 0 ? routeFirst(context) : void 0;
   if (routed === void 0) {
     return { answer: await review(context), weakTests: [] };
   }
@@ -43334,11 +43359,9 @@ var runReviewPair = async (context, call, range) => {
 // src/audit/worthiness-pass.ts
 var QUIET_ROUTES = /* @__PURE__ */ new Set(["evaluate", "keep", "settled"]);
 var isTightened = (finding, { file: file2, fullName }) => finding.source === TEST_VALUE_SOURCE && finding.outcome === "fixed" && file2 === finding.file && fullName === finding.testName;
-var askAgainAfterFix = ({ state }, element2) => {
-  const finding = state.findings.find(
-    (candidate2) => isTightened(candidate2, element2)
-  );
-  return finding === void 0 ? element2 : { ...element2, complaint: finding.failureScenario, route: "evaluate" };
+var askAgain = ({ state }, element2) => {
+  const complaint = state.findings.find((candidate2) => isTightened(candidate2, element2))?.failureScenario ?? state.judgedTests?.find((judged) => testOf(judged) === testOf(element2))?.complaint;
+  return complaint === void 0 ? element2 : { ...element2, complaint, route: "evaluate" };
 };
 var reopenStillWeak = ({ state }, pending) => {
   for (const finding of state.findings) {
@@ -43402,11 +43425,11 @@ var askEvaluator = async (context, routed) => {
   };
 };
 var judgeTests = async (context) => {
-  const routed = routeOnce(context);
+  const routed = context.state.judgedTests === void 0 ? routeFirst(context) : routeOnce(context);
   if (routed === void 0) return;
   const answer = await askEvaluator(
     context,
-    routed.map((element2) => askAgainAfterFix(context, element2))
+    routed.map((element2) => askAgain(context, element2))
   );
   if (answer === void 0) return;
   const { asked, elements, outdated } = answer;
@@ -47094,7 +47117,7 @@ var testValueLines = (testValue) => {
       `Test value check: ${plural2(unjudged2, "changed test")} not judged, because the evaluator gave no verdict.`
     ],
     ...notJudgedAgain === 0 ? [] : [
-      `Test value check: ${plural2(notJudgedAgain, "weak test")} that a fix was meant to tighten not judged again, because no new verdict was recorded.`
+      `Test value check: ${plural2(notJudgedAgain, "weak test")} that may have been tightened not judged again, because no new verdict was recorded.`
     ]
   ];
 };

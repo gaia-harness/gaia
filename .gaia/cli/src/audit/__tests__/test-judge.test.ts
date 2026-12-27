@@ -1,167 +1,18 @@
 /** The test judge beside the first review: a weak test the pull request wrote is tightened in the one fix round, and any other verdict is only recorded. */
 import {describe, expect, test} from 'vitest';
-import {runDefaultFlow} from '../default-flow.js';
-import {runFix} from '../fix.js';
-import {unacceptedAuthored} from '../minor-rubric.js';
-import type {CallResult} from '../model.js';
 import {recheckFindings} from '../review-scope.js';
-import {addFindings} from '../review.js';
-import {runFlow} from '../run.js';
-import type {FlowContext} from '../state.js';
-import {runWorthiness} from '../worthiness-pass.js';
-import {callResult} from './challenge-fixtures.js';
-import {harness as defaultHarness} from './default-flow-harness.js';
-import {treeWorld} from './fix-drop-world.js';
-import {commits, fixer, flowContext} from './fix-world.js';
-import {harness as specialistHarness} from './run-harness.js';
+import {
+  ARTIFACT,
+  audit,
+  outcomes,
+  routed,
+  rows,
+  WEAK,
+} from './test-judge-world.js';
 
-const TEST_FILE = 'src/c.ts';
-const ARTIFACT = 'it passes when the code throws';
-
-const routed = (
-  route: string,
-  {
-    artifact = null,
-    fullName = 'saves a row',
-    signal = 's1',
-  }: {artifact?: null | string; fullName?: string; signal?: string} = {}
-): object => ({
-  artifact,
-  file: TEST_FILE,
-  firstLine: 1,
-  fullName,
-  route,
-  signal,
-});
-
-const WEAK = routed('fix', {artifact: ARTIFACT});
 const TIGHTENED = {signal: 's2'};
 
 const SIBLING = {fullName: 'refuses a bad row', signal: 's9'};
-
-type Run = {
-  /** What the last judgment says of each test it is asked about, by name. */
-  answers?: Record<string, object>;
-  /** What the fixer reports for the weak test. */
-  disposition?: string;
-  flow: 'default' | 'specialist';
-  /** Each gate step's exit codes, in order. */
-  gate?: Record<string, number[]>;
-  /** The first judgment commits, moving HEAD. */
-  isCommitting?: boolean;
-  judgment?: Partial<CallResult>;
-  /** What the route step answers, per call. */
-  routes: object[][];
-};
-
-/** One audit whose first review raises a Minor in src/d.ts, the only file that holds the pull request's own lines. */
-const audit = async ({
-  answers = {},
-  disposition = 'fixed',
-  flow,
-  gate = {},
-  isCommitting = false,
-  judgment = {},
-  routes,
-}: Run): Promise<{
-  asked: string[];
-  commitCount: number;
-  context: FlowContext;
-  stop: unknown;
-}> => {
-  const {context, steps} =
-    flow === 'default' ?
-      defaultHarness({})
-    : specialistHarness({route: 'specialist'});
-  const {effects, world} = treeWorld({gate, worthinessRoutes: routes});
-  const asked: string[] = [];
-  let isRaised = false;
-
-  effects.files.set(
-    '/machinery/.gaia/audit/prompts/worthiness.md',
-    '{{VERDICT_FILE}} {{TESTS}}'
-  );
-  Object.assign(
-    context,
-    flowContext(
-      effects,
-      async (spec) => {
-        asked.push(spec.resume === undefined ? spec.step : 'continued');
-
-        if (spec.kind === 'worthiness') {
-          if (isCommitting) world.head = 'moved';
-
-          // Only a test the judge was asked about routes differently next.
-          for (const [name, answer] of Object.entries(answers)) {
-            if (spec.prompt.includes(`› ${name}`)) {
-              world.worthinessRoutes[0] = (world.worthinessRoutes[0] ?? []).map(
-                (stored) =>
-                  'fullName' in stored && stored.fullName === name ?
-                    answer
-                  : stored
-              );
-            }
-          }
-
-          return callResult(judgment);
-        }
-
-        const weakAnswer =
-          spec.resume === undefined ? disposition : 'cannot_fix';
-        const isTightened =
-          weakAnswer === 'fixed' &&
-          context.state.findings.some(({testName}) => testName !== undefined);
-
-        if (!isTightened) world.changed = [];
-
-        fixer(world, effects, {
-          changes: isTightened ? ['src/d.ts', TEST_FILE] : ['src/d.ts'],
-          entries: context.state.findings.map(({file, id}) => ({
-            changed_paths: file === TEST_FILE && !isTightened ? [] : [file],
-            disposition: file === TEST_FILE ? weakAnswer : 'fixed',
-            finding_class: `defect/${id}`,
-            reason: 'gate: it breaks a check',
-          })),
-        })(spec);
-
-        return callResult({});
-      },
-      {state: context.state}
-    )
-  );
-  context.isUnacceptedAuthored = unacceptedAuthored(
-    context,
-    ({file}) => file === 'src/d.ts'
-  );
-  steps.runFix = runFix;
-  steps.runWorthiness = runWorthiness;
-
-  steps.runReview = async (reviewed, {step}) => {
-    if (isRaised) return [];
-
-    isRaised = true;
-
-    return addFindings(reviewed, step, [
-      {file: 'src/d.ts', line: 1, severity: 'Minor', summary: 'a small defect'},
-    ]);
-  };
-
-  const stop = await (
-    'runSpecialistFlow' in steps ?
-      runDefaultFlow(context, steps)
-    : runFlow(context, steps)).then(
-    () => undefined,
-    (error: unknown) => error
-  );
-
-  return {asked, commitCount: commits(world).length, context, stop};
-};
-
-const outcomes = ({state}: FlowContext): string[] =>
-  state.findings.map(({file, outcome}) => `${file} ${outcome}`);
-
-const rows = ({state}: FlowContext): string[] =>
-  state.leftovers.map((row) => `${row.class} ${row.summary}`);
 
 describe.each(['default', 'specialist'] as const)('in the %s audit', (flow) => {
   test("a weak test is tightened in the review's own fix round, and judged again", async () => {

@@ -261,10 +261,10 @@ return a short summary (counts per verdict, and anything the caller must know).
 The file is the result; a summary alone is never read as one.
 
 An `Earlier complaint: <artifact>` line under a `Test:` line is the artifact of
-an earlier `fix` verdict on that test. A fix has since tried to answer it, in the
-test itself or with another test of the file. Judge the test again beside the
-file's other tests as they stand now, and never repeat a complaint that another
-test now meets.
+an earlier `fix` or `delete` verdict on that test. The file has changed since, so
+the test itself or another test of the file may now answer it. Judge the test
+again beside the file's other tests as they stand now, and never repeat a
+complaint that another test now meets.
 
 Each element is `{file, fullName, verdict, artifact?}`:
 

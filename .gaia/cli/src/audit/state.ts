@@ -287,6 +287,8 @@ export type AuditState = {
 
   /** The tests in scope, as the run last routed them. */
   judgedTests?: readonly {
+    /** The stored complaint the evaluator was asked about again and gave no new verdict on. */
+    complaint?: string;
     file: string;
     fullName: string;
     /** This run sent the test to the evaluator, which may have given no verdict. */
@@ -387,7 +389,7 @@ export type StepCall = (
 export type TestValueRecord =
   | {
       checked: number;
-      /** Weak tests a fix was meant to tighten whose only verdict is still the one from before it; absent when there are none. */
+      /** Tests asked about again whose only verdict is still the earlier one; absent when there are none. */
       notJudgedAgain?: number;
       recorded: number;
       /** Tests the evaluator gave no verdict for; absent when there are none. */

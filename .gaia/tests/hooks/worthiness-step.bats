@@ -213,6 +213,8 @@ reset_verdict_state() {
   expect_field fix-on-midbody-edit "$WIDGET" first .route fix
   expect_field fix-on-midbody-edit "$WIDGET" first .authored true
   expect_field fix-on-midbody-edit "$WIDGET" first .artifact "an artifact"
+  expect_field fix-on-midbody-edit "$WIDGET" first .judgedAt "2026-01-01T00:00:00Z"
+  expect_field fix-on-midbody-edit "$WIDGET" third .judgedAt null
 
   reset_verdict_state
   seed "$WIDGET" "second" fix

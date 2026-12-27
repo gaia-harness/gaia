@@ -19,6 +19,7 @@ import {
   evaluatorFiles,
   keepJudgedTests,
   recordVerdicts,
+  routeFirst,
   routeOnce,
   testOf,
 } from './worthiness.js';
@@ -64,11 +65,21 @@ const recordJudgment = (
   routed: readonly RouteElement[],
   asked: Evaluated | undefined
 ): Finding[] => {
-  if (asked !== undefined) recordVerdicts(context, asked);
+  const recordExit = asked === undefined ? 0 : recordVerdicts(context, asked);
+  const stored = asked === undefined ? routed : routeOnce(context);
 
-  const elements = asked === undefined ? routed : routeOnce(context);
+  if (stored === undefined) return [];
 
-  if (elements === undefined) return [];
+  // With no new verdict the ledger still answers with the outdated one, so the
+  // test stays to be judged, and the last pass asks once more.
+  const unanswered = new Map(
+    routed
+      .filter(({complaint}) => recordExit !== 0 && complaint !== undefined)
+      .map((element) => [testOf(element), element])
+  );
+  const elements = stored.map(
+    (element) => unanswered.get(testOf(element)) ?? element
+  );
 
   keepJudgedTests(
     context,
@@ -90,7 +101,7 @@ export const reviewWithTestJudge = async <Answer>(
   review: (reading: FlowContext) => Promise<Answer>
 ): Promise<{answer: Answer; weakTests: Finding[]}> => {
   const routed =
-    context.state.judgedTests === undefined ? routeOnce(context) : undefined;
+    context.state.judgedTests === undefined ? routeFirst(context) : undefined;
 
   if (routed === undefined) {
     return {answer: await review(context), weakTests: []};

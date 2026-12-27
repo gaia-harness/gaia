@@ -52,6 +52,8 @@ const setup = (options: {
       if (call.command === 'git') {
         if (call.args.includes('--show-current')) return ok('feat/x\n');
 
+        if (call.args.includes('log')) return ok(`${2 ** 31}\n`);
+
         return call.args.includes('HEAD') ? ok(`${head}\n`) : ok();
       }
 
@@ -283,6 +285,25 @@ describe('runWorthiness', () => {
         recorded: 0,
       });
     });
+  });
+
+  test('asks again about a weak verdict older than its file when no review of the run did', async () => {
+    const {calls, context} = setup({
+      routes: [
+        [
+          element('delete', {
+            artifact: 'a copy',
+            judgedAt: '2026-01-02T00:00:00Z',
+          }),
+        ],
+        [element('keep')],
+      ],
+    });
+
+    await runWorthiness(context);
+
+    expect(calls[0]?.prompt).toContain('Earlier complaint: a copy\n');
+    expect(context.state.leftovers).toEqual([]);
   });
 
   test('records a route failure and does not park', async () => {

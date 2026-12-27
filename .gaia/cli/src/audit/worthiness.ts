@@ -106,6 +106,8 @@ export type RouteElement = {
   file: string;
   firstLine: number;
   fullName: string;
+  /** When the stored verdict was given; null when there is none. */
+  judgedAt?: null | string;
   route: string;
   signal: string;
 };
@@ -166,6 +168,48 @@ export const routeOnce = (context: FlowContext): RouteElement[] | undefined => {
 
   return elements;
 };
+
+// Routes that act on a stored verdict other than a keep.
+const STORED_COMPLAINTS = new Set(['delete', 'file', 'fix']);
+
+// The first parent only, so a change that a merge brought in counts from the merge.
+const isFileCommittedSince = (
+  context: FlowContext,
+  file: string,
+  judgedAt: string
+): boolean => {
+  const {exitCode, stdout} = git(
+    context,
+    '--literal-pathspecs',
+    'log',
+    '-1',
+    '--first-parent',
+    '--format=%ct',
+    'HEAD',
+    '--',
+    file
+  );
+
+  return exitCode !== 0 || Number(stdout) * 1000 > Date.parse(judgedAt);
+};
+
+/**
+ * The run's first route. A run that parked after its fixes left verdicts from
+ * before them, so a stored complaint older than the last commit to its test's
+ * file is asked about again.
+ */
+export const routeFirst = (context: FlowContext): RouteElement[] | undefined =>
+  routeOnce(context)?.map((element) => {
+    const {artifact, file, judgedAt, route} = element;
+
+    return (
+        STORED_COMPLAINTS.has(route) &&
+          !!judgedAt &&
+          isFileCommittedSince(context, file, judgedAt)
+      ) ?
+        {...element, complaint: artifact ?? '', route: 'evaluate'}
+      : element;
+  });
 
 /** One `step`'s files in the audit folder. */
 export const evaluatorFiles = (

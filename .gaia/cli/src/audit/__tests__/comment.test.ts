@@ -368,7 +368,7 @@ describe('renderComment', () => {
     );
 
     expect(text).toContain(
-      'Test value check: 1 weak test that a fix was meant to tighten not judged again, because no new verdict was recorded.'
+      'Test value check: 1 weak test that may have been tightened not judged again, because no new verdict was recorded.'
     );
   });
 

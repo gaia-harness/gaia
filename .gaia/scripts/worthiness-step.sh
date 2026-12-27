@@ -22,9 +22,9 @@
 # as proving nothing.
 #
 # route prints a JSON array, one element per test the selection library emits:
-# {file, fullName, signal, firstLine, authored, route, artifact}. Exit 3 on an
-# extractor refusal, a package error, a missing node, classifier or extractor, or
-# a tool that cannot run, with the reason on stderr: a silent empty list would
+# {file, fullName, signal, firstLine, authored, route, artifact, judgedAt}. Exit 3 on
+# an extractor refusal, a package error, a missing node, classifier or extractor,
+# or a tool that cannot run, with the reason on stderr: a silent empty list would
 # read as nothing to do. A base that does not resolve prints [] and exits 0, as
 # the merge hook allows.
 #
@@ -120,7 +120,8 @@ split("\n") | map(select(length > 0) | index("\t") as $tab | {path: .[:$tab], te
      elif $authored then "fix"
      else "file" end) as $route
   | {file: $record.path, fullName: $test.fullName, signal: $test.signal, firstLine: $first,
-     authored: $authored, route: $route, artifact: ($stored.artifact // null)})
+     authored: $authored, route: $route, artifact: ($stored.artifact // null),
+     judgedAt: ($stored.auditedAt // null)})
 '
 
 cmd_route() {
