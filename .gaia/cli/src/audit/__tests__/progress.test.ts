@@ -188,6 +188,33 @@ describe('progress', () => {
     ).toEqual(['0 min', '5 min', '10 min']);
   });
 
+  test('a run that cannot record its stop posts no more status', async () => {
+    const effects = passingEffects();
+    const append = effects.appendFile;
+    let isDiskFull = false;
+
+    effects.appendFile = (file, text) => {
+      if (isDiskFull && file.endsWith('events.jsonl')) {
+        throw new Error('no space left on device');
+      }
+
+      append(file, text);
+    };
+
+    await runAudit(effects, OPTIONS, async (session) => {
+      session.stage('Checks');
+      await flushMacrotask();
+      isDiskFull = true;
+
+      throw new Error('the stage failed');
+    }).catch(() => undefined);
+    effects.advance(60 * 60_000);
+    await flushMacrotask();
+
+    expect(isDiskFull).toBe(true);
+    expect(statusPosts(effects, 'GAIA-Audit progress')).toHaveLength(1);
+  });
+
   test('stage lines reach stderr only with --progress', async () => {
     await runAudit(passingEffects(), OPTIONS, announceChecks);
     expect(output.stderr).not.toContain('gaia audit: Checks');

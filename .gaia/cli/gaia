@@ -46829,6 +46829,8 @@ var runEntrySchema = external_exports.object({
   /** A model call could not be fully priced, so `cost_usd` is a minimum. */
   has_unpriced: external_exports.literal(true).optional(),
   head: external_exports.string(),
+  /** `AuditState.isEveryStageRun`; absent when the run ended before it could publish. */
+  is_every_stage_run: external_exports.boolean().optional(),
   pr: external_exports.number().int().positive(),
   /** What the person asked for; a default audit that escalates is still one. */
   requested_audit: external_exports.literal(auditKinds),
@@ -46916,6 +46918,7 @@ var recordRunEnd = (context, summary, verdict) => {
       has_unpriced: true
     },
     head: summary.head,
+    is_every_stage_run: summary.isEveryStageRun,
     pr: context.pr,
     route: summary.route,
     schema: 1,
@@ -47280,6 +47283,8 @@ var olderRuns = (context, recorded) => (listRecords(context) ?? []).filter((name
       ...record2,
       audit,
       ended_at: writtenAt,
+      // Only a clean verdict shows that no stage was cut short.
+      is_every_stage_run: record2.verdict === "clean" ? true : void 0,
       isOlderRecord: true,
       requested_audit: audit,
       schema: 1,
@@ -47365,11 +47370,12 @@ var estimateLine = (runs, kind) => {
     ({
       cost_usd: cost = 0,
       has_unpriced: isUnpriced,
+      is_every_stage_run: isEveryStageRun,
       requested_audit: requested,
       tier,
       verdict,
       wall_seconds: wall
-    }) => requested === kind && tier === "full" && verdict !== "interrupted" && isUnpriced !== true && cost > 0 && wall !== void 0 ? [{ cost, wall }] : []
+    }) => requested === kind && tier === "full" && isEveryStageRun === true && verdict !== "interrupted" && isUnpriced !== true && cost > 0 && wall !== void 0 ? [{ cost, wall }] : []
   );
   const label = `Next ${kind} audit`;
   if (known.length < MINIMUM_PAST_RUNS) {
@@ -47531,9 +47537,10 @@ var auditInRoot = async (effects, {
       process.stderr.write(`gaia audit: driver error: ${stop2.detail}
 `);
     }
+  } finally {
+    await progress.stop();
   }
   removeChildSettings(effects, preflight.auditFolder);
-  await progress.stop();
   try {
     refreshTestRows({
       auditFolder: preflight.auditFolder,

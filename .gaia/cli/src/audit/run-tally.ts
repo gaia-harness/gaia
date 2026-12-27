@@ -61,6 +61,8 @@ const olderRuns = (
           ...record,
           audit,
           ended_at: writtenAt,
+          // Only a clean verdict shows that no stage was cut short.
+          is_every_stage_run: record.verdict === 'clean' ? true : undefined,
           isOlderRecord: true,
           requested_audit: audit,
           schema: 1,
@@ -192,9 +194,9 @@ const spread = (
 /**
  * What the next run costs and takes if it audits the whole pull request, from
  * this repository's own past runs somebody asked the same audit of. Left out: a
- * run that audited less or stopped before it planned how much, that was
- * interrupted or that called no model, and one whose cost or time is not fully
- * known.
+ * run that audited less, stopped before it planned how much or cut a stage
+ * short, that was interrupted or that called no model, and one whose cost or
+ * time is not fully known.
  */
 export const estimateLine = (
   runs: readonly PastRun[],
@@ -204,6 +206,7 @@ export const estimateLine = (
     ({
       cost_usd: cost = 0,
       has_unpriced: isUnpriced,
+      is_every_stage_run: isEveryStageRun,
       requested_audit: requested,
       tier,
       verdict,
@@ -212,6 +215,7 @@ export const estimateLine = (
       (
         requested === kind &&
         tier === 'full' &&
+        isEveryStageRun === true &&
         verdict !== 'interrupted' &&
         isUnpriced !== true &&
         cost > 0 &&

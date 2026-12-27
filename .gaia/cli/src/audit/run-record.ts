@@ -46,6 +46,8 @@ const runEntrySchema = z.object({
   /** A model call could not be fully priced, so `cost_usd` is a minimum. */
   has_unpriced: z.literal(true).optional(),
   head: z.string(),
+  /** `AuditState.isEveryStageRun`; absent when the run ended before it could publish. */
+  is_every_stage_run: z.boolean().optional(),
   pr: z.number().int().positive(),
   /** What the person asked for; a default audit that escalates is still one. */
   requested_audit: z.literal(auditKinds),
@@ -185,6 +187,7 @@ export const recordRunEnd = (
       has_unpriced: true,
     }),
     head: summary.head,
+    is_every_stage_run: summary.isEveryStageRun,
     pr: context.pr,
     route: summary.route,
     schema: 1,

@@ -26,6 +26,7 @@ const entry = (
   cost_usd: 2,
   ended_at: at(startMinute + 10),
   head: HEAD,
+  is_every_stage_run: true,
   pr: 12,
   requested_audit: 'default',
   route: 'default',
@@ -183,7 +184,7 @@ describe('the estimate', () => {
             route: 'light',
           }),
         ],
-        [olderRecord({cost_usd: 4, wall_seconds: 240})]
+        [olderRecord({cost_usd: 4, verdict: 'clean', wall_seconds: 240})]
       ).slice(-2)
     ).toEqual([
       'Next default audit, median of 5 past full runs: $3.00 (middle half $2.00 to $4.00), 3m00s (middle half 2m00s to 4m00s)',
@@ -198,6 +199,8 @@ describe('the estimate', () => {
     ['called no model', {cost_usd: 0}],
     ['has a cost that is a minimum', {has_unpriced: true}],
     ['has no time', {wall_seconds: undefined}],
+    ['cut a stage short', {is_every_stage_run: false, verdict: 'parked'}],
+    ['does not say every stage ran', {is_every_stage_run: undefined}],
   ])('leaves out a run that %s', (_title, overrides) => {
     expect(
       linesOf([...runsCosting([1, 2, 3, 4]), entry(200, overrides)])
@@ -209,9 +212,12 @@ describe('the estimate', () => {
   test.each([
     ['stopped before its route', {route: 'none'}],
     ['was a rerun on accepts', {accepted: [{id: 'review#1', reason: 'kept'}]}],
+    ['may have stopped partway', {verdict: 'parked'}],
   ])('leaves out an older record whose run %s', (_title, overrides) => {
     expect(
-      linesOf(runsCosting([1, 2, 3, 4]), [olderRecord(overrides)])
+      linesOf(runsCosting([1, 2, 3, 4]), [
+        olderRecord({verdict: 'clean', ...overrides}),
+      ])
     ).toContain(
       'Next default audit: no estimate yet (4 of the 5 past full runs it needs)'
     );

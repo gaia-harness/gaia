@@ -201,13 +201,14 @@ export const auditInRoot = async (
     if (stop.detail !== undefined) {
       process.stderr.write(`gaia audit: driver error: ${stop.detail}\n`);
     }
+  } finally {
+    // Its refresh timer keeps the process alive, so a throw above must still
+    // cancel it. A pending post landing late would also replace the closing
+    // progress status that `progress.clear` posts below.
+    await progress.stop();
   }
 
   removeChildSettings(effects, preflight.auditFolder);
-
-  // A pending post landing late would replace the closing progress status that
-  // `progress.clear` posts below.
-  await progress.stop();
 
   // A finished run still owes its verdict, with the rows as they stand.
   try {
