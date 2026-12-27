@@ -28593,18 +28593,34 @@ var stripMarkup = (text) => {
   return detailBackticks % 2 === 1 && closer !== -1 ? `${stripped}${trailing.slice(0, closer + 1)}` : stripped;
 };
 var PLACEHOLDER_DETAIL = /^<[^<>]*>$/;
+var isPlaceholder = (keyword, line) => PLACEHOLDER_DETAIL.test(
+  line.slice(keyword.length).replace(/^\s*:?\s*/, "").trim()
+);
+var AFTER_SENTENCE = /(?<!\b(?:e\.g|i\.e))[.!?]["'”’)]*\s*([*`]*)/g;
+var inlineVerdicts = (reply2, keywords) => reply2.split("\n").flatMap(
+  (whole) => [...whole.matchAll(AFTER_SENTENCE)].flatMap((match) => {
+    const [matched, markup = ""] = match;
+    const line = stripMarkup(
+      whole.slice(match.index + matched.length - markup.length)
+    );
+    const keyword = keywords.find(
+      (candidate2) => line.startsWith(candidate2) && /^[*`]*:/.test(line.slice(candidate2.length))
+    );
+    return keyword === void 0 || isPlaceholder(keyword, line) ? [] : [{ keyword, line }];
+  })
+);
 var findVerdict = (reply2, keywords) => {
   for (const line of reply2.split("\n").map(stripMarkup)) {
     const keyword = keywords.find(
       (candidate2) => line.startsWith(candidate2) && !/[\w-]/.test(line.charAt(candidate2.length))
     );
-    if (keyword !== void 0 && !PLACEHOLDER_DETAIL.test(
-      line.slice(keyword.length).replace(/^\s*:?\s*/, "").trim()
-    )) {
+    if (keyword !== void 0 && !isPlaceholder(keyword, line)) {
       return { keyword, line };
     }
   }
-  return void 0;
+  const inline = inlineVerdicts(reply2, keywords);
+  const [first] = inline;
+  return inline.every(({ keyword }) => keyword === first?.keyword) ? first : void 0;
 };
 var verdictDetail = (keyword, line) => (
   // Only a separator right after the keyword goes: a later colon belongs to
@@ -31414,7 +31430,8 @@ var askBrief = async (context, finding, { label, treeBefore, why }) => callChall
 });
 var briefVerdict = (reply2) => findVerdict(reply2, disputeKeywords);
 var dropUnrequired = (finding, keyword) => {
-  if (keyword === void 0 || keyword === "BRIEF-REQUIRES") return;
+  if (keyword === "BRIEF-REQUIRES") return;
+  if (keyword === void 0 && finding.admittedAs === "requirement") return;
   delete finding.admittedAs;
   delete finding.requirement;
 };
@@ -31424,6 +31441,7 @@ var settleAgainstBrief = async (context, finding, reason) => {
     why: `the fixer declined to repair it: ${reason}`
   });
   if (reply2 === void 0) {
+    dropUnrequired(finding, void 0);
     finding.outcome = isCriticalOrMajor(finding) ? "open" : "recorded";
     finding.notes.push(
       `dispute: ${reason.slice(0, NOTE_TEXT_LIMIT)}; brief: ${NOT_SETTLED_TEXT}`

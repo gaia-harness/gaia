@@ -55,12 +55,15 @@ export const askBrief = async (
 export const briefVerdict = (reply: string) =>
   findVerdict(reply, disputeKeywords);
 
-// The brief does not ask for this repair, so the finding breaks nothing it states.
+// Takes back the requirement a finding claims, unless the brief asks for the
+// repair. No answer confirms nothing, so it leaves only a claim that an earlier
+// check admitted.
 const dropUnrequired = (
   finding: Finding,
   keyword: string | undefined
 ): void => {
-  if (keyword === undefined || keyword === 'BRIEF-REQUIRES') return;
+  if (keyword === 'BRIEF-REQUIRES') return;
+  if (keyword === undefined && finding.admittedAs === 'requirement') return;
 
   delete finding.admittedAs;
   delete finding.requirement;
@@ -81,6 +84,7 @@ const settleAgainstBrief = async (
   // Minor is recorded with no question, since no reading of the brief raised
   // one.
   if (reply === undefined) {
+    dropUnrequired(finding, undefined);
     finding.outcome = isCriticalOrMajor(finding) ? 'open' : 'recorded';
     finding.notes.push(
       `dispute: ${reason.slice(0, NOTE_TEXT_LIMIT)}; brief: ${NOT_SETTLED_TEXT}`

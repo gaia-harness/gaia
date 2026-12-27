@@ -1,5 +1,5 @@
 import {describe, expect, test} from 'vitest';
-import {citesFileLine} from '../challenge-verdict.js';
+import {citesFileLine, findVerdict} from '../challenge-verdict.js';
 
 describe('citesFileLine', () => {
   test.each([
@@ -49,5 +49,33 @@ describe('citesFileLine', () => {
     'at 10:30:45',
   ])('does not count %s as a citation', (text) => {
     expect(citesFileLine(text)).toBe(false);
+  });
+});
+
+describe('findVerdict', () => {
+  const keywords = ['BRIEF-REQUIRES', 'BRIEF-SILENT'] as const;
+
+  test.each([
+    'The code refuses it, so I have to pick the verdict line.BRIEF-SILENT: no rule on length',
+    'Nothing asks for it. **BRIEF-SILENT**: no rule on length',
+    'Nothing asks for it (Q5). `BRIEF-SILENT: no rule on length`',
+    'Is it required? BRIEF-SILENT: no rule on length',
+    'Not e.g. BRIEF-REQUIRES: x. BRIEF-SILENT: no rule on length',
+    'One of these. BRIEF-REQUIRES: a guess\nBRIEF-SILENT: no rule on length',
+  ])('reads the verdict in %j', (reply) => {
+    expect(findVerdict(reply, keywords)).toMatchObject({
+      keyword: 'BRIEF-SILENT',
+      line: expect.stringMatching(/^BRIEF-SILENT\W+no rule on length$/),
+    });
+  });
+
+  test.each([
+    'I weighed BRIEF-REQUIRES: it does not fit',
+    'It is close. BRIEF-REQUIRES would need a rule',
+    'Pick one, e.g. BRIEF-REQUIRES: a quote',
+    'Pick one. BRIEF-REQUIRES: <quote the requirement>',
+    'Unsure. BRIEF-REQUIRES: a quote. BRIEF-SILENT: no rule',
+  ])('takes no verdict from %j', (reply) => {
+    expect(findVerdict(reply, keywords)).toBeUndefined();
   });
 });

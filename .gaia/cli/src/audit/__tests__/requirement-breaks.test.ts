@@ -132,6 +132,12 @@ describe.each(['default', 'specialist'] as const)('in the %s audit', (flow) => {
       0,
     ],
     ['breaks nothing the brief states', Q5, {result: 'BRIEF-SILENT: x'}, 1],
+    [
+      'breaks nothing, said after a sentence on the same line',
+      Q5,
+      {result: 'I have to pick the verdict line.BRIEF-SILENT: x'},
+      1,
+    ],
     ['gets no answer from the check', Q5, {isOk: false}, 2],
   ])(
     'one that %s is only recorded',

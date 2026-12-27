@@ -210,11 +210,53 @@ const stripMarkup = (text: string): string => {
 // `REFUTED: <evidence>`; the placeholder is not a verdict.
 const PLACEHOLDER_DETAIL = /^<[^<>]*>$/;
 
-/** The first line of `reply` that opens with a keyword, and that keyword. */
+const isPlaceholder = (keyword: string, line: string): boolean =>
+  PLACEHOLDER_DETAIL.test(
+    line
+      .slice(keyword.length)
+      .replace(/^\s*:?\s*/, '')
+      .trim()
+  );
+
+// The end of a sentence, then the markup that opens what follows. `e.g.` and
+// `i.e.` end none: what follows them is a mention.
+const AFTER_SENTENCE = /(?<!\b(?:e\.g|i\.e))[.!?]["'”’)]*\s*([*`]*)/g;
+
+type Verdict<Keyword extends string> = {keyword: Keyword; line: string};
+
+// Verdicts written straight after a sentence, with no line break. Unlike one
+// that opens its line, such a keyword needs its colon to be more than a mention.
+const inlineVerdicts = <Keyword extends string>(
+  reply: string,
+  keywords: readonly Keyword[]
+): Verdict<Keyword>[] =>
+  reply.split('\n').flatMap((whole) =>
+    [...whole.matchAll(AFTER_SENTENCE)].flatMap((match) => {
+      const [matched, markup = ''] = match;
+      const line = stripMarkup(
+        whole.slice(match.index + matched.length - markup.length)
+      );
+      const keyword = keywords.find(
+        (candidate) =>
+          line.startsWith(candidate) &&
+          /^[*`]*:/.test(line.slice(candidate.length))
+      );
+
+      return keyword === undefined || isPlaceholder(keyword, line) ?
+          []
+        : [{keyword, line}];
+    })
+  );
+
+/**
+ * The first line of `reply` that opens with a keyword, and that keyword. With
+ * none, the verdict that follows a sentence on its line; two that disagree are
+ * no verdict.
+ */
 export const findVerdict = <Keyword extends string>(
   reply: string,
   keywords: readonly Keyword[]
-): undefined | {keyword: Keyword; line: string} => {
+): undefined | Verdict<Keyword> => {
   for (const line of reply.split('\n').map(stripMarkup)) {
     const keyword = keywords.find(
       (candidate) =>
@@ -222,20 +264,17 @@ export const findVerdict = <Keyword extends string>(
         !/[\w-]/.test(line.charAt(candidate.length))
     );
 
-    if (
-      keyword !== undefined &&
-      !PLACEHOLDER_DETAIL.test(
-        line
-          .slice(keyword.length)
-          .replace(/^\s*:?\s*/, '')
-          .trim()
-      )
-    ) {
+    if (keyword !== undefined && !isPlaceholder(keyword, line)) {
       return {keyword, line};
     }
   }
 
-  return undefined;
+  const inline = inlineVerdicts(reply, keywords);
+  const [first] = inline;
+
+  return inline.every(({keyword}) => keyword === first?.keyword) ? first : (
+      undefined
+    );
 };
 
 /**

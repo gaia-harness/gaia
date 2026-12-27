@@ -183,6 +183,36 @@ describe('settleDispute', () => {
     expect(unchallenged.outcome).toBe('recorded');
   });
 
+  test.each([
+    ['says so', 'I have to pick the verdict line.BRIEF-SILENT: no rule'],
+    ['gives no verdict', 'no idea'],
+    ['fails', ''],
+  ])(
+    'a claimed requirement is taken back when the dispute %s',
+    async (_name, reply) => {
+      const target = finding('r#1', 'Minor', {
+        requirement: {id: 'Q2', text: 'Reject empty names.'},
+      });
+
+      await dispute(reply, target);
+
+      expect(target.outcome).toBe('recorded');
+      expect(target.requirement).toBeUndefined();
+    }
+  );
+
+  test('a requirement an earlier check admitted survives a dispute with no verdict', async () => {
+    const requirement = {id: 'Q2', text: 'Reject empty names.'};
+    const target = finding('r#1', 'Minor', {
+      admittedAs: 'requirement',
+      requirement,
+    });
+
+    await dispute('no idea', target);
+
+    expect(target.requirement).toEqual(requirement);
+  });
+
   test('a rate limit interrupts', async () => {
     const running = settleDispute(
       flowContext(rateLimitedCall),
