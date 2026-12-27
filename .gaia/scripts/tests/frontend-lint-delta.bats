@@ -196,7 +196,12 @@ copy_script_into_fixture() {
   [ "$output" = full ] || { echo "got: $output" >&2; return 1; }
 }
 
-@test "working tree lint: ESLint gets only the changed files, fixes them and allows no warning" {
+@test "working tree lint: the pnpm calls for changed files, a changed member and a lint input change" {
+  mkdir -p "$FIXTURE/packages/lib"
+  printf '{}\n' > "$FIXTURE/packages/lib/package.json"
+  git -C "$FIXTURE" add -A
+  git -C "$FIXTURE" commit -q -m member
+  BASE="$(git -C "$FIXTURE" rev-parse HEAD)"
   printf 'export const kept = 2;\n' > "$FIXTURE/apps/web/app/kept.ts"
   copy_script_into_fixture
   stubs="$BATS_TEST_TMPDIR/stubs"
@@ -208,6 +213,29 @@ copy_script_into_fixture() {
   run env PATH="$stubs:$PATH" "$SCRIPT" --root "$FIXTURE" --working-tree --base "$BASE"
   [ "$status" -eq 0 ]
   [ "$(cat "$pnpm_arguments")" = "-C $FIXTURE/apps/web exec eslint --fix --max-warnings=0 --no-warn-ignored -- app/kept.ts" ] || { cat "$pnpm_arguments" >&2; return 1; }
+
+  echo "case: a changed member runs its lint script, and its failure fails the run"
+  printf 'export const value = 1;\n' > "$FIXTURE/packages/lib/value.ts"
+  printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s"\ncase "$*" in *"run lint"*) exit 1 ;; esac\n' "$pnpm_arguments" > "$stubs/pnpm"
+  rm "$pnpm_arguments"
+  run env PATH="$stubs:$PATH" "$SCRIPT" --root "$FIXTURE" --working-tree --base "$BASE"
+  [ "$status" -eq 1 ]
+  expected="$(printf '%s\n' "-C $FIXTURE --filter ./packages/lib --if-present --no-bail run lint" \
+    "-C $FIXTURE/apps/web exec eslint --fix --max-warnings=0 --no-warn-ignored -- app/kept.ts")"
+  [ "$(cat "$pnpm_arguments")" = "$expected" ] || { cat "$pnpm_arguments" >&2; return 1; }
+
+  echo "case: a lint input change runs the whole lint"
+  printf 'root = true\n' > "$FIXTURE/.editorconfig"
+  rm "$pnpm_arguments"
+  run env PATH="$stubs:$PATH" "$SCRIPT" --root "$FIXTURE" --working-tree --base "$BASE"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$pnpm_arguments")" = "-C $FIXTURE lint" ] || { cat "$pnpm_arguments" >&2; return 1; }
+
+  echo "case: a lint input change with a skipped member lints every other member"
+  rm "$pnpm_arguments"
+  run env PATH="$stubs:$PATH" "$SCRIPT" --root "$FIXTURE" --working-tree --base "$BASE" --skip-member packages/lib
+  [ "$status" -eq 1 ]
+  [ "$(cat "$pnpm_arguments")" = "-C $FIXTURE -r --filter !./packages/lib --if-present --no-bail run lint" ] || { cat "$pnpm_arguments" >&2; return 1; }
 }
 
 # bats test_tags=protected
@@ -249,6 +277,12 @@ copy_script_into_fixture() {
     grep -qF -- "app/kept.ts" <<<"$output" && { echo "listed a path for: $options" >&2; return 1; }
     [ ! -e "$pnpm_ran" ] || { echo "pnpm ran for: $options" >&2; return 1; }
   done
+
+  echo "case: a real lint without --working-tree of another checkout is refused"
+  run env PATH="$stubs:$PATH" "$SCRIPT" --root "$FIXTURE" --base "$BASE"
+  [ "$status" -eq 2 ]
+  grep -qF -- "must be the checkout holding this script" <<<"$output"
+  [ ! -e "$pnpm_ran" ]
 
   echo "case: a missing --base is a usage error"
   run "$SCRIPT" --root "$FIXTURE" --plan
