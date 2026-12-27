@@ -8,6 +8,7 @@ import {
 } from './minor-rubric.js';
 import {settleDeferredAgain} from './re-report.js';
 import {LEFT_STANDING} from './review-scope.js';
+import {isTrackedSpelling} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {isAbandonedFixNote, isCriticalOrMajor, isFixerNote} from './state.js';
 import {git} from './step-helpers.js';
@@ -15,7 +16,9 @@ import {git} from './step-helpers.js';
 /**
  * Whether `raised` cites the line `entry` does, each counted in the commit that
  * raised it. In the full loop, only while the file is unchanged between them;
- * outside it, two that cite no line cite the same one.
+ * outside it, two that cite no line cite the same one. In two commits, both must
+ * cite the tracked file exactly: git answers "unchanged" for a path it does not
+ * know.
  */
 export const isSameLine = (
   context: FlowContext,
@@ -33,8 +36,11 @@ export const isSameLine = (
     return false;
   }
 
+  if (from === to) return line === raised.line;
+
+  if (!isTrackedSpelling(entry) || !isTrackedSpelling(raised)) return false;
+
   if (
-    from === to ||
     git(context, 'diff', '--quiet', from, to, '--', `:(literal)${file}`)
       .exitCode === 0
   ) {

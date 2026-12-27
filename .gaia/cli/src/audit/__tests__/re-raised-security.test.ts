@@ -1,10 +1,12 @@
-/** When a security finding raised again is the one already recorded as on the merge base, over real git. */
+/** When two findings cite one place, and whether that place is the pull request's own line, over real git. */
 import {afterAll, beforeAll, expect, test} from 'vitest';
 import {mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {authoredLines} from '../authored-lines.js';
 import {realEffects} from '../effects.js';
 import {dropRecordedReRaised} from '../preexisting-settle.js';
+import {isSameLine} from '../re-raised-minors.js';
 import {addFindings} from '../review.js';
 import {withReopened} from '../run-repair.js';
 import {sameDefectPrefix} from '../same-defect.js';
@@ -153,6 +155,12 @@ test.each<[string, Partial<Finding>, Partial<Finding>, boolean]>([
     true,
   ],
   [
+    'a line in an empty commit, as the recorded one',
+    {raisedAt: ''},
+    {line: 4, raisedAt: ''},
+    true,
+  ],
+  [
     'the moved line, from a commit git cannot read',
     {raisedAt: 'gone'},
     {},
@@ -262,6 +270,49 @@ test.each<[string, Partial<Finding>, Partial<Finding>, boolean]>([
   expect(context.state.findings).toEqual(
     isKept ? [recorded, raised] : [recorded]
   );
+});
+
+// A fix tried on the first Minor, then a commit put a line above it. Git answers
+// only for a path spelled as it tracks it.
+test.each<[string, Partial<Finding>, number, boolean]>([
+  ['the line it moved to', at('src/own.ts'), 5, true],
+  ['its old line number', at('src/own.ts'), 4, false],
+  [
+    'its old line number, spelled with a line',
+    {file: 'src/own.ts:4', trackedFile: 'src/own.ts'},
+    4,
+    false,
+  ],
+  [
+    'its old line number in a file no listing matched',
+    {file: 'src/own.ts:4', trackedFile: undefined},
+    4,
+    false,
+  ],
+])('a Minor raised again at %s', (_name, cited, line, isSame) => {
+  const minor = {...cited, severity: 'Minor'} as const;
+
+  expect(
+    isSameLine(
+      realContext(),
+      finding({...minor, line: 4, raisedAt: 'first'}),
+      finding({...minor, line, raisedAt: 'second'})
+    )
+  ).toBe(isSame);
+});
+
+test.each<[string, string]>([
+  ['plain text', 'src/own.ts'],
+  ['a file git diffs as binary', 'src/packed.ts'],
+  ['a file git converts to diff', 'src/shown.ts'],
+])('only the line the pull request added in %s is its own', (_name, file) => {
+  const isAuthored = authoredLines(realContext());
+
+  expect(
+    [1, 2].map((line) =>
+      isAuthored(finding({...at(file), line, raisedAt: 'second'}))
+    )
+  ).toEqual([true, false]);
 });
 
 // A diff's `a/` is cut from a cited path when the rest is a tracked file too.

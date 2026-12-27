@@ -7,7 +7,12 @@ import {z} from 'zod';
 import path from 'node:path';
 import type {Effects} from './effects.js';
 import {listRecords, recordDirectory} from './record.js';
-import {findingFile, isFlagged, statedProblem} from './run-security.js';
+import {
+  comparableFile,
+  findingFile,
+  isFlagged,
+  statedProblem,
+} from './run-security.js';
 import type {Finding} from './state.js';
 import {parseJson} from './step-helpers.js';
 
@@ -101,7 +106,10 @@ const entryKey = ({
 /**
  * Where a finding stands and what it states, undefined when it names no file,
  * line, commit or problem: a caller must never take two undefined keys for one
- * finding. A line means the same place only in one commit.
+ * finding. A line means the same place only in one commit. The file is compared
+ * as cited and the line is not looked up. `dropRecordedReRaised` checks both
+ * first. `writeSecurityRecord` does not, on purpose: it has no git access, and
+ * two findings it could mistake for one are alike in every field compared.
  */
 export const siteKey = ({
   file,
@@ -122,15 +130,25 @@ export const siteKey = ({
         // A review can give 0 when it has no line.
         typeof line !== 'number' ||
         line < 1 ||
-        raisedAt === undefined
+        raisedAt === undefined ||
+        raisedAt === ''
     ) ?
       undefined
     : JSON.stringify([file, line, raisedAt, problem]);
 };
 
+/** The file a finding cites and the problem it states, as two runs' findings compare. */
+export const problemKey = ({
+  file,
+  summary,
+}: {
+  file: string;
+  summary: string;
+}): string => JSON.stringify([comparableFile(file), statedProblem(summary)]);
+
 // Two entries are one finding only when they cite one file and line and state one
-// problem: one line can hold two holes. A finding that cites no line counts
-// alone.
+// problem: one line can hold two holes. A finding that cites no line, or states
+// no problem, counts alone.
 const countProblems = (
   entries: readonly {
     file: string;
@@ -144,8 +162,9 @@ const countProblems = (
     entries.map((entry) =>
       JSON.stringify([
         findingFile(entry),
-        entry.line ?? entry.id,
-        statedProblem(entry.summary),
+        // An older record can hold line 0 for none.
+        Number(entry.line ?? 0) > 0 ? entry.line : entry.id,
+        statedProblem(entry.summary) || entry.id,
       ])
     )
   ).size;
@@ -198,26 +217,30 @@ export const preexistingLine = (
   return `${count} security ${count === 1 ? 'finding' : 'findings'} the merge base already has, recorded and not fixed: ${location}`;
 };
 
+const withheldSchema = z.object({
+  head: z.string(),
+  withheldProblems: z.array(z.string()),
+});
+
 /**
- * The findings `security-<pr>.json` holds that were not refuted; none when it is
- * absent or cannot be read.
+ * The `problemKey` of each finding the count of the park at `head` covers; none
+ * when its record does not say, as one an older driver wrote.
  */
-export const readStandingSecurity = ({
-  effects,
-  mainRoot,
-  pr,
-}: {
-  effects: Pick<Effects, 'readFile'>;
-  mainRoot: string;
-  pr: number;
-}): {file: string; id: string; summary: string}[] => {
+export const readWithheldProblems = (
+  {
+    effects,
+    mainRoot,
+    pr,
+  }: {effects: Pick<Effects, 'readFile'>; mainRoot: string; pr: number},
+  head: string
+): string[] => {
   const file = path.join(recordDirectory(mainRoot), securityRecordName(pr));
-  const record = writtenRecordSchema.safeParse(
+  const record = withheldSchema.safeParse(
     parseJson(effects.readFile(file) ?? '')
   );
 
-  return record.success ?
-      record.data.findings.filter((entry) => entry.outcome !== 'refuted')
+  return record.success && record.data.head === head ?
+      record.data.withheldProblems
     : [];
 };
 
@@ -229,7 +252,9 @@ export const readStandingSecurity = ({
  * `security-<pr>.<time>.json` beside it. This run's entry replaces an earlier one
  * with the same `entryKey`. An earlier entry whose file, line and stated problem
  * match a finding this run fixed is dropped when both lines were counted in one
- * commit. Returns the file it wrote, or undefined when it wrote none.
+ * commit. `withheldProblems` goes in beside the findings, for a rerun on accepts
+ * (`readWithheldProblems`). Returns the file it wrote, or undefined when it wrote
+ * none.
  */
 export const writeSecurityRecord = (
   {
@@ -237,7 +262,14 @@ export const writeSecurityRecord = (
     isAdded = false,
     mainRoot,
     pr,
-  }: {effects: Effects; isAdded?: boolean; mainRoot: string; pr: number},
+    withheldProblems = [],
+  }: {
+    effects: Effects;
+    isAdded?: boolean;
+    mainRoot: string;
+    pr: number;
+    withheldProblems?: readonly string[];
+  },
   head: string,
   findings: readonly Finding[]
 ): string | undefined => {
@@ -264,7 +296,7 @@ export const writeSecurityRecord = (
   const write = (target: string, recorded: readonly object[]): string => {
     effects.writeFile(
       target,
-      `${JSON.stringify({findings: recorded, head, pr, schema: 1}, null, 2)}\n`
+      `${JSON.stringify({findings: recorded, head, pr, schema: 1, ...(withheldProblems.length === 0 ? {} : {withheldProblems})}, null, 2)}\n`
     );
 
     return target;

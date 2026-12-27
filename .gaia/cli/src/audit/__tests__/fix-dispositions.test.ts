@@ -137,7 +137,11 @@ describe('the fixer dispositions', () => {
 
     // An earlier fix inserted ten lines above line 40; this one changes 50.
     effects.run = (command, args, options) =>
-      command === 'git' && args.includes('diff') && args.includes('-U0') ?
+      (
+        command === 'git' &&
+        args.includes('diff') &&
+        args.includes('--unified=0')
+      ) ?
         {
           exitCode: 0,
           stderr: '',

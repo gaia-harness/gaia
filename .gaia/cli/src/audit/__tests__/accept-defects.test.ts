@@ -1,12 +1,14 @@
 import {describe, expect, test} from 'vitest';
-import {acceptKey} from '../accept.js';
+import {acceptKey, isAcceptedFinding, numberStopping} from '../accept.js';
 import type {Acceptance} from '../accept.js';
 import {NO_RESIDUALS} from '../comment-opening.js';
 import {renderComment} from '../comment.js';
-import {proseSummary} from '../prose-summary.js';
 import {REASON_TAGS} from '../reason-tags.js';
-import {clean, MAJOR, raised} from './accept-heads-world.js';
+import {addFindings} from '../review.js';
+import {clean, MAJOR, raised, worded} from './accept-heads-world.js';
 import {finding, summary} from './comment-fixtures.js';
+import {fakeEffects} from './fake-effects.js';
+import {flowContext} from './fix-world.js';
 
 const EARLIER = 'a'.repeat(40);
 const LATER = 'b'.repeat(40);
@@ -107,9 +109,6 @@ test('a single accept loses its row to a fix at any line', () => {
   );
 });
 
-const worded = (fix: string): string =>
-  proseSummary({criterion: 'consistent', fix, text: 'x'});
-
 test('an accepted contradiction loses its row to a fix worded another way', () => {
   const accepts = [accepted(EARLIER, 4, {summary: worded('one')})];
 
@@ -120,6 +119,87 @@ test('an accepted contradiction loses its row to a fix worded another way', () =
       ])
     )
   ).toEqual([]);
+});
+
+// A quote alone does not say which of the two a fix is about, so only the same
+// words end a row.
+describe('two accepted contradictions that quote the same text', () => {
+  test.each([
+    ['one head, lose only the row a fix states', EARLIER, 'one', [40]],
+    ['two heads, lose only the row a fix states', LATER, 'one', [40]],
+    ['one head, keep both after a reworded fix', EARLIER, 'three', [4, 40]],
+    ['two heads, keep both after a reworded fix', LATER, 'three', [4, 40]],
+  ])('accepted on %s', (_name, head, fix, lines) => {
+    const accepts = [
+      accepted(EARLIER, 4, {summary: worded('one')}),
+      accepted(head, 40, {summary: worded('two')}),
+    ];
+
+    expect(
+      keptLocations(
+        clean(accepts, [
+          raised({line: 4, outcome: 'fixed', summary: worded(fix)}),
+        ])
+      )
+    ).toEqual(lines.map((line) => `src/a.ts:${line}`));
+  });
+});
+
+// The rule: a finding with no summary is known by its failure scenario, and one
+// with neither only by its id, so an accept never settles one nobody saw.
+describe('a person accepts one of two findings a review gave no summary', () => {
+  const settledBy = (
+    first: Record<string, unknown>,
+    later: Record<string, unknown>[]
+  ): boolean[] => {
+    const raise = (entries: Record<string, unknown>[]) =>
+      addFindings(
+        flowContext(fakeEffects(), async () => {
+          throw new Error('no model call');
+        }),
+        'review',
+        entries.map((entry) => ({
+          file: 'src/a.ts',
+          severity: 'Major',
+          ...entry,
+        }))
+      );
+    const accepts = numberStopping(raise([first])).map((stopping) => ({
+      finding: stopping,
+      reason: 'by design',
+    }));
+
+    return raise(later).map((entry) => isAcceptedFinding(accepts, entry));
+  };
+
+  test.each<[string, Record<string, unknown>[], boolean[]]>([
+    [
+      'the same scenario under a new id',
+      [{failure_scenario: 'Y.'}, {failure_scenario: 'X.'}],
+      [false, true],
+    ],
+    ['another scenario under its id', [{failure_scenario: 'Y.'}], [false]],
+    ['a blank summary', [{failure_scenario: 'X.', summary: ' '}], [true]],
+  ])('and a rerun raises %s', (_name, later, settled) => {
+    expect(settledBy({failure_scenario: 'X.'}, later)).toEqual(settled);
+  });
+
+  test('and neither has a scenario: only the one under its id is settled', () => {
+    expect(settledBy({}, [{}, {}])).toEqual([true, false]);
+  });
+
+  test('and a fix of the other leaves the accepted one its row', () => {
+    const words = {summary: ''};
+
+    expect(
+      keptLocations(
+        clean(
+          [accepted(EARLIER, 4, {...words, id: 'review#1'})],
+          [raised({...words, id: 'review#2', line: 4, outcome: 'fixed'})]
+        )
+      )
+    ).toEqual(['src/a.ts:4']);
+  });
 });
 
 describe('accepts on one file under one summary, at several lines on one head', () => {

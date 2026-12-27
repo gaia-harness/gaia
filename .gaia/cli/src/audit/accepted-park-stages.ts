@@ -3,7 +3,6 @@ import {prReviewPath} from './bounded-rounds.js';
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
 import {
-  carryWithheldDeferred,
   parkedDescriptionFindings,
   parkedIds,
   parkedLeftovers,
@@ -14,6 +13,7 @@ import {finishFlow} from './run.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {newSuiteState} from './suite.js';
+import {carryWithheldDeferred} from './withheld-carry.js';
 import {carryLeftovers} from './worthiness-recorded.js';
 
 /**

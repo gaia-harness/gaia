@@ -31,17 +31,14 @@ import {
   unacceptedAuthored,
 } from './minor-rubric.js';
 import type {DeferralCriterion} from './minor-rubric.js';
-import {
-  carryWithheldDeferred,
-  isKeptDeferred,
-  parkedMinors,
-} from './parked-minors.js';
+import {isKeptDeferred, parkedMinors} from './parked-minors.js';
 import {fixAndHold, reviewFix} from './run-repair.js';
 import type {Flow} from './run-repair.js';
 import {finishFlow} from './run.js';
 import type {Finding, FlowContext, LoopContext} from './state.js';
 import {isFixerNote, logEvent, PROSE_SOURCE} from './state.js';
 import {newSuiteState} from './suite.js';
+import {carryWithheldDeferred} from './withheld-carry.js';
 
 /** The steps the loop orders; vitest swaps in fakes. */
 export type LoopSteps = FlowSteps & {

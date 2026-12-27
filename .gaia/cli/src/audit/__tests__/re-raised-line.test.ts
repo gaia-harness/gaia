@@ -30,7 +30,7 @@ const contextOver = (hunks: string | undefined, isLoop = false) =>
     fakeEffects({
       onRun: ({args}) => {
         if (args.includes('--quiet')) return fail('', 1);
-        if (!args.includes('-U0')) return ok('');
+        if (!args.includes('--unified=0')) return ok('');
 
         return hunks === undefined ? fail() : ok(hunks);
       },

@@ -9,7 +9,7 @@ import {renderComment} from '../comment.js';
 import {REASON_TAGS} from '../reason-tags.js';
 import type {RecordFinding} from '../record.js';
 import type {Finding} from '../state.js';
-import {MAJOR, raised} from './accept-heads-world.js';
+import {MAJOR, raised, worded} from './accept-heads-world.js';
 import {prosePlan, summary} from './comment-fixtures.js';
 
 describe('an accept on a file where a person accepted a security finding', () => {
@@ -126,6 +126,25 @@ describe('an accepted defect an earlier run fixed', () => {
 
     expect(comment).not.toContain('Kept by decision');
     expect(comment).toContain(NO_RESIDUALS);
+  });
+
+  test('gets no kept row when the fix worded the accepted contradiction another way', () => {
+    expect(
+      renderComment(
+        summary({
+          everyAccept: [
+            {
+              ...MAJOR,
+              at: '2026-01-01T00:00:00Z',
+              finding: {...MAJOR.finding, summary: worded('one')},
+            },
+          ],
+          findings: [],
+          headAccepts: [],
+          tier: prosePlan([prior({summary: worded('two')})]),
+        })
+      )
+    ).not.toContain('Kept by decision');
   });
 
   test.each([

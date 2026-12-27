@@ -1,12 +1,13 @@
 /**
  * The `New` or `Carried` label the summary comment's rows show on a rerun. Only a run planned on an earlier run's record (a narrow tier
- * that does not read the whole branch) can compare with it; any other run labels nothing.
+ * that does not read the whole branch) can compare with it; any other run labels nothing. Also the source and path a finding line names.
  */
 import type {RowLabel} from '../residue/left-row.js';
 import type {LeftoverEntry} from '../residue/leftovers.js';
 import type {AuditSummary} from './comment.js';
-import {comparableFile} from './run-security.js';
+import {comparableFile, findingFile} from './run-security.js';
 import type {Finding} from './state.js';
+import {PR_BODY_FILE, SUITE_SOURCE} from './state.js';
 
 // A finding stores no file as `''`, a leftover as `-`; one file can be cited
 // under several spellings.
@@ -100,3 +101,23 @@ export const leftoverLabel = (
 
   return findingLabel(summary, raised ?? {file: entry.path, id: ''});
 };
+
+/** The step a finding came from, as a finding line's `source` field names it. */
+export const sourceLabel = (source: string): string => {
+  if (source.includes('fix-review')) return 'Fix review';
+  if (source.startsWith('pr-review')) return 'PR review';
+  if (source === 'ci') return 'CI';
+  if (source === 'final-gate') return 'Final gate';
+  if (source === SUITE_SOURCE) return 'Test suite';
+  if (source.startsWith('security-test')) return 'Security test';
+  if (source.endsWith('review')) return 'Review';
+
+  return source;
+};
+
+/**
+ * The path a finding line gives, which `/gaia-codify` offers as an example. The
+ * description's name is no path, and reading it as one would cut it at its space.
+ */
+export const publicPath = (finding: Finding): string =>
+  finding.file === PR_BODY_FILE ? PR_BODY_FILE : findingFile(finding);

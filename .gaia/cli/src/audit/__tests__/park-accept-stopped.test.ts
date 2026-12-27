@@ -295,6 +295,9 @@ describe('a park that stopped on findings', () => {
       head: HEAD,
       pr: 12,
       schema: 1,
+      withheldProblems: [
+        JSON.stringify(['src/a.ts', 'the reader dereferences a null id']),
+      ],
     });
   });
 

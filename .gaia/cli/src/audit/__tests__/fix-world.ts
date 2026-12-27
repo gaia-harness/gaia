@@ -55,7 +55,7 @@ export type World = {
    * from it does not exist there. Undefined answers every path with ''.
    */
   headFiles?: Record<string, string>;
-  /** The `-U0` diff of one file in the fix commit. */
+  /** The zero-context diff of one file in the fix commit. */
   hunks: string;
   /** The commit HEAD sits on, once a fix commits. */
   parent?: string;
@@ -311,7 +311,10 @@ const answerGit = (world: World, args: readonly string[]): ProcessResult => {
 
   if (joined.includes(' ls-tree -z ')) return answerTree(world, args);
 
-  if (joined.startsWith('diff -U0 ')) return ok(world.hunks);
+  // Two commits, not the `base...head` range authorship reads.
+  if (/^diff (?:-U0|--unified=0) (?!.*\.\.\.)/.test(joined)) {
+    return ok(world.hunks);
+  }
 
   if (joined.includes('ls-files -z --others')) {
     return ok(world.untracked.join('\0'));

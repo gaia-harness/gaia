@@ -45,7 +45,7 @@ import {isTriagedTag, REASON_TAGS} from './reason-tags.js';
 import {uncheckedPriors} from './record-tier-fields.js';
 import type {RecordFinding} from './record.js';
 import {hasSecurityWords, holdsSecurity, isCoveredBy} from './run-security.js';
-import {isStandingSecurity} from './security-record.js';
+import {isStandingSecurity, problemKey} from './security-record.js';
 import type {Finding, Leftover} from './state.js';
 
 // One level under the comment's own heading.
@@ -134,12 +134,12 @@ export const withheldPriors = (summary: AuditSummary): Finding[] => {
 };
 
 /**
- * The withheld security findings no accept settles that the record can hold
- * only as a count. A park's stopping findings are left out: its rerun needs
+ * This run's withheld security findings no accept settles, which the record can
+ * hold only as a count. A park's stopping findings are left out: its rerun needs
  * each accepted, and `keptSecurityLines` then counts them. An earlier run's
  * finding the record still carries is not counted here.
  */
-export const withheldStandingCount = (summary: AuditSummary): number => {
+const withheldStanding = (summary: AuditSummary): Finding[] => {
   const accepts = settlingOf(summary);
   const own = summary.findings.filter(
     (finding) =>
@@ -152,11 +152,21 @@ export const withheldStandingCount = (summary: AuditSummary): number => {
           stopping.summary === finding.summary
       )
   );
-  const dropped =
-    holdsSecurity(summary.findings) ? withheldPriors(summary).length : 0;
 
-  return own.length + dropped + (summary.withheldDeferred ?? 0);
+  return holdsSecurity(summary.findings) ?
+      [...own, ...withheldPriors(summary)]
+    : own;
 };
+
+/** How many findings `withheldStanding` gives, with those an accepted park withheld. */
+export const withheldStandingCount = (summary: AuditSummary): number =>
+  withheldStanding(summary).length + (summary.withheldDeferred ?? 0);
+
+/** The `problemKey` of each finding `withheldStandingCount` counts, as far as an accepted park recorded its own. */
+export const withheldProblems = (summary: AuditSummary): string[] => [
+  ...withheldStanding(summary).map(problemKey),
+  ...(summary.withheldProblems ?? []),
+];
 
 /**
  * How many rows the comment withholds as security that no finding of this run

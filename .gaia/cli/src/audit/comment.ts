@@ -25,6 +25,7 @@ import {
   listText,
   totalCost,
 } from './comment-format.js';
+import {publicPath, sourceLabel} from './comment-labels.js';
 import {
   keptSecurityLines,
   leftSection,
@@ -57,7 +58,7 @@ import type {
   SecurityTestRecord,
   TestValueRecord,
 } from './state.js';
-import {appendEvent, SUITE_SOURCE, suiteFailureReasons} from './state.js';
+import {appendEvent, suiteFailureReasons} from './state.js';
 import type {TierPlan} from './tier.js';
 
 export {SUMMARY_MARKER};
@@ -88,8 +89,8 @@ export type AuditSummary = {
   /** A requirement conflict parked the run; see `AuditState`. */
   isConflictPark?: boolean;
   /**
-   * The run cut short no stage an accept still owes, also set by a park that
-   * comes before the CI wait; see `AuditState`.
+   * The run cut short no stage an accept still owes, also set by the parks that
+   * can come before the CI wait; see `AuditState`.
    */
   isEveryStageRun: boolean;
   /** The pull request's head is not the audited one, so no finding can be accepted. */
@@ -139,19 +140,8 @@ export type AuditSummary = {
   withheldAccepts?: readonly Acceptance[];
   /** Security findings an accepted park withheld; see `AuditState`. */
   withheldDeferred?: number;
-};
-
-/** The step a finding came from, as a finding line's `source` field names it. */
-const sourceLabel = (source: string): string => {
-  if (source.includes('fix-review')) return 'Fix review';
-  if (source.startsWith('pr-review')) return 'PR review';
-  if (source === 'ci') return 'CI';
-  if (source === 'final-gate') return 'Final gate';
-  if (source === SUITE_SOURCE) return 'Test suite';
-  if (source.startsWith('security-test')) return 'Security test';
-  if (source.endsWith('review')) return 'Review';
-
-  return source;
+  /** What `withheldDeferred` counts; see `AuditState`. */
+  withheldProblems?: readonly string[];
 };
 
 // A suite failure can park with no finding listed, so nothing else says it
@@ -197,7 +187,7 @@ export const renderFindingsBlock = (summary: AuditSummary): string => {
     runLine(summary),
     ...visible.map(
       (finding) =>
-        `${FINDING_LINE_PREFIX} v1 severity=${finding.severity} outcome=${finding.outcome} category=${keyValue(finding.category)} source=${keyValue(sourceLabel(finding.source).toLowerCase())} path=${keyValue(finding.file)} line=${finding.line ?? 0}${auditLabel(summary) === 'loop' ? loopFindingFields(finding) : ''}${deferralField(finding)} -->`
+        `${FINDING_LINE_PREFIX} v1 severity=${finding.severity} outcome=${finding.outcome} category=${keyValue(finding.category)} source=${keyValue(sourceLabel(finding.source).toLowerCase())} path=${keyValue(publicPath(finding))} line=${finding.line ?? 0}${auditLabel(summary) === 'loop' ? loopFindingFields(finding) : ''}${deferralField(finding)} -->`
     ),
     `<!-- gaia-audit-diverted: ${divertedCount(summary)} -->`,
     FINDINGS_END,

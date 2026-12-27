@@ -14,6 +14,10 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+### Fixed
+
+- **The audit no longer takes two findings for one without proof:** an accept of a finding that had no summary no longer settles another one in the same file, a new Minor is no longer folded into an earlier one when git cannot compare their file, and the pull request's own lines are recognized in files git shows as binary or converted. The comment's count of withheld security findings no longer drops for the wrong finding, and an accepted wording contradiction keeps its `Kept by decision` row until it is itself fixed (#4596, #4599, #4601).
+
 ## [2.4.3] - 2026-12-27
 
 ### Changed

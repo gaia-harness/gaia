@@ -1067,9 +1067,7 @@ describe('two paths that share a prefix up to a space or bracket', () => {
         expect(comment).not.toContain('the same page report');
         expect(comment).not.toContain('the flagged report');
         // The comment writes a space in a path as `-`.
-        expect(comment).toContain(
-          `path=${spelled(plain).replaceAll(' ', '-')}`
-        );
+        expect(comment).toContain(`path=${plain.replaceAll(' ', '-')} line=`);
         expect(comment).not.toContain(flagged.replaceAll(' ', '-'));
       }
     );

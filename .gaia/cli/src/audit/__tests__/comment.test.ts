@@ -417,6 +417,16 @@ test('a category or path holding a comment delimiter cannot close its finding li
   expect(line).not.toContain('--!>');
 });
 
+test.each([
+  ['with a line', {file: 'src/a.ts:12'}],
+  ['with a leading ./', {file: './src/a.ts'}],
+  ['as its tracked file', {file: 'see a.ts', trackedFile: 'src/a.ts'}],
+])('a finding line names the file cited %s', (_name, cited) => {
+  expect(renderFindingsBlock(summary({findings: [finding(cited)]}))).toContain(
+    ' path=src/a.ts line='
+  );
+});
+
 test('renderFindingsBlock keys the run and each visible finding on one line', () => {
   expect(
     renderFindingsBlock(

@@ -10,6 +10,7 @@ import {settleConflicts} from '../judge.js';
 import {settleLeftovers} from '../leftover-settle.js';
 import {runLoopStagesAfterAcceptedPark} from '../loop-flow.js';
 import {publishVerdict} from '../publish.js';
+import {problemKey} from '../security-record.js';
 import type {AuditState, Finding} from '../state.js';
 import {publishedRecord, RECORD} from './accept-heads-world.js';
 import {rerun} from './accepted-park-world.js';
@@ -222,7 +223,59 @@ describe('a Minor a park withheld', () => {
         prReview: [{...settled, id: 'pr-review#1', outcome: 'recorded'}],
         runStages,
         securityRecord: [flagged(), settled],
+        withheld: [flagged()],
         withheldDeferred: 1,
+      });
+
+      expect(rerunContext.state.withheldDeferred).toBe(1);
+    });
+
+    // One comes off only when the raise is proven to be a finding the count
+    // covers: a count too high is acceptable, one too low is not.
+    test.each<[string, Parameters<typeof rerun>[1]]>([
+      [
+        'an accepted finding that differs only in its fix',
+        {
+          earlierAccepts: [
+            {
+              finding: {
+                ...flagged({summary: `${WORDS} Fix: sign it.`}),
+                number: 1,
+              },
+              reason: 'by design',
+            },
+          ],
+          prReview: [
+            flagged({id: 'pr-review#1', summary: `${WORDS} Fix: sign it.`}),
+          ],
+        },
+      ],
+      [
+        'an accepted finding, now more severe',
+        {
+          earlierAccepts: [
+            {finding: {...flagged(), number: 1}, reason: 'by design'},
+          ],
+          prReview: [flagged({id: 'pr-review#1', severity: 'Major'})],
+        },
+      ],
+      [
+        'an older entry of the record',
+        {
+          prReview: [flagged({id: 'pr-review#1'})],
+          withheld: [flagged({file: 'src/other.ts'})],
+        },
+      ],
+      [
+        'an entry of a record that does not say what the count covers',
+        {isCoverRecorded: false, prReview: [flagged({id: 'pr-review#1'})]},
+      ],
+    ])('is still counted when the rerun raises %s', async (_name, raise) => {
+      const {context: rerunContext} = await rerun([], {
+        runStages,
+        securityRecord: [flagged({summary: `${WORDS} Fix: drop it.`})],
+        withheldDeferred: 1,
+        ...raise,
       });
 
       expect(rerunContext.state.withheldDeferred).toBe(1);
@@ -239,6 +292,27 @@ describe('a Minor a park withheld', () => {
 
       expect(rerunContext.state.withheldDeferred).toBe(1);
     });
+  });
+});
+
+// What the park published is what its rerun, and a rerun of that, count from.
+test('a cut-short park’s count covers the findings it withheld, not those it stopped on', () => {
+  const withheld = plain({outcome: 'recorded'});
+  const stopping = flagged({outcome: 'open', severity: 'Major'});
+  const {files} = published({
+    findings: [stopping, withheld],
+    isEveryStageRun: false,
+    stoppingFindings: [stopping],
+    verdict: 'parked',
+    withheldDeferred: 1,
+    withheldProblems: ['an earlier one'],
+  });
+
+  expect(JSON.parse(files.get(SECURITY_RECORD) ?? '')).toMatchObject({
+    withheldProblems: [problemKey(withheld), 'an earlier one'],
+  });
+  expect(JSON.parse(files.get(RECORD) ?? '')).toMatchObject({
+    withheld_deferred: 2,
   });
 });
 

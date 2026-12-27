@@ -1,4 +1,5 @@
 /** Whether a finding sits on lines the pull request wrote. */
+import {OWN_TEXT_DIFF} from './line-shift.js';
 import {isCarried, isCarriedDeferred} from './re-report.js';
 import type {Finding, FlowContext} from './state.js';
 import {PR_BODY_FILE, SUITE_SOURCE} from './state.js';
@@ -8,7 +9,7 @@ type LineRange = {first: number; last: number};
 
 const ADDED_HUNK = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm;
 
-/** The new-side line ranges a `--unified=0` diff adds. */
+/** The new-side line ranges an `OWN_TEXT_DIFF` diff adds. */
 const addedLineRanges = (diff: string): LineRange[] =>
   [...diff.matchAll(ADDED_HUNK)]
     .map((hunk) => {
@@ -49,9 +50,7 @@ export const authoredLines = (
       const result = git(
         context,
         'diff',
-        '--no-color',
-        '--no-ext-diff',
-        '--unified=0',
+        ...OWN_TEXT_DIFF,
         `${context.base}...${revision}`,
         '--',
         // Literal, so a glob character in the name matches no other file.

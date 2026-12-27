@@ -341,6 +341,12 @@ export type AuditState = {
    * own.
    */
   withheldDeferred?: number;
+  /**
+   * The file and stated problem (`problemKey`) of each finding
+   * `withheldDeferred` counts, as far as the park recorded them. They name
+   * security findings, so they go only into the local security record.
+   */
+  withheldProblems?: readonly string[];
 };
 
 /** One fix as the run recorded it, for the judge and the comment. */
