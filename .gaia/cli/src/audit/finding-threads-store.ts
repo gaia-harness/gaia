@@ -46,7 +46,7 @@ const threadSchema = z.object({
   shownProblem: z.string(),
   /** The GraphQL id replies and resolving take, once GitHub's threads were read. */
   threadId: z.string().optional(),
-  /** A reply GitHub gave no answer to, held until its review's state can be read. */
+  /** A reply GitHub gave no answer to, held until its review is known to be sent or gone. */
   unconfirmed: z
     .object({review: z.string(), said: z.literal(threadStatements)})
     .optional(),

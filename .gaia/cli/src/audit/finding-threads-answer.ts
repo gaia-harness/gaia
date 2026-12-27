@@ -74,7 +74,8 @@ const release = (
 };
 
 // Settles each reply an earlier look could not: on the pull request, or to be
-// sent again. It stays held while GitHub cannot say.
+// sent again. It stays held while GitHub cannot say, or does not delete a
+// review that is still pending.
 const confirmReplies = async (
   run: ThreadsRun,
   github: ThreadsGitHub

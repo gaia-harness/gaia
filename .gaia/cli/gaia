@@ -44784,7 +44784,7 @@ var threadSchema = external_exports.object({
   shownProblem: external_exports.string(),
   /** The GraphQL id replies and resolving take, once GitHub's threads were read. */
   threadId: external_exports.string().optional(),
-  /** A reply GitHub gave no answer to, held until its review's state can be read. */
+  /** A reply GitHub gave no answer to, held until its review is known to be sent or gone. */
   unconfirmed: external_exports.object({ review: external_exports.string(), said: external_exports.literal(threadStatements) }).optional()
 });
 var threadFileSchema = external_exports.object({
