@@ -76,7 +76,7 @@ The [[Determinism Classifier]] picks which judgment arm and evidence a test gets
 
 ### Verdict routing
 
-`gaia audit run` judges the changed tests beside its first review, so a weak test the branch wrote is tightened in the one fix round and costs no audit of its own. Every other `fix`, and every `delete`, is a recorded row for a person. A test that a fix changed is judged again at the end, and that verdict is only recorded. A test left without a verdict makes the merge refuse: `.claude/skills/gaia/references/worthiness-step.md`.
+`gaia audit run` judges the changed tests beside its first review, so a weak test the branch wrote is tightened in the one fix round and costs no audit of its own. Every other `fix`, and every `delete`, is a recorded row for a person. A test that a fix changed or was meant to tighten is judged again at the end, and that verdict is only recorded. A test left without a verdict makes the merge refuse: `.claude/skills/gaia/references/worthiness-step.md`.
 
 ## Audit ledger
 

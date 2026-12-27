@@ -362,6 +362,16 @@ describe('renderComment', () => {
     );
   });
 
+  test('a tightened test the evaluator gave no new verdict for is reported', () => {
+    const text = renderComment(
+      summary({testValue: {checked: 0, notJudgedAgain: 1, recorded: 0}})
+    );
+
+    expect(text).toContain(
+      'Test value check: 1 test that a fix tightened not judged again, because the evaluator gave no verdict.'
+    );
+  });
+
   test('a clean run whose every finding was diverted shows only their count', () => {
     const text = renderComment(
       summary({

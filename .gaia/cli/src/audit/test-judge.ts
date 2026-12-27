@@ -1,7 +1,7 @@
 /**
  * The test judge beside the first review: a weak test the pull request wrote
  * joins that review's findings as a Minor, so the one fix round tightens it.
- * Every other verdict waits in the ledger for the last pass (`worthiness.ts`),
+ * Every other verdict waits in the ledger for the last pass (`worthiness-pass.ts`),
  * which records it. A judge that gives no verdict costs the review nothing: its
  * tests stay unjudged, never kept.
  */

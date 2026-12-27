@@ -1,11 +1,4 @@
-/**
- * The last worthiness pass, after the final gate and before the CI wait. The
- * test judge beside the first review (`test-judge.ts`) has judged most tests by
- * then, so this one asks only about those with no verdict at their current content. Its verdicts
- * are recorded only: a `fix` or `delete` becomes a leftover for
- * `/gaia-residue`, never an edit, and the merge-time presence check stays the
- * independent second gate.
- */
+/** What the test judge and the last worthiness pass share: the worthiness step's verbs and the evaluator's call. */
 import {z} from 'zod';
 import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
@@ -13,7 +6,7 @@ import {unfinishedPark} from './audit-stop.js';
 import {isHeadMoved} from './head-check.js';
 import {readPrompt} from './model.js';
 import type {FlowContext} from './state.js';
-import {logEvent, TEST_VALUE_SOURCE} from './state.js';
+import {logEvent} from './state.js';
 import {git, parseJson} from './step-helpers.js';
 import {snapshotTree} from './tree-check.js';
 
@@ -35,7 +28,7 @@ type PruneResult = {
 
 type StepContext = Pick<FlowContext, 'effects' | 'machineryRoot'>;
 
-const runWorthinessStep = (
+export const runWorthinessStep = (
   {effects, machineryRoot}: StepContext,
   verb: string,
   args: readonly string[]
@@ -108,16 +101,14 @@ export const pruneRecordedTests = (context: PruneContext): PruneResult => {
 
 export type RouteElement = {
   artifact: null | string;
+  /** What the judge said of the test before a fix, on one asked about again. */
+  complaint?: string;
   file: string;
   firstLine: number;
   fullName: string;
   route: string;
   signal: string;
 };
-
-// Routes the pass has nothing more to do with: a verdict that keeps the test,
-// a test already settled, and one still waiting for the evaluator.
-const QUIET_ROUTES = new Set(['evaluate', 'keep', 'settled']);
 
 export const testOf = ({
   file,
@@ -192,6 +183,14 @@ export const EVALUATOR_CHANGED_TREE =
 /** The evaluator's one call, before its verdicts are recorded. */
 export type Evaluated = {evaluated: number; isOk: boolean; step: string};
 
+const testLines = ({complaint, file, fullName}: RouteElement): string =>
+  [
+    `Test: ${file} › ${fullName}`,
+    ...(complaint === undefined ?
+      []
+    : [`Earlier complaint: ${complaint.replaceAll(/\s+/g, ' ').trim()}`]),
+  ].join('\n');
+
 /** Asks the evaluator about each of `elements` routed to it; records nothing. */
 export const evaluate = async (
   context: FlowContext,
@@ -209,9 +208,7 @@ export const evaluate = async (
   // beside a review would be reviewed as the pull request's.
   const before = snapshotTree(context.effects, context.root, 'no');
   const prompt = readPrompt(context, 'worthiness', {
-    TESTS: toEvaluate
-      .map(({file, fullName}) => `Test: ${file} › ${fullName}`)
-      .join('\n'),
+    TESTS: toEvaluate.map(testLines).join('\n'),
     VERDICT_FILE: verdictFile,
   });
   const result = await context.call({
@@ -264,11 +261,11 @@ export const recordVerdicts = (
   return exitCode;
 };
 
-/** Keeps what the tests in scope routed to; `unstored` had no verdict before this run's evaluator was asked. */
+/** Keeps what the tests in scope routed to; this run's evaluator was asked about those in `asked`. */
 export const keepJudgedTests = (
   {state}: Pick<FlowContext, 'state'>,
   elements: readonly RouteElement[],
-  unstored: ReadonlySet<string>
+  asked: ReadonlySet<string>
 ): void => {
   const earlier = new Set(
     (state.judgedTests ?? [])
@@ -278,126 +275,6 @@ export const keepJudgedTests = (
 
   state.judgedTests = elements.map((element) => ({
     ...element,
-    isNewVerdict: unstored.has(testOf(element)) || earlier.has(testOf(element)),
+    isNewVerdict: asked.has(testOf(element)) || earlier.has(testOf(element)),
   }));
-};
-
-// A fix claimed to have tightened these, and the tests are still not worth keeping.
-const reopenStillWeak = (
-  {state}: FlowContext,
-  pending: readonly RouteElement[]
-): void => {
-  for (const finding of state.findings) {
-    if (
-      finding.source === TEST_VALUE_SOURCE &&
-      finding.outcome === 'fixed' &&
-      pending.some(
-        ({file, fullName}) =>
-          file === finding.file && fullName === finding.testName
-      )
-    ) {
-      finding.outcome = 'recorded';
-    }
-  }
-};
-
-const settleAsLeftover = (
-  context: FlowContext,
-  element: RouteElement,
-  raisedAt: string | undefined
-): void => {
-  const reason = element.artifact ?? element.route;
-  const firstLine = element.firstLine > 0 ? element.firstLine : 1;
-
-  runWorthinessStep(context, 'settle', [
-    '--run-folder',
-    context.runFolder,
-    '--file',
-    element.file,
-    '--full-name',
-    element.fullName,
-    '--signal',
-    element.signal,
-    '--as',
-    'residual',
-    '--first-line',
-    String(firstLine),
-    '--reason',
-    reason,
-  ]);
-  context.state.leftovers.push({
-    class: `worthiness/${element.route}`,
-    line: firstLine,
-    path: element.file,
-    ...(raisedAt === undefined ? {} : {raisedAt}),
-    summary: `${element.fullName}: ${reason}`,
-    test: {fullName: element.fullName, signal: element.signal},
-  });
-};
-
-const evaluateAndRecord = async (
-  context: FlowContext,
-  elements: readonly RouteElement[]
-): Promise<void> => {
-  const asked = await evaluate(context, elements, 'worthiness');
-  const recordExit = recordVerdicts(context, asked);
-
-  if (!asked.isOk || recordExit !== 0) {
-    context.state.tests.push(
-      `The test value check's evaluator ${asked.isOk ? 'answered' : 'failed'} and its record step exited ${recordExit}.`
-    );
-  }
-};
-
-const judgeTests = async (context: FlowContext): Promise<void> => {
-  let elements = routeOnce(context);
-
-  if (elements === undefined) return;
-
-  const unstored = new Set<string>();
-
-  if (elements.some(({route}) => route === 'evaluate')) {
-    for (const element of elements) {
-      if (element.route === 'evaluate') unstored.add(testOf(element));
-    }
-
-    await evaluateAndRecord(context, elements);
-    elements = routeOnce(context);
-
-    // routeOnce has recorded the failure; overwriting it with a count would
-    // say no test needed checking while the evaluated ones went unjudged.
-    if (elements === undefined) return;
-  }
-
-  keepJudgedTests(context, elements, unstored);
-
-  const pending = elements.filter(({route}) => !QUIET_ROUTES.has(route));
-  // Still `evaluate` after the evaluator ran: no verdict was recorded for these.
-  const unjudged = elements.filter(({route}) => route === 'evaluate').length;
-
-  const head = git(context, 'rev-parse', 'HEAD');
-  const raisedAt = head.exitCode === 0 ? head.stdout.trim() : undefined;
-
-  reopenStillWeak(context, pending);
-
-  for (const element of pending) settleAsLeftover(context, element, raisedAt);
-
-  context.state.testValue = {
-    checked: elements.length - unjudged,
-    recorded: pending.length,
-    ...(unjudged > 0 ? {unjudged} : {}),
-  };
-  logEvent(context, {
-    kind: 'worthiness',
-    leftovers: pending.length,
-    routed: elements.length,
-  });
-};
-
-/** Runs the last worthiness pass; a script that cannot answer is recorded, never parked. */
-export const runWorthiness = async (context: FlowContext): Promise<void> => {
-  // First, so each row sits at its test's current line before settle writes
-  // beside it; the rows themselves are read back as the run publishes.
-  pruneRecordedTests(context);
-  await judgeTests(context);
 };

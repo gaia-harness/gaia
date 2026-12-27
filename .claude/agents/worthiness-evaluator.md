@@ -260,6 +260,11 @@ path with the Write tool as a JSON array, one element per judged test, and
 return a short summary (counts per verdict, and anything the caller must know).
 The file is the result; a summary alone is never read as one.
 
+An `Earlier complaint: <artifact>` line under a `Test:` line means that a fix
+has answered that verdict, in the test itself or with another test of the file.
+Judge the file as it stands: `keep` when the complaint is met and the test
+clears both axes, else a verdict whose artifact names what is still wrong.
+
 Each element is `{file, fullName, verdict, artifact?}`:
 
 ```

@@ -8,7 +8,7 @@ import {recheckFindings} from '../review-scope.js';
 import {addFindings} from '../review.js';
 import {runFlow} from '../run.js';
 import type {FlowContext} from '../state.js';
-import {runWorthiness} from '../worthiness.js';
+import {runWorthiness} from '../worthiness-pass.js';
 import {callResult} from './challenge-fixtures.js';
 import {harness as defaultHarness} from './default-flow-harness.js';
 import {treeWorld} from './fix-drop-world.js';
@@ -37,7 +37,11 @@ const routed = (
 const WEAK = routed('fix', {artifact: ARTIFACT});
 const TIGHTENED = {signal: 's2'};
 
+const SIBLING = {fullName: 'refuses a bad row', signal: 's9'};
+
 type Run = {
+  /** What the last judgment says of each test it is asked about, by name. */
+  answers?: Record<string, object>;
   /** What the fixer reports for the weak test. */
   disposition?: string;
   flow: 'default' | 'specialist';
@@ -52,6 +56,7 @@ type Run = {
 
 /** One audit whose first review raises a Minor in src/d.ts, the only file that holds the pull request's own lines. */
 const audit = async ({
+  answers = {},
   disposition = 'fixed',
   flow,
   gate = {},
@@ -85,6 +90,18 @@ const audit = async ({
 
         if (spec.kind === 'worthiness') {
           if (isCommitting) world.head = 'moved';
+
+          // Only a test the judge was asked about routes differently next.
+          for (const [name, answer] of Object.entries(answers)) {
+            if (spec.prompt.includes(`› ${name}`)) {
+              world.worthinessRoutes[0] = (world.worthinessRoutes[0] ?? []).map(
+                (stored) =>
+                  'fullName' in stored && stored.fullName === name ?
+                    answer
+                  : stored
+              );
+            }
+          }
 
           return callResult(judgment);
         }
@@ -211,6 +228,46 @@ describe.each(['default', 'specialist'] as const)('in the %s audit', (flow) => {
 
     expect(outcomes(context)).toEqual(['src/d.ts fixed', 'src/c.ts recorded']);
     expect(rows(context)).toEqual(['worthiness/fix saves a row: still hollow']);
+  });
+
+  describe('a fix that adds a second test and leaves the judged one unchanged', () => {
+    test('keeps the finding fixed when the judge says the complaint is met', async () => {
+      const {asked, context, stop} = await audit({
+        answers: {'saves a row': routed('keep')},
+        flow,
+        routes: [
+          [WEAK],
+          [WEAK, routed('evaluate', SIBLING)],
+          [WEAK, routed('keep', SIBLING)],
+        ],
+      });
+
+      expect(stop).toBeUndefined();
+      expect(asked.filter((step) => step === 'worthiness')).toHaveLength(1);
+      expect(outcomes(context)).toEqual(['src/d.ts fixed', 'src/c.ts fixed']);
+      expect(rows(context)).toEqual([]);
+    });
+
+    test('records the finding with the new reason when it is not met', async () => {
+      const {context, stop} = await audit({
+        answers: {'saves a row': routed('fix', {artifact: 'still hollow'})},
+        flow,
+        routes: [
+          [WEAK],
+          [WEAK, routed('evaluate', SIBLING)],
+          [WEAK, routed('keep', SIBLING)],
+        ],
+      });
+
+      expect(stop).toBeUndefined();
+      expect(outcomes(context)).toEqual([
+        'src/d.ts fixed',
+        'src/c.ts recorded',
+      ]);
+      expect(rows(context)).toEqual([
+        'worthiness/fix saves a row: still hollow',
+      ]);
+    });
   });
 
   test('a tightened test that fails a check costs the other fix nothing', async () => {

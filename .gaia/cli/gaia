@@ -42272,7 +42272,6 @@ var pruneRecordedTests = (context) => {
   }
   return { text: held, unread: unread2 };
 };
-var QUIET_ROUTES = /* @__PURE__ */ new Set(["evaluate", "keep", "settled"]);
 var testOf = ({
   file: file2,
   fullName,
@@ -42316,6 +42315,10 @@ var evaluatorFiles = (auditFolder, step) => ({
   verdictFile: path75.join(auditFolder, step, "verdicts.json")
 });
 var EVALUATOR_CHANGED_TREE = "the worthiness evaluator changed the tree";
+var testLines = ({ complaint, file: file2, fullName }) => [
+  `Test: ${file2} \u203A ${fullName}`,
+  ...complaint === void 0 ? [] : [`Earlier complaint: ${complaint.replaceAll(/\s+/g, " ").trim()}`]
+].join("\n");
 var evaluate = async (context, elements, step) => {
   const toEvaluate = elements.filter(({ route }) => route === "evaluate");
   const { routeFile, verdictFile } = evaluatorFiles(context.auditFolder, step);
@@ -42323,7 +42326,7 @@ var evaluate = async (context, elements, step) => {
   context.effects.writeFile(routeFile, JSON.stringify(elements));
   const before = snapshotTree(context.effects, context.root, "no");
   const prompt = readPrompt(context, "worthiness", {
-    TESTS: toEvaluate.map(({ file: file2, fullName }) => `Test: ${file2} \u203A ${fullName}`).join("\n"),
+    TESTS: toEvaluate.map(testLines).join("\n"),
     VERDICT_FILE: verdictFile
   });
   const result = await context.call({
@@ -42364,94 +42367,14 @@ var recordVerdicts2 = (context, { evaluated: evaluated2, isOk, step }) => {
   });
   return exitCode;
 };
-var keepJudgedTests = ({ state }, elements, unstored) => {
+var keepJudgedTests = ({ state }, elements, asked) => {
   const earlier = new Set(
     (state.judgedTests ?? []).filter(({ isNewVerdict }) => isNewVerdict).map((judged) => testOf(judged))
   );
   state.judgedTests = elements.map((element2) => ({
     ...element2,
-    isNewVerdict: unstored.has(testOf(element2)) || earlier.has(testOf(element2))
+    isNewVerdict: asked.has(testOf(element2)) || earlier.has(testOf(element2))
   }));
-};
-var reopenStillWeak = ({ state }, pending) => {
-  for (const finding of state.findings) {
-    if (finding.source === TEST_VALUE_SOURCE && finding.outcome === "fixed" && pending.some(
-      ({ file: file2, fullName }) => file2 === finding.file && fullName === finding.testName
-    )) {
-      finding.outcome = "recorded";
-    }
-  }
-};
-var settleAsLeftover = (context, element2, raisedAt) => {
-  const reason = element2.artifact ?? element2.route;
-  const firstLine = element2.firstLine > 0 ? element2.firstLine : 1;
-  runWorthinessStep(context, "settle", [
-    "--run-folder",
-    context.runFolder,
-    "--file",
-    element2.file,
-    "--full-name",
-    element2.fullName,
-    "--signal",
-    element2.signal,
-    "--as",
-    "residual",
-    "--first-line",
-    String(firstLine),
-    "--reason",
-    reason
-  ]);
-  context.state.leftovers.push({
-    class: `worthiness/${element2.route}`,
-    line: firstLine,
-    path: element2.file,
-    ...raisedAt === void 0 ? {} : { raisedAt },
-    summary: `${element2.fullName}: ${reason}`,
-    test: { fullName: element2.fullName, signal: element2.signal }
-  });
-};
-var evaluateAndRecord = async (context, elements) => {
-  const asked = await evaluate(context, elements, "worthiness");
-  const recordExit = recordVerdicts2(context, asked);
-  if (!asked.isOk || recordExit !== 0) {
-    context.state.tests.push(
-      `The test value check's evaluator ${asked.isOk ? "answered" : "failed"} and its record step exited ${recordExit}.`
-    );
-  }
-};
-var judgeTests = async (context) => {
-  let elements = routeOnce(context);
-  if (elements === void 0) return;
-  const unstored = /* @__PURE__ */ new Set();
-  if (elements.some(({ route }) => route === "evaluate")) {
-    for (const element2 of elements) {
-      if (element2.route === "evaluate") unstored.add(testOf(element2));
-    }
-    await evaluateAndRecord(context, elements);
-    elements = routeOnce(context);
-    if (elements === void 0) return;
-  }
-  keepJudgedTests(context, elements, unstored);
-  const pending = elements.filter(({ route }) => !QUIET_ROUTES.has(route));
-  const unjudged2 = elements.filter(({ route }) => route === "evaluate").length;
-  const head = git(context, "rev-parse", "HEAD");
-  const raisedAt = head.exitCode === 0 ? head.stdout.trim() : void 0;
-  reopenStillWeak(context, pending);
-  for (const element2 of pending) settleAsLeftover(context, element2, raisedAt);
-  context.state.testValue = {
-    checked: elements.length - unjudged2,
-    recorded: pending.length,
-    ...unjudged2 > 0 ? { unjudged: unjudged2 } : {}
-  };
-  logEvent(context, {
-    kind: "worthiness",
-    leftovers: pending.length,
-    routed: elements.length
-  });
-};
-var runWorthiness = async (context) => {
-  pruneRecordedTests(context);
-  await judgeTests(context);
 };
 
 // src/audit/test-judge.ts
@@ -43406,6 +43329,111 @@ var runReviewPair = async (context, call, range) => {
     if (whole.stop !== void 0) throw whole.stop;
   }
   return { prReview: prReviewFindings, review: reviewFindings };
+};
+
+// src/audit/worthiness-pass.ts
+var QUIET_ROUTES = /* @__PURE__ */ new Set(["evaluate", "keep", "settled"]);
+var isTightened = (finding, { file: file2, fullName }) => finding.source === TEST_VALUE_SOURCE && finding.outcome === "fixed" && file2 === finding.file && fullName === finding.testName;
+var askAgainAfterFix = ({ state }, element2) => {
+  const finding = state.findings.find(
+    (candidate2) => isTightened(candidate2, element2)
+  );
+  return finding === void 0 ? element2 : { ...element2, complaint: finding.failureScenario, route: "evaluate" };
+};
+var reopenStillWeak = ({ state }, pending) => {
+  for (const finding of state.findings) {
+    if (pending.some((element2) => isTightened(finding, element2))) {
+      finding.outcome = "recorded";
+    }
+  }
+};
+var settleAsLeftover = (context, element2, raisedAt) => {
+  const reason = element2.artifact ?? element2.route;
+  const firstLine = element2.firstLine > 0 ? element2.firstLine : 1;
+  runWorthinessStep(context, "settle", [
+    "--run-folder",
+    context.runFolder,
+    "--file",
+    element2.file,
+    "--full-name",
+    element2.fullName,
+    "--signal",
+    element2.signal,
+    "--as",
+    "residual",
+    "--first-line",
+    String(firstLine),
+    "--reason",
+    reason
+  ]);
+  context.state.leftovers.push({
+    class: `worthiness/${element2.route}`,
+    line: firstLine,
+    path: element2.file,
+    ...raisedAt === void 0 ? {} : { raisedAt },
+    summary: `${element2.fullName}: ${reason}`,
+    test: { fullName: element2.fullName, signal: element2.signal }
+  });
+};
+var evaluateAndRecord = async (context, elements) => {
+  const asked = await evaluate(context, elements, "worthiness");
+  const recordExit = recordVerdicts2(context, asked);
+  if (!asked.isOk || recordExit !== 0) {
+    context.state.tests.push(
+      `The test value check's evaluator ${asked.isOk ? "answered" : "failed"} and its record step exited ${recordExit}.`
+    );
+  }
+  return recordExit === 0;
+};
+var askEvaluator = async (context, routed) => {
+  const toAsk = routed.filter(({ route }) => route === "evaluate");
+  if (toAsk.length === 0) {
+    return { asked: /* @__PURE__ */ new Set(), elements: routed, outdated: /* @__PURE__ */ new Set() };
+  }
+  const isRecorded = await evaluateAndRecord(context, routed);
+  const elements = routeOnce(context);
+  if (elements === void 0) return void 0;
+  return {
+    asked: new Set(toAsk.map(testOf)),
+    elements,
+    outdated: new Set(
+      toAsk.filter(({ complaint }) => !isRecorded && complaint !== void 0).map(testOf)
+    )
+  };
+};
+var judgeTests = async (context) => {
+  const routed = routeOnce(context);
+  if (routed === void 0) return;
+  const answer = await askEvaluator(
+    context,
+    routed.map((element2) => askAgainAfterFix(context, element2))
+  );
+  if (answer === void 0) return;
+  const { asked, elements, outdated } = answer;
+  keepJudgedTests(context, elements, asked);
+  const weak = elements.filter(({ route }) => !QUIET_ROUTES.has(route));
+  const pending = weak.filter((element2) => !outdated.has(testOf(element2)));
+  const notJudgedAgain = weak.length - pending.length;
+  const unjudged2 = elements.filter(({ route }) => route === "evaluate").length;
+  const head = git(context, "rev-parse", "HEAD");
+  const raisedAt = head.exitCode === 0 ? head.stdout.trim() : void 0;
+  reopenStillWeak(context, pending);
+  for (const element2 of pending) settleAsLeftover(context, element2, raisedAt);
+  context.state.testValue = {
+    checked: elements.length - unjudged2 - notJudgedAgain,
+    recorded: pending.length,
+    ...notJudgedAgain > 0 ? { notJudgedAgain } : {},
+    ...unjudged2 > 0 ? { unjudged: unjudged2 } : {}
+  };
+  logEvent(context, {
+    kind: "worthiness",
+    leftovers: pending.length,
+    routed: elements.length
+  });
+};
+var runWorthiness = async (context) => {
+  pruneRecordedTests(context);
+  await judgeTests(context);
 };
 
 // src/audit/flow-steps.ts
@@ -47060,9 +47088,14 @@ var testValueLines = (testValue) => {
       `Test value check could not run: ${asSentenceEnd(listText(testValue.failure))}`
     ];
   }
-  const unjudgedCount = testValue.unjudged ?? 0;
-  return unjudgedCount === 0 ? [] : [
-    `Test value check: ${plural2(unjudgedCount, "changed test")} not judged, because the evaluator gave no verdict.`
+  const { notJudgedAgain = 0, unjudged: unjudged2 = 0 } = testValue;
+  return [
+    ...unjudged2 === 0 ? [] : [
+      `Test value check: ${plural2(unjudged2, "changed test")} not judged, because the evaluator gave no verdict.`
+    ],
+    ...notJudgedAgain === 0 ? [] : [
+      `Test value check: ${plural2(notJudgedAgain, "test")} that a fix tightened not judged again, because the evaluator gave no verdict.`
+    ]
   ];
 };
 var testsLines = (summary) => {

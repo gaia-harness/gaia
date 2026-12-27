@@ -35,7 +35,7 @@ import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {gitText} from './step-helpers.js';
 import {reviewWithTestJudge} from './test-judge.js';
-import {runWorthiness} from './worthiness.js';
+import {runWorthiness} from './worthiness-pass.js';
 
 /** The steps the default flow orders; vitest swaps in fakes. */
 export type DefaultFlowSteps = {

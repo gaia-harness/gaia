@@ -289,7 +289,7 @@ export type AuditState = {
   judgedTests?: readonly {
     file: string;
     fullName: string;
-    /** The ledger held no verdict for the test until this run sent it to the evaluator, which may have given none. */
+    /** This run sent the test to the evaluator, for want of a stored verdict or because a fix tightened it; the evaluator may have given none. */
     isNewVerdict?: boolean;
     route: string;
     signal: string;
@@ -387,6 +387,8 @@ export type StepCall = (
 export type TestValueRecord =
   | {
       checked: number;
+      /** Tests a fix tightened that got no new verdict; absent when there are none. */
+      notJudgedAgain?: number;
       recorded: number;
       /** Tests the evaluator gave no verdict for; absent when there are none. */
       unjudged?: number;

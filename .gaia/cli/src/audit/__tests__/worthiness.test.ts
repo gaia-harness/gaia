@@ -2,8 +2,9 @@ import {describe, expect, test, vi} from 'vitest';
 import type {CallResult, CallSpec} from '../model.js';
 import type {AuditFlow} from '../session.js';
 import type {FlowContext} from '../state.js';
-import {emptyAuditState} from '../state.js';
-import {runWorthiness} from '../worthiness.js';
+import {emptyAuditState, TEST_VALUE_SOURCE} from '../state.js';
+import {runWorthiness} from '../worthiness-pass.js';
+import {finding} from './comment-fixtures.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
 import {
@@ -115,6 +116,26 @@ const setup = (options: {
   };
 
   return {calls, context, effects, verbs};
+};
+
+const OLD = element('fix', {artifact: 'no test\nasserts the focus'});
+
+const tightened = (
+  options: Parameters<typeof setup>[0]
+): ReturnType<typeof setup> => {
+  const fixture = setup(options);
+
+  fixture.context.state.findings = [
+    finding({
+      failureScenario: 'no test\nasserts the focus',
+      file: 'a.test.ts',
+      outcome: 'fixed',
+      source: TEST_VALUE_SOURCE,
+      testName: 'does a thing',
+    }),
+  ];
+
+  return fixture;
 };
 
 describe('runWorthiness', () => {
@@ -231,6 +252,37 @@ describe('runWorthiness', () => {
     expect(context.state.tests.join('\n')).toContain(
       'its record step exited 1'
     );
+  });
+
+  describe('a weak test a fix tightened, its own content unchanged', () => {
+    test('is asked about again, with the earlier complaint', async () => {
+      const {calls, context} = tightened({routes: [[OLD], [element('keep')]]});
+
+      await runWorthiness(context);
+
+      expect(calls[0]?.prompt).toContain(
+        'Test: a.test.ts › does a thing\nEarlier complaint: no test asserts the focus\n'
+      );
+      expect(context.state.testValue).toEqual({checked: 1, recorded: 0});
+    });
+
+    test('is not published on the old verdict when no new one is recorded', async () => {
+      const {context, verbs} = tightened({
+        recordExit: 1,
+        routes: [[OLD], [OLD]],
+      });
+
+      await runWorthiness(context);
+
+      expect(context.state.findings[0]?.outcome).toBe('fixed');
+      expect(context.state.leftovers).toEqual([]);
+      expect(verbs).not.toContain('settle');
+      expect(context.state.testValue).toEqual({
+        checked: 0,
+        notJudgedAgain: 1,
+        recorded: 0,
+      });
+    });
   });
 
   test('records a route failure and does not park', async () => {
