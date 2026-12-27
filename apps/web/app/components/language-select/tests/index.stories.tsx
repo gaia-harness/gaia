@@ -424,7 +424,7 @@ const saveGate = new EventTarget();
 
 export const PagedWhileSaving = meta.story({
   args: {
-    // Only the load carrying `?lng` hangs, so it is still loading when the save
+    // Only page 2's load with `?lng` hangs, so it is still loading when the save
     // ends.
     onLoad: fn(async (url: string) => {
       if (url.includes('lng=') && url.includes('page=2')) {
