@@ -47589,8 +47589,8 @@ var auditInRoot = async (effects, {
 `);
     }
   } finally {
-    removeChildSettings(effects, preflight.auditFolder);
     await progress.stop();
+    removeChildSettings(effects, preflight.auditFolder);
   }
   try {
     refreshTestRows({
