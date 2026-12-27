@@ -156,7 +156,7 @@ export const problemKey = (
 
 // Two entries are one finding only when they cite one file and line and state one
 // problem: one line can hold two holes. A finding that cites no line, or states
-// no problem, counts alone. Its id alone does not show that (see `entryKey`).
+// no problem, counts alone. Its id alone does not tell it apart (see `entryKey`).
 const countProblems = (
   entries: readonly {
     failureScenario?: unknown;
