@@ -96,6 +96,9 @@ claude_told_nothing_recorded() {
   send 'audit-accept 12 1-2: by design' "$ALF_ROOT" s1 "$TX_SDK"
   claude_told_nothing_recorded 'a range'
   printf '%s' "$output" | grep -qF 'not interactive'
+  send 'audit-accept 12 1,2: by design' "$ALF_ROOT" s1 "$TX_SDK"
+  claude_told_nothing_recorded 'a list'
+  printf '%s' "$output" | grep -qF 'not interactive'
 }
 
 @test "a session that is not interactive or not yet measured records nothing and says which" {
@@ -430,6 +433,8 @@ audit-accept 12 3: by design|the audit-accept line a session on this branch hand
 audit-accept 12 3: by design|for an unattended run, from the audit's comment on the PR
 audit-accept 13 1: by design|did not park on findings
 audit-accept 12 1: <why this is by design>|replace <why this is by design>
+audit-accept 12 1-2: <why this is by design>|replace <why this is by design>
+audit-accept 12 1,2: <why this is by design>|replace <why this is by design>
 ROWS
   seed_park clean
   send 'audit-accept 12 1: by design'
@@ -455,7 +460,7 @@ ROWS
 
 # bats test_tags=protected
 @test "audit-accept records nothing from a session off the parked audit's branch: another branch, a detached HEAD, or a linked worktree on another branch" {
-  local row session_directory other_tree main_folder says
+  local row prompt session_directory other_tree main_folder says
   seed_park parked
   main_folder="$(cd "$ALF_ROOT" && pwd -P)"
   other_tree="$BATS_TEST_TMPDIR/other-tree"
@@ -472,16 +477,18 @@ ROWS
         session_directory="$other_tree"
         ;;
     esac
-    send 'audit-accept 12 1: by design' "$session_directory"
-    [ "$status" -eq 0 ] || { echo "status: $output"; return 1; }
-    printf '%s' "$output" | grep -qF 'Not recorded' || { echo "not declined: $output"; return 1; }
-    [ ! -e "$RECORDS/accept-$PARK_HEAD.json" ] || { echo "recorded: $output"; return 1; }
     if [ "$row" = linked-worktree ]; then
-      says="Type the line in a Claude Code session started in $main_folder."
+      says="Type the line in a Claude Code session started in $main_folder. In a new session, send any message first."
     else
-      says="No checkout on this machine holds that branch. Run git -C $main_folder worktree add $main_folder/.claude/worktrees/feat+grant feat/grant,"
+      says="No checkout on this machine holds that branch. Run git -C $main_folder worktree add $main_folder/.claude/worktrees/feat+grant feat/grant, start a Claude Code session in that new folder, send any message, then type the line."
     fi
-    printf '%s' "$output" | grep -qF -- "$says" || { echo "folder not named: $output"; return 1; }
+    for prompt in 'audit-accept 12 1: by design' 'audit-accept 12 1-2: by design' 'audit-accept 12 1,2: by design'; do
+      send "$prompt" "$session_directory"
+      [ "$status" -eq 0 ] || { echo "status: $prompt: $output"; return 1; }
+      printf '%s' "$output" | grep -qF 'Not recorded' || { echo "not declined: $prompt: $output"; return 1; }
+      [ ! -e "$RECORDS/accept-$PARK_HEAD.json" ] || { echo "recorded: $prompt: $output"; return 1; }
+      printf '%s' "$output" | grep -qF -- "$says" || { echo "wrong instruction: $prompt: $output"; return 1; }
+    done
   done
   # A pull request's author picks the branch name, and a person pastes the command.
   cp "$RECORDS/record-$PARK_HEAD.json" "$BATS_TEST_TMPDIR/record.json"

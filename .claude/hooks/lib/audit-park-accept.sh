@@ -42,7 +42,7 @@ gaia_parked_checkout() {
 _gaia_accept_where() {
   local folder name branch_name="$2"
   if folder="$(gaia_loop_branch_checkout "$1" "$2")"; then
-    printf 'Type the line in a Claude Code session started in %s.' "$folder"
+    printf 'Type the line in a Claude Code session started in %s. In a new session, send any message first.' "$folder"
     return 0
   fi
   while IFS= read -r name; do
@@ -50,7 +50,7 @@ _gaia_accept_where() {
     branch_name="$name"
     break
   done < <(gaia_branch_list "$1")
-  printf 'No checkout on this machine holds that branch. Run git -C %q worktree add %q %q, start a Claude Code session in that new folder, and type the line there.' \
+  printf 'No checkout on this machine holds that branch. Run git -C %q worktree add %q %q, start a Claude Code session in that new folder, send any message, then type the line.' \
     "$1" "$1/.claude/worktrees/${2//\//+}" "$branch_name"
 }
 
