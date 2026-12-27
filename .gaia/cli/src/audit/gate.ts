@@ -6,6 +6,7 @@
  */
 import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
+import type {ProcessResult} from '../util/run-process.js';
 import {runBoundedAsync} from './bounded-run.js';
 import {isCliBundleInput} from './fix-generated.js';
 import {undeclaredFilesStep, withNewFilesMarked} from './gate-new-files.js';
@@ -53,13 +54,36 @@ export const cliBundleStep: GateStep = {
   timeoutSeconds: 300,
 };
 
-// The web app's lint fixes what it can, so it writes files.
+// An audited branch without the script, or with a copy that predates the flag,
+// lints everything instead: CI and the commit hook do not cover every member.
+const isOlderLintScript = ({exitCode, stderr}: ProcessResult): boolean =>
+  (exitCode === 2 && stderr.includes('unknown argument: --working-tree')) ||
+  (exitCode === 127 && stderr.includes('frontend-lint-delta.sh: No such file'));
+
+// Lints what the branch changed. It fixes what it can, so it writes files.
 export const lintStep: GateStep = {
-  args: ['lint'],
-  command: 'pnpm',
+  args: [
+    '.gaia/scripts/frontend-lint-delta.sh',
+    '--root',
+    '.',
+    '--working-tree',
+  ],
+  command: 'bash',
+  fallback: {
+    applies: isOlderLintScript,
+    step: {args: ['lint'], command: 'pnpm', name: 'lint', timeoutSeconds: 900},
+  },
   name: 'lint',
   timeoutSeconds: 900,
 };
+
+/** The lint step over the range the audit reviews. */
+export const scopedLintStep = ({
+  base,
+}: Pick<FlowContext, 'base'>): GateStep => ({
+  ...lintStep,
+  args: [...lintStep.args, '--base', base],
+});
 
 // The web app's lint reads each route's generated types, which a new route has
 // none of until this runs. The filter matches no folder outside the workspace,
@@ -254,7 +278,9 @@ const tierSteps = (
     // bundles before value sets, which runs one. The exception is the typecheck,
     // which rewrites the route types beside knip (`isRetriedAlone`).
     ...(isRebuildingBundles ? [cliBundleStep] : []),
-    ...(isAffecting ? [...routeTypeSteps(context), lintStep] : []),
+    ...(isAffecting ?
+      [...routeTypeSteps(context), scopedLintStep(context)]
+    : []),
     valueSetsStep,
     // Built at its turn: building it stages the index copy it reads, and a
     // failure to stage must not pre-empt an earlier step's failure, which a

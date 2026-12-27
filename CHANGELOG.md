@@ -20,6 +20,10 @@ A release change that requires the adopter to act, run a command or hand-migrate
 - **See what a pull request's audits have cost, and what the next one is likely to cost:** `gaia audit runs --pr <n>` prints how many audit runs a pull request has had on your machine, how many were not clean, their total cost and time, and the time from the first run to the clean verdict with and without the wait for CI. It also estimates the next audit from your repository's own past runs, once five of the same audit have covered a whole pull request; Claude shows these lines before you choose to merge or audit again, and each run prints its estimate as it starts (#4288, #4216).
 - **One line accepts several parked findings:** `audit-accept <pr> 1-8: <reason>` or `audit-accept <pr> 1,3,5: <reason>` records every finding it names with that reason, and records nothing when one of them is not in the park. A line typed in the wrong checkout is now answered with the folder to type it in, or the command that creates one (#4153, #4154).
 
+### Changed
+
+- **The Quality Gate and the audit lint only what your branch changed:** both linted the whole app on every run, which took longer the bigger the app. Other workspace members are linted only when they have a change, and a change to the lint config or a dependency still lints everything; the update adds the new lint command to the allowed commands in your Claude Code settings, so it runs without a permission prompt, as `pnpm lint` does. **Action required:** if you added a flag or a tool to the web app's `lint` script, the Quality Gate and the audit no longer run that script on changed files, so move a flag into the ESLint config and run `pnpm lint` yourself for anything else (#4643).
+
 ### Fixed
 
 - **A shipped test no longer fails CI at random:** the check that a zombie process counts as stopped gave the process a fixed 200 ms to become one, so a busy CI runner could turn your build red with nothing changed. It now waits until the process is a zombie (#4637).

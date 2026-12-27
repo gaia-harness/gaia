@@ -16,12 +16,12 @@ Claude runs these steps before any `git commit`. The pre-commit hook runs only s
 
 **Value sets**: `.gaia/cli/gaia value-sets`, on every commit, whatever is staged. Exit 1 (findings) or 2 (cannot run) blocks the commit. How to fix a finding: [[Duplicate Value Set Check]].
 
-Then decide by [When to skip the gate](#when-to-skip-the-gate) whether steps 1 to 9 run. Steps 3 to 5 cover every workspace member, steps 6 to 8 the web app only.
+Then decide by [When to skip the gate](#when-to-skip-the-gate) whether steps 1 to 9 run. Steps 3 to 5 cover every workspace member (step 4 only where something changed), steps 6 to 8 the web app only.
 
 1. **Simplify**: run the `simplify` skill and apply the changes you agree with.
 2. **Localization check**: no user-facing string hardcoded, no key without a value.
 3. `pnpm typecheck`: no errors in any member.
-4. `pnpm lint`: no errors, no warnings.
+4. `bash .gaia/scripts/frontend-lint-delta.sh --root . --working-tree`: no errors, no warnings.
 5. `pnpm test:ci`: all tests pass, with no console warnings (a missing key or `HydrateFallback` counts as a failure). Then `bash .gaia/scripts/gate-member-warnings.sh`: fix each `WARN` it prints; it exits 0 either way.
 6. `pnpm pw`: all Playwright tests pass. It needs `apps/web/.env`. Never read, print or copy that file. When it is missing:
    - **In a worktree**: run `bash .claude/hooks/provision-worktree.sh <absolute-worktree-path>`, which links the main checkout's file.
