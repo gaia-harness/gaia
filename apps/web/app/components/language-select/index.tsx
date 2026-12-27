@@ -60,7 +60,9 @@ const LanguageSelect = ({
   const location = useLocation();
   const navigate = useNavigate();
   const navigation = useNavigation();
-  const {revalidate} = useRevalidator();
+  const {revalidate, state: revalidationState} = useRevalidator();
+  const isPageLoading =
+    navigation.state !== 'idle' || revalidationState !== 'idle';
   const pendingHref = useHref(navigation.location ?? location);
   // `?lng` wins over the cookie in language detection, so a saved choice takes
   // effect only on a URL without it.
@@ -185,6 +187,10 @@ const LanguageSelect = ({
   // A stored choice can load a different language (a blocked cookie), which
   // changes nothing the effect above watches.
   const showLoadedLanguage = useEffectEvent(() => {
+    // A save can end before the data it asked for has rendered, and until then
+    // the loaded language is still the old one.
+    if (isPageLoading) return;
+
     // i18next follows the loaded language after this effect, and the effect
     // above then shows it. Reading it now would show the old one.
     if (loadedLanguage && loadedLanguage !== i18n.language) return;
@@ -198,7 +204,7 @@ const LanguageSelect = ({
   });
   useEffect(() => {
     showLoadedLanguage();
-  }, [endedSaves, loadedLanguage]);
+  }, [endedSaves, isPageLoading, loadedLanguage]);
 
   // A single configured language offers nothing to switch, so render nothing.
   // The switcher appears once a second locale is added (LANGUAGES grows via the

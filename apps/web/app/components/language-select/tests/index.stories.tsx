@@ -525,11 +525,21 @@ TwoQuickChoices.test(
     });
 
     await userEvent.selectOptions(select, OTHER_LANGUAGE);
+    // Waits on the switch itself: a slow machine can take longer than any
+    // polling window to load and render the last choice.
+    const followed = new Promise<void>((resolve) => {
+      const handleLanguageChanged = (language: string) => {
+        if (language !== THIRD_LANGUAGE) return;
+
+        otherTab.off('languageChanged', handleLanguageChanged);
+        resolve();
+      };
+      otherTab.on('languageChanged', handleLanguageChanged);
+    });
+
     await userEvent.selectOptions(select, THIRD_LANGUAGE);
 
-    await waitFor(async () => {
-      await expect(otherTab.language).toBe(THIRD_LANGUAGE);
-    });
+    await followed;
     await settle();
     await expect(select).toHaveValue(THIRD_LANGUAGE);
     await expect(shownByTheApp).not.toHaveBeenCalledWith(DEFAULT_LOCALE);
