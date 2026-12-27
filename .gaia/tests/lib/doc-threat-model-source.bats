@@ -102,12 +102,16 @@ read_as_instructed() {
   (cd "$root" && eval "$show")
 }
 
-# Prompts that read the copy the driver takes from the default branch's merge
-# base, filled in for {{THREAT_MODEL_FILE}}, and run no read of the page.
-DRIVER_READERS='.gaia/audit/prompts/challenger.md
+# Files that read the copy the driver takes from the default branch's merge
+# base, and run no read of the page. A prompt is filled in for
+# {{THREAT_MODEL_FILE}}; the agent definition cannot be, so its dispatch prompt
+# names the copy.
+WRITER_AGENT='.claude/agents/security-test-writer.md'
+DRIVER_READERS="$WRITER_AGENT
+.gaia/audit/prompts/challenger.md
 .gaia/audit/prompts/judge-minors.md
 .gaia/audit/prompts/judge.md
-.gaia/audit/prompts/review.md'
+.gaia/audit/prompts/review.md"
 
 # Every tracked instruction file that names the page.
 page_readers() {
@@ -142,6 +146,7 @@ page_readers() {
   done <<<"$DRIVER_READERS"
 
   while IFS= read -r reader; do
+    [ "$reader" = "$WRITER_AGENT" ] && continue
     file="$REPO_ROOT/$reader"
     grep -qF -- '{{THREAT_MODEL_FILE}}' "$file" ||
       { echo "$reader does not read the driver's copy" >&2; return 1; }
@@ -183,6 +188,16 @@ page_readers() {
       { echo "$reader does not keep everything in model without a base page" >&2; return 1; }
   done <<<"$readers"
   [ "$checked" -gt 0 ] || { echo "no reader checked" >&2; return 1; }
+}
+
+# bats test_tags=protected
+@test "the security test writer reads the threat model page only from the driver's copy its dispatch names" {
+  local agent="$REPO_ROOT/$WRITER_AGENT"
+  grep -qxF -- 'Threat model: {{THREAT_MODEL_FILE}}' "$REPO_ROOT/.gaia/audit/prompts/security-writer.md"
+  grep -qF -- 'only at the path the dispatch names on its `Threat model:` line' "$agent"
+  grep -qF -- 'never from the working tree; when that file does not exist, nothing is out of scope' "$agent"
+  git_commands "$agent" | grep -E -- 'merge-base| show ' && return 1
+  true
 }
 
 # bats test_tags=protected

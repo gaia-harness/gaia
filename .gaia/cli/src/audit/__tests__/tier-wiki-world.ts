@@ -7,7 +7,7 @@ import type {AuditRecord} from '../record.js';
 import {planTier} from '../tier.js';
 import type {RunRoute, TierPlan} from '../tier.js';
 import type {RunCall} from './fake-effects.js';
-import {fail, fakeEffects, ok} from './fake-effects.js';
+import {fail, fakeEffects, ok, protectionAnswer} from './fake-effects.js';
 import {flowContext} from './fix-world.js';
 
 export const REPOSITORY_ROOT = path.resolve(
@@ -158,7 +158,10 @@ const answer =
     if (args.includes('enforcement-paths')) return ok(world.enforcement ?? '');
 
     if (args.includes('confirm-protected-path')) {
-      return args.at(-1) === world.protectedPath ? ok() : fail('', 1);
+      return protectionAnswer(
+        args,
+        world.protectedPath === undefined ? [] : [world.protectedPath]
+      );
     }
 
     return undefined;

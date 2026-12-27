@@ -11,7 +11,7 @@ import {MANIFEST} from '../fix-companions.js';
 import {runFix} from '../fix.js';
 import type {AuditState, Finding} from '../state.js';
 import {emptyAuditState} from '../state.js';
-import {fakeEffects, ok} from './fake-effects.js';
+import {fakeEffects, ok, protectionAnswer} from './fake-effects.js';
 import type {ScriptedCall} from './fix-world.js';
 import {finding, flowContext, scriptedCalls} from './fix-world.js';
 import {git, makeRepository, repair} from './gate-manifest-repo.js';
@@ -126,9 +126,7 @@ const partlyRealEffects = (
     if (command === 'bash' && args[2] === 'confirm-protected-path') {
       if (isProtectedSetUnread) return {exitCode: 2, stderr: '', stdout: ''};
 
-      const isProtected = protectedPaths.includes(args.at(-1) ?? '');
-
-      return {exitCode: isProtected ? 0 : 1, stderr: '', stdout: ''};
+      return protectionAnswer(args, protectedPaths);
     }
 
     if (command === 'bash' && args[2] === 'enforcement-paths') {

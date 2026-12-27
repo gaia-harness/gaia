@@ -8,7 +8,7 @@ import {z} from 'zod';
  * ends on the same head, stops on no finding and leaves no other Critical or
  * Major standing keeps that park's findings under `kept` (`isAcceptedParkKept`). The UserPromptSubmit grant hook
  * (`.claude/hooks/audit-loop-grant.sh`) records a typed `audit-accept <pr> <n>: <reason>` to `accept-<head>.json`, copying
- * the finding from the stopping file, never from the prompt. Claude's tools
+ * each finding it names from the stopping file, never from the prompt. Claude's tools
  * cannot write that folder, so only a person's typed line makes an accept.
  */
 import {createHash} from 'node:crypto';

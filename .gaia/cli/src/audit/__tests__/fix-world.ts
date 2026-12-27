@@ -19,7 +19,7 @@ import type {Finding, FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import {callResult} from './challenge-fixtures.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
-import {argvOf, fakeEffects, ok} from './fake-effects.js';
+import {argvOf, fakeEffects, ok, protectionAnswer} from './fake-effects.js';
 
 /** A scripted repository: what git, the verifier and the gate answer. */
 export type World = {
@@ -576,7 +576,7 @@ export const worldEffects = (world: World): FakeEffects => {
       }
 
       if (command === 'bash' && args[2] === 'confirm-protected-path') {
-        return exit(world.protectedPaths.includes(args.at(-1) ?? '') ? 0 : 1);
+        return protectionAnswer(args, world.protectedPaths);
       }
 
       return undefined;

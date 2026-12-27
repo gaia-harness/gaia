@@ -119,8 +119,10 @@ For a fix that makes a file too long, see [[Claude Integration Fitness]], `### T
 
 ## Accepting a parked finding
 
-A person types `audit-accept <pr> <n>: <reason>` as the whole prompt. The numbers are in `stopping-<pr>.json` beside the record.
+A person types `audit-accept <pr> <n>: <reason>` as the whole prompt, in a session on the audited branch. The numbers are in `stopping-<pr>.json` beside the record. `<n>` is one number, or several findings that share the reason: a list (`1,3,5`), a range (`1-8`) or a mix (`1-3,7`), with no spaces.
 
+- One line records all its findings or none: a number the park does not list, a reversed range or a number named twice refuses the whole line.
+- A line typed in a checkout of another branch is refused, and the refusal names the folder that holds the audited branch, or the command that makes one.
 - To clear the park, accept every finding it lists, then run again on the same head. The rerun still runs a full test suite a fix owes, and parks when it does not pass: no accept waives it. After a new commit, a moved merge base, or only some accepts, each accept is just a ruling the next audit weighs. An accept of a security finding is not even that: the next audit's reviewers never see it, so they can raise the finding again.
 - A park on a requirement conflict lists only the conflicts: accepting them settles those, and the next run audits again and fixes or parks on the rest.
 - No accept counts when the pull request changes `.claude/settings.json`, `apps/web/.claude/settings.json`, `.claude/hooks/audit-loop-grant.sh`, `.claude/hooks/block-scheduled-audit-line.sh`, or a library either hook loads.

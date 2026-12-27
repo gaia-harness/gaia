@@ -135,6 +135,17 @@ locked_append() {
 audit-accept 41 2: by design|accept-park 41 2 by design
   audit-accept 41 2:  spaced reason\n|accept-park 41 2 spaced reason
 audit-accept 41 12: x|accept-park 41 12 x
+audit-accept 41 1,3,5: x|accept-park 41 1,3,5 x
+audit-accept 41 8-11: x|accept-park 41 8,9,10,11 x
+audit-accept 41 9,1-3,7: x y|accept-park 41 9,1,2,3,7 x y
+audit-accept 41 8-1: x|malformed
+audit-accept 41 1,1: x|malformed
+audit-accept 41 1-3,2: x|malformed
+audit-accept 41 1-100: x|malformed
+audit-accept 41 0-2: x|malformed
+audit-accept 41 1-: x|malformed
+audit-accept 41 1,,2: x|malformed
+audit-accept 41 1-2-3: x|malformed
 audit-accept|malformed
 audit-accept 41|malformed
 audit-accept 41 2:|malformed
@@ -147,7 +158,7 @@ audit-grant 2|none
 hello|none
 |none
 EOF
-  [ "$row_count" -eq 14 ]
+  [ "$row_count" -eq 25 ]
 }
 
 @test "interactive check: cli session detection" {

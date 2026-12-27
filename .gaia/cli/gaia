@@ -32367,41 +32367,70 @@ var auditCommitSubject = (label) => `fix(audit): address ${label} findings`;
 var AUDIT_COMMIT_PATTERN = String.raw`^fix\(audit\): address .+ findings$`;
 var COMMIT_TIMEOUT_SECONDS = 1800;
 var PROTECTED_PATH_TIMEOUT_SECONDS = 60;
-var PROTECTED_PATH_SCRIPT = `. "$1" || exit 2
+var PROTECTED_PATHS_SCRIPT = `. "$1" || exit 2
 globs=$(autonomy_protected_globs "$2") || exit 2
-autonomy_protected_match "$4" "$globs"
-status=$?
-[ "$status" -eq 1 ] && [ -n "$3" ] || exit "$status"
-data=$(mktemp -d "\${TMPDIR:-/tmp}/protected-path.XXXXXX") || exit 2
-trap 'rm -rf "$data"' EXIT
-mkdir "$data/.gaia" && ln -s "$2/.claude" "$data/.claude" || exit 2
-cp "$3/.gaia/autonomy-protected-paths.json" "$data/.gaia/" || exit 2
-_autonomy_data_directory="$data/.gaia"
-globs=$(autonomy_protected_globs "$3") || exit 2
-autonomy_protected_match "$4" "$globs"`;
-var protectedPathStatus = (context, file2, { alsoRoot = "" } = {}) => {
-  const relative = file2.startsWith(`${context.root}/`) ? file2.slice(context.root.length + 1) : file2.replace(/^\.\//, "");
-  if (relative === "" || relative.startsWith("/")) return "not-protected";
-  const { exitCode } = context.effects.run(
+if [ -n "$3" ]; then
+  data=$(mktemp -d "\${TMPDIR:-/tmp}/protected-path.XXXXXX") || exit 2
+  trap 'rm -rf "$data"' EXIT
+  mkdir "$data/.gaia" && ln -s "$2/.claude" "$data/.claude" || exit 2
+  cp "$3/.gaia/autonomy-protected-paths.json" "$data/.gaia/" || exit 2
+  _autonomy_data_directory="$data/.gaia"
+  tree_globs=$(autonomy_protected_globs "$3") || exit 2
+  globs="$globs"$'\\n'"$tree_globs"
+fi
+shift 3
+for file in "$@"; do
+  if autonomy_protected_match "$file" "$globs"; then
+    printf 'protected %s\\0' "$file"
+  else
+    printf 'not-protected %s\\0' "$file"
+  fi
+done`;
+var protectedPathStatuses = (context, files, { alsoRoot = "" } = {}) => {
+  const statuses = /* @__PURE__ */ new Map();
+  const relativePaths = /* @__PURE__ */ new Map();
+  for (const file2 of files) {
+    const relative = file2.startsWith(`${context.root}/`) ? file2.slice(context.root.length + 1) : file2.replace(/^\.\//, "");
+    if (relative === "" || relative.startsWith("/")) {
+      statuses.set(file2, "not-protected");
+    } else {
+      relativePaths.set(file2, relative);
+    }
+  }
+  if (relativePaths.size === 0) return statuses;
+  const { exitCode, stdout } = context.effects.run(
     "bash",
     [
       "-c",
-      PROTECTED_PATH_SCRIPT,
+      PROTECTED_PATHS_SCRIPT,
       "confirm-protected-path",
       path28.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
       // The merge base's copy, so the audited branch cannot shorten the set
       // through its own `.gaia/packages.json`; `alsoRoot` only adds to it.
       context.machineryRoot,
       alsoRoot,
-      relative
+      ...relativePaths.values()
     ],
     { timeoutSeconds: PROTECTED_PATH_TIMEOUT_SECONDS }
   );
-  if (exitCode === 0) return "protected";
-  if (exitCode === 1) return "not-protected";
-  logEvent(context, { exitCode, file: relative, kind: "protected-set-unread" });
-  return "unknown";
+  const answers2 = new Set(exitCode === 0 ? splitZStream(stdout) : []);
+  const unread2 = [];
+  for (const [file2, relative] of relativePaths) {
+    if (answers2.has(`protected ${relative}`)) {
+      statuses.set(file2, "protected");
+    } else if (answers2.has(`not-protected ${relative}`)) {
+      statuses.set(file2, "not-protected");
+    } else {
+      statuses.set(file2, "unknown");
+      unread2.push(relative);
+    }
+  }
+  if (unread2.length > 0) {
+    logEvent(context, { exitCode, files: unread2, kind: "protected-set-unread" });
+  }
+  return statuses;
 };
+var protectedPathStatus = (context, file2, options = {}) => protectedPathStatuses(context, [file2], options).get(file2) ?? "unknown";
 var isProtectedPath = (context, file2) => {
   const status = protectedPathStatus(context, file2);
   if (status === "unknown") {
@@ -34017,15 +34046,20 @@ var fullAuditNeeds = (context, files) => {
     return [{ reason: "the enforcement paths could not be read" }];
   }
   const enforced = /* @__PURE__ */ new Set([...enforcement, ...atHead]);
+  const statuses = protectedPathStatuses(
+    context,
+    files.filter((file2) => !enforced.has(file2)),
+    { alsoRoot: context.root }
+  );
   return files.flatMap((file2) => {
     if (enforced.has(file2)) {
       return [{ reason: `${file2} is an enforcement path` }];
     }
-    const status = protectedPathStatus(context, file2, { alsoRoot: context.root });
+    const status = statuses.get(file2);
     if (status === "protected") {
       return [{ protectedFile: file2, reason: `${file2} is protected` }];
     }
-    return status === "unknown" ? [{ reason: `whether ${file2} is protected could not be read` }] : [];
+    return status === "not-protected" ? [] : [{ reason: `whether ${file2} is protected could not be read` }];
   });
 };
 var instructionWikiMentions = (context, instructionGlobs) => {
@@ -39429,7 +39463,8 @@ var writeOne = async (session, behavior, index) => {
     KIND: behavior.kind,
     REPORT: report2,
     ROOT: session.context.root,
-    SIBLING: sibling
+    SIBLING: sibling,
+    THREAT_MODEL_FILE: threatModelFile(session.context.machineryRoot)
   };
   const label = `Security tests ${index}`;
   const writer = {
@@ -45313,7 +45348,11 @@ var acceptBullet = (pr, findings, isAcceptUnavailable) => {
         `audit-accept ${pr} ${finding.number}: <why this is by design>`,
         "  "
       )
-    ])
+    ]),
+    ...findings.length === 1 ? [] : [
+      "",
+      "  When one reason covers several findings, one line can name them all: put a list or a range in place of the number, such as `1,2` or `1-2`."
+    ]
   ];
 };
 var rerunFlag = (summary) => {

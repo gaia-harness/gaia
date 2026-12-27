@@ -20,6 +20,7 @@ import {verifyWithRetry} from './fix-verify.js';
 import type {Writer} from './fix-writer.js';
 import {callWriter, continueWriter, restartWriter} from './fix-writer.js';
 import {runBoundedAsync} from './gate.js';
+import {threatModelFile} from './machinery.js';
 import {readPrompt} from './model.js';
 import {addFindings} from './review.js';
 import {logEvent, timeStage} from './state.js';
@@ -210,6 +211,7 @@ const writeOne = async (
     REPORT: report,
     ROOT: session.context.root,
     SIBLING: sibling,
+    THREAT_MODEL_FILE: threatModelFile(session.context.machineryRoot),
   };
   const label = `Security tests ${index}`;
   const writer: Writer = {
