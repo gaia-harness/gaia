@@ -106,6 +106,7 @@ copy_script_into_fixture() {
 
 @test "each lint input change selects the full lint" {
   for input in apps/web/eslint.config.mjs apps/web/prettier.config.js apps/web/tsconfig.json \
+    eslint.config.mjs prettier.config.mjs tsconfig.base.json \
     apps/web/tsconfig.node.json apps/web/package.json package.json pnpm-lock.yaml pnpm-workspace.yaml \
     apps/web/node-test-globs.mjs .gaia/scripts/eslint-keyed-cache.mjs \
     apps/web/app/styles/tailwind.css apps/web/app/styles/theme.css apps/web/app/styles/café.css .editorconfig apps/web/.prettierignore apps/web/.gitignore; do
@@ -283,6 +284,18 @@ copy_script_into_fixture() {
   [ "$status" -eq 2 ]
   grep -qF -- "must be the checkout holding this script" <<<"$output"
   [ ! -e "$pnpm_ran" ]
+
+  echo "case: a base that starts with a dash is no option of git's, so it writes no file"
+  written="$BATS_TEST_TMPDIR/written"
+  run "$SCRIPT" --root "$FIXTURE" --base "--output=$written" --plan
+  [ "$status" -eq 2 ]
+  grep -qF -- "could not read the diff" <<<"$output"
+  [ ! -e "$written...HEAD" ]
+
+  echo "case: --skip-member without --working-tree is a usage error"
+  run "$SCRIPT" --root "$FIXTURE" --base "$BASE" --skip-member packages/lib --plan
+  [ "$status" -eq 2 ]
+  grep -qF -- "--skip-member needs --working-tree" <<<"$output"
 
   echo "case: a missing --base is a usage error"
   run "$SCRIPT" --root "$FIXTURE" --plan

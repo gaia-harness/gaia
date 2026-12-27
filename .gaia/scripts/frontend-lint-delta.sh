@@ -21,13 +21,14 @@
 # followed by one changed path per line, relative to apps/web/, then one
 # `member <dir>` line per other folder with a package.json above a changed path.
 #
-# A change to a lint input (the ESLint or Prettier config, the test globs the
-# ESLint config imports, the CSS under app/styles that the Tailwind rules read,
-# .editorconfig, apps/web/.prettierignore, apps/web/.gitignore (ESLint ignores
-# what it lists), a tsconfig the type-aware rules read,
-# or a manifest or lockfile that can move a lint plugin) can turn an untouched
-# file red, so it lints everything instead. So does a change to the lint cache wrapper, which only the
-# full lint runs through.
+# A change to a lint input (the ESLint or Prettier config of the web app or at
+# the top of the repository, the test globs the ESLint config imports, the CSS
+# under app/styles that the Tailwind rules read, .editorconfig,
+# apps/web/.prettierignore, apps/web/.gitignore (ESLint ignores what it lists),
+# a tsconfig the type-aware rules read, or a manifest or lockfile that can move
+# a lint plugin) can turn an untouched file red, so it lints everything instead.
+# So does a change to the lint cache wrapper, which only the full lint runs
+# through.
 # --no-renames lists a moved file's new path, and its importers must change
 # their import path, so an architecture-boundaries violation from a move is in
 # the delta too. --diff-filter=d drops deleted paths, which ESLint cannot open;
@@ -92,6 +93,10 @@ if [ "$working_tree" = false ] && [ -z "$base" ]; then
   echo "frontend-lint-delta: --base or --working-tree is required" >&2
   exit 2
 fi
+if [ "$working_tree" = false ] && [ -n "$skip_member" ]; then
+  echo "frontend-lint-delta: --skip-member needs --working-tree" >&2
+  exit 2
+fi
 
 # lint_everything <why>
 lint_everything() {
@@ -118,11 +123,18 @@ if [ "$working_tree" = true ] && [ -z "$base" ]; then
   [ -n "$base" ] || lint_everything "no base to compare with"
 fi
 
+# Only a commit id reaches the git commands below: a value that starts with a
+# dash would be read as an option, such as one that writes a file.
+if ! base_commit="$(git -C "$root" rev-parse --verify --quiet --end-of-options "${base}^{commit}")"; then
+  echo "frontend-lint-delta: could not read the diff from ${base}" >&2
+  exit 2
+fi
+
 delta_file="$(mktemp)"
 trap 'rm -f "$delta_file"' EXIT
 
-diff_target="${base}...HEAD"
-if [ "$working_tree" = true ] && ! diff_target="$(git -C "$root" merge-base "$base" HEAD)"; then
+diff_target="${base_commit}...HEAD"
+if [ "$working_tree" = true ] && ! diff_target="$(git -C "$root" merge-base "$base_commit" HEAD)"; then
   echo "frontend-lint-delta: could not read the diff from ${base}" >&2
   exit 2
 fi
@@ -141,7 +153,7 @@ if ! changed_paths --diff-filter=d > "$delta_file" \
   exit 2
 fi
 
-lint_input_pattern='^apps/web/(eslint|prettier)\.config\.|^apps/web/app/styles/.*\.css$|^\.editorconfig$|^apps/web/\.(prettierignore|gitignore)$|^apps/web/node-test-globs\.mjs$|^apps/web/tsconfig[^/]*\.json$|^apps/web/package\.json$|^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$|^\.gaia/scripts/eslint-keyed-cache.mjs$'
+lint_input_pattern='^(apps/web/)?(eslint|prettier)\.config\.|^apps/web/app/styles/.*\.css$|^\.editorconfig$|^apps/web/\.(prettierignore|gitignore)$|^apps/web/node-test-globs\.mjs$|^(apps/web/)?tsconfig[^/]*\.json$|^apps/web/package\.json$|^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$|^\.gaia/scripts/eslint-keyed-cache.mjs$'
 # A here-string, not a pipe into `grep -q`: under pipefail an early-exiting
 # reader can SIGPIPE the writer and turn a match into a false miss.
 if grep -qE "$lint_input_pattern" <<<"$changed_lines"; then
