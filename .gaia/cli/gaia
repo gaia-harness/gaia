@@ -29122,7 +29122,7 @@ var addFixFiles = (finding, stated) => {
   setFixFiles(finding, [...stated, ...finding.fixFiles ?? []]);
 };
 var repliedFixFiles = (reply) => {
-  const line = reply.split("\n").find((text) => text.includes("FIX-FILES:")) ?? "";
+  const line = reply.split("\n").findLast((text) => text.includes("FIX-FILES:")) ?? "";
   return parseArray(line.slice(line.indexOf("["), line.lastIndexOf("]") + 1));
 };
 var listsFile = ({ fixFiles = [] }, file2, { isAtHead }) => fixFiles.some(
@@ -40678,6 +40678,7 @@ var foldOne = (context, { prior, raised }) => {
   if (prior.category === "defect" && raised.category !== "") {
     prior.category = raised.category;
   }
+  addFixFiles(prior, raised.fixFiles);
   return raised;
 };
 var isSameDefect = (context, entry, raised) => !isSecurityHeld(context, raised, entry) && raised.isFlaggedSecurity !== true && isSameContent(entry, raised) && isSameLine(context, entry, raised);

@@ -49,10 +49,13 @@ export const addFixFiles = (finding: Finding, stated: unknown): void => {
   setFixFiles(finding, [...(stated as unknown[]), ...(finding.fixFiles ?? [])]);
 };
 
-/** The list on the `FIX-FILES:` line of a dispute's reply; undefined with none. */
+/**
+ * The list on the last `FIX-FILES:` line of a dispute's reply, since a reply can
+ * echo the prompt's own line before it answers; undefined with none.
+ */
 export const repliedFixFiles = (reply: string): undefined | unknown[] => {
   const line =
-    reply.split('\n').find((text) => text.includes('FIX-FILES:')) ?? '';
+    reply.split('\n').findLast((text) => text.includes('FIX-FILES:')) ?? '';
 
   return parseArray(line.slice(line.indexOf('['), line.lastIndexOf(']') + 1));
 };

@@ -51,6 +51,10 @@ describe('settleDispute', () => {
     ['\n- `FIX-FILES: ["src/b.ts"]`', ['src/b.ts']],
     ['', undefined],
     ['\nFIX-FILES: src/b.ts', undefined],
+    [
+      '\nFIX-FILES: ["<path>", "<path>"]\nFIX-FILES: ["src/b.ts"]',
+      ['src/b.ts'],
+    ],
   ])(
     'BRIEF-REQUIRES replaces the listed files with its own: %j',
     async (line, fixFiles) => {

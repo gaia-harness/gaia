@@ -20,7 +20,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Fixed
 
-- **The audit no longer guesses from its wording which files a fix may edit:** a review now lists the other files its fix has to change, at most 8, and the fix may edit those. Before, the audit matched words such as "the fixer prompt" to file names, which could let a fix edit a file nobody asked for, or stop the run on one that was asked for. A file a finding only describes in words is no longer included (#4524).
+- **The audit no longer guesses from a finding's wording which files its fix may edit:** a review now lists the other files its fix has to change, at most 8, and the fix may edit those. Before, the audit matched words such as "the fixer prompt" to file names, which could let a fix edit a file nobody asked for, or stop the run on one that was asked for. A file a finding only describes in words is no longer included (#4524).
 - **An audit rerun starts its first review sooner:** planning a rerun now checks all changed files against the protected paths in one step, not one file at a time (#4588).
 - **The audit no longer takes two findings for one without proof:** an accept of a finding that had no summary no longer settles another one in the same file, a new Minor is no longer folded into an earlier one when git cannot compare their file, and the pull request's own lines are recognized in files git shows as binary or converted. The comment's count of withheld security findings no longer drops for the wrong finding, and when two accepted wording contradictions quote the same text, fixing one no longer removes the other's `Kept by decision` row (#4596, #4599, #4601).
 
