@@ -3,7 +3,7 @@ import path from 'node:path';
 import {isFixerNote, unsettledQuestion} from './finding-notes.js';
 import type {RecordFinding} from './record.js';
 import type {Finding, FlowContext} from './state.js';
-import {logEvent, SUITE_SOURCE} from './state.js';
+import {logEvent, SUITE_SOURCE, TEST_VALUE_SOURCE} from './state.js';
 import {git} from './step-helpers.js';
 
 export type ReviewScope = FullFilesScope | WrittenScope;
@@ -343,9 +343,11 @@ const toRecordFinding = ({
 export type PriorFinding = RecordFinding;
 
 // A security finding is never handed on, nor is a failing test suite, which no
-// review can settle.
+// review can settle, nor a weak test, whose verdict the ledger keeps.
 const isHandedOn = (finding: Finding): boolean =>
-  !finding.isSecurity && finding.source !== SUITE_SOURCE;
+  !finding.isSecurity &&
+  finding.source !== SUITE_SOURCE &&
+  finding.source !== TEST_VALUE_SOURCE;
 
 // Open findings, and fixed ones: a `fixed` outcome is only the fixer's claim,
 // which a review is there to test.

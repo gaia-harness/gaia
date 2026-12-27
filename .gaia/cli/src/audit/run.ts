@@ -48,6 +48,7 @@ import {isSettledOutsideRun} from './signal.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, logEvent} from './state.js';
 import {newSuiteState} from './suite.js';
+import {reviewWithTestJudge} from './test-judge.js';
 
 /** Prose loops whose commits get a fix review, per prose check. */
 const MAXIMUM_PROSE_PASSES = 2;
@@ -177,14 +178,12 @@ export const finishFlow = async (flow: Flow): Promise<void> => {
 const lightReview = async (flow: Flow): Promise<FirstFindings | undefined> => {
   const {context, steps} = flow;
   const {range, scope} = firstReviewRange(context, {isSpecialist: true});
-  const findings = foldTriedMinors(
+  const {answer, weakTests} = await reviewWithTestJudge(
     context,
-    await steps.runReview(
-      context,
-      {label: 'Review', scope, step: 'review'},
-      range
-    )
+    async (reading) =>
+      steps.runReview(reading, {label: 'Review', scope, step: 'review'}, range)
   );
+  const findings = [...foldTriedMinors(context, answer), ...weakTests];
 
   context.state.reviewedHead = context.preAuditHead;
 

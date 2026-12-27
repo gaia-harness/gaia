@@ -15,7 +15,12 @@ import {isAbandonedFixNote} from './finding-notes.js';
 import {LEFT_STANDING} from './review-scope.js';
 import {isHeldAsSecurity} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
-import {isCriticalOrMajor, logEvent, PROSE_SOURCE} from './state.js';
+import {
+  isCriticalOrMajor,
+  logEvent,
+  PROSE_SOURCE,
+  TEST_VALUE_SOURCE,
+} from './state.js';
 
 /** Why a deferred Minor was not fixed in the run, and who decided. */
 export type Deferral = {
@@ -263,7 +268,8 @@ type StandingContext = Pick<FlowContext, 'loop' | 'state'>;
 
 /**
  * The authored findings a settle would leave standing as residuals, less those
- * the security handling holds (`isSecurityHeld`). In the full loop each one is a
+ * the security handling holds (`isSecurityHeld`) and the weak tests, which a
+ * recorded row tracks. In the full loop each one is a
  * fault: it should have been fixed, deferred or parked.
  */
 const authoredLeftStanding = (
@@ -272,6 +278,7 @@ const authoredLeftStanding = (
 ): Finding[] =>
   context.state.findings.filter(
     (finding) =>
+      finding.source !== TEST_VALUE_SOURCE &&
       (finding.outcome === 'open' || LEFT_STANDING.includes(finding.outcome)) &&
       isAuthored(finding) &&
       !isSecurityHeld(context, finding)

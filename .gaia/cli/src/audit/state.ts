@@ -30,6 +30,9 @@ export const PROSE_SOURCE = 'prose-check';
 /** The source of the finding a failing full test suite raises: only a passing suite settles it. */
 export const SUITE_SOURCE = 'test-suite';
 
+/** The source of a weak test the test judge found (`test-judge.ts`): the last worthiness pass writes its row, not the finding's own settle. */
+export const TEST_VALUE_SOURCE = 'test-value';
+
 /** How the reason of a park on a failing test suite starts; the comment says each blocks the merge. */
 export const suiteFailureReasons = {
   changedTree: 'the test suite failed and changed the tree it ran in',
@@ -80,8 +83,8 @@ export const recordRoutes = [...auditRoutes, 'none'] as const;
 export type CaptureKind = (typeof captureKinds)[number];
 
 export type Finding = {
-  /** Why a fix round takes it although it is off the pull request's own lines (`requirement-admit.ts`). */
-  admittedAs?: 'requirement';
+  /** Why a fix round takes it whatever its line says (`requirement-admit.ts`, `test-judge.ts`). */
+  admittedAs?: 'requirement' | 'weak-test';
   category: string;
   challenger?: ChallengerVerdict;
   /** The challenger's verdict line, as it wrote it. */
@@ -162,6 +165,8 @@ export type Finding = {
   /** The step that raised it: a review, the PR review, CI. */
   source: string;
   summary: string;
+  /** The full name of the weak test it is about, on a finding of the test judge. */
+  testName?: string;
   /** The tracked file `file` names, when one matches (`trackedPath`). */
   trackedFile?: string;
   /** The `unsettled` line a carried finding's record kept. */

@@ -117,10 +117,15 @@ describe('the audit flow, dry run', () => {
       auditChanged: ['src/a.ts', 'scripts/b.sh'],
       fixChanged: ['src/a.ts'],
       route: 'full\tthe branch touches a shell script',
-      worthinessRoutes: [[testElement('evaluate')], [testElement('fix')]],
+      worthinessRoutes: [
+        [testElement('evaluate')],
+        [testElement('delete')],
+        [testElement('delete')],
+      ],
     });
     const effects = worldEffects(world);
     const {call, specs} = scriptedCalls([
+      idle,
       reviewSays([major, minor]),
       prReviewerWrites(effects, []),
       challengerSays('STANDS: the null id is reachable from the form'),
@@ -128,27 +133,26 @@ describe('the audit flow, dry run', () => {
         entries: [{disposition: 'fixed', finding_class: 'defect/review#1'}],
       }),
       reviewSays([]),
-      idle,
     ]);
     const context = flowContext(effects, call);
 
     await runFlow(context);
 
     expect(specs.map((spec) => spec.step)).toEqual([
+      'test-judge',
       'review',
       'pr-review-1',
       'challenge-review-1',
       'fixer-1-1',
       'fix-review-1',
-      'worthiness',
     ]);
-    expect(specs[0]?.prompt).toMatch(
+    expect(specs[1]?.prompt).toMatch(
       /^\/code-review high --max-findings all base\.\.\.HEAD/
     );
-    expect(specs[0]?.prompt).toContain(SHELL_ITEM);
+    expect(specs[1]?.prompt).toContain(SHELL_ITEM);
     // This world cannot tell whether the fixed file is protected, so the fix
     // review reads the whole branch.
-    expect(specs[4]?.prompt).toMatch(
+    expect(specs[5]?.prompt).toMatch(
       /^\/code-review high --max-findings all base\.\.\.HEAD/
     );
     expect(context.state.route).toBe('specialist');
@@ -175,11 +179,11 @@ describe('the audit flow, dry run', () => {
     ).toBeGreaterThan(world.runs.findIndex((argv) => argv.includes('push')));
     expect(context.state.leftovers).toEqual([
       {
-        class: 'worthiness/fix',
+        class: 'worthiness/delete',
         line: 4,
         path: 'src/a.test.ts',
         raisedAt: 'head-2',
-        summary: 'reads a: fix',
+        summary: 'reads a: delete',
         test: {fullName: 'reads a', signal: 'test'},
       },
       {

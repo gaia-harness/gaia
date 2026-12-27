@@ -24029,6 +24029,7 @@ var recordVerdicts = ["clean", "interrupted", "parked"];
 var PR_BODY_FILE = "PR body";
 var PROSE_SOURCE = "prose-check";
 var SUITE_SOURCE = "test-suite";
+var TEST_VALUE_SOURCE = "test-value";
 var suiteFailureReasons = {
   changedTree: "the test suite failed and changed the tree it ran in",
   owed: "the full test suite fails",
@@ -28327,6 +28328,11 @@ var parseArray = (candidate2) => {
     return void 0;
   }
 };
+var callFiles = (auditFolder, steps) => steps.flatMap(
+  (name) => ["prompt.txt", "out.json", "stderr.txt"].map(
+    (suffix) => path11.join(auditFolder, "calls", `${name}.${suffix}`)
+  )
+);
 var callStep = async (context, spec) => {
   const { beside } = context;
   const result = await context.call({
@@ -28635,7 +28641,8 @@ var rowLocation = ({
   file: file2,
   line
 }) => `${file2 || "-"}:${line ?? 0}`;
-var isLeftoverOf = ({ line, path: path209, summary }, finding) => `${path209}:${line}` === rowLocation(finding) && summary === finding.summary;
+var isTestRowOf = ({ path: path209, test }, { file: file2, testName }) => testName !== void 0 && test?.fullName === testName && path209 === file2;
+var isLeftoverOf = (leftover, finding) => isTestRowOf(leftover, finding) || `${leftover.path}:${leftover.line}` === rowLocation(finding) && leftover.summary === finding.summary;
 var listText = (text) => defuseMarkup(text).replaceAll(/\s+/g, " ").trim();
 var codeSpan = (text) => {
   const longestRun = Math.max(
@@ -30905,7 +30912,7 @@ var toRecordFinding = ({
     ...recordedLine2 === void 0 ? {} : { unsettled: recordedLine2 }
   };
 };
-var isHandedOn = (finding) => !finding.isSecurity && finding.source !== SUITE_SOURCE;
+var isHandedOn = (finding) => !finding.isSecurity && finding.source !== SUITE_SOURCE && finding.source !== TEST_VALUE_SOURCE;
 var isRecheckable = (finding) => isHandedOn(finding) && (finding.outcome === "open" || finding.outcome === "fixed");
 var LEFT_STANDING = [
   "polish",
@@ -30992,7 +30999,7 @@ var deferByDriver = (context, findings, raisedIn) => {
   }
 };
 var authoredLeftStanding = (context, isAuthored) => context.state.findings.filter(
-  (finding) => (finding.outcome === "open" || LEFT_STANDING.includes(finding.outcome)) && isAuthored(finding) && !isSecurityHeld(context, finding)
+  (finding) => finding.source !== TEST_VALUE_SOURCE && (finding.outcome === "open" || LEFT_STANDING.includes(finding.outcome)) && isAuthored(finding) && !isSecurityHeld(context, finding)
 );
 var authoredStandingMinors = (context, isAuthored) => authoredLeftStanding(context, isAuthored).filter(
   (finding) => !isCriticalOrMajor(finding)
@@ -31411,7 +31418,7 @@ var dropUnrequired = (finding, keyword) => {
   delete finding.admittedAs;
   delete finding.requirement;
 };
-var settleDispute = async (context, finding, reason) => {
+var settleAgainstBrief = async (context, finding, reason) => {
   const reply2 = await askBrief(context, finding, {
     label: "Dispute",
     why: `the fixer declined to repair it: ${reason}`
@@ -31462,6 +31469,14 @@ var settleDispute = async (context, finding, reason) => {
     outcome: finding.outcome,
     verdict: keyword
   });
+};
+var settleDispute = async (context, finding, reason) => {
+  if (finding.source !== TEST_VALUE_SOURCE) {
+    await settleAgainstBrief(context, finding, reason);
+    return;
+  }
+  finding.notes.push(`dispute: ${reason.slice(0, NOTE_TEXT_LIMIT)}`);
+  finding.outcome = "recorded";
 };
 
 // src/audit/fix-declared.ts
@@ -36266,7 +36281,7 @@ var settleLeftovers = (context) => {
   if (context.loop !== void 0) settleAuthored(context, context.loop);
   for (const finding of findings) {
     if (finding.outcome === "open") finding.outcome = "recorded";
-    if (!finding.isSecurity && finding.file !== PR_BODY_FILE && LEFT_STANDING.includes(finding.outcome)) {
+    if (!finding.isSecurity && finding.file !== PR_BODY_FILE && !leftovers.some((leftover) => isTestRowOf(leftover, finding)) && LEFT_STANDING.includes(finding.outcome)) {
       leftovers.push(
         leftoverOf(
           finding,
@@ -41943,6 +41958,436 @@ var judgeStanding = async (flow, why, raisedIn) => {
   if (isParkHeld !== true) parkOnDiscardedTest(context);
 };
 
+// src/audit/call-retry.ts
+var createReadingGroup = () => {
+  const running = /* @__PURE__ */ new Set();
+  let lastAlone;
+  return async (isAlone, start) => {
+    if (isAlone) {
+      const alone = Promise.allSettled([lastAlone, ...running]).then(start);
+      lastAlone = alone;
+      try {
+        return await alone;
+      } finally {
+        if (lastAlone === alone) lastAlone = void 0;
+      }
+    }
+    while (lastAlone !== void 0) {
+      await Promise.allSettled([lastAlone]);
+    }
+    const shared = start();
+    running.add(shared);
+    try {
+      return await shared;
+    } finally {
+      running.delete(shared);
+    }
+  };
+};
+var DEFAULT_LIMIT_WAIT_MILLISECONDS = 6e4;
+var MAXIMUM_LIMIT_WAIT_MILLISECONDS = 15 * 6e4;
+var WAIT_STEP_MILLISECONDS = 5e3;
+var rerunStep = (step) => `${step}-rerun`;
+var waitUnlessStopped = async (context, milliseconds) => {
+  for (let left = milliseconds; left > 0 && !context.isStopped(); left -= WAIT_STEP_MILLISECONDS) {
+    await sleep(context, Math.min(left, WAIT_STEP_MILLISECONDS));
+  }
+};
+var retryClassOf = (spec, result) => {
+  if (result.hasSurvivors === true && spec.shape === "agentWrite") {
+    return void 0;
+  }
+  if (result.isTimedOut === true) {
+    return spec.ownsTimeoutRetry === true ? void 0 : "timeout";
+  }
+  if (result.isRateLimited) return "rate-limit";
+  return result.isCutOff === true && spec.ownsTimeoutRetry !== true ? "cut-off" : void 0;
+};
+var limitWait = (context, result) => result.limitResetsAt === void 0 ? DEFAULT_LIMIT_WAIT_MILLISECONDS : Math.max(0, result.limitResetsAt - context.effects.now().getTime());
+var callWithRetry = async (context, spec, call) => {
+  const { group } = context;
+  const attempt = async (tried, isAlone) => group === void 0 ? call(tried) : group(isAlone, async () => call(tried));
+  if (spec.isFinalTry === true) return attempt(spec, true);
+  const first = await attempt(spec, false).catch((error62) => {
+    if (error62 instanceof AuditStop && error62.isStrayFilesOnly) return void 0;
+    throw error62;
+  });
+  const retryClass = first === void 0 ? "stray-files" : retryClassOf(spec, first);
+  if (first !== void 0 && retryClass === void 0) return first;
+  const wait = first?.isRateLimited === true && retryClass === "rate-limit" ? limitWait(context, first) : 0;
+  const isTooLong = wait > MAXIMUM_LIMIT_WAIT_MILLISECONDS;
+  logEvent(context, {
+    isTriedAgain: !isTooLong,
+    kind: "model-retry",
+    retryClass,
+    step: spec.step,
+    waitSeconds: Math.round(wait / 1e3)
+  });
+  if (first !== void 0 && isTooLong) return first;
+  if (wait > 0) {
+    const waiting = async () => waitUnlessStopped(context, wait);
+    await (context.track?.(waiting) ?? waiting());
+  }
+  const second = await attempt(
+    {
+      ...spec,
+      label: `${spec.label} (rerun)`,
+      prompt: spec.prepareRetry?.() ?? spec.prompt,
+      step: rerunStep(spec.step)
+    },
+    true
+  );
+  return { ...second, isRetried: true };
+};
+
+// src/audit/run-review.ts
+var reviewCallSteps = (step) => [
+  step,
+  `${step}-retry`,
+  rerunStep(step)
+];
+var readReview = async (context, { label, scope, step }, range) => {
+  const prompt = reviewPrompt(context, { range, scope, step });
+  const [firstStep, retryStep] = reviewCallSteps(step);
+  const attempts = [
+    { isFinalTry: false, label, step: firstStep },
+    { isFinalTry: true, label: `${label} (retry)`, step: retryStep }
+  ];
+  for (const attempt of attempts) {
+    const result = await callStep(context, {
+      isFinalTry: attempt.isFinalTry,
+      kind: "review",
+      label: attempt.label,
+      model: "opus",
+      prompt,
+      shape: "readOnly",
+      step: attempt.step
+    });
+    const raw = result.isOk ? lastJsonArray(result.result) : void 0;
+    if (raw !== void 0) return { range, raw, step };
+    logEvent(context, { kind: "review-unreadable", step: attempt.step });
+    if (result.isRetried === true) {
+      throw unfinishedPark(
+        result.isTimedOut === true ? `${step}: the review ran out of time` : `${step}: the review returned no findings list after a retry`
+      );
+    }
+  }
+  throw unfinishedPark(`${step}: the review returned no findings list twice`);
+};
+var recordReview = (context, { range, raw, step }) => {
+  const findings = addFindings(context, step, raw);
+  const raised = findings.filter((finding) => !isCarried(context, finding));
+  logEvent(context, {
+    bySeverity: Object.fromEntries(
+      severities.map((tier) => [
+        tier,
+        raised.filter((finding) => finding.severity === tier).length
+      ])
+    ),
+    findings: raised.length,
+    kind: "review",
+    range,
+    step
+  });
+  return findings;
+};
+var runReview = async (context, call, range) => recordReview(context, await readReview(context, call, range));
+
+// src/audit/worthiness.ts
+import path74 from "node:path";
+var runWorthinessStep = ({ effects, machineryRoot }, verb, args) => effects.run("bash", [
+  path74.join(machineryRoot, ".gaia/scripts/worthiness-step.sh"),
+  verb,
+  ...args
+]);
+var recordedFile = (runFolder) => path74.join(runFolder, "recorded-residuals.jsonl");
+var pruneReportSchema = external_exports.object({ unread: external_exports.array(external_exports.string()) });
+var unreadFiles = (stdout) => pruneReportSchema.safeParse(parseJson(stdout.trim())).data?.unread;
+var pruneRecordedTests = (context) => {
+  const { effects, root, runFolder } = context;
+  const file2 = recordedFile(runFolder);
+  const held = effects.readFile(file2);
+  if (isHeadMoved(context) || git(context, "diff", "--quiet", "HEAD").exitCode !== 0) {
+    logEvent(context, { kind: "worthiness-prune-skipped" });
+    return { text: held, unread: void 0 };
+  }
+  const { exitCode, stdout } = runWorthinessStep(context, "prune", [
+    "--root",
+    root,
+    "--run-folder",
+    runFolder
+  ]);
+  const unread2 = exitCode === 0 ? unreadFiles(stdout) : void 0;
+  if (unread2 !== void 0) return { text: effects.readFile(file2), unread: unread2 };
+  logEvent(context, {
+    exitCode,
+    kind: "worthiness-prune-failed"
+  });
+  if (held === void 0) return { text: effects.readFile(file2), unread: unread2 };
+  try {
+    if (effects.readFile(file2) !== held) effects.writeFile(file2, held);
+  } catch (error62) {
+    logEvent(context, {
+      detail: String(error62),
+      kind: "worthiness-restore-failed"
+    });
+  }
+  return { text: held, unread: unread2 };
+};
+var QUIET_ROUTES = /* @__PURE__ */ new Set(["evaluate", "keep", "settled"]);
+var testOf = ({
+  file: file2,
+  fullName,
+  signal
+}) => JSON.stringify([file2, fullName, signal]);
+var isRouteElement = (value) => {
+  if (value === null || typeof value !== "object") return false;
+  const element2 = value;
+  return typeof element2.file === "string" && typeof element2.fullName === "string" && typeof element2.route === "string";
+};
+var parseRoutes = (text) => {
+  try {
+    const parsed = JSON.parse(text === "" ? "[]" : text);
+    return Array.isArray(parsed) ? parsed.filter(isRouteElement) : void 0;
+  } catch {
+    return void 0;
+  }
+};
+var routeOnce = (context) => {
+  const routed = runWorthinessStep(context, "route", [
+    "--root",
+    context.root,
+    "--run-folder",
+    context.runFolder
+  ]);
+  const elements = routed.exitCode === 0 ? parseRoutes(routed.stdout) : void 0;
+  if (elements === void 0) {
+    logEvent(context, {
+      exitCode: routed.exitCode,
+      kind: "worthiness-route-failed",
+      stderr: routed.stderr.trim().slice(-200)
+    });
+    context.state.testValue = {
+      failure: routed.exitCode === 0 ? "its route step's output did not parse" : `its route step exited ${routed.exitCode}`
+    };
+  }
+  return elements;
+};
+var evaluatorFiles = (auditFolder, step) => ({
+  routeFile: path74.join(auditFolder, step, "route.json"),
+  verdictFile: path74.join(auditFolder, step, "verdicts.json")
+});
+var EVALUATOR_CHANGED_TREE = "the worthiness evaluator changed the tree";
+var evaluate = async (context, elements, step) => {
+  const toEvaluate = elements.filter(({ route }) => route === "evaluate");
+  const { routeFile, verdictFile } = evaluatorFiles(context.auditFolder, step);
+  context.effects.mkdir(path74.dirname(routeFile));
+  context.effects.writeFile(routeFile, JSON.stringify(elements));
+  const before = snapshotTree(context.effects, context.root, "no");
+  const prompt = readPrompt(context, "worthiness", {
+    TESTS: toEvaluate.map(({ file: file2, fullName }) => `Test: ${file2} \u203A ${fullName}`).join("\n"),
+    VERDICT_FILE: verdictFile
+  });
+  const result = await context.call({
+    agent: "worthiness-evaluator",
+    kind: "worthiness",
+    label: "Test value check",
+    // The verdict file is all it writes, and one the first try left would be
+    // recorded as the second's.
+    prepareRetry: () => {
+      context.effects.run("rm", ["-f", "--", verdictFile]);
+      return prompt;
+    },
+    prompt,
+    shape: "agentWrite",
+    step
+  });
+  if (snapshotTree(context.effects, context.root, "no") !== before) {
+    throw unfinishedPark(EVALUATOR_CHANGED_TREE);
+  }
+  return { evaluated: toEvaluate.length, isOk: result.isOk, step };
+};
+var recordVerdicts2 = (context, { evaluated: evaluated2, isOk, step }) => {
+  const { routeFile, verdictFile } = evaluatorFiles(context.auditFolder, step);
+  const { exitCode } = runWorthinessStep(context, "record", [
+    "--root",
+    context.root,
+    "--verdicts",
+    verdictFile,
+    "--expect",
+    routeFile
+  ]);
+  logEvent(context, {
+    evaluated: evaluated2,
+    isEvaluatorOk: isOk,
+    kind: "worthiness-evaluated",
+    recordExit: exitCode,
+    step
+  });
+  return exitCode;
+};
+var keepJudgedTests = ({ state }, elements, unstored) => {
+  const earlier = new Set(
+    (state.judgedTests ?? []).filter(({ isNewVerdict }) => isNewVerdict).map((judged) => testOf(judged))
+  );
+  state.judgedTests = elements.map((element2) => ({
+    ...element2,
+    isNewVerdict: unstored.has(testOf(element2)) || earlier.has(testOf(element2))
+  }));
+};
+var reopenStillWeak = ({ state }, pending) => {
+  for (const finding of state.findings) {
+    if (finding.source === TEST_VALUE_SOURCE && finding.outcome === "fixed" && pending.some(
+      ({ file: file2, fullName }) => file2 === finding.file && fullName === finding.testName
+    )) {
+      finding.outcome = "recorded";
+    }
+  }
+};
+var settleAsLeftover = (context, element2, raisedAt) => {
+  const reason = element2.artifact ?? element2.route;
+  const firstLine = element2.firstLine > 0 ? element2.firstLine : 1;
+  runWorthinessStep(context, "settle", [
+    "--run-folder",
+    context.runFolder,
+    "--file",
+    element2.file,
+    "--full-name",
+    element2.fullName,
+    "--signal",
+    element2.signal,
+    "--as",
+    "residual",
+    "--first-line",
+    String(firstLine),
+    "--reason",
+    reason
+  ]);
+  context.state.leftovers.push({
+    class: `worthiness/${element2.route}`,
+    line: firstLine,
+    path: element2.file,
+    ...raisedAt === void 0 ? {} : { raisedAt },
+    summary: `${element2.fullName}: ${reason}`,
+    test: { fullName: element2.fullName, signal: element2.signal }
+  });
+};
+var evaluateAndRecord = async (context, elements) => {
+  const asked = await evaluate(context, elements, "worthiness");
+  const recordExit = recordVerdicts2(context, asked);
+  if (!asked.isOk || recordExit !== 0) {
+    context.state.tests.push(
+      `The test value check's evaluator ${asked.isOk ? "answered" : "failed"} and its record step exited ${recordExit}.`
+    );
+  }
+};
+var judgeTests = async (context) => {
+  let elements = routeOnce(context);
+  if (elements === void 0) return;
+  const unstored = /* @__PURE__ */ new Set();
+  if (elements.some(({ route }) => route === "evaluate")) {
+    for (const element2 of elements) {
+      if (element2.route === "evaluate") unstored.add(testOf(element2));
+    }
+    await evaluateAndRecord(context, elements);
+    elements = routeOnce(context);
+    if (elements === void 0) return;
+  }
+  keepJudgedTests(context, elements, unstored);
+  const pending = elements.filter(({ route }) => !QUIET_ROUTES.has(route));
+  const unjudged2 = elements.filter(({ route }) => route === "evaluate").length;
+  const head = git(context, "rev-parse", "HEAD");
+  const raisedAt = head.exitCode === 0 ? head.stdout.trim() : void 0;
+  reopenStillWeak(context, pending);
+  for (const element2 of pending) settleAsLeftover(context, element2, raisedAt);
+  context.state.testValue = {
+    checked: elements.length - unjudged2,
+    recorded: pending.length,
+    ...unjudged2 > 0 ? { unjudged: unjudged2 } : {}
+  };
+  logEvent(context, {
+    kind: "worthiness",
+    leftovers: pending.length,
+    routed: elements.length
+  });
+};
+var runWorthiness = async (context) => {
+  pruneRecordedTests(context);
+  await judgeTests(context);
+};
+
+// src/audit/test-judge.ts
+var STEP = "test-judge";
+var isEvaluatorTreeChange = (failure2) => failure2 instanceof AuditStop && failure2.message === EVALUATOR_CHANGED_TREE;
+var weakTestFindings = (context, elements) => {
+  const weak = elements.filter(({ route }) => route === "fix");
+  if (weak.length === 0) return [];
+  const added = addFindings(
+    context,
+    TEST_VALUE_SOURCE,
+    weak.map(({ artifact, file: file2, firstLine, fullName }) => ({
+      category: "worthiness/fix",
+      failure_scenario: artifact ?? "",
+      file: file2,
+      line: Math.max(firstLine, 1),
+      severity: "Minor",
+      summary: `Weak test: ${fullName}`
+    }))
+  );
+  for (const [index, finding] of added.entries()) {
+    finding.admittedAs = "weak-test";
+    finding.testName = weak[index]?.fullName;
+  }
+  return added;
+};
+var recordJudgment = (context, routed, asked) => {
+  if (asked !== void 0) recordVerdicts2(context, asked);
+  const elements = asked === void 0 ? routed : routeOnce(context);
+  if (elements === void 0) return [];
+  keepJudgedTests(
+    context,
+    elements,
+    new Set(routed.filter(({ route }) => route === "evaluate").map(testOf))
+  );
+  return weakTestFindings(context, elements);
+};
+var reviewWithTestJudge = async (context, review) => {
+  const routed = context.state.judgedTests === void 0 ? routeOnce(context) : void 0;
+  if (routed === void 0) {
+    return { answer: await review(context), weakTests: [] };
+  }
+  if (!routed.some(({ route }) => route === "evaluate")) {
+    const answer2 = await review(context);
+    return { answer: answer2, weakTests: recordJudgment(context, routed, void 0) };
+  }
+  const treeBefore = snapshotTree(context.effects, context.root);
+  const judging = evaluate(context, routed, STEP);
+  const { routeFile, verdictFile } = evaluatorFiles(context.auditFolder, STEP);
+  const settled = await Promise.allSettled([
+    judging,
+    review({
+      ...context,
+      beside: {
+        files: [
+          ...callFiles(context.auditFolder, reviewCallSteps(STEP)),
+          routeFile,
+          verdictFile
+        ],
+        isOwnTreeChange: isEvaluatorTreeChange,
+        settled: judging,
+        treeBefore
+      }
+    })
+  ]);
+  const [judged] = settled;
+  const weakTests = judged.status === "fulfilled" ? recordJudgment(context, routed, judged.value) : [];
+  if (judged.status === "rejected" && isEvaluatorTreeChange(judged.reason)) {
+    context.state.reviewedHead = void 0;
+  }
+  const [, answer] = fulfilledOrThrow(context, settled);
+  return { answer, weakTests };
+};
+
 // src/audit/bounded-rounds.ts
 var MAXIMUM_FIX_REVIEWS = 2;
 var maximumFixReviews = ({ isFollowedByLastRound }) => isFollowedByLastRound === true ? MAXIMUM_FIX_REVIEWS : 1;
@@ -42118,16 +42563,19 @@ var firstReviews = async (flow) => {
   const { context, steps } = flow;
   const { range, scope } = firstReviewRange(context, { isSpecialist: true });
   let prReview = [];
-  const reviewed = await withReopened(context, async () => {
-    const pair = await steps.runReviewPair(
-      context,
-      { label: "Review", scope, step: "review" },
-      range
-    );
-    ({ prReview } = pair);
-    return [.../* @__PURE__ */ new Set([...pair.review, ...pair.prReview])];
-  });
-  return { ...reviewed, prReview };
+  const { answer, weakTests } = await reviewWithTestJudge(
+    context,
+    async (reading) => withReopened(context, async () => {
+      const pair = await steps.runReviewPair(
+        reading,
+        { label: "Review", scope, step: "review" },
+        range
+      );
+      ({ prReview } = pair);
+      return [.../* @__PURE__ */ new Set([...pair.review, ...pair.prReview])];
+    })
+  );
+  return { ...answer, found: [...answer.found, ...weakTests], prReview };
 };
 var specialistRounds = async (flow, { found, prReview, unchallenged }) => {
   const { context } = flow;
@@ -42184,95 +42632,13 @@ var repairFinalGate = async (context, maximumRepairs = MAX_GATE_REPAIRS) => {
 };
 
 // src/audit/pr-review.ts
-import path77 from "node:path";
-
-// src/audit/call-retry.ts
-var createReadingGroup = () => {
-  const running = /* @__PURE__ */ new Set();
-  let lastAlone;
-  return async (isAlone, start) => {
-    if (isAlone) {
-      const alone = Promise.allSettled([lastAlone, ...running]).then(start);
-      lastAlone = alone;
-      try {
-        return await alone;
-      } finally {
-        if (lastAlone === alone) lastAlone = void 0;
-      }
-    }
-    while (lastAlone !== void 0) {
-      await Promise.allSettled([lastAlone]);
-    }
-    const shared = start();
-    running.add(shared);
-    try {
-      return await shared;
-    } finally {
-      running.delete(shared);
-    }
-  };
-};
-var DEFAULT_LIMIT_WAIT_MILLISECONDS = 6e4;
-var MAXIMUM_LIMIT_WAIT_MILLISECONDS = 15 * 6e4;
-var WAIT_STEP_MILLISECONDS = 5e3;
-var rerunStep = (step) => `${step}-rerun`;
-var waitUnlessStopped = async (context, milliseconds) => {
-  for (let left = milliseconds; left > 0 && !context.isStopped(); left -= WAIT_STEP_MILLISECONDS) {
-    await sleep(context, Math.min(left, WAIT_STEP_MILLISECONDS));
-  }
-};
-var retryClassOf = (spec, result) => {
-  if (result.hasSurvivors === true && spec.shape === "agentWrite") {
-    return void 0;
-  }
-  if (result.isTimedOut === true) {
-    return spec.ownsTimeoutRetry === true ? void 0 : "timeout";
-  }
-  if (result.isRateLimited) return "rate-limit";
-  return result.isCutOff === true && spec.ownsTimeoutRetry !== true ? "cut-off" : void 0;
-};
-var limitWait = (context, result) => result.limitResetsAt === void 0 ? DEFAULT_LIMIT_WAIT_MILLISECONDS : Math.max(0, result.limitResetsAt - context.effects.now().getTime());
-var callWithRetry = async (context, spec, call) => {
-  const { group } = context;
-  const attempt = async (tried, isAlone) => group === void 0 ? call(tried) : group(isAlone, async () => call(tried));
-  if (spec.isFinalTry === true) return attempt(spec, true);
-  const first = await attempt(spec, false).catch((error62) => {
-    if (error62 instanceof AuditStop && error62.isStrayFilesOnly) return void 0;
-    throw error62;
-  });
-  const retryClass = first === void 0 ? "stray-files" : retryClassOf(spec, first);
-  if (first !== void 0 && retryClass === void 0) return first;
-  const wait = first?.isRateLimited === true && retryClass === "rate-limit" ? limitWait(context, first) : 0;
-  const isTooLong = wait > MAXIMUM_LIMIT_WAIT_MILLISECONDS;
-  logEvent(context, {
-    isTriedAgain: !isTooLong,
-    kind: "model-retry",
-    retryClass,
-    step: spec.step,
-    waitSeconds: Math.round(wait / 1e3)
-  });
-  if (first !== void 0 && isTooLong) return first;
-  if (wait > 0) {
-    const waiting = async () => waitUnlessStopped(context, wait);
-    await (context.track?.(waiting) ?? waiting());
-  }
-  const second = await attempt(
-    {
-      ...spec,
-      label: `${spec.label} (rerun)`,
-      prompt: spec.prepareRetry?.() ?? spec.prompt,
-      step: rerunStep(spec.step)
-    },
-    true
-  );
-  return { ...second, isRetried: true };
-};
+import path78 from "node:path";
 
 // src/audit/isolation.ts
-import path75 from "node:path";
+import path76 from "node:path";
 
 // src/audit/child-permissions.ts
-import path74 from "node:path";
+import path75 from "node:path";
 var DRIVER_OWNED_FILES = [
   "approved.md",
   "brief.md",
@@ -42291,11 +42657,12 @@ var DRIVER_OWNED_FILES = [
   "pr-body.md",
   "pr-comment.md",
   "read-only-settings.json",
+  "test-judge/route.json",
   "worthiness/route.json",
   "write-settings.json"
 ];
 var UNREADABLE_BY_CHILDREN = "calls/**";
-var permissionRule = (tool, auditFolder, file2) => `${tool}(/${path74.join(auditFolder, file2)})`;
+var permissionRule = (tool, auditFolder, file2) => `${tool}(/${path75.join(auditFolder, file2)})`;
 var denyPrivateReads = (auditFolder) => ({
   permissions: {
     deny: [permissionRule("Read", auditFolder, UNREADABLE_BY_CHILDREN)]
@@ -42371,7 +42738,7 @@ var localProviderSettings = (effects, mainRoot) => {
   ]);
   if (tracked2.exitCode === 0) return {};
   const local = parseSettings(
-    effects.readFile(path75.join(mainRoot, LOCAL_SETTINGS)),
+    effects.readFile(path76.join(mainRoot, LOCAL_SETTINGS)),
     `your ${LOCAL_SETTINGS}`
   );
   return {
@@ -42381,7 +42748,7 @@ var localProviderSettings = (effects, mainRoot) => {
 };
 var baseProjectSettings = (effects, { machineryRoot, mainRoot }) => {
   const committed = parseSettings(
-    effects.readFile(path75.join(machineryRoot, ".claude/settings.json")),
+    effects.readFile(path76.join(machineryRoot, ".claude/settings.json")),
     "the merge base's .claude/settings.json"
   );
   const local = localProviderSettings(effects, mainRoot);
@@ -42395,16 +42762,16 @@ var baseProjectSettings = (effects, { machineryRoot, mainRoot }) => {
     ...settings,
     hooks: rewriteHookCommands(
       settings.hooks,
-      path75.join(machineryRoot, ".claude/hooks")
+      path76.join(machineryRoot, ".claude/hooks")
     )
   };
 };
 var baseInstructions = (effects, machineryRoot) => {
-  const rootInstructions = path75.join(machineryRoot, "CLAUDE.md");
+  const rootInstructions = path76.join(machineryRoot, "CLAUDE.md");
   const listed = effects.run("find", [
     machineryRoot,
     "-path",
-    path75.join(machineryRoot, ".gaia"),
+    path76.join(machineryRoot, ".gaia"),
     "-prune",
     "-o",
     "-type",
@@ -42422,7 +42789,7 @@ var baseInstructions = (effects, machineryRoot) => {
   return [rootInstructions, ...others].map((file2) => ({ file: file2, text: effects.readFile(file2) })).filter(
     (entry) => entry.text !== void 0
   ).map(
-    ({ file: file2, text }) => `# ${path75.relative(machineryRoot, file2)}
+    ({ file: file2, text }) => `# ${path76.relative(machineryRoot, file2)}
 
 ${text.trim()}
 `
@@ -42431,8 +42798,8 @@ ${text.trim()}
 var removeChildSettings = (effects, auditFolder) => {
   effects.run("rm", [
     "-f",
-    path75.join(auditFolder, "write-settings.json"),
-    path75.join(auditFolder, "read-only-settings.json")
+    path76.join(auditFolder, "write-settings.json"),
+    path76.join(auditFolder, "read-only-settings.json")
   ]);
 };
 var writeChildIsolation = (effects, {
@@ -42440,7 +42807,7 @@ var writeChildIsolation = (effects, {
   machineryRoot,
   mainRoot
 }) => {
-  const writeSettingsFile = path75.join(auditFolder, "write-settings.json");
+  const writeSettingsFile = path76.join(auditFolder, "write-settings.json");
   const instructions = baseInstructions(effects, machineryRoot);
   effects.writeFile(
     writeSettingsFile,
@@ -42456,7 +42823,7 @@ var writeChildIsolation = (effects, {
     OWNER_ONLY
   );
   if (instructions === "") return { writeSettingsFile };
-  const instructionsFile = path75.join(auditFolder, "instructions.md");
+  const instructionsFile = path76.join(auditFolder, "instructions.md");
   effects.writeFile(instructionsFile, instructions);
   return { instructionsFile, writeSettingsFile };
 };
@@ -42465,23 +42832,23 @@ var withoutPermissions = (settings) => {
   delete rest.permissions;
   return rest;
 };
-var guardDenialsFile = (auditFolder) => path75.join(auditFolder, "calls", "guard-denials.jsonl");
+var guardDenialsFile = (auditFolder) => path76.join(auditFolder, "calls", "guard-denials.jsonl");
 var writeReadOnlySettings = (effects, {
   auditFolder,
   machineryRoot,
   mainRoot,
   root
 }) => {
-  const library = path75.join(
+  const library = path76.join(
     machineryRoot,
     ".gaia/scripts/audit-code-review-child.sh"
   );
-  const guard2 = path75.join(
+  const guard2 = path76.join(
     machineryRoot,
     ".gaia/scripts/audit-code-review-guard.sh"
   );
-  const attempt = path75.dirname(guardDenialsFile(auditFolder));
-  const settingsFile = path75.join(auditFolder, "read-only-settings.json");
+  const attempt = path76.dirname(guardDenialsFile(auditFolder));
+  const settingsFile = path76.join(auditFolder, "read-only-settings.json");
   effects.mkdir(attempt);
   const printed = effects.run("bash", [
     "-c",
@@ -42519,8 +42886,8 @@ var writeReadOnlySettings = (effects, {
 };
 
 // src/audit/pr-review-bundle.ts
-import path76 from "node:path";
-var script = (context, name) => path76.join(context.machineryRoot, ".gaia/scripts", name);
+import path77 from "node:path";
+var script = (context, name) => path77.join(context.machineryRoot, ".gaia/scripts", name);
 var narrowToDelta = (context, bundle) => {
   const plan = context.state.tier;
   if (plan === void 0 || plan.tier === "full" || plan.prReviewedHead === void 0 || holdsSecurity(context.state.findings)) {
@@ -42543,26 +42910,26 @@ var narrowToDelta = (context, bundle) => {
   const delta = scope === void 0 ? void 0 : context.effects.readFile(scope.contextFile);
   if (scope === void 0 || delta === void 0) return;
   const head = since.slice(0, 9);
-  const priorFindingsFile = path76.join(bundle, "prior-findings.json");
-  const diffFile = path76.join(bundle, "diff.patch");
+  const priorFindingsFile = path77.join(bundle, "prior-findings.json");
+  const diffFile = path77.join(bundle, "diff.patch");
   context.effects.writeFile(
     priorFindingsFile,
     context.effects.readFile(scope.priorFindingsFile) ?? "[]\n"
   );
   context.effects.writeFile(diffFile, delta);
   context.effects.writeFile(
-    path76.join(bundle, "changed-files.txt"),
+    path77.join(bundle, "changed-files.txt"),
     `${paths.join("\n")}
 `
   );
   context.effects.appendFile(
-    path76.join(bundle, "bundle.md"),
+    path77.join(bundle, "bundle.md"),
     `
 diff.patch and changed-files.txt start at ${head}, not at the merge base above.
 `
   );
   context.effects.appendFile(
-    path76.join(bundle, "spec.md"),
+    path77.join(bundle, "spec.md"),
     `
 
 This review covers only the changes since ${head}: an earlier run reviewed the pull request up to it. Each hunk in diff.patch is shown with its whole enclosing function or section.
@@ -42576,7 +42943,7 @@ This review covers only the changes since ${head}: an earlier run reviewed the p
 };
 var DESIGN_CHOICES_COPY = "design-choices.md";
 var buildBundle = (context, directory) => {
-  const bundle = path76.join(directory, "bundle");
+  const bundle = path77.join(directory, "bundle");
   const built = context.effects.run("bash", [
     script(context, "pr-review-bundle.sh"),
     "--root",
@@ -42597,9 +42964,9 @@ var buildBundle = (context, directory) => {
     );
   }
   const brief = context.effects.readFile(context.briefFile) ?? "";
-  context.effects.writeFile(path76.join(bundle, "spec.md"), brief);
+  context.effects.writeFile(path77.join(bundle, "spec.md"), brief);
   context.effects.writeFile(
-    path76.join(bundle, DESIGN_CHOICES_COPY),
+    path77.join(bundle, DESIGN_CHOICES_COPY),
     context.designChoicesFile === void 0 ? "" : context.effects.readFile(context.designChoicesFile) ?? ""
   );
   const recheck = narrowToDelta(context, bundle);
@@ -42677,20 +43044,17 @@ var guard = (context, args) => {
   };
 };
 var driverFiles = (context, steps, stepsBeside) => [
-  ...[...steps, ...stepsBeside].flatMap(
-    (name) => ["prompt.txt", "out.json", "stderr.txt"].map(
-      (suffix) => path77.join(context.auditFolder, "calls", `${name}.${suffix}`)
-    )
-  ),
+  ...callFiles(context.auditFolder, [...steps, ...stepsBeside]),
+  ...context.beside?.files ?? [],
   ...stepsBeside.length === 0 ? [] : [guardDenialsFile(context.auditFolder)],
-  path77.join(context.auditFolder, "events.jsonl")
+  path78.join(context.auditFolder, "events.jsonl")
 ];
 var attemptReview = async (context, paths, previous) => {
   const attempt = previous === void 0 ? 1 : 2;
-  const before = path77.join(paths.directory, `guard-before-${attempt}.json`);
-  const after = path77.join(paths.directory, `guard-after-${attempt}.json`);
-  const output2 = path77.join(paths.directory, "pr-review.json");
-  const previousReport = path77.join(paths.directory, "pr-review-first.json");
+  const before = path78.join(paths.directory, `guard-before-${attempt}.json`);
+  const after = path78.join(paths.directory, `guard-after-${attempt}.json`);
+  const output2 = path78.join(paths.directory, "pr-review.json");
+  const previousReport = path78.join(paths.directory, "pr-review-first.json");
   const step = `${paths.step}-${attempt}`;
   let cutOff = previous;
   const setAside = (report2) => {
@@ -42726,7 +43090,7 @@ var attemptReview = async (context, paths, previous) => {
       OUTPUT: output2,
       SCRATCH: paths.scratch
     }),
-    ...minorLimits(context, path77.join(paths.bundle, DESIGN_CHOICES_COPY)),
+    ...minorLimits(context, path78.join(paths.bundle, DESIGN_CHOICES_COPY)),
     ...wordingRepair(context),
     ...paths.recheck === void 0 ? [] : [paths.recheck],
     `Time limit: ${deadlineSecondsFor(PR_REVIEW_KIND)} seconds`,
@@ -42856,59 +43220,6 @@ var runPrReview = async (context) => {
   return findings;
 };
 
-// src/audit/run-review.ts
-var reviewCallSteps = (step) => [
-  step,
-  `${step}-retry`,
-  rerunStep(step)
-];
-var readReview = async (context, { label, scope, step }, range) => {
-  const prompt = reviewPrompt(context, { range, scope, step });
-  const [firstStep, retryStep] = reviewCallSteps(step);
-  const attempts = [
-    { isFinalTry: false, label, step: firstStep },
-    { isFinalTry: true, label: `${label} (retry)`, step: retryStep }
-  ];
-  for (const attempt of attempts) {
-    const result = await callStep(context, {
-      isFinalTry: attempt.isFinalTry,
-      kind: "review",
-      label: attempt.label,
-      model: "opus",
-      prompt,
-      shape: "readOnly",
-      step: attempt.step
-    });
-    const raw = result.isOk ? lastJsonArray(result.result) : void 0;
-    if (raw !== void 0) return { range, raw, step };
-    logEvent(context, { kind: "review-unreadable", step: attempt.step });
-    if (result.isRetried === true) {
-      throw unfinishedPark(
-        result.isTimedOut === true ? `${step}: the review ran out of time` : `${step}: the review returned no findings list after a retry`
-      );
-    }
-  }
-  throw unfinishedPark(`${step}: the review returned no findings list twice`);
-};
-var recordReview = (context, { range, raw, step }) => {
-  const findings = addFindings(context, step, raw);
-  const raised = findings.filter((finding) => !isCarried(context, finding));
-  logEvent(context, {
-    bySeverity: Object.fromEntries(
-      severities.map((tier) => [
-        tier,
-        raised.filter((finding) => finding.severity === tier).length
-      ])
-    ),
-    findings: raised.length,
-    kind: "review",
-    range,
-    step
-  });
-  return findings;
-};
-var runReview = async (context, call, range) => recordReview(context, await readReview(context, call, range));
-
 // src/audit/review-pair.ts
 var isPrReviewerTreeChange = (failure2) => failure2 instanceof AuditStop && failure2.message === PR_REVIEWER_CHANGED_TREE;
 var runReviewPair = async (context, call, range) => {
@@ -42917,13 +43228,17 @@ var runReviewPair = async (context, call, range) => {
   const prReviewing = readPrReview(context, {
     stepsBeside: reviewCallSteps(call.step)
   });
+  const judging = context.beside;
+  const othersSettled = Promise.all([prReviewing, judging?.settled]);
+  othersSettled.catch(() => {
+  });
   const [review, prReview] = await Promise.allSettled([
     readReview(
       {
         ...context,
         beside: {
-          isOwnTreeChange: isPrReviewerTreeChange,
-          settled: prReviewing,
+          isOwnTreeChange: (failure2) => isPrReviewerTreeChange(failure2) || judging?.isOwnTreeChange?.(failure2) === true,
+          settled: othersSettled,
           treeBefore
         }
       },
@@ -42953,196 +43268,6 @@ var runReviewPair = async (context, call, range) => {
     if (whole.stop !== void 0) throw whole.stop;
   }
   return { prReview: prReviewFindings, review: reviewFindings };
-};
-
-// src/audit/worthiness.ts
-import path78 from "node:path";
-var runWorthinessStep = ({ effects, machineryRoot }, verb, args) => effects.run("bash", [
-  path78.join(machineryRoot, ".gaia/scripts/worthiness-step.sh"),
-  verb,
-  ...args
-]);
-var recordedFile = (runFolder) => path78.join(runFolder, "recorded-residuals.jsonl");
-var pruneReportSchema = external_exports.object({ unread: external_exports.array(external_exports.string()) });
-var unreadFiles = (stdout) => pruneReportSchema.safeParse(parseJson(stdout.trim())).data?.unread;
-var pruneRecordedTests = (context) => {
-  const { effects, root, runFolder } = context;
-  const file2 = recordedFile(runFolder);
-  const held = effects.readFile(file2);
-  if (isHeadMoved(context) || git(context, "diff", "--quiet", "HEAD").exitCode !== 0) {
-    logEvent(context, { kind: "worthiness-prune-skipped" });
-    return { text: held, unread: void 0 };
-  }
-  const { exitCode, stdout } = runWorthinessStep(context, "prune", [
-    "--root",
-    root,
-    "--run-folder",
-    runFolder
-  ]);
-  const unread2 = exitCode === 0 ? unreadFiles(stdout) : void 0;
-  if (unread2 !== void 0) return { text: effects.readFile(file2), unread: unread2 };
-  logEvent(context, {
-    exitCode,
-    kind: "worthiness-prune-failed"
-  });
-  if (held === void 0) return { text: effects.readFile(file2), unread: unread2 };
-  try {
-    if (effects.readFile(file2) !== held) effects.writeFile(file2, held);
-  } catch (error62) {
-    logEvent(context, {
-      detail: String(error62),
-      kind: "worthiness-restore-failed"
-    });
-  }
-  return { text: held, unread: unread2 };
-};
-var QUIET_ROUTES = /* @__PURE__ */ new Set(["evaluate", "keep", "settled"]);
-var testOf = ({ file: file2, fullName, signal }) => JSON.stringify([file2, fullName, signal]);
-var isRouteElement = (value) => {
-  if (value === null || typeof value !== "object") return false;
-  const element2 = value;
-  return typeof element2.file === "string" && typeof element2.fullName === "string" && typeof element2.route === "string";
-};
-var parseRoutes = (text) => {
-  try {
-    const parsed = JSON.parse(text === "" ? "[]" : text);
-    return Array.isArray(parsed) ? parsed.filter(isRouteElement) : void 0;
-  } catch {
-    return void 0;
-  }
-};
-var routeOnce = (context) => {
-  const routed = runWorthinessStep(context, "route", [
-    "--root",
-    context.root,
-    "--run-folder",
-    context.runFolder
-  ]);
-  const elements = routed.exitCode === 0 ? parseRoutes(routed.stdout) : void 0;
-  if (elements === void 0) {
-    logEvent(context, {
-      exitCode: routed.exitCode,
-      kind: "worthiness-route-failed",
-      stderr: routed.stderr.trim().slice(-200)
-    });
-    context.state.testValue = {
-      failure: routed.exitCode === 0 ? "its route step's output did not parse" : `its route step exited ${routed.exitCode}`
-    };
-  }
-  return elements;
-};
-var evaluate = async (context, elements) => {
-  const toEvaluate = elements.filter(({ route }) => route === "evaluate");
-  const folder = path78.join(context.auditFolder, "worthiness");
-  const routeFile = path78.join(folder, "route.json");
-  const verdictFile = path78.join(folder, "verdicts.json");
-  context.effects.mkdir(folder);
-  context.effects.writeFile(routeFile, JSON.stringify(elements));
-  const before = snapshotTree(context.effects, context.root, "no");
-  const prompt = readPrompt(context, "worthiness", {
-    TESTS: toEvaluate.map(({ file: file2, fullName }) => `Test: ${file2} \u203A ${fullName}`).join("\n"),
-    VERDICT_FILE: verdictFile
-  });
-  const result = await context.call({
-    agent: "worthiness-evaluator",
-    kind: "worthiness",
-    label: "Test value check",
-    // The verdict file is all it writes, and one the first try left would be
-    // recorded as the second's.
-    prepareRetry: () => {
-      context.effects.run("rm", ["-f", "--", verdictFile]);
-      return prompt;
-    },
-    prompt,
-    shape: "agentWrite",
-    step: "worthiness"
-  });
-  if (snapshotTree(context.effects, context.root, "no") !== before) {
-    throw unfinishedPark("the worthiness evaluator changed the tree");
-  }
-  const recorded = runWorthinessStep(context, "record", [
-    "--root",
-    context.root,
-    "--verdicts",
-    verdictFile,
-    "--expect",
-    routeFile
-  ]);
-  logEvent(context, {
-    evaluated: toEvaluate.length,
-    isEvaluatorOk: result.isOk,
-    kind: "worthiness-evaluated",
-    recordExit: recorded.exitCode
-  });
-  if (!result.isOk || recorded.exitCode !== 0) {
-    context.state.tests.push(
-      `The test value check's evaluator ${result.isOk ? "answered" : "failed"} and its record step exited ${recorded.exitCode}.`
-    );
-  }
-};
-var settleAsLeftover = (context, element2, raisedAt) => {
-  const reason = element2.artifact ?? element2.route;
-  const firstLine = element2.firstLine > 0 ? element2.firstLine : 1;
-  runWorthinessStep(context, "settle", [
-    "--run-folder",
-    context.runFolder,
-    "--file",
-    element2.file,
-    "--full-name",
-    element2.fullName,
-    "--signal",
-    element2.signal,
-    "--as",
-    "residual",
-    "--first-line",
-    String(firstLine),
-    "--reason",
-    reason
-  ]);
-  context.state.leftovers.push({
-    class: `worthiness/${element2.route}`,
-    line: firstLine,
-    path: element2.file,
-    ...raisedAt === void 0 ? {} : { raisedAt },
-    summary: `${element2.fullName}: ${reason}`,
-    test: { fullName: element2.fullName, signal: element2.signal }
-  });
-};
-var judgeTests = async (context) => {
-  let elements = routeOnce(context);
-  if (elements === void 0) return;
-  const unstored = /* @__PURE__ */ new Set();
-  if (elements.some(({ route }) => route === "evaluate")) {
-    for (const element2 of elements) {
-      if (element2.route === "evaluate") unstored.add(testOf(element2));
-    }
-    await evaluate(context, elements);
-    elements = routeOnce(context);
-    if (elements === void 0) return;
-  }
-  context.state.judgedTests = elements.map((element2) => ({
-    ...element2,
-    isNewVerdict: unstored.has(testOf(element2))
-  }));
-  const pending = elements.filter(({ route }) => !QUIET_ROUTES.has(route));
-  const unjudged2 = elements.filter(({ route }) => route === "evaluate").length;
-  const head = git(context, "rev-parse", "HEAD");
-  const raisedAt = head.exitCode === 0 ? head.stdout.trim() : void 0;
-  for (const element2 of pending) settleAsLeftover(context, element2, raisedAt);
-  context.state.testValue = {
-    checked: elements.length - unjudged2,
-    recorded: pending.length,
-    ...unjudged2 > 0 ? { unjudged: unjudged2 } : {}
-  };
-  logEvent(context, {
-    kind: "worthiness",
-    leftovers: pending.length,
-    routed: elements.length
-  });
-};
-var runWorthiness = async (context) => {
-  pruneRecordedTests(context);
-  await judgeTests(context);
 };
 
 // src/audit/flow-steps.ts
@@ -43472,14 +43597,11 @@ var finishFlow = async (flow) => {
 var lightReview = async (flow) => {
   const { context, steps } = flow;
   const { range, scope } = firstReviewRange(context, { isSpecialist: true });
-  const findings = foldTriedMinors(
+  const { answer, weakTests } = await reviewWithTestJudge(
     context,
-    await steps.runReview(
-      context,
-      { label: "Review", scope, step: "review" },
-      range
-    )
+    async (reading) => steps.runReview(reading, { label: "Review", scope, step: "review" }, range)
   );
+  const findings = [...foldTriedMinors(context, answer), ...weakTests];
   context.state.reviewedHead = context.preAuditHead;
   if (await lightRoute(flow, findings)) return void 0;
   excludeUntracked(context);
@@ -44357,11 +44479,15 @@ var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
   context.state.routeReason = "one review, one fix round, one gate";
   logEvent(context, { kind: "route", route: "default" });
   const { range, scope } = firstReviewRange(context, { isSpecialist: false });
-  const findings = await steps.runReview(
+  const { answer, weakTests } = await reviewWithTestJudge(
     context,
-    { label: "Review", scope, step: "first-review" },
-    range
+    async (reading) => steps.runReview(
+      reading,
+      { label: "Review", scope, step: "first-review" },
+      range
+    )
   );
+  const findings = [...answer, ...weakTests];
   context.state.reviewedHead = context.preAuditHead;
   settleAcceptedConflicts(context.state.headAccepts ?? [], findings);
   await admitRequirementBreaks(context, findings);
@@ -45705,6 +45831,7 @@ var sourceLabel = (source) => {
   if (source === "ci") return "CI";
   if (source === "final-gate") return "Final gate";
   if (source === SUITE_SOURCE) return "Test suite";
+  if (source === TEST_VALUE_SOURCE) return "Test value check";
   if (source.startsWith("security-test")) return "Security test";
   if (source.endsWith("review")) return "Review";
   return source;
@@ -46280,7 +46407,7 @@ var unfixedOf = (summary, priors) => priors.filter(
 var carriedUnfixed = (summary) => unfixedOf(summary, publicCarried(summary));
 var standingUnfixed = (summary) => unfixedOf(summary, uncheckedPriors(summary));
 var isListedResidual = (summary, finding) => summary.leftovers.some(
-  (leftover) => leftover.class === `audit-${finding.outcome}` && isLeftoverOf(leftover, finding)
+  (leftover) => isTestRowOf(leftover, finding) || leftover.class === `audit-${finding.outcome}` && isLeftoverOf(leftover, finding)
 );
 var isBlocking = (finding, stopping) => stopping.has(finding.id) || finding.challenger === "requirement-conflict" && finding.outcome === "open" && isCriticalOrMajor(finding);
 var hasQuestionRow = (finding, stopping) => !finding.isSecurity && isBlocking(finding, stopping) && (finding.question !== void 0 || finding.challenger === "requirement-conflict");

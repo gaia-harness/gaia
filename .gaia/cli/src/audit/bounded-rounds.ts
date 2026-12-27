@@ -33,6 +33,7 @@ import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
 import {gitText} from './step-helpers.js';
 import {failingSuite, parkOnFailingSuite, runDueSuite} from './suite.js';
+import {reviewWithTestJudge} from './test-judge.js';
 import {newWordingState, openWording} from './wording-beside.js';
 import type {WordingState} from './wording-beside.js';
 
@@ -347,24 +348,28 @@ export type FirstFindings = {
   unchallenged: readonly Finding[];
 };
 
-/** The first review and the PR review, side by side on the same head. */
+/** The first review, the PR review and the test judge, side by side on the same head. */
 export const firstReviews = async (flow: Flow): Promise<FirstFindings> => {
   const {context, steps} = flow;
   const {range, scope} = firstReviewRange(context, {isSpecialist: true});
   let prReview: readonly Finding[] = [];
-  const reviewed = await withReopened(context, async () => {
-    const pair = await steps.runReviewPair(
-      context,
-      {label: 'Review', scope, step: 'review'},
-      range
-    );
+  const {answer, weakTests} = await reviewWithTestJudge(
+    context,
+    async (reading) =>
+      withReopened(context, async () => {
+        const pair = await steps.runReviewPair(
+          reading,
+          {label: 'Review', scope, step: 'review'},
+          range
+        );
 
-    ({prReview} = pair);
+        ({prReview} = pair);
 
-    return [...new Set([...pair.review, ...pair.prReview])];
-  });
+        return [...new Set([...pair.review, ...pair.prReview])];
+      })
+  );
 
-  return {...reviewed, prReview};
+  return {...answer, found: [...answer.found, ...weakTests], prReview};
 };
 
 /**

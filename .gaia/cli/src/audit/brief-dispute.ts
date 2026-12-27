@@ -13,7 +13,7 @@ import {
 import {repliedFixFiles, setFixFiles} from './fix-files.js';
 import {readPrompt} from './model.js';
 import type {Finding, FlowContext} from './state.js';
-import {isCriticalOrMajor, logEvent} from './state.js';
+import {isCriticalOrMajor, logEvent, TEST_VALUE_SOURCE} from './state.js';
 
 const NOTE_TEXT_LIMIT = 300;
 
@@ -66,8 +66,7 @@ const dropUnrequired = (
   delete finding.requirement;
 };
 
-/** Settles a fixer's dispute of `finding` against the brief. */
-export const settleDispute = async (
+const settleAgainstBrief = async (
   context: FlowContext,
   finding: Finding,
   reason: string
@@ -151,4 +150,20 @@ export const settleDispute = async (
     outcome: finding.outcome,
     verdict: keyword,
   });
+};
+
+/** Settles a fixer's dispute of `finding`: against the brief, except of a weak test, since no brief says how much a test proves. */
+export const settleDispute = async (
+  context: FlowContext,
+  finding: Finding,
+  reason: string
+): Promise<void> => {
+  if (finding.source !== TEST_VALUE_SOURCE) {
+    await settleAgainstBrief(context, finding, reason);
+
+    return;
+  }
+
+  finding.notes.push(`dispute: ${reason.slice(0, NOTE_TEXT_LIMIT)}`);
+  finding.outcome = 'recorded';
 };

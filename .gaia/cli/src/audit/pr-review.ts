@@ -24,7 +24,7 @@ import {isCarried} from './re-report.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
-import {callStep, git, makeTempDirectory} from './step-helpers.js';
+import {callFiles, callStep, git, makeTempDirectory} from './step-helpers.js';
 
 const PR_REVIEW_KIND = 'pr-review';
 
@@ -61,11 +61,8 @@ const driverFiles = (
   steps: readonly string[],
   stepsBeside: readonly string[]
 ): string[] => [
-  ...[...steps, ...stepsBeside].flatMap((name) =>
-    ['prompt.txt', 'out.json', 'stderr.txt'].map((suffix) =>
-      path.join(context.auditFolder, 'calls', `${name}.${suffix}`)
-    )
-  ),
+  ...callFiles(context.auditFolder, [...steps, ...stepsBeside]),
+  ...(context.beside?.files ?? []),
   ...(stepsBeside.length === 0 ? [] : [guardDenialsFile(context.auditFolder)]),
   path.join(context.auditFolder, 'events.jsonl'),
 ];

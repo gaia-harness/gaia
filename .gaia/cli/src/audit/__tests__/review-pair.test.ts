@@ -126,6 +126,42 @@ describe('runReviewPair', () => {
     expect(context.state.reviewedHead).toBeUndefined();
   });
 
+  test("a test judge beside the pair is no change of the PR reviewer's, and the first review waits for it", async () => {
+    const judging = Promise.reject(new Error('the judge changed the tree'));
+    const effects = worldEffects(newWorld());
+    const seen: unknown[] = [];
+
+    judging.catch(() => {});
+
+    const context: FlowContext = {
+      ...flowContext(effects, async ({beside, kind}) => {
+        if (kind === 'pr-review')
+          return prReviewed('from the PR review')(effects);
+
+        const failure: unknown = await beside?.settled.catch(
+          (error: unknown) => error
+        );
+
+        seen.push(failure, beside?.isOwnTreeChange?.(failure));
+
+        return reviewed('from the review');
+      }),
+      beside: {
+        files: ['/audit/test-judge/verdicts.json'],
+        isOwnTreeChange: () => true,
+        settled: judging,
+        treeBefore: '',
+      },
+    };
+
+    await runReviewPair(context, CALL, 'base...HEAD');
+
+    expect(seen).toEqual([new Error('the judge changed the tree'), true]);
+    expect(
+      effects.runs.find(({args}) => args.includes('snapshot'))?.args
+    ).toContain('/audit/test-judge/verdicts.json');
+  });
+
   test('a first review with no answer parks, and the PR review is kept', async () => {
     const context = pairContext({
       prReview: prReviewed('kept'),
