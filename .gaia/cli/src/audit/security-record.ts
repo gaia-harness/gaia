@@ -8,9 +8,9 @@ import path from 'node:path';
 import type {Effects} from './effects.js';
 import {listRecords, recordDirectory} from './record.js';
 import {
-  comparableFile,
   findingFile,
   isFlagged,
+  isTrackedSpelling,
   statedProblem,
 } from './run-security.js';
 import type {Finding} from './state.js';
@@ -136,14 +136,20 @@ export const siteKey = ({
     : JSON.stringify([file, line, raisedAt, problem]);
 };
 
-/** The file a finding cites and the problem it states, as two runs' findings compare. */
-export const problemKey = ({
-  file,
-  summary,
-}: {
-  file: string;
-  summary: string;
-}): string => JSON.stringify([comparableFile(file), statedProblem(summary)]);
+/**
+ * The file a finding cites and the problem it states, as two runs' findings
+ * compare. Undefined when either is missing or the file is not cited as tracked
+ * (`isTrackedSpelling`): nothing then shows that two findings are one.
+ */
+export const problemKey = (
+  finding: Pick<Finding, 'file' | 'isUnlisted' | 'summary' | 'trackedFile'>
+): string | undefined => {
+  const problem = statedProblem(finding.summary);
+
+  return finding.file === '' || problem === '' || !isTrackedSpelling(finding) ?
+      undefined
+    : JSON.stringify([finding.file, problem]);
+};
 
 // Two entries are one finding only when they cite one file and line and state one
 // problem: one line can hold two holes. A finding that cites no line, or states
@@ -222,8 +228,9 @@ const withheldSchema = z.object({
 });
 
 /**
- * The `problemKey` of each finding the count of the park at `head` covers; none
- * when its record does not say, as one an older driver wrote.
+ * The `problemKey` of each finding the count of the park at `head` covers, less
+ * those that have none; empty when its record does not say, as one an older
+ * driver wrote.
  */
 export const readWithheldProblems = (
   {

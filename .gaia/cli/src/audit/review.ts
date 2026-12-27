@@ -185,7 +185,7 @@ const readSeverity = (value: unknown): Severity =>
 
 // A finding with no summary is stated by its scenario: an accept matches by the
 // summary, and a blank one says nothing of which defect it is.
-const summaryOf = (entry: Record<string, unknown>): string =>
+export const summaryOf = (entry: Record<string, unknown>): string =>
   [entry.summary, entry.failure_scenario]
     .map(stringOrEmpty)
     .find((text) => text.trim() !== '') ?? '';

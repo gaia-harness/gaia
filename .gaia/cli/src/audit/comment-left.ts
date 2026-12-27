@@ -163,9 +163,11 @@ const withheldStanding = (summary: AuditSummary): Finding[] => {
 export const withheldStandingCount = (summary: AuditSummary): number =>
   withheldStanding(summary).length + (summary.withheldDeferred ?? 0);
 
-/** The `problemKey` of each finding `withheldStandingCount` counts, as far as an accepted park recorded its own. */
+/** The `problemKey` of each finding `withheldStandingCount` counts that has one, as far as an accepted park recorded its own. */
 export const withheldProblems = (summary: AuditSummary): string[] => [
-  ...withheldStanding(summary).map(problemKey),
+  ...withheldStanding(summary)
+    .map(problemKey)
+    .filter((key) => key !== undefined),
   ...(summary.withheldProblems ?? []),
 ];
 

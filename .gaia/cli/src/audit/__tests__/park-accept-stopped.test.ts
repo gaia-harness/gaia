@@ -268,7 +268,12 @@ describe('a park that stopped on findings', () => {
       ...parked,
       findings: [
         finding({id: 'review#3', isSecurity: true, outcome: 'fixed'}),
-        finding({id: 'review#4', isSecurity: true, outcome: 'recorded'}),
+        finding({
+          id: 'review#4',
+          isSecurity: true,
+          outcome: 'recorded',
+          trackedFile: 'src/a.ts',
+        }),
         finding({
           file: 'src/b.ts',
           id: 'review#5',

@@ -29,7 +29,8 @@ export const narrowPlan = (summary: AuditSummary) =>
  */
 export const findingLabel = (
   summary: AuditSummary,
-  finding: Pick<Finding, 'file' | 'id' | 'trackedFile'>
+  finding: Partial<Pick<Finding, 'source'>> &
+    Pick<Finding, 'file' | 'id' | 'trackedFile'>
 ): RowLabel | undefined => {
   const plan = narrowPlan(summary);
 
@@ -37,14 +38,17 @@ export const findingLabel = (
   if (finding.id !== '' && plan.priorFindings.some(({id}) => id === finding.id))
     return 'Carried';
 
+  // A CI finding's file is a check's name, which `seenAs` would cut.
+  const asSeen =
+    finding.source === 'ci' ? (file: string): string => file : seenAs;
   const seen = new Set(
     [
       ...plan.priorFindings.map(({file}) => file),
       ...(plan.leftovers ?? []).map(({path}) => path),
-    ].map(seenAs)
+    ].map((file) => asSeen(file))
   );
   const isFileSeen = [finding.file, finding.trackedFile ?? finding.file].some(
-    (file) => seen.has(seenAs(file))
+    (file) => seen.has(asSeen(file))
   );
 
   return isFileSeen ? undefined : 'New';

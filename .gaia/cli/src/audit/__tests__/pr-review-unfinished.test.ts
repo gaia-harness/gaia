@@ -119,6 +119,21 @@ describe('a PR review cut off before its report is whole', () => {
       ['both', 'new', 'early'],
     ],
     [
+      'a second call cut off, its finding with no summary unlike the first one’s',
+      [
+        {
+          report: [unfinished(), {...found(''), failure_scenario: 'one'}],
+          result: KILLED,
+        },
+        {
+          report: [unfinished(), {...found(''), failure_scenario: 'two'}],
+          result: KILLED,
+        },
+      ],
+      'the PR review ran out of time',
+      ['two', 'one'],
+    ],
+    [
       'a second call that dropped a finding, finished its report and ran on',
       [
         {report: [unfinished(), found('wrong')], result: KILLED},

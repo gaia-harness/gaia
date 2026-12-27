@@ -20,6 +20,7 @@ export const plain = (overrides: Partial<Finding> = {}): Finding =>
     outcome: 'recorded',
     severity: 'Minor',
     summary: WORDS,
+    trackedFile: overrides.file ?? 'src/plain.ts',
     ...overrides,
   });
 
@@ -29,6 +30,7 @@ export const flagged = (overrides: Partial<Finding> = {}): Finding =>
     id: 'review#2',
     isFlaggedSecurity: true,
     isSecurity: true,
+    trackedFile: overrides.file ?? 'src/flagged.ts',
     ...overrides,
   });
 

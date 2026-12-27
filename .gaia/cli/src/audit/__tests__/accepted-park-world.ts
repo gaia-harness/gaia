@@ -123,7 +123,9 @@ export const rerun = async (
         pr: 12,
         schema: 1,
         withheldProblems:
-          isCoverRecorded ? withheld?.map(problemKey) : undefined,
+          isCoverRecorded ?
+            withheld?.map(problemKey).filter((key) => key !== undefined)
+          : undefined,
       })
     );
   }

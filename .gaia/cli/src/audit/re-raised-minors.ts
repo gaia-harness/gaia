@@ -1,4 +1,5 @@
 /** A Minor a review raises again beside the finding already tracking its defect: one entry is kept. */
+import {isSameContent} from './accept.js';
 import {carriedNotes, thisRunNotes} from './finding-notes.js';
 import {hunksBetween, isLineRemoved, shiftedLine} from './line-shift.js';
 import {
@@ -110,6 +111,9 @@ const foldOne = (
       raised.notes.unshift(...carriedNotes({notes: fixerNotes}, prior.id));
     }
 
+    // A raise that names no class has the default.
+    if (raised.category === 'defect') raised.category = prior.category;
+
     raised.notes.push(
       `raises again ${prior.id}, ${isDeferred ? 'deferred' : 'left standing'} in an earlier run`
     );
@@ -141,8 +145,8 @@ const foldOne = (
   return raised;
 };
 
-// Whether `raised` raises `entry` again: the same file, line and summary. Never
-// one the security handling holds.
+// Whether `raised` raises `entry` again: the same content (`isSameContent`) and
+// line. Never one the security handling holds.
 const isSameDefect = (
   context: FlowContext,
   entry: Finding,
@@ -150,8 +154,7 @@ const isSameDefect = (
 ): boolean =>
   !isSecurityHeld(context, raised, entry) &&
   raised.isFlaggedSecurity !== true &&
-  entry.file === raised.file &&
-  entry.summary === raised.summary &&
+  isSameContent(entry, raised) &&
   isSameLine(context, entry, raised);
 
 // The full loop holds no carried finding that stays left standing as recorded:

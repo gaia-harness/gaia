@@ -1,32 +1,39 @@
 /** The count of security findings a cut-short park withheld, carried through the stages its accepts start. */
 import {settlingAccepts} from './accept-settle.js';
 import {parkedWithheldDeferred} from './parked-minors.js';
-import {statedProblem} from './run-security.js';
-import {problemKey, readWithheldProblems} from './security-record.js';
-import type {Finding, FlowContext} from './state.js';
+import {comparableFile, statedProblem} from './run-security.js';
+import {
+  isStandingSecurity,
+  problemKey,
+  readWithheldProblems,
+} from './security-record.js';
+import type {AuditState, Finding, FlowContext} from './state.js';
 
-// The `problemKey` of each security finding in `raised`, less any an accepted
-// finding shares: the raise may be that one, which the park never counted.
+// Whether an accepted finding may be `raised`: the park never counted that one.
+// Compared more loosely than `problemKey`, since a match keeps the count.
+const mayBeAccepted = (state: AuditState, raised: Finding): boolean =>
+  settlingAccepts(state).some(
+    ({finding}) =>
+      comparableFile(finding.file) === comparableFile(raised.file) &&
+      statedProblem(finding.summary) === statedProblem(raised.summary)
+  );
+
+// The `problemKey` of each security finding in `raised` this run fixed or counts
+// as its own.
 const problemsRaised = (
   {state}: FlowContext,
   raised: readonly Finding[]
-): ReadonlySet<string> => {
-  const accepted = new Set(
-    settlingAccepts(state).map(({finding}) => problemKey(finding))
-  );
-
-  return new Set(
+): ReadonlySet<string | undefined> =>
+  new Set(
     raised
       .filter(
         (finding) =>
           finding.isSecurity &&
-          finding.outcome !== 'refuted' &&
-          statedProblem(finding.summary) !== ''
+          (finding.outcome === 'fixed' || isStandingSecurity(finding)) &&
+          !mayBeAccepted(state, finding)
       )
       .map(problemKey)
-      .filter((key) => !accepted.has(key))
   );
-};
 
 /**
  * Runs the stages a cut-short park owes with the park's count of withheld

@@ -97,6 +97,21 @@ describe('an accepted defect this run raised as security with another fix senten
   });
 });
 
+test('an accepted security finding that states nothing is counted beside another that states nothing', () => {
+  const comment = renderComment(
+    summary({
+      everyAccept: [
+        {...MAJOR, finding: {...MAJOR.finding, isSecurity: true, summary: ''}},
+      ],
+      findings: [raised({isSecurity: true, outcome: 'recorded', summary: ''})],
+      headAccepts: [],
+    })
+  );
+
+  expect(comment).toContain('Diverted security findings: 1, 1 not fixed');
+  expect(comment).toContain('Kept by decision: a security finding (');
+});
+
 describe('an accepted defect an earlier run fixed', () => {
   const prior = (overrides: Partial<RecordFinding> = {}): RecordFinding => ({
     file: MAJOR.finding.file,

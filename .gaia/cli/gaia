@@ -32783,10 +32783,10 @@ var siteKey = ({
   return file2 === "" || problem === "" || // A review can give 0 when it has no line.
   typeof line !== "number" || line < 1 || raisedAt === void 0 || raisedAt === "" ? void 0 : JSON.stringify([file2, line, raisedAt, problem]);
 };
-var problemKey = ({
-  file: file2,
-  summary
-}) => JSON.stringify([comparableFile(file2), statedProblem(summary)]);
+var problemKey = (finding) => {
+  const problem = statedProblem(finding.summary);
+  return finding.file === "" || problem === "" || !isTrackedSpelling(finding) ? void 0 : JSON.stringify([finding.file, problem]);
+};
 var countProblems = (entries) => new Set(
   entries.map(
     (entry) => JSON.stringify([
@@ -40774,6 +40774,7 @@ var foldOne = (context, { prior, raised }) => {
     if (context.loop === void 0 && fixerNotes.length > 0) {
       raised.notes.unshift(...carriedNotes({ notes: fixerNotes }, prior.id));
     }
+    if (raised.category === "defect") raised.category = prior.category;
     raised.notes.push(
       `raises again ${prior.id}, ${isDeferred ? "deferred" : "left standing"} in an earlier run`
     );
@@ -40795,7 +40796,7 @@ var foldOne = (context, { prior, raised }) => {
   }
   return raised;
 };
-var isSameDefect = (context, entry, raised) => !isSecurityHeld(context, raised, entry) && raised.isFlaggedSecurity !== true && entry.file === raised.file && entry.summary === raised.summary && isSameLine(context, entry, raised);
+var isSameDefect = (context, entry, raised) => !isSecurityHeld(context, raised, entry) && raised.isFlaggedSecurity !== true && isSameContent(entry, raised) && isSameLine(context, entry, raised);
 var isFoldable = ({ loop }, { outcome }) => outcome === "open" || outcome === "deferred" || loop === void 0 && LEFT_STANDING.includes(outcome);
 var foldReRaised = (context, found, carried) => {
   const folded = /* @__PURE__ */ new Set();
@@ -42345,7 +42346,7 @@ var buildBundle = (context, directory) => {
 
 // src/audit/pr-review-report.ts
 var isMarker = (entry) => isRecord(entry) && entry.unfinished !== void 0 && entry.summary === void 0;
-var placeAndSummary = (finding) => isRecord(finding) ? JSON.stringify([finding.file, finding.line, finding.summary]) : JSON.stringify(finding);
+var placeAndSummary = (finding) => isRecord(finding) ? JSON.stringify([finding.file, finding.line, summaryOf(finding)]) : JSON.stringify(finding);
 var withEarlier = (findings, earlier) => {
   const held = new Set(findings.map((finding) => placeAndSummary(finding)));
   return [
@@ -43253,16 +43254,14 @@ var runFlow = async (context, steps = flowSteps) => {
 };
 
 // src/audit/withheld-carry.ts
-var problemsRaised = ({ state }, raised) => {
-  const accepted = new Set(
-    settlingAccepts(state).map(({ finding }) => problemKey(finding))
-  );
-  return new Set(
-    raised.filter(
-      (finding) => finding.isSecurity && finding.outcome !== "refuted" && statedProblem(finding.summary) !== ""
-    ).map(problemKey).filter((key) => !accepted.has(key))
-  );
-};
+var mayBeAccepted = (state, raised) => settlingAccepts(state).some(
+  ({ finding }) => comparableFile(finding.file) === comparableFile(raised.file) && statedProblem(finding.summary) === statedProblem(raised.summary)
+);
+var problemsRaised = ({ state }, raised) => new Set(
+  raised.filter(
+    (finding) => finding.isSecurity && (finding.outcome === "fixed" || isStandingSecurity(finding)) && !mayBeAccepted(state, finding)
+  ).map(problemKey)
+);
 var carryWithheldDeferred = async (context, runStages) => {
   const { preAuditHead, state } = context;
   const carried = new Set(state.findings);
@@ -45218,14 +45217,15 @@ var findingLabel = (summary, finding) => {
   if (plan === void 0) return void 0;
   if (finding.id !== "" && plan.priorFindings.some(({ id }) => id === finding.id))
     return "Carried";
+  const asSeen = finding.source === "ci" ? (file2) => file2 : seenAs;
   const seen = new Set(
     [
       ...plan.priorFindings.map(({ file: file2 }) => file2),
       ...(plan.leftovers ?? []).map(({ path: path205 }) => path205)
-    ].map(seenAs)
+    ].map((file2) => asSeen(file2))
   );
   const isFileSeen = [finding.file, finding.trackedFile ?? finding.file].some(
-    (file2) => seen.has(seenAs(file2))
+    (file2) => seen.has(asSeen(file2))
   );
   return isFileSeen ? void 0 : "New";
 };
@@ -45714,9 +45714,12 @@ var isShown = (summary, defect) => findingsEnding(defect, summary.findings).some
   )
 );
 var isKeyOf = ({ accepts }, id) => accepts.some((accept2) => acceptKey(accept2) === id);
-var securityFindingsOn = (summary, defect) => summary.findings.filter(
-  (finding) => finding.isSecurity && (statedProblem(finding.summary) === statedProblem(defect.accept.finding.summary) || isKeyOf(defect, finding.id))
-);
+var securityFindingsOn = (summary, defect) => {
+  const problem = statedProblem(defect.accept.finding.summary);
+  return summary.findings.filter(
+    (finding) => finding.isSecurity && (isKeyOf(defect, finding.id) || statedProblem(finding.summary) === problem && (problem !== "" || defect.accepts.some((accept2) => accept2.finding.id === finding.id)))
+  );
+};
 var standingOnDefect = (summary, defect) => securityFindingsOn(summary, defect).filter(
   (finding) => isStandingSecurity(finding) && (isKeyOf(defect, finding.id) || findingFile(finding) === comparableFile(defect.accept.finding.file))
 );
@@ -45790,7 +45793,7 @@ var withheldStanding = (summary) => {
 };
 var withheldStandingCount = (summary) => withheldStanding(summary).length + (summary.withheldDeferred ?? 0);
 var withheldProblems = (summary) => [
-  ...withheldStanding(summary).map(problemKey),
+  ...withheldStanding(summary).map(problemKey).filter((key) => key !== void 0),
   ...summary.withheldProblems ?? []
 ];
 var withheldRowCount = (summary) => {
@@ -49070,7 +49073,7 @@ var parseFindingsBlock = (body, onReject = defaultOnReject) => {
 };
 var AUDIT_DRIVER_AUDITOR = "gaia-audit";
 var AUDIT_FINDING_LINE_PATTERN = new RegExp(
-  String.raw`^${FINDING_LINE_PREFIX} v1 severity=(?<severity>\S+) outcome=(?<outcome>\S+) category=(?<category>\S+) source=\S+ path=(?<path>\S+) line=(?<line>\d+)(?: [a-z_]+=\S+)* -->$`,
+  String.raw`^${FINDING_LINE_PREFIX} v1 severity=(?<severity>\S+) outcome=(?<outcome>\S+) category=(?<category>\S+) source=(?<source>\S+) path=(?<path>\S+) line=(?<line>\d+)(?: [a-z_]+=\S+)* -->$`,
   "u"
 );
 var AUDIT_RUN_LINE_PATTERN = /^<!-- gaia-audit-run: v1 audit=\S+ verdict=\S+ head=(?<head>[0-9a-f]{40}|[0-9a-f]{64}) /mu;
@@ -49086,9 +49089,9 @@ var FILELESS_PATHS = /* @__PURE__ */ new Set([
   PR_BODY_FILE.replaceAll(" ", "-")
 ]);
 var findingLocation2 = (groups, head) => {
-  const { line, path: path205 } = groups;
+  const { line, path: path205, source } = groups;
   const outcome = findingOutcomes.find((known) => known === groups.outcome);
-  if (path205 === void 0 || outcome === void 0 || FILELESS_PATHS.has(path205)) {
+  if (path205 === void 0 || outcome === void 0 || source === "ci" || FILELESS_PATHS.has(path205)) {
     return void 0;
   }
   return { head, line: Number(line) || null, outcome, path: path205 };

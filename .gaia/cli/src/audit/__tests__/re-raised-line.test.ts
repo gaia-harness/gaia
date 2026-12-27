@@ -116,6 +116,15 @@ test('a raise of a tried Minor with no line folds outside the full loop', () => 
   expect(foldTriedMinors(context, [raised])).toEqual([]);
 });
 
+test('a raise that states nothing is kept beside a tried Minor that states nothing', () => {
+  const {context, earlier, raised} = lineless(false);
+
+  earlier.summary = '';
+  raised.summary = '';
+
+  expect(foldTriedMinors(context, [raised])).toEqual([raised]);
+});
+
 test('the full loop keeps a raise of a Minor with no line apart', () => {
   const {context, earlier, raised} = lineless(true);
   const carried: Finding = {...earlier, outcome: 'open'};
