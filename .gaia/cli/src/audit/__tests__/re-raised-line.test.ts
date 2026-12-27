@@ -87,6 +87,18 @@ test('the kept entry’s row, debt key and record use the line the raise cites',
   ]);
 });
 
+test('the kept entry takes the files the raise lists for its fix', () => {
+  const context = contextOver('@@ -9 +9,3 @@');
+  const raised = {...raise(5), fixFiles: ['src/b.ts']};
+
+  context.state.findings.push({...tried, notes: []}, raised);
+  foldTriedMinors(context, [raised]);
+
+  expect(context.state.findings).toMatchObject([
+    {fixFiles: ['src/b.ts'], id: 'review#2'},
+  ]);
+});
+
 test('the full loop keeps a raise apart once the file changed', () => {
   const context = contextOver('@@ -9 +9,3 @@', true);
   const carried: Finding = {...tried, outcome: 'open'};

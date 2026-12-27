@@ -10,7 +10,7 @@ import type {TooLong} from './fix-length.js';
 import type {Writer} from './fix-writer.js';
 import {withholdsNames} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
-import {git, isRecord, stringOrEmpty} from './step-helpers.js';
+import {git, isRecord, stringList, stringOrEmpty} from './step-helpers.js';
 import {
   listUntrackedPaths,
   moveFilesAside,
@@ -266,11 +266,6 @@ export const readJson = (session: FixSession, file: string): unknown => {
   }
 };
 
-const strings = (value: unknown): string[] =>
-  Array.isArray(value) ?
-    value.filter((item): item is string => typeof item === 'string')
-  : [];
-
 const siblingTest = (
   value: unknown
 ): NonNullable<SecurityBehavior['sibling']> => {
@@ -289,19 +284,19 @@ export const readResult = (session: FixSession): FixerResult | undefined => {
   if (!isRecord(raw)) return undefined;
 
   const result = {
-    changedPaths: strings(raw.changed_paths),
+    changedPaths: stringList(raw.changed_paths),
     entries: (Array.isArray(raw.results) ? raw.results : [])
       .filter(isRecord)
       .map((entry) => ({
-        changedPaths: strings(entry.changed_paths),
+        changedPaths: stringList(entry.changed_paths),
         disposition: stringOrEmpty(entry.disposition),
         findingClass: stringOrEmpty(entry.finding_class),
         protectedPath: stringOrEmpty(entry.protected_path),
         reason: stringOrEmpty(entry.reason),
-        siblings: strings(entry.siblings),
-        staleReferences: strings(entry.stale_references),
+        siblings: stringList(entry.siblings),
+        staleReferences: stringList(entry.stale_references),
       })),
-    revertedPaths: strings(raw.reverted_paths),
+    revertedPaths: stringList(raw.reverted_paths),
     securityBehaviors: (Array.isArray(raw.security_behaviors) ?
       raw.security_behaviors
     : []

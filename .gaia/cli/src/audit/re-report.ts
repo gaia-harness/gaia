@@ -5,6 +5,7 @@
 import {settlingAccepts} from './accept-settle.js';
 import {matchingAccept} from './accept.js';
 import {carriedNotes} from './finding-notes.js';
+import {addFixFiles} from './fix-files.js';
 import {
   deferralCriterionText,
   isFixableMinor,
@@ -269,6 +270,21 @@ const adoptCarried = (
   return {...finding, ...keptQuestion(prior, finding)};
 };
 
+// What a re-report of the same place says of it: new wording, and the files its
+// fix still needs.
+const takeStatement = (
+  original: Finding,
+  entry: Record<string, unknown>
+): void => {
+  const summary = stringOrEmpty(entry.summary);
+
+  if (summary !== '' && summary !== original.summary) {
+    noteOnce(original, `re-reported as: ${summary}`);
+  }
+
+  addFixFiles(original, entry.fix_files);
+};
+
 /** What a re-report did to the finding this run already holds under its id. */
 type ReReport = {
   /** This re-report brought the carried finding into the run. */
@@ -287,7 +303,8 @@ type ReReport = {
  * fix did not hold, and a settled one `isReopenable` allows that it raises to
  * Critical or Major, which would otherwise stand with nothing left to act on
  * it, dropping its earlier question and challenge; a carried recorded Minor
- * reopens only when raised to Critical (an unaccepted authored one is already reopened on adoption, except a prose-check one outside the full loop), and any other keeps its outcome. An unflagged original with no file takes the re-report's. A security flag or a higher severity on the
+ * reopens only when raised to Critical (an unaccepted authored one is already reopened on adoption, except a prose-check one outside the full loop).
+ * An unflagged original with no file takes the re-report's. A security flag or a higher severity on the
  * re-report carries over, and neither is ever taken back; an unknown severity, or any
  * on a finding the challenger downgraded, is ignored.
  */
@@ -316,11 +333,7 @@ export const absorbReReport = (
 
   addOnce(context, original);
 
-  const summary = stringOrEmpty(entry.summary);
-
-  if (!isElsewhere && summary !== '' && summary !== original.summary) {
-    noteOnce(original, `re-reported as: ${summary}`);
-  }
+  if (!isElsewhere) takeStatement(original, entry);
 
   // One note per reopening: the judge counts the fixes that did not hold.
   if (original.outcome === 'fixed') {

@@ -8,6 +8,7 @@
 import {z} from 'zod';
 import path from 'node:path';
 import {freshStep, publicName, publicStem} from './challenge.js';
+import {setFixFiles} from './fix-files.js';
 import {
   enforcementPromptList,
   protectedPromptList,
@@ -104,8 +105,12 @@ const badDirection = (
 };
 
 /** Records a judge's redirect of `finding`, to be checked before a fixer follows it. */
-export const redirectFinding = (finding: Finding, approach: string): void => {
+export const redirectFinding = (
+  finding: Finding,
+  {approach, fixFiles}: {approach: string; fixFiles?: string[]}
+): void => {
   finding.direction = approach;
+  setFixFiles(finding, fixFiles);
   finding.isDirectionUnchecked = true;
   finding.isJudgeDirected = true;
   delete finding.isConflictDirection;
@@ -165,6 +170,7 @@ export const checkDirection = async (
         {
           failure_scenario: finding.failureScenario,
           file: finding.file,
+          fix_files: finding.fixFiles,
           line: finding.line,
           settled_conflict: settledConflict(finding),
           severity: finding.severity,

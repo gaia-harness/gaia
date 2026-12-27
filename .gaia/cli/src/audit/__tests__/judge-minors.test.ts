@@ -39,6 +39,7 @@ const ruleOn = async (
   }: {hasPrompt?: boolean; headReview?: string} = {}
 ): Promise<{
   context: FlowContext;
+  fixFiles: unknown[];
   prompts: string[];
   ruled: Record<string, string>;
 }> => {
@@ -114,6 +115,7 @@ const ruleOn = async (
 
   return {
     context,
+    fixFiles: rulings.map((entry) => entry.fixFiles),
     prompts,
     ruled: Object.fromEntries(
       rulings.map(({decision, finding: {id}}) => [id, decision])
@@ -135,17 +137,21 @@ const ruling = (
 
 describe('judgeMinors', () => {
   test('rules on each finding it names, in one call', async () => {
-    const {ruled} = await ruleOn({
+    const {fixFiles, ruled} = await ruleOn({
       structured: {
         rulings: [
           ruling('review#1', 'defer-edge'),
-          ruling('review#2', 'redirect', {approach: 'another way'}),
+          {
+            ...ruling('review#2', 'redirect', {approach: 'another way'}),
+            fix_files: ['src/b.ts'],
+          },
           ruling('review#9', 'defer-design'),
         ],
       },
     });
 
     expect(ruled).toEqual({'review#1': 'defer-edge', 'review#2': 'redirect'});
+    expect(fixFiles).toEqual([[], ['src/b.ts']]);
   });
 
   test("keeps each standing ruling's reasoning in the run's log", async () => {

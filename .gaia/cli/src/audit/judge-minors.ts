@@ -12,6 +12,7 @@ import {citedFileLines} from './challenge-verdict.js';
 import {freshStep} from './challenge.js';
 import {citesResolvableFileLine} from './citation.js';
 import {firstSentence} from './comment-format.js';
+import {fixFilesField} from './fix-files.js';
 import {RULING_REASONING_LIMIT} from './judge.js';
 import {THREAT_MODEL_PAGE, threatModelFile} from './machinery.js';
 import {readPrompt} from './model.js';
@@ -31,26 +32,31 @@ const minorDecisions = [
   'redirect',
 ] as const;
 
-const minorRulingsSchema = z.object({
-  rulings: z.array(
-    z.object({
-      approach: z.string(),
-      decision: z.literal(minorDecisions),
-      evidence: z.string(),
-      id: z.string(),
-      reasoning: z.string(),
-    })
-  ),
+const minorRulingSchema = z.object({
+  approach: z.string(),
+  decision: z.literal(minorDecisions),
+  evidence: z.string(),
+  fix_files: z.array(z.string()),
+  id: z.string(),
+  reasoning: z.string(),
 });
+
+const minorRulingsSchema = z.object({rulings: z.array(minorRulingSchema)});
 
 const MINOR_RULINGS_SCHEMA = z.toJSONSchema(minorRulingsSchema);
 
+const minorRepliesSchema = z.object({
+  rulings: z.array(minorRulingSchema.extend({fix_files: fixFilesField})),
+});
+
 /** One finding's ruling; `evidence` is checked before an out-of-model ruling stands. */
 export type MinorRuling = Omit<
-  z.infer<typeof minorRulingsSchema>['rulings'][number],
-  'id'
+  z.infer<typeof minorRulingSchema>,
+  'fix_files' | 'id'
 > & {
   finding: Finding;
+  /** The files a redirect's approach has to change, as the judge listed them. */
+  fixFiles?: string[];
 };
 
 // The lines of the merge base's review prompt that name the threat model page.
@@ -177,12 +183,12 @@ export const judgeMinors = async (
   if (!result.isOk) return [];
 
   const replies =
-    readStructuredReply(minorRulingsSchema, result.structured, result.result)
+    readStructuredReply(minorRepliesSchema, result.structured, result.result)
       ?.rulings ?? [];
-  const rulings = replies.flatMap((reply) => {
-    const finding = findings.find((candidate) => candidate.id === reply.id);
+  const rulings = replies.flatMap(({fix_files: fixFiles, id, ...reply}) => {
+    const finding = findings.find((candidate) => candidate.id === id);
 
-    return finding === undefined ? [] : [{...reply, finding}];
+    return finding === undefined ? [] : [{...reply, finding, fixFiles}];
   });
   const standing = [
     ...new Map(

@@ -1,6 +1,7 @@
 /** A Minor a review raises again beside the finding already tracking its defect: one entry is kept. */
 import {isSameContent} from './accept.js';
 import {carriedNotes, thisRunNotes} from './finding-notes.js';
+import {addFixFiles} from './fix-files.js';
 import {hunksBetween, isLineRemoved, shiftedLine} from './line-shift.js';
 import {
   isFixableMinor,
@@ -141,6 +142,8 @@ const foldOne = (
   if (prior.category === 'defect' && raised.category !== '') {
     prior.category = raised.category;
   }
+
+  addFixFiles(prior, raised.fixFiles);
 
   return raised;
 };

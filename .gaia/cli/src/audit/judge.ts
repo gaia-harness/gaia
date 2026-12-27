@@ -11,6 +11,7 @@ import {freshStep, publicName, publicStem} from './challenge.js';
 import {citesResolvableFileLine, VERDICT_TEXT_LIMIT} from './citation.js';
 import {firstSentence} from './comment-format.js';
 import {redirectFinding} from './direction-check.js';
+import {fixFilesField} from './fix-files.js';
 import {threatModelFile} from './machinery.js';
 import {readPrompt} from './model.js';
 import {oneLine} from './requirement-quotes.js';
@@ -27,6 +28,7 @@ const judgeOutputSchema = z.object({
   approach: z.string(),
   decision: z.literal(judgeDecisions),
   evidence: z.string(),
+  fix_files: z.array(z.string()),
   reasoning: z.string(),
 });
 
@@ -35,7 +37,7 @@ export const JUDGE_OUTPUT_SCHEMA = z.toJSONSchema(judgeOutputSchema);
 // What the judge returned, read leniently: an unknown decision is still
 // recorded as what it asked for before it is read as a park.
 const judgeReplySchema = judgeOutputSchema
-  .extend({decision: z.string()})
+  .extend({decision: z.string(), fix_files: fixFilesField})
   .partial();
 
 /** How many characters of a ruling's reasoning its `events.jsonl` line keeps. */
@@ -49,6 +51,8 @@ export type JudgeRuling = {
   asked: string;
   decision: JudgeDecision;
   evidence: string;
+  /** The files a redirect's approach has to change, as the judge listed them. */
+  fixFiles?: string[];
   reasoning: string;
 };
 
@@ -248,6 +252,7 @@ const rule = async (
         asked: reply.decision ?? 'none',
         decision: standingDecision(context, {finding, isConflict}, reply),
         evidence: reply.evidence ?? '',
+        fixFiles: reply.fix_files,
         reasoning: reply.reasoning ?? '',
       }
     : {
@@ -324,7 +329,7 @@ const applyConflictRuling = (
   }
 
   if (ruling.decision === 'redirect') {
-    redirectFinding(finding, ruling.approach);
+    redirectFinding(finding, ruling);
     finding.isConflictDirection = true;
     finding.isJudgeRedirected = true;
 
