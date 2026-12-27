@@ -1,9 +1,10 @@
 #!/usr/bin/env bats
-# Tests for the tests workflow's Lint step: the delta selector
-# (.gaia/scripts/frontend-lint-delta.sh) and the step's call in tests.yml.
+# Tests for the delta selector (.gaia/scripts/frontend-lint-delta.sh) and its
+# call in tests.yml.
 #
-# Each case builds a scratch git repository, commits a base, commits a change
-# on top, and reads the script's --plan output, so no case runs ESLint.
+# Each case builds a scratch git repository, commits a base, changes files on
+# top, and reads the script's --plan output or its refusal, so no case runs
+# ESLint.
 #
 # Run under bash 5 (.claude/rules/bats-assertions.md):
 #   bash .gaia/scripts/bats5.sh .gaia/scripts/tests/frontend-lint-delta.bats
@@ -150,6 +151,11 @@ reset_fixture() {
   [ "$status" -eq 0 ]
   expected="$(printf 'delta\napp/committed.ts\napp/kept.ts\napp/untracked.ts\nmember packages/lib')"
   [ "$output" = "$expected" ] || { echo "got: $output" >&2; return 1; }
+
+  echo "case: a skipped member is left out, and an unchanged file is never listed"
+  run "$SCRIPT" --root "$FIXTURE" --working-tree --base "$base" --skip-member packages/lib --plan
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'delta\napp/committed.ts\napp/kept.ts\napp/untracked.ts')" ]
 
   echo "case: an untracked lint input"
   printf 'root = true\n' > "$FIXTURE/.editorconfig"

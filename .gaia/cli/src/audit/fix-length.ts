@@ -9,7 +9,7 @@ import {runBoundedAsync} from './bounded-run.js';
 import {CLI_FOLDER} from './fix-generated.js';
 import type {FixSession} from './fix-session.js';
 import {changedPaths} from './fix-session.js';
-import {lintStep, maintainerFixTierSteps} from './gate.js';
+import {lintStep, maintainerFixTierSteps, scopedLintStep} from './gate.js';
 import type {FlowContext} from './state.js';
 import {isRecord, parseJson, showAt, stringOrEmpty} from './step-helpers.js';
 
@@ -121,20 +121,12 @@ const runCliLint = async (
   return parseJson(stdout);
 };
 
-// The lint step runs every workspace member's lint, and a split made while
-// another member still fails would be undone at the next gate run.
+// A split made while another member still fails would be undone at the next
+// gate run.
 const areOtherMembersClean = async (context: FlowContext): Promise<boolean> => {
+  const {args, command} = scopedLintStep(context);
   const {exitCode} = await runBoundedAsync(context, LINT_TIMEOUT_SECONDS, {
-    argv: [
-      'pnpm',
-      '-r',
-      '--filter',
-      `!./${CLI_FOLDER}`,
-      '--if-present',
-      '--no-bail',
-      'run',
-      'lint',
-    ],
+    argv: [command, ...args, '--skip-member', CLI_FOLDER],
   });
 
   return exitCode === 0;

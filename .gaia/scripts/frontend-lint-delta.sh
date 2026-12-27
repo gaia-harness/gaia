@@ -9,15 +9,17 @@
 # file is not in the delta, and only a whole-app lint reports it.
 #
 # Usage: frontend-lint-delta.sh --root <dir> (--base <ref> | --working-tree) [--plan]
+#        [--skip-member <dir>]
 #
 # --base is the last-green base the job resolved (.github/audit/resolve-check-base.sh).
 # --working-tree takes the changes since the merge base with --base, or with the
 # default branch without it, uncommitted and untracked files included. It fixes
 # what it can, runs the `lint` script of each other workspace member with a
 # changed file, and lints everything when no base resolves.
+# --skip-member leaves that member's `lint` script out, under --working-tree.
 # --plan prints the decision instead of linting: `full`, `none`, or `delta`
 # followed by one changed path per line, relative to apps/web/, then one
-# `member <dir>` line per other folder whose `lint` script would run.
+# `member <dir>` line per other folder with a package.json above a changed path.
 #
 # A change to a lint input (the ESLint or Prettier config, the test globs the
 # ESLint config imports, the CSS under app/styles that the Tailwind rules read,
@@ -43,13 +45,15 @@ root=""
 base=""
 plan=false
 working_tree=false
+skip_member=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --root | --base)
+    --root | --base | --skip-member)
       [ "$#" -ge 2 ] || { echo "frontend-lint-delta: $1 needs a value" >&2; exit 2; }
       case "$1" in
         --root) root="$2" ;;
         --base) base="$2" ;;
+        --skip-member) skip_member="$2" ;;
       esac
       shift 2
       ;;
@@ -94,6 +98,9 @@ lint_everything() {
     exit 0
   fi
   echo "frontend-lint-delta: $1, linting every frontend file"
+  if [ -n "$skip_member" ]; then
+    exec pnpm -C "$root" -r --filter "!./$skip_member" --if-present --no-bail run lint
+  fi
   if [ "$working_tree" = true ]; then
     exec pnpm -C "$root" lint
   fi
@@ -154,6 +161,7 @@ if [ "$working_tree" = true ]; then
     case "$path" in apps/web/*) continue ;; esac
     while [[ "$path" == */* ]]; do
       path="${path%/*}"
+      [ "$path" != "$skip_member" ] || continue
       [ -f "$root/$path/package.json" ] || continue
       case $'\n'"$members" in *$'\n'"$path"$'\n'*) continue ;; esac
       members+="$path"$'\n'

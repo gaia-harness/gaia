@@ -54,10 +54,11 @@ export const cliBundleStep: GateStep = {
   timeoutSeconds: 300,
 };
 
-// A copy of the script on the audited branch that predates the flag lints
-// nothing: not a finding, and the fix commit's hook and CI still lint.
+// An audited branch without the script, or with a copy that predates the flag,
+// lints nothing: not a finding, and the fix commit's hook and CI still lint.
 const isOlderLintScript = ({exitCode, stderr}: ProcessResult): boolean =>
-  exitCode === 2 && stderr.includes('unknown argument: --working-tree');
+  (exitCode === 2 && stderr.includes('unknown argument: --working-tree')) ||
+  (exitCode === 127 && stderr.includes('frontend-lint-delta.sh: No such file'));
 
 // Lints what the branch changed. It fixes what it can, so it writes files.
 export const lintStep: GateStep = {
@@ -76,6 +77,14 @@ export const lintStep: GateStep = {
   name: 'lint',
   timeoutSeconds: 900,
 };
+
+/** The lint step over the range the audit reviews. */
+export const scopedLintStep = ({
+  base,
+}: Pick<FlowContext, 'base'>): GateStep => ({
+  ...lintStep,
+  args: [...lintStep.args, '--base', base],
+});
 
 // The web app's lint reads each route's generated types, which a new route has
 // none of until this runs. The filter matches no folder outside the workspace,
@@ -270,7 +279,9 @@ const tierSteps = (
     // bundles before value sets, which runs one. The exception is the typecheck,
     // which rewrites the route types beside knip (`isRetriedAlone`).
     ...(isRebuildingBundles ? [cliBundleStep] : []),
-    ...(isAffecting ? [...routeTypeSteps(context), lintStep] : []),
+    ...(isAffecting ?
+      [...routeTypeSteps(context), scopedLintStep(context)]
+    : []),
     valueSetsStep,
     // Built at its turn: building it stages the index copy it reads, and a
     // failure to stage must not pre-empt an earlier step's failure, which a

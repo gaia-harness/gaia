@@ -31974,7 +31974,7 @@ var cliBundleStep = {
   name: "cli-bundle",
   timeoutSeconds: 300
 };
-var isOlderLintScript = ({ exitCode, stderr }) => exitCode === 2 && stderr.includes("unknown argument: --working-tree");
+var isOlderLintScript = ({ exitCode, stderr }) => exitCode === 2 && stderr.includes("unknown argument: --working-tree") || exitCode === 127 && stderr.includes("frontend-lint-delta.sh: No such file");
 var lintStep = {
   args: [
     ".gaia/scripts/frontend-lint-delta.sh",
@@ -31991,6 +31991,12 @@ var lintStep = {
   name: "lint",
   timeoutSeconds: 900
 };
+var scopedLintStep = ({
+  base
+}) => ({
+  ...lintStep,
+  args: [...lintStep.args, "--base", base]
+});
 var routeTypeSteps = (context) => {
   const listed = (verb, args) => splitZStream(git(context, ...gitZArgs(verb, args)).stdout);
   const configs = [
@@ -32122,7 +32128,7 @@ var tierSteps = (context, {
     // bundles before value sets, which runs one. The exception is the typecheck,
     // which rewrites the route types beside knip (`isRetriedAlone`).
     ...isRebuildingBundles ? [cliBundleStep] : [],
-    ...isAffecting ? [...routeTypeSteps(context), lintStep] : [],
+    ...isAffecting ? [...routeTypeSteps(context), scopedLintStep(context)] : [],
     valueSetsStep,
     // Built at its turn: building it stages the index copy it reads, and a
     // failure to stage must not pre-empt an earlier step's failure, which a
@@ -39005,17 +39011,9 @@ var runCliLint = async (context, args, input2) => {
   return parseJson(stdout);
 };
 var areOtherMembersClean = async (context) => {
+  const { args, command } = scopedLintStep(context);
   const { exitCode } = await runBoundedAsync(context, LINT_TIMEOUT_SECONDS, {
-    argv: [
-      "pnpm",
-      "-r",
-      "--filter",
-      `!./${CLI_FOLDER}`,
-      "--if-present",
-      "--no-bail",
-      "run",
-      "lint"
-    ]
+    argv: [command, ...args, "--skip-member", CLI_FOLDER]
   });
   return exitCode === 0;
 };

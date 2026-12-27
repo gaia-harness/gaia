@@ -181,7 +181,7 @@ describe('runGate fix tier', () => {
 
     // The undeclared-files listing opens the tier.
     expect(order.slice(1, 7)).toEqual([
-      'bash .gaia/scripts/frontend-lint-delta.sh --root . --working-tree',
+      `bash .gaia/scripts/frontend-lint-delta.sh --root . --working-tree --base ${context.base}`,
       '.gaia/cli/gaia value-sets',
       'node manifest-check',
       'pnpm typecheck',
@@ -318,6 +318,24 @@ describe('runGate fix tier', () => {
       expect(result.isPassing).toBe(isPassing);
     }
   );
+
+  test('a branch without the lint script is skipped, not failed', async () => {
+    const {context, effects} = gateIn(['src/a.ts']);
+    const {runAsync} = effects;
+
+    effects.runAsync = async (command, args, options) =>
+      args.includes(lintStep.args[0] ?? '') ?
+        {
+          exitCode: 127,
+          stderr: 'bash: frontend-lint-delta.sh: No such file or directory',
+          stdout: '',
+        }
+      : runAsync(command, args, options);
+
+    const result = await runGate(context, 'fix', 'fix-1-1');
+
+    expect(result.isPassing).toBe(true);
+  });
 
   test('the gate page names the command the lint step runs', () => {
     const page = readFileSync(

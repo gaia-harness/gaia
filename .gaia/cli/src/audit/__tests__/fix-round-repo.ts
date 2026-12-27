@@ -151,7 +151,7 @@ const partlyRealEffects = (
 
     // The lint step answers as `pnpm lint` does.
     if (command === 'bash' && args[0] === lintStep.args[0]) {
-      return pnpm(root, ['lint'], undefined);
+      return pnpm(root, ['lint', ...args.slice(1)], undefined);
     }
 
     if (command === 'pnpm') return pnpm(root, args, options?.input);

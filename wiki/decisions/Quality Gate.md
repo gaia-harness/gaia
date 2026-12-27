@@ -21,7 +21,7 @@ Then decide by [When to skip the gate](#when-to-skip-the-gate) whether steps 1 t
 1. **Simplify**: run the `simplify` skill and apply the changes you agree with.
 2. **Localization check**: no user-facing string hardcoded, no key without a value.
 3. `pnpm typecheck`: no errors in any member.
-4. `bash .gaia/scripts/frontend-lint-delta.sh --root . --working-tree`: no errors, no warnings. It lints what the branch changed; `pnpm lint` lints everything.
+4. `bash .gaia/scripts/frontend-lint-delta.sh --root . --working-tree`: no errors, no warnings.
 5. `pnpm test:ci`: all tests pass, with no console warnings (a missing key or `HydrateFallback` counts as a failure). Then `bash .gaia/scripts/gate-member-warnings.sh`: fix each `WARN` it prints; it exits 0 either way.
 6. `pnpm pw`: all Playwright tests pass. It needs `apps/web/.env`. Never read, print or copy that file. When it is missing:
    - **In a worktree**: run `bash .claude/hooks/provision-worktree.sh <absolute-worktree-path>`, which links the main checkout's file.
