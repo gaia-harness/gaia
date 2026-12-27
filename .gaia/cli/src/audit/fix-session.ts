@@ -84,7 +84,7 @@ export type FixSession = {
   isUndoAsked?: boolean;
   /** The files the fixer's neighbours listing holds a line in, each with the literals those lines name. */
   listedFiles?: ReadonlyMap<string, readonly string[]>;
-  /** The findings whose own change went with a fix the fixer undid, so none counts as fixed. */
+  /** The findings whose change may have gone with a fix the fixer undid, so none counts as fixed. */
   lostToUndo?: Set<Finding>;
   /** The release manifest drift the round opened with; undefined when the check gave no report or did not run. */
   manifestBaseline?: ReadonlySet<string>;

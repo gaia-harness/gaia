@@ -224,5 +224,98 @@ describe(
         expect(target.outcome).toBe(expected);
       }
     );
+
+    test('takes the bundle rebuilt from the undone CLI source back and keeps the other fix', async () => {
+      const source = '.gaia/cli/src/broken.ts';
+      const bundle = '.gaia/cli/gaia';
+      const {before, outcome, root, target} = await fixRound(scratch, KEPT, {
+        harness: (repositoryRoot) =>
+          git(repositoryRoot, 'diff', 'HEAD', '--', source).includes('breaks') ?
+            {exitCode: 1, stderr: 'a check\n', stdout: ''}
+          : ok(),
+        others: [finding({file: source, id: 'review#2', line: 1})],
+        // Stands in for the bundle build, which reads the source in the tree.
+        pnpm: (repositoryRoot) => {
+          if (git(repositoryRoot, 'diff', 'HEAD', '--', source) !== '') {
+            write(repositoryRoot, bundle, BREAKS);
+          }
+
+          return ok();
+        },
+        steps: (repositoryRoot) => {
+          // Only the copied CLI stays ignored: the gate stages what it commits.
+          write(
+            repositoryRoot,
+            '.git/info/exclude',
+            '.gaia/cli/gaia-maintainer\n'
+          );
+          write(
+            repositoryRoot,
+            '.gitattributes',
+            `${bundle} linguist-generated\n`
+          );
+          write(repositoryRoot, source, ORIGINAL);
+          write(repositoryRoot, bundle, ORIGINAL);
+          git(repositoryRoot, 'add', '.gitattributes', source, bundle);
+          git(repositoryRoot, 'commit', '-qm', 'cli source and bundle');
+
+          return [
+            edits(repositoryRoot, {
+              entries: [
+                fixedEntry('review#1', KEPT),
+                fixedEntry('review#2', source),
+              ],
+              files: {[KEPT]: FIXED, [source]: BREAKS},
+            }),
+            edits(repositoryRoot, {
+              entries: [fixedEntry('review#1', KEPT), undoneEntry('review#2')],
+              files: {[KEPT]: FIXED, [source]: ORIGINAL},
+            }),
+          ];
+        },
+      });
+
+      expect(outcome.isCommitted).toBe(true);
+      expect(committedFiles(root, before)).toEqual([KEPT]);
+      expect(target.outcome).toBe('fixed');
+    });
+
+    test('is not reported fixed when its change went from a file the undone fix never claimed', async () => {
+      const second = finding({file: KEPT, id: 'review#3', line: 30});
+      const {outcome, target} = await fixRound(scratch, KEPT, {
+        harness: failsWhileBroken,
+        others: [broken(), second],
+        steps: (repositoryRoot) => {
+          write(repositoryRoot, KEPT, longFile({}));
+          git(repositoryRoot, 'commit', '-aqm', 'longer');
+
+          const entries = [
+            fixedEntry('review#1', KEPT),
+            fixedEntry('review#3', KEPT),
+          ];
+
+          return [
+            edits(repositoryRoot, {
+              entries: [...entries, fixedEntry('review#2', BROKEN)],
+              files: {
+                [BROKEN]: BREAKS,
+                [KEPT]: longFile({2: '// first', 30: '// second'}),
+              },
+            }),
+            edits(repositoryRoot, {
+              entries: [...entries, undoneEntry('review#2')],
+              files: {
+                [BROKEN]: ORIGINAL,
+                [KEPT]: longFile({2: '// first'}),
+              },
+            }),
+          ];
+        },
+      });
+
+      expect(outcome.isCommitted).toBe(true);
+      expect(second.outcome).toBe('open');
+      expect(target.outcome).toBe('open');
+    });
   }
 );

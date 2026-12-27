@@ -5,6 +5,7 @@
 import path from 'node:path';
 import {FixAbandoned} from './fix-abandoned.js';
 import {findingClass, isFixEntry} from './fix-entry.js';
+import {generatedPaths, isRebuiltBy} from './fix-generated.js';
 import type {FixerEntry, FixSession} from './fix-session.js';
 import {
   changedPaths,
@@ -67,14 +68,15 @@ type Undo = {
   paths: ReadonlySet<string>;
 };
 
-// Whether the change of `finding` in `file` is gone although its entry still
-// claims it. In a file an undone fix shared, each hunk that went belongs to the
-// finding cited nearest to it. Two fixes in one hunk cannot be told apart, so a
-// hunk that is still there in any form counts as kept.
+// Whether a change a kept entry claims in `file` may be gone. A hunk that went
+// is the undone fix's own only when that entry claimed the file and the hunk
+// covers a line one of its findings cites, and no line another finding cites.
+// Two fixes in one hunk cannot be told apart, so a hunk that is still there in
+// any form counts as kept.
 const isChangeLost = (
   session: FixSession,
-  finding: Finding,
-  {file, undo}: {file: string; undo: Undo}
+  file: string,
+  undo: Undo
 ): boolean => {
   const {context, targets} = session;
   const before = hunksBetween(context, {file, from: 'HEAD', to: undo.before});
@@ -90,8 +92,6 @@ const isChangeLost = (
   if (before === undefined || after === undefined || after.length === 0) {
     return true;
   }
-
-  if (!undo.paths.has(file)) return false;
 
   const head = gitText(context, 'rev-parse', 'HEAD');
   const cited = targets.flatMap((target) => {
@@ -111,26 +111,39 @@ const isChangeLost = (
   );
 
   return gone.some(({removed, start}) => {
-    const distances = cited.map(({line, target}) => ({
-      distance: Math.max(start - line, line - (start + removed), 0),
-      target,
-    }));
-    const nearest = Math.min(...distances.map(({distance}) => distance));
+    // An insertion (nothing removed) sits between `start` and the line after it.
+    const last = removed === 0 ? start + 1 : start + removed - 1;
+    const covering = cited.filter(({line}) => line >= start && line <= last);
+    const isUndoneOwn =
+      undo.paths.has(file) &&
+      covering.length > 0 &&
+      covering.every(({target}) => undo.isUndone(target));
 
-    return (
-      distances.some(
-        ({distance, target}) => distance === nearest && target === finding
-      ) &&
-      !distances.some(
-        ({distance, target}) => distance === nearest && undo.isUndone(target)
-      )
-    );
+    return !isUndoneOwn;
   });
+};
+
+// A bundle whose inputs all went back still holds the undone code, and the
+// gate rebuilds it only for a changed input.
+const restoreStaleBundles = (session: FixSession): void => {
+  const changed = changedPaths(session.context);
+  const bundles = generatedPaths(session.context, changed);
+
+  if (bundles === undefined) {
+    const reason = 'git could not read which changed files are generated';
+
+    throw new FixAbandoned(`gate: ${reason}`, reason);
+  }
+
+  const sources = changed.filter((file) => !bundles.includes(file));
+  const stale = bundles.filter((bundle) => !isRebuiltBy(bundle, sources));
+
+  if (stale.length > 0) restoreFromTree(session, 'HEAD', stale);
 };
 
 /**
  * After a gate repair: puts back to HEAD each file only an undone entry
- * claimed, and marks every other finding whose change went with it
+ * claimed, and marks every other finding whose change may have gone with it
  * (`FixSession.lostToUndo`), which the commit then leaves open instead of
  * fixed.
  */
@@ -167,6 +180,8 @@ export const settleUndone = (
 
   if (left.length > 0) restoreFromTree(session, 'HEAD', left);
 
+  restoreStaleBundles(session);
+
   if (undone.length === entries.length) return;
 
   const written = writeWorkingTree(
@@ -198,7 +213,7 @@ export const settleUndone = (
     if (
       entry !== undefined &&
       claimedPaths(session, entry).some((file) =>
-        isChangeLost(session, finding, {file, undo})
+        isChangeLost(session, file, undo)
       )
     ) {
       lost.add(finding);

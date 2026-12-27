@@ -34,7 +34,7 @@ export const deferralTag = (finding: Finding): ReasonTag => {
       : REASON_TAGS.requirementTooLarge;
   }
 
-  // Criteria 1 and 2 leave a finding the run could have fixed and did not.
+  // Criteria 1 and 2 are the judge's, which rules only on a finding the fixer declined or disputed.
   return tag === REASON_TAGS.anotherRun ?
       REASON_TAGS.requirementLate
     : REASON_TAGS.requirementDeclined;

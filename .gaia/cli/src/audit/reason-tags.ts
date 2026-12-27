@@ -19,7 +19,7 @@ export const REASON_TAGS = {
   kept: 'Kept by decision',
   outOfScope: 'Out of scope: needs its own issue',
   requirementDeclined: 'Breaks a stated requirement: the fixer declined it',
-  requirementFailed: 'Breaks a stated requirement: its fix failed the checks',
+  requirementFailed: 'Breaks a stated requirement: its fix did not land',
   requirementLate:
     'Breaks a stated requirement: raised after the last fix round',
   requirementNotTried:
@@ -58,8 +58,8 @@ const mayNotEdit = ({notes, outcome}: Pick<Finding, 'notes' | 'outcome'>) =>
   outcome === 'protected' ||
   notes.some((note) => note.endsWith(NO_FIXER_MAY_EDIT));
 
-// A fix round of this run took the finding's repair back, or the repair the
-// fixer claimed is not in the commit.
+// A fix round, of this run or of the one it is carried from, took the finding's
+// repair back, or the repair the fixer claimed is not in the commit.
 const isFailedFixNote = (note: string): boolean =>
   isAbandonedFixNote(note) ||
   /^fix \d+:/.test(note) ||
@@ -88,7 +88,8 @@ export const brokenRequirementTag = (
     return REASON_TAGS.requirementDeclined;
   }
 
-  // Still open with no word from a fixer: the run ended before any fix took it.
+  // Still open with no note of a fix: the run stopped before one settled it. A
+  // record drops an abandoned fix's note, so a carried one may have been tried.
   return finding.outcome === 'open' ?
       REASON_TAGS.requirementNotTried
     : REASON_TAGS.requirementLate;

@@ -169,7 +169,7 @@ export const routeOnce = (context: FlowContext): RouteElement[] | undefined => {
   return elements;
 };
 
-// Routes that act on a stored verdict other than a keep.
+// Routes a test can take when its stored verdict is not a keep.
 const STORED_COMPLAINTS = new Set(['delete', 'file', 'fix', 'settled']);
 
 // The first parent only, so a change that a merge brought in counts from the merge.

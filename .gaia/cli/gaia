@@ -35183,7 +35183,7 @@ var REASON_TAGS = {
   kept: "Kept by decision",
   outOfScope: "Out of scope: needs its own issue",
   requirementDeclined: "Breaks a stated requirement: the fixer declined it",
-  requirementFailed: "Breaks a stated requirement: its fix failed the checks",
+  requirementFailed: "Breaks a stated requirement: its fix did not land",
   requirementLate: "Breaks a stated requirement: raised after the last fix round",
   requirementNotTried: "Breaks a stated requirement: the run stopped before its fix",
   requirementOutOfReach: "Breaks a stated requirement: the audit may not edit a file its fix needs",
@@ -38816,7 +38816,7 @@ var beforeRepair = (session) => {
   );
   return "error" in written ? { entries } : { entries, tree: written.tree };
 };
-var isChangeLost = (session, finding, { file: file2, undo }) => {
+var isChangeLost = (session, file2, undo) => {
   const { context, targets } = session;
   const before = hunksBetween(context, { file: file2, from: "HEAD", to: undo.before });
   if (before?.length === 0) return false;
@@ -38828,7 +38828,6 @@ var isChangeLost = (session, finding, { file: file2, undo }) => {
   if (before === void 0 || after === void 0 || after.length === 0) {
     return true;
   }
-  if (!undo.paths.has(file2)) return false;
   const head = gitText(context, "rev-parse", "HEAD");
   const cited = targets.flatMap((target) => {
     const line = target.file === file2 ? lineAt(context, { raisedAt: head, ...target }, head) : void 0;
@@ -38840,17 +38839,22 @@ var isChangeLost = (session, finding, { file: file2, undo }) => {
     )
   );
   return gone.some(({ removed, start }) => {
-    const distances = cited.map(({ line, target }) => ({
-      distance: Math.max(start - line, line - (start + removed), 0),
-      target
-    }));
-    const nearest = Math.min(...distances.map(({ distance }) => distance));
-    return distances.some(
-      ({ distance, target }) => distance === nearest && target === finding
-    ) && !distances.some(
-      ({ distance, target }) => distance === nearest && undo.isUndone(target)
-    );
+    const last = removed === 0 ? start + 1 : start + removed - 1;
+    const covering = cited.filter(({ line }) => line >= start && line <= last);
+    const isUndoneOwn = undo.paths.has(file2) && covering.length > 0 && covering.every(({ target }) => undo.isUndone(target));
+    return !isUndoneOwn;
   });
+};
+var restoreStaleBundles = (session) => {
+  const changed2 = changedPaths(session.context);
+  const bundles = generatedPaths2(session.context, changed2);
+  if (bundles === void 0) {
+    const reason = "git could not read which changed files are generated";
+    throw new FixAbandoned(`gate: ${reason}`, reason);
+  }
+  const sources = changed2.filter((file2) => !bundles.includes(file2));
+  const stale = bundles.filter((bundle) => !isRebuiltBy(bundle, sources));
+  if (stale.length > 0) restoreFromTree(session, "HEAD", stale);
 };
 var settleUndone = (session, { entries, tree }) => {
   const now = readResult(session)?.entries ?? [];
@@ -38873,6 +38877,7 @@ var settleUndone = (session, { entries, tree }) => {
     (file2) => !keptPaths.has(file2) && changed2.includes(file2)
   );
   if (left.length > 0) restoreFromTree(session, "HEAD", left);
+  restoreStaleBundles(session);
   if (undone.length === entries.length) return;
   const written = writeWorkingTree(
     session.context,
@@ -38895,7 +38900,7 @@ var settleUndone = (session, { entries, tree }) => {
       (one) => one.findingClass === findingClass(finding)
     );
     if (entry !== void 0 && claimedPaths(session, entry).some(
-      (file2) => isChangeLost(session, finding, { file: file2, undo })
+      (file2) => isChangeLost(session, file2, undo)
     )) {
       lost.add(finding);
     }
