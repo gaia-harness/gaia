@@ -22,7 +22,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Changed
 
-- **The Quality Gate and the audit lint only what your branch changed:** both linted the whole app on every run, which took longer the bigger the app. Other workspace members are linted only when they have a change, and a change to the lint config or a dependency still lints everything. **Action required:** if you added a flag or a tool to the web app's `lint` script, the Quality Gate and the audit no longer run that script on changed files, so move a flag into the ESLint config and run `pnpm lint` yourself for anything else (#4643).
+- **The Quality Gate and the audit lint only what your branch changed:** both linted the whole app on every run, which took longer the bigger the app. Other workspace members are linted only when they have a change, and a change to the lint config or a dependency still lints everything; the update adds the new lint command to the allowed commands in your Claude Code settings, so it runs without a permission prompt, as `pnpm lint` does. **Action required:** if you added a flag or a tool to the web app's `lint` script, the Quality Gate and the audit no longer run that script on changed files, so move a flag into the ESLint config and run `pnpm lint` yourself for anything else (#4643).
 
 ### Fixed
 
