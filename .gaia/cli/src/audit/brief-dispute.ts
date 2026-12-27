@@ -51,7 +51,7 @@ export const askBrief = async (
     ...(treeBefore === undefined ? {} : {treeBefore}),
   });
 
-/** The brief's answer in a reply to `askBrief`; undefined with no verdict line. */
+/** The brief's answer in a reply to `askBrief`; undefined when `findVerdict` reads none. */
 export const briefVerdict = (reply: string) =>
   findVerdict(reply, disputeKeywords);
 
