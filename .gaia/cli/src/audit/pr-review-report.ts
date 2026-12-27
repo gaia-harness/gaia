@@ -33,12 +33,17 @@ const isMarker = (
   entry.unfinished !== undefined &&
   entry.summary === undefined;
 
+// A finding that states nothing is compared whole: its place alone does not say
+// which defect it is.
 const placeAndSummary = (finding: unknown): string =>
-  isRecord(finding) ?
+  isRecord(finding) && summaryOf(finding) !== '' ?
     JSON.stringify([finding.file, finding.line, summaryOf(finding)])
   : JSON.stringify(finding);
 
-/** `findings`, then those of `earlier` whose file, line and `summaryOf` match none of them. */
+/**
+ * `findings`, then those of `earlier` that repeat none of them: the same file,
+ * line and `summaryOf`, or the same entry when it states nothing.
+ */
 export const withEarlier = (
   findings: readonly unknown[],
   earlier: readonly unknown[]

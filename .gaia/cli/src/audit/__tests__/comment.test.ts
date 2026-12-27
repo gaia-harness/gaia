@@ -418,12 +418,21 @@ test('a category or path holding a comment delimiter cannot close its finding li
 });
 
 test.each([
-  ['with a line', {file: 'src/a.ts:12'}],
-  ['with a leading ./', {file: './src/a.ts'}],
-  ['as its tracked file', {file: 'see a.ts', trackedFile: 'src/a.ts'}],
-])('a finding line names the file cited %s', (_name, cited) => {
+  ['with a line', {file: 'src/a.ts:12'}, 'src/a.ts'],
+  ['with a leading ./', {file: './src/a.ts'}, 'src/a.ts'],
+  [
+    'as its tracked file',
+    {file: 'see a.ts', trackedFile: 'src/a.ts'},
+    'src/a.ts',
+  ],
+  [
+    'in a top-level b/ folder with no tracked file',
+    {file: 'b/src/a.ts'},
+    'b/src/a.ts',
+  ],
+])('a finding line names the file cited %s', (_name, cited, named) => {
   expect(renderFindingsBlock(summary({findings: [finding(cited)]}))).toContain(
-    ' path=src/a.ts line='
+    ` path=${named} line=`
   );
 });
 

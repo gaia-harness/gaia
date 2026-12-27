@@ -2,10 +2,12 @@
  * The `New` or `Carried` label the summary comment's rows show on a rerun. Only a run planned on an earlier run's record (a narrow tier
  * that does not read the whole branch) can compare with it; any other run labels nothing. Also the source and path a finding line names.
  */
+import path from 'node:path';
 import type {RowLabel} from '../residue/left-row.js';
 import type {LeftoverEntry} from '../residue/leftovers.js';
 import type {AuditSummary} from './comment.js';
-import {comparableFile, findingFile} from './run-security.js';
+import {citedPath} from './repo-relative.js';
+import {comparableFile} from './run-security.js';
 import type {Finding} from './state.js';
 import {PR_BODY_FILE, SUITE_SOURCE} from './state.js';
 
@@ -44,7 +46,7 @@ export const findingLabel = (
   const seen = new Set(
     [
       ...plan.priorFindings.map(({file}) => file),
-      ...(plan.leftovers ?? []).map(({path}) => path),
+      ...(plan.leftovers ?? []).map((leftover) => leftover.path),
     ].map((file) => asSeen(file))
   );
   const isFileSeen = [finding.file, finding.trackedFile ?? finding.file].some(
@@ -122,9 +124,17 @@ export const sourceLabel = (source: string): string => {
 /**
  * The path a finding line gives, which `/gaia-codify` offers as an example. The
  * description's name and a CI check's name are no paths, and reading either as
- * one would cut it at its first space.
+ * one would cut it at its first space. With no tracked file, a leading `a/` or
+ * `b/` stays, since nothing shows it is a diff's and not a real folder.
  */
-export const publicPath = (finding: Finding): string =>
-  finding.file === PR_BODY_FILE || finding.source === 'ci' ?
-    finding.file
-  : findingFile(finding);
+export const publicPath = (finding: Finding): string => {
+  if (finding.file === PR_BODY_FILE || finding.source === 'ci') {
+    return finding.file;
+  }
+
+  if (finding.trackedFile !== undefined) return finding.trackedFile;
+
+  const named = citedPath(finding.file);
+
+  return named === '' ? '' : path.posix.normalize(named);
+};

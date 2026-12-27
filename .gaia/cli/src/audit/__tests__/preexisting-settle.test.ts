@@ -100,6 +100,12 @@ test.each<[string, Partial<Finding>, string, Partial<Finding>?]>([
   ['another file', {file: 'src/other.ts'}, '2 security findings '],
   ['one line with no problem', {}, '2 security findings ', {summary: ''}],
   ['line 0 with one problem', {}, '2 security findings ', {line: 0}],
+  [
+    'no line, under one id with another scenario',
+    {failureScenario: 'another input'},
+    '2 security findings ',
+    {id: 'pr-review#1', line: undefined},
+  ],
 ])(
   'two recorded findings citing %s',
   (_name, overrides, counted, shared = {}) => {

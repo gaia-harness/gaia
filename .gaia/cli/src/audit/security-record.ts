@@ -156,25 +156,29 @@ export const problemKey = (
 
 // Two entries are one finding only when they cite one file and line and state one
 // problem: one line can hold two holes. A finding that cites no line, or states
-// no problem, counts alone.
+// no problem, counts alone. Its id alone does not show that (see `entryKey`).
 const countProblems = (
   entries: readonly {
+    failureScenario?: unknown;
     file: string;
     id: string;
     line?: unknown;
+    raisedAt?: unknown;
     summary: string;
     trackedFile?: string;
   }[]
 ): number =>
   new Set(
-    entries.map((entry) =>
-      JSON.stringify([
+    entries.map((entry) => {
+      const alone = [entry.id, entry.raisedAt, entry.failureScenario];
+
+      return JSON.stringify([
         findingFile(entry),
         // An older record can hold line 0 for none.
-        Number(entry.line ?? 0) > 0 ? entry.line : entry.id,
-        statedProblem(entry.summary) || entry.id,
-      ])
-    )
+        Number(entry.line ?? 0) > 0 ? entry.line : alone,
+        statedProblem(entry.summary) || alone,
+      ]);
+    })
   ).size;
 
 // How many findings in the written record `file` carry a proof; 0 when it cannot
