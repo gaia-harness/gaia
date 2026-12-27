@@ -1,7 +1,9 @@
+import {useLoaderData} from 'react-router';
 import i18next from 'i18next';
 import {delay, http, HttpResponse} from 'msw';
 import type {SetupWorker} from 'msw/browser';
 import {expect, fn, userEvent, waitFor, within} from 'storybook/test';
+import type {Mock} from 'storybook/test';
 import stubs from 'test/stubs';
 import preview from '#.storybook/preview';
 import {ACTION_PATHS} from '~/action-paths';
@@ -10,8 +12,11 @@ import ThemeSwitch from '..';
 import type {ThemeSwitchProps} from '..';
 
 type StoryArgs = ThemeSwitchProps & {
+  loader?: Mock<() => Promise<{theme: Theme}>>;
   onSubmit: (theme: FormDataEntryValue | null) => void;
 };
+
+type Theme = NonNullable<ThemeSwitchProps['userPreference']>;
 
 const meta = preview.type<{args: StoryArgs}>().meta({
   args: {onSubmit: fn()},
@@ -27,7 +32,12 @@ const meta = preview.type<{args: StoryArgs}>().meta({
     );
   },
   component: ThemeSwitch,
-  decorators: [stubs.reactRouter(), stubs.state()],
+  decorators: [
+    stubs.reactRouter(({args}) => ({
+      loader: (args as StoryArgs).loader,
+    })),
+    stubs.state(),
+  ],
   parameters: {
     wrap: 'p-4',
   },
@@ -207,5 +217,66 @@ FailedTwice.test(
     });
     const messages = await findMessages();
     await expect(messages.length).toBeGreaterThan(0);
+  }
+);
+
+// Long enough for the second choice to fail while the first is still loading.
+const RELOAD_DELAY_MILLISECONDS = 1000;
+
+const StoredTheme = () => (
+  <ThemeSwitch userPreference={useLoaderData<{theme: Theme}>().theme} />
+);
+
+export const FailedDuringReload = meta.story({
+  args: {loader: fn()},
+  beforeEach: ({args, msw}) => {
+    args.loader
+      ?.mockImplementation(async () => {
+        await delay(RELOAD_DELAY_MILLISECONDS);
+
+        return {theme: 'dark'};
+      })
+      .mockResolvedValueOnce({theme: 'light'});
+    msw.use(
+      http.post(
+        ACTION_PATHS.themeSwitch,
+        () => HttpResponse.json({result: 'success'}),
+        {once: true}
+      ),
+      http.post(
+        ACTION_PATHS.themeSwitch,
+        () => new HttpResponse(null, {status: 500})
+      )
+    );
+  },
+  render: () => (
+    <>
+      <StoredTheme />
+      <Toaster />
+    </>
+  ),
+});
+
+FailedDuringReload.test(
+  'keeps the stored choice when the next one fails before it loads',
+  async ({args, canvas, canvasElement, userEvent: user}) => {
+    const stored = {name: i18next.t('theme.useSystemTheme')};
+    const earlier = {name: i18next.t('theme.enableDarkMode')};
+
+    await user.click(await canvas.findByRole('button', earlier));
+    await waitFor(async () => {
+      await expect(args.loader).toHaveBeenCalledTimes(2);
+    });
+    await user.click(canvas.getByRole('button', stored));
+    await within(canvasElement.ownerDocument.body).findAllByText(
+      i18next.t('saveFailed', {ns: 'errors'})
+    );
+    await delay(ANSWER_DELAY_MILLISECONDS);
+
+    // Not back to the theme from before both choices while the first loads.
+    await expect(canvas.queryByRole('button', earlier)).not.toBeInTheDocument();
+    await canvas.findByRole('button', stored, {
+      timeout: RELOAD_DELAY_MILLISECONDS * 2,
+    });
   }
 );

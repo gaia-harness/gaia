@@ -19,6 +19,7 @@ type Save = {controller: AbortController; isStored: Promise<boolean>};
 
 // Per action, so every control that saves one preference shares one order.
 const latestSaves = new Map<string, Save>();
+const latestReloads = new Map<string, Promise<void> | void>();
 
 // A new id per failure: a reused one can keep the closed toast's element.
 let failureCount = 0;
@@ -69,7 +70,7 @@ export const useSavePreference = ({
 
     if (!isLatest()) return isStored;
 
-    if (isStored) await (reload ?? revalidate)();
+    if (isStored) latestReloads.set(action, (reload ?? revalidate)());
     else {
       failureCount += 1;
       failureToastId = notify.error(
@@ -77,6 +78,9 @@ export const useSavePreference = ({
         `save-failed-${failureCount}`
       );
     }
+
+    // A failed save waits too: an earlier stored choice may still be loading.
+    await latestReloads.get(action);
 
     // A transition, so this commits together with the revalidated data.
     if (isLatest()) startTransition(() => setPending?.(false));
