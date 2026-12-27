@@ -37,8 +37,9 @@ afterEach(() => {
 
 const ZOMBIE_DEADLINE_MILLISECONDS = 10_000;
 
-// The name and state letter of a process. Read here rather than through
-// `isProcessAlive`, which is what these tests check.
+// A process's name, and its state, which starts with the state letter. Read by
+// the test's own code, so a fault in how the code under test reads a state cannot
+// also satisfy the setup.
 const readProcessStatus = (processId: number) => {
   if (process.platform === 'linux') {
     const stat = fs.readFileSync(`/proc/${processId}/stat`, 'utf8');
@@ -76,6 +77,9 @@ const startZombie = async (): Promise<number> => {
 
   const [output] = (await once(parent.stdout, 'data')) as [Buffer];
   const childProcessId = Number(String(output).trim());
+  onTestFinished(() => {
+    process.kill(childProcessId, 'SIGKILL');
+  });
 
   // A shell can reap a child that exits before the `exec`, leaving no process at
   // all, so the child is ended only once the shell has become `sleep`.

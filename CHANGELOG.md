@@ -21,7 +21,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Fixed
 
-- **A shipped test no longer fails CI at random:** the check that an exited, unreaped process counts as stopped waited a fixed 200 ms for that process to reach that state, so a busy CI runner could turn your build red with nothing changed. It now waits until the process is in that state (#4637).
+- **A shipped test no longer fails CI at random:** the check that a zombie process counts as stopped gave the process a fixed 200 ms to become one, so a busy CI runner could turn your build red with nothing changed. It now waits until the process is a zombie (#4637).
 - **The audit's progress keeps counting during a long stage:** the minutes in the `GAIA-Audit progress` status stood still while a stage such as the wait for CI lasted, and now move on every five minutes (#4217).
 - **The audit no longer guesses from a finding's wording which files its fix may edit:** a review now lists the other files its fix has to change, at most 8, and the fix may edit those. Before, the audit matched words such as "the fixer prompt" to file names, which could let a fix edit a file nobody asked for, or stop the run on one that was asked for. A file a finding only describes in words is no longer included (#4524).
 - **An audit rerun starts its first review sooner:** planning a rerun now checks all changed files against the protected paths in one step, not one file at a time (#4588).
