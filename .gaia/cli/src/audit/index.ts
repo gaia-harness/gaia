@@ -10,9 +10,11 @@
  *
  * Exit: 0 clean, 3 parked, 4 interrupted, 2 usage or a refused preflight, 1
  * driver or publish failure. A driver failure is still
- * published, as a park whose reason starts `driver error:`. A failed publish
- * prints `audit publish-failed head <sha>`: the PR may carry no verdict, or a
- * clean status on a PR `gh pr ready` failed to take out of draft.
+ * published, as a park whose reason starts `driver error:`, except a record
+ * folder that cannot be written, which stops the run with nothing published.
+ * A failed publish prints `audit publish-failed head <sha>`: the PR may carry
+ * no verdict, or a clean status on a PR `gh pr ready` failed to take out of
+ * draft.
  */
 import {realpathSync} from 'node:fs';
 import {tmpdir} from 'node:os';
