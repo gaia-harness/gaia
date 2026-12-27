@@ -1,0 +1,87 @@
+/** What changed for each tier of the audit's gate, and whether it can affect a step. */
+import {selectCodeChanges} from './comment-only.js';
+import {selectGatePaths} from './gate-path-pattern.js';
+import type {GateTier} from './gate-steps.js';
+import type {FlowContext} from './state.js';
+import {git, lines} from './step-helpers.js';
+
+/**
+ * The page's maintainer frontend filter: a path under these folders is not
+ * the web app, so it never selects the final tier's web steps.
+ */
+const MAINTAINER_NON_FRONTEND_PATTERN = /^\.gaia\/(?:cli|tests|scripts)\//;
+
+// The head each run's final tier last passed on.
+const finalPassedHead = new WeakMap<FlowContext['state'], string>();
+
+/**
+ * The paths the tier judges: for the fix tier, the uncommitted delta
+ * (tracked changes and new files); for the final tier, the whole audited
+ * change, or after a pass the code changed since it. Undefined when git cannot
+ * say, which runs every step.
+ */
+export const changedPaths = (
+  context: FlowContext,
+  tier: GateTier
+): string[] | undefined => {
+  if (tier === 'final') {
+    const passed = finalPassedHead.get(context.state);
+    const diff = git(
+      context,
+      'diff',
+      '--name-only',
+      '--no-renames',
+      passed === undefined ? `${context.base}...HEAD` : `${passed}..HEAD`
+    );
+
+    if (diff.exitCode !== 0) return undefined;
+
+    const paths = lines(diff.stdout);
+
+    return passed === undefined ? paths : (
+        selectCodeChanges(context, paths, {since: passed, until: 'HEAD'})
+      );
+  }
+
+  const tracked = git(context, 'diff', '--name-only', '--no-renames', 'HEAD');
+  const untracked = git(context, 'ls-files', '--others', '--exclude-standard');
+
+  if (tracked.exitCode !== 0 || untracked.exitCode !== 0) return undefined;
+
+  return [...lines(tracked.stdout), ...lines(untracked.stdout)];
+};
+
+export const isGateAffecting = (
+  context: FlowContext,
+  tier: GateTier,
+  paths: readonly string[] | undefined
+): boolean => {
+  if (paths === undefined) return true;
+
+  const affecting = selectGatePaths(paths);
+
+  if (tier === 'final' && context.isMaintainerRepo) {
+    return affecting.some(
+      (file) => !MAINTAINER_NON_FRONTEND_PATTERN.test(file)
+    );
+  }
+
+  return affecting.length > 0;
+};
+
+/** Whether the uncommitted fix changed code. Ask it at a step's turn, since the lint before can rewrite some. */
+export const hasCodeChange = (context: FlowContext): boolean => {
+  const paths = changedPaths(context, 'fix');
+
+  return (
+    paths === undefined ||
+    selectCodeChanges(context, paths, {since: 'HEAD'}).length > 0
+  );
+};
+
+/** Records that the final tier passed on the head as it stands. */
+export const recordFinalPass = (context: FlowContext): void => {
+  const head = git(context, 'rev-parse', 'HEAD').stdout.trim();
+
+  if (head !== '') finalPassedHead.set(context.state, head);
+};

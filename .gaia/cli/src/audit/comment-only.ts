@@ -21,9 +21,10 @@ const DATA_FOLDER =
   /(?:^|\/)(?:[\w-]*fixtures?(?:__)?|(?:__)?snapshots?(?:__)?|testdata)\//i;
 
 // In JavaScript a JSDoc tag can state a type, which the typecheck reads.
+// Knip reads the others in any file.
 const isReadByTool = (file: string, comment: string): boolean =>
   DIRECTIVE.test(comment) ||
-  comment.includes('@internal') ||
+  /@(?:alias|beta|internal|lintignore|public)\b/.test(comment) ||
   (JAVASCRIPT_FILE.test(file) &&
     comment.startsWith('/**') &&
     comment.includes('@'));

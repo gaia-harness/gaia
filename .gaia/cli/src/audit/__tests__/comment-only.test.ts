@@ -40,6 +40,11 @@ describe('isCommentOnly', () => {
       'log(1);\n',
     ],
     [
+      'a tag that keeps an unused export',
+      '/** @public */\nexport const a = 1;\n',
+      'export const a = 1;\n',
+    ],
+    [
       'the line a directive covers',
       '// @ts-expect-error -- untyped\n// why\nlog(1);\n',
       '// @ts-expect-error -- untyped\nlog(1);\n',

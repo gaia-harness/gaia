@@ -1,0 +1,129 @@
+/** Which checks a fix still needs once the proof says what in it is code. */
+import {describe, expect, test} from 'vitest';
+import {lintStep, runGate} from '../gate.js';
+import {markSuiteOwed, owedCommit} from '../suite-owed.js';
+import {ok} from './fake-effects.js';
+import {
+  flowContext,
+  newWorld,
+  ranGateSteps,
+  scriptedCalls,
+  worldEffects,
+} from './fix-world.js';
+import {gateIn} from './gate-world.js';
+
+/** A fix gate over `src/a.ts`, whose text before is one comment and one call. */
+const fixGate = (after: string) => {
+  const gate = gateIn(['src/a.ts']);
+  const {effects} = gate;
+  const {files, run} = effects;
+
+  files.set('/tree/src/a.ts', after);
+  effects.run = (command, args, options) =>
+    args.includes('HEAD:src/a.ts') ?
+      ok('// Adds one\nadd(1);\n')
+    : run(command, args, options);
+
+  return gate;
+};
+
+/** The final steps a second run takes, for a fix to `file` made after the first. */
+const secondRun = async ({
+  after,
+  file,
+  firstExit = 0,
+}: {
+  after: string;
+  file: string;
+  firstExit?: number;
+}): Promise<string[]> => {
+  const {context, effects, world} = gateIn([], {
+    auditChanged: ['src/a.ts'],
+    gate: {build: [firstExit]},
+  });
+  const {run} = effects;
+
+  effects.run = (command, args, options) => {
+    if (args.includes('head-1:src/a.ts')) return ok('// a\nadd(1);\n');
+    if (args.includes('HEAD:src/a.ts')) return ok(after);
+
+    return run(command, args, options);
+  };
+
+  await runGate(context, 'final', 'final-1');
+  world.fixChanged = [file];
+  world.head = 'head-2';
+  world.runs = [];
+  await runGate(context, 'final', 'final-2');
+
+  return ranGateSteps(world);
+};
+
+describe('a fix that changes only comments', () => {
+  test.each([
+    ['only a comment', 'add(1);\n', ['lint', 'value-sets']],
+    [
+      'a comment and one line of code',
+      'add(2);\n',
+      ['lint', 'value-sets', 'typecheck', 'knip', 'unit'],
+    ],
+  ])('a fix that changes %s', async (_what, after, ran) => {
+    const {context, world} = fixGate(after);
+
+    await runGate(context, 'fix', 'fix-1-1');
+
+    expect(ranGateSteps(world)).toEqual(ran);
+  });
+
+  test('a lint that rewrites its code brings back the steps that run code', async () => {
+    const {context, effects, world} = fixGate('add(1);\n');
+    const {files, runAsync} = effects;
+
+    effects.runAsync = async (command, args, options) => {
+      if (args.includes(lintStep.args[0] ?? '')) {
+        files.set('/tree/src/a.ts', 'add(2);\n');
+      }
+
+      return runAsync(command, args, options);
+    };
+
+    await runGate(context, 'fix', 'fix-1-1');
+
+    expect(ranGateSteps(world)).toContain('unit');
+  });
+});
+
+describe('the final tier after an earlier run of it', () => {
+  const ALL = ['e2e', 'dev-smoke', 'build'];
+
+  test.each([
+    ['docs', {after: '', file: 'wiki/a.md'}, []],
+    ['a comment', {after: 'add(1);\n', file: 'src/a.ts'}, []],
+    ['code', {after: 'add(2);\n', file: 'src/a.ts'}, ALL],
+    [
+      'docs after a first run that failed',
+      {after: '', file: 'wiki/a.md', firstExit: 1},
+      ALL,
+    ],
+  ])('a later run on a fix to %s', async (_what, fix, ran) => {
+    expect(await secondRun(fix)).toEqual(ran);
+  });
+});
+
+test('a fix that changed only a comment owes no suite', async () => {
+  const world = newWorld({fixChanged: ['src/a.ts']});
+  const effects = worldEffects(world);
+  const {run} = effects;
+  const context = flowContext(effects, scriptedCalls([]).call);
+
+  effects.run = (command, args, options) => {
+    if (args.includes('head-1:src/a.ts')) return ok('// a\nadd(1);\n');
+    if (args.includes('head-2:src/a.ts')) return ok('add(1);\n');
+
+    return run(command, args, options);
+  };
+
+  markSuiteOwed(context).name({after: 'head-2', before: 'head-1'});
+
+  expect(owedCommit(context)).toBeUndefined();
+});

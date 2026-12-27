@@ -5,7 +5,7 @@
  * It sits in the protected audit folder, which Claude's own tools cannot write.
  */
 import path from 'node:path';
-import {selectGatePaths} from './gate-path-pattern.js';
+import {selectCodeChanges} from './comment-only.js';
 import {changedPaths} from './path-classes.js';
 import {isAbsent, recordDirectory} from './record.js';
 import type {AuditState, FixRecord, FlowContext} from './state.js';
@@ -49,11 +49,14 @@ export const owedCommit = (context: OwedContext): string | undefined => {
  * Records that a fix commit about to be made owes a suite, before its sha is
  * known, so a run stopped as the commit lands leaves the record. `restore` takes
  * it back, for a commit that is refused or undone. `name` puts the commit's sha
- * in it, or takes it back when the commit changed nothing a suite could test.
+ * in it, or takes it back when the commit changed no code a suite could test.
  */
 export const markSuiteOwed = (
   context: FlowContext
-): {name: (fix: FixRecord) => void; restore: () => void} => {
+): {
+  name: (fix: Pick<FixRecord, 'after' | 'before'>) => void;
+  restore: () => void;
+} => {
   const earlier = owedCommit(context);
 
   const restore = (): void => {
@@ -66,8 +69,15 @@ export const markSuiteOwed = (
     name: (fix) => {
       const paths = changedPaths(context, `${fix.before}..${fix.after}`);
 
-      if (paths !== undefined && selectGatePaths(paths).length === 0) restore();
-      else write(context, fix.after);
+      if (
+        paths !== undefined &&
+        selectCodeChanges(context, paths, {since: fix.before, until: fix.after})
+          .length === 0
+      ) {
+        restore();
+      } else {
+        write(context, fix.after);
+      }
     },
     restore,
   };
