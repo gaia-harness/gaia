@@ -504,6 +504,9 @@ TwoQuickChoices.test(
     ) as Required<PropertyDescriptor>;
     const shownByTheApp = fn();
 
+    // The select can be found before its mount effect has written the current
+    // language, and that write must not be recorded.
+    await settle();
     // Records the component's own writes; `selectOptions` does not use them.
     Object.defineProperty(select, 'value', {
       configurable: true,
