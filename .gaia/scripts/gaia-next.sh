@@ -51,8 +51,8 @@
 # comments prints
 #   {"pr":<n>,"comments":[{kind,author,permission,created_at,url,body}],
 #    "withheld":[{author,permission,count}]}
-# over the PR's conversation comments, review comments and review bodies,
-# oldest first. permission is the author's repository permission
+# over the PR's conversation comments, review comments and review bodies, less
+# what the audit wrote on its own finding threads, oldest first. permission is the author's repository permission
 # (`gh api repos/{owner}/{repo}/collaborators/<login>/permission`), `none` when
 # the lookup fails. In an unattended run a comment whose author's permission is not
 # admin or write is withheld: counted by author, its body never printed.
@@ -394,6 +394,12 @@ debt() {
   answer '{"job":"none"}'
 }
 
+# How each review, review comment and reply of the audit's own finding threads
+# opens. A copy of the CLI's THREAD_MARKER; a CLI test holds the two equal.
+audit_thread_marker='<!-- gaia-audit-thread'
+
+# The audit posts under the developer's own account, so only the marker tells its
+# threads from a person's feedback.
 comments() {
   local raw logins login permission permissions='{}'
   command -v gh >/dev/null 2>&1 || next_fail "gh is required and was not found on PATH"
@@ -406,7 +412,9 @@ comments() {
     gh api --paginate "repos/{owner}/{repo}/pulls/$pr/reviews" \
       --jq '.[] | select((.body // "") != "") | {kind: "review", author: .user.login, created_at: .submitted_at, url: .html_url, body}' || exit 1
   )" || next_fail "cannot read the comments on PR #$pr"
-  raw="$(printf '%s\n' "$raw" | jq -cs 'sort_by(.created_at)')" || next_fail "the comments on PR #$pr are not JSON"
+  raw="$(printf '%s\n' "$raw" | jq -cs --arg marker "$audit_thread_marker" '
+    map(select(.kind == "comment" or ((.body // "") | startswith($marker) | not)))
+    | sort_by(.created_at)')" || next_fail "the comments on PR #$pr are not JSON"
   logins="$(printf '%s' "$raw" | jq -r '[.[].author | select(type == "string")] | unique | .[]')"
   while IFS= read -r login; do
     [ -n "$login" ] || continue

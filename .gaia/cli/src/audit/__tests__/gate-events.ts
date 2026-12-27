@@ -1,11 +1,12 @@
 type EventRow = {
+  call?: string;
   kind: string;
   name?: string;
   passed?: string;
   skipped?: string;
 };
 
-/** The rows of the event log a gate run wrote to the scripted files. */
+/** The rows of the event log a run wrote to the scripted files. */
 export const readEvents = (
   files: ReadonlyMap<string, string>,
   auditFolder: string

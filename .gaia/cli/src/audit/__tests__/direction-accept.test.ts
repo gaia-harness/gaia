@@ -26,6 +26,7 @@ import {
   acceptStopping,
   BASE,
   published,
+  quietThreads,
   RECORDS,
   STOPPING,
   stoppingFile,
@@ -138,6 +139,7 @@ describe('an accept of a direction that needs an enforcement path', () => {
           runFolder: '/main/.gaia/local/runs/feat/x',
         },
         state,
+        threads: quietThreads,
       } as unknown as Parameters<typeof auditFlow>[0]);
 
       expect(state.accepted).toMatchObject([{finding: {summary: SUMMARY}}]);

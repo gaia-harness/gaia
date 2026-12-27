@@ -1,8 +1,13 @@
 /** A Minor a review raises again beside the finding already tracking its defect: one entry is kept. */
 import {isSameContent} from './accept.js';
-import {carriedNotes, thisRunNotes} from './finding-notes.js';
+import {
+  carriedNotes,
+  isAbandonedFixNote,
+  isFixerNote,
+  thisRunNotes,
+} from './finding-notes.js';
 import {addFixFiles} from './fix-files.js';
-import {hunksBetween, isLineRemoved, shiftedLine} from './line-shift.js';
+import {lineAt} from './line-shift.js';
 import {
   isFixableMinor,
   isLoopAuthoredMinor,
@@ -12,7 +17,7 @@ import {settleDeferredAgain} from './re-report.js';
 import {LEFT_STANDING} from './review-scope.js';
 import {isTrackedSpelling} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
-import {isAbandonedFixNote, isCriticalOrMajor, isFixerNote} from './state.js';
+import {isCriticalOrMajor} from './state.js';
 import {git} from './step-helpers.js';
 
 /**
@@ -51,12 +56,8 @@ export const isSameLine = (
 
   if (context.loop !== undefined) return false;
 
-  const hunks = hunksBetween(context, {file, from, to});
-
   return (
-    hunks !== undefined &&
-    !isLineRemoved(line, hunks) &&
-    shiftedLine(line, hunks) === raised.line
+    raised.line !== undefined && lineAt(context, entry, to) === raised.line
   );
 };
 

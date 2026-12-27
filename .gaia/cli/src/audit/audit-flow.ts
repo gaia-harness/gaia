@@ -71,8 +71,16 @@ export const selectFlow = ({
 };
 
 export const auditFlow: AuditFlow = async (session) => {
-  const {call, effects, options, preflight, stage, state, temporaryRoot} =
-    session;
+  const {
+    call,
+    effects,
+    options,
+    preflight,
+    stage,
+    state,
+    temporaryRoot,
+    threads,
+  } = session;
   const roots = {
     base: preflight.base,
     effects,
@@ -262,6 +270,7 @@ export const auditFlow: AuditFlow = async (session) => {
     runFolder: preflight.runFolder,
     stage,
     state,
+    syncThreads: async () => threads.sync(effects),
     temporaryRoot,
   };
 

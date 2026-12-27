@@ -3,7 +3,7 @@ import {describe, expect, test} from 'vitest';
 import {acceptKey} from '../accept.js';
 import type {Acceptance} from '../accept.js';
 import {renderComment} from '../comment.js';
-import {thisRunNotes} from '../finding-notes.js';
+import {isFixerNote, thisRunNotes} from '../finding-notes.js';
 import type {FlowSteps} from '../flow-steps.js';
 import {authoredOpenMinors} from '../minor-rubric.js';
 import {parkedStanding, reportedLeftovers} from '../parked-minors.js';
@@ -13,7 +13,6 @@ import {recheckFindings} from '../review-scope.js';
 import {addFindings} from '../review.js';
 import {markRunSecurity, runSecuritySet} from '../run-security.js';
 import type {Finding, FlowContext} from '../state.js';
-import {isFixerNote} from '../state.js';
 import {
   NO_FIX,
   raisedAgain,

@@ -1,9 +1,9 @@
 /** What a scoped review reads, and the findings a run leaves for the next. */
 import path from 'node:path';
-import {unsettledQuestion} from './finding-notes.js';
+import {isFixerNote, unsettledQuestion} from './finding-notes.js';
 import type {RecordFinding} from './record.js';
 import type {Finding, FlowContext} from './state.js';
-import {isFixerNote, logEvent, SUITE_SOURCE} from './state.js';
+import {logEvent, SUITE_SOURCE} from './state.js';
 import {git} from './step-helpers.js';
 
 export type ReviewScope = FullFilesScope | WrittenScope;

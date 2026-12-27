@@ -178,6 +178,8 @@ export const judgeStanding = async (
     }
   }
 
+  await context.syncThreads?.();
+
   // The redirects above are the last retry of anything this bound fixed,
   // unless the caller holds the park for a later fix round that retries it.
   if (isParkHeld !== true) parkOnDiscardedTest(context);

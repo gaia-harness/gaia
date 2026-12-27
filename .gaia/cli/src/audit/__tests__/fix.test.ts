@@ -64,6 +64,64 @@ describe('runFix', () => {
     expect(effects.files.get(file)).toContain(written);
   });
 
+  test('the threads are brought up to date before the fixer starts and after the push', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const {call, specs} = scriptedCalls([fixer(world, effects)]);
+    const target = finding();
+    const seen: unknown[] = [];
+
+    await runFix(
+      flowContext(effects, call, {
+        syncThreads: async () => {
+          seen.push([target.outcome, specs.length, commits(world).length]);
+        },
+      }),
+      'round-1',
+      [target]
+    );
+
+    expect(seen).toEqual([
+      ['open', 0, 0],
+      ['fixed', 1, 1],
+    ]);
+  });
+
+  test('a repair by an earlier fix of the round keeps that fix’s commit', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([
+      fixer(world, effects, {
+        changes: ['src/a.ts'],
+        entries: [
+          {changed_paths: ['src/a.ts'], disposition: 'fixed'},
+          {
+            changed_paths: ['src/e.ts'],
+            disposition: 'fixed',
+            finding_class: 'defect/review#2',
+          },
+        ],
+      }),
+    ]);
+    const context = flowContext(effects, call);
+    const own = finding();
+    const earlier = finding({id: 'review#2'});
+
+    context.state.fixes.push({
+      after: 'head-1',
+      before: 'head-0',
+      isCommitted: true,
+      label: 'review',
+      outcome: 'committed',
+      round: 1,
+    });
+    await runFix(context, 'review-minors', [own, earlier], {
+      earlierPathsOf: () => ['src/e.ts'],
+    });
+
+    expect([own.fixCommit, earlier.fixCommit]).toEqual(['head-2', 'head-1']);
+  });
+
   test('a fixed finding is committed through the hooks and pushed', async () => {
     const world = newWorld();
     const effects = worldEffects(world);
@@ -79,6 +137,8 @@ describe('runFix', () => {
       isCommitted: true,
     });
     expect(target.outcome).toBe('fixed');
+    // The commit its review thread names.
+    expect(target.fixCommit).toBe('head-2');
     expect(specs[0]).toMatchObject({
       kind: 'fixer',
       model: 'sonnet',

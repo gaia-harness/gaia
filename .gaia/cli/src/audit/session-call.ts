@@ -1,6 +1,7 @@
 /** One model call of an audit run, with its one retry, and how an unexpected error is named. */
 import {callWithRetry, createReadingGroup} from './call-retry.js';
 import type {ReadingGroup} from './call-retry.js';
+import {recordedModel, shownModel} from './model-name.js';
 import type {CallResult, CallSpec} from './model.js';
 import {callModel, deadlineSecondsFor} from './model.js';
 import {stageOf} from './progress.js';
@@ -60,7 +61,10 @@ export const callInSession = async (
     },
     {...spec, treeBefore},
     async (attempt) => {
-      session.stage(stageOf(attempt.label));
+      session.stage(
+        stageOf(attempt.label),
+        shownModel(session.model, recordedModel(attempt))
+      );
 
       return tracked(session, async () =>
         callModel(session.model, {

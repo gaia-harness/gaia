@@ -52,15 +52,18 @@ export type Progress = {
   clear: () => Promise<void>;
   /** After `stop`, names the head whose verdict status publish just posted. */
   settle: (sha: string) => void;
-  /** Announces a stage; a repeat of the current one does nothing. */
-  stage: (name: string) => void;
+  /** Announces a stage, with the model at work in it; a repeat of the current one does nothing. */
+  stage: (name: string, model?: string) => void;
   /** Ends announcing and waits out the status post still in flight. */
   stop: () => Promise<void>;
 };
 
-/** The stage a step label belongs to: `Judge: X` and `Fix, round 2` are `Judge` and `Fix`. */
-export const stageOf = (label: string): string =>
-  (label.split(/:|,| \(/u, 1)[0] ?? label).trim();
+/** The stage a step label belongs to: `Judge: X` and `Fix, round 2` are `Judge` and `Fixing`. */
+export const stageOf = (label: string): string => {
+  const name = (label.split(/:|,| \(/u, 1)[0] ?? label).trim();
+
+  return name === 'Fix' ? 'Fixing' : name;
+};
 
 export const createProgress = (context: {
   auditFolder: string;
@@ -154,11 +157,13 @@ export const createProgress = (context: {
     settle: (sha) => {
       verdictHeads.add(sha);
     },
-    stage: (name) => {
-      if (isStopped || name === current) return;
+    stage: (name, model) => {
+      const shown = model === undefined ? name : `${name} (${model})`;
 
-      current = name;
-      appendEvent(effects, auditFolder, {kind: 'stage', stage: name});
+      if (isStopped || shown === current) return;
+
+      current = shown;
+      appendEvent(effects, auditFolder, {kind: 'stage', model, stage: name});
 
       const description = announce();
 

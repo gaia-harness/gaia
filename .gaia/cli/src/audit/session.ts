@@ -1,6 +1,7 @@
 /** One audit run as its flow sees it, and the supervision that bounds it. */
 import {AuditStop} from './audit-stop.js';
 import type {Effects} from './effects.js';
+import type {FindingThreads} from './finding-threads.js';
 import type {ModelContext} from './model.js';
 import type {AuditOptions, Preflight} from './preflight.js';
 import type {AuditState, ModelCallRecord, StepCall} from './state.js';
@@ -25,11 +26,13 @@ export type AuditSession = {
   /** Calls and long steps started and not yet settled, so a stop can wait them out. */
   pendingCalls: Set<Promise<unknown>>;
   preflight: Preflight;
-  /** Announces a stage of a step that makes no model call (gates, the CI wait). */
-  stage: (name: string) => void;
+  /** Announces a stage, with the model at work; a step with no model call (gates, the CI wait) names none. */
+  stage: (name: string, model?: string) => void;
   state: AuditState;
   /** The run's own temp root, removed when the run ends unless `--keep-temp` or a hook script still runs in it. */
   temporaryRoot: string;
+  /** The findings' review threads on the pull request. */
+  threads: FindingThreads;
 };
 
 // Resolves on the flow's own end; rejects with an interrupting AuditStop the

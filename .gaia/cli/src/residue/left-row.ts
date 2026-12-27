@@ -145,7 +145,7 @@ export const onOneLine = (summary: string): string =>
 const CODE_SPAN = String.raw`(?<!\x60)(\x60+)(?!\x60).+?(?<!\x60)\1(?!\x60)`;
 
 /** `summary` on one line, split at its trailing `Fix:` sentence. */
-const splitFix = (
+export const splitFix = (
   summary: string
 ): {fix: string | undefined; problem: string} => {
   const flat = onOneLine(summary);

@@ -37,7 +37,7 @@ setup() {
     node "$BUNDLE" audit run --pr 7 --root "$TREE"
   [ "$status" -eq 2 ] || { echo "status $status: $stderr" >&2; return 1; }
   [ "$stderr" = 'gaia audit: refused: cannot read PR 7 with gh' ] || { echo "stderr: $stderr" >&2; return 1; }
-  [ "$(cat "$TEMPORARY_DIRECTORY/gh-calls")" = 'pr view 7 --json baseRefName,headRefOid,state' ] || { echo "gh was not asked" >&2; return 1; }
+  [ "$(cat "$TEMPORARY_DIRECTORY/gh-calls")" = 'pr view 7 --json baseRefName,headRefOid,id,state' ] || { echo "gh was not asked" >&2; return 1; }
   [ ! -e "$TEMPORARY_DIRECTORY/stub-ran" ] || { echo "a stub ran" >&2; return 1; }
   [ ! -e "$TREE/.gaia/local" ] || { echo "a refused audit wrote local state" >&2; return 1; }
 }

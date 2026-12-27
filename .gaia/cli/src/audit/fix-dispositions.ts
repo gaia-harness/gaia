@@ -1,10 +1,10 @@
 /** The dispositions file a fix hands the fixer and the verifier. */
+import {isFixerNote} from './finding-notes.js';
 import {findingClass} from './fix-entry.js';
 import type {EarlierPathsOf} from './fix-session.js';
 import {sha256} from './fix-session.js';
 import {readsEarlierNotes} from './minor-rubric.js';
 import type {Finding, FlowContext} from './state.js';
-import {isFixerNote} from './state.js';
 
 // The notes of an earlier fixer that declined, disputed or called a finding
 // polish, so a retry knows why the last attempt stopped. They get their own

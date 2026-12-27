@@ -7,7 +7,7 @@
 import path from 'node:path';
 import {selectGatePaths} from './gate-path-pattern.js';
 import {changedPaths} from './path-classes.js';
-import {recordDirectory} from './record.js';
+import {isAbsent, recordDirectory} from './record.js';
 import type {AuditState, FixRecord, FlowContext} from './state.js';
 import {git} from './step-helpers.js';
 
@@ -39,9 +39,7 @@ export const owedCommit = (context: OwedContext): string | undefined => {
   const text = context.effects.readFile(file);
 
   if (text === undefined) {
-    return context.effects.run('test', ['!', '-e', file]).exitCode === 0 ?
-        undefined
-      : '';
+    return isAbsent(context.effects, file) ? undefined : '';
   }
 
   return text.trim() === SETTLED ? undefined : text.trim();

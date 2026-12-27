@@ -291,7 +291,14 @@ export const challenge = async (
   recordUnchangedSiblings(context, findings);
   settleAcceptedOverBudget(settlingAccepts(context.state), findings);
   settleAcceptedConflicts(context.state.headAccepts ?? [], findings);
-  await steps.challengeFindings(context, findings, {settleConflicts});
+
+  // Here a step's findings have their severity and no fix has begun, so they are
+  // shown, one that stops the run included.
+  try {
+    await steps.challengeFindings(context, findings, {settleConflicts});
+  } finally {
+    await context.syncThreads?.();
+  }
 };
 
 // `found` adds to a review's findings the ones its re-reports reopened (that fix

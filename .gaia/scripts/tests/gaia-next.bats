@@ -352,6 +352,19 @@ comment_fixtures() {
     and .withheld == []' <<<"$output"
 }
 
+@test "the audit's own threads are left out, and a person's reply on one is kept" {
+  comment_fixtures
+  jq -n '[{user: {login: "maintainer"}, created_at: "2026-01-01T00:00:03Z", html_url: "u3", body: "<!-- gaia-audit-thread key=ab12 -->\nA finding."},
+          {user: {login: "maintainer"}, created_at: "2026-01-01T00:00:05Z", html_url: "u5", body: "Keep it: the caller needs it."}]' \
+    > "$GH_FIXTURES/review-comments.json"
+  jq -n '[{user: {login: "maintainer"}, submitted_at: "2026-01-01T00:00:04Z", html_url: "u4", body: "<!-- gaia-audit-thread -->\nThe audit is still running."},
+          {user: {login: "maintainer"}, submitted_at: "2026-01-01T00:00:06Z", html_url: "u6", body: "Two more points."}]' \
+    > "$GH_FIXTURES/reviews.json"
+  run --separate-stderr bash "$NEXT" comments --pr 5 --root "$WORK"
+  [ "$status" -eq 0 ]
+  jq -e '[.comments[].url] == ["u1", "u2", "u5", "u6"]' <<<"$output"
+}
+
 # bats test_tags=protected
 @test "a headless session is unattended with the switch off: it skips a parked pull request and withholds untrusted comments" {
   GH_PRS='2\tfeat/2-pr-work\n'

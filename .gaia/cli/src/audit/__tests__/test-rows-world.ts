@@ -196,12 +196,12 @@ export const route = (
   signal: entry.signal,
 });
 
-/** One audit run of `flow`, returning the leftovers its record lists. */
-export const audit = async (
-  {effects}: World,
+/** One audit run of `flow`, returning its exit code. */
+export const runAudit = async (
+  effects: FakeEffects,
   flow: AuditFlow
-): Promise<Leftover[]> => {
-  await auditInRoot(effects, {
+): Promise<number> =>
+  auditInRoot(effects, {
     flow,
     options: {
       driver: '/main/.gaia/cli/gaia',
@@ -224,6 +224,13 @@ export const audit = async (
     } as Parameters<typeof auditInRoot>[1]['preflight'],
     temporaryRoot: '/audit-temp-root',
   });
+
+/** One audit run of `flow`, returning the leftovers its record lists. */
+export const audit = async (
+  {effects}: World,
+  flow: AuditFlow
+): Promise<Leftover[]> => {
+  await runAudit(effects, flow);
 
   const record = JSON.parse(
     effects.files.get(`${RECORDS}/record-${HEAD}.json`) ?? '{}'

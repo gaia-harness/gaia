@@ -54,6 +54,7 @@ describe('runAudit', () => {
             JSON.stringify({
               baseRefName: 'main',
               headRefOid: HEAD,
+              id: 'PR',
               state: 'MERGED',
             })
           )
@@ -76,6 +77,7 @@ describe('runAudit', () => {
             JSON.stringify({
               baseRefName: 'main',
               headRefOid: 'c'.repeat(40),
+              id: 'PR',
               state: 'OPEN',
             })
           )

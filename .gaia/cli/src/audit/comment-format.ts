@@ -1,6 +1,6 @@
 /** Text helpers the audit comment's sections share. */
 import type {AuditSummary} from './comment.js';
-import type {Finding} from './state.js';
+import type {Finding, Leftover} from './state.js';
 import {isSpecialistRoute} from './state.js';
 
 const SECONDS_PER_HOUR = 3600;
@@ -41,6 +41,13 @@ export const rowLocation = ({
   file,
   line,
 }: Pick<Finding, 'file' | 'line'>): string => `${file || '-'}:${line ?? 0}`;
+
+/** Whether `leftover` is the row recorded for `finding`. */
+export const isLeftoverOf = (
+  {line, path, summary}: Leftover,
+  finding: Pick<Finding, 'file' | 'line' | 'summary'>
+): boolean =>
+  `${path}:${line}` === rowLocation(finding) && summary === finding.summary;
 
 /** Text safe inside one list item: no pipe escape, which a code span would show. */
 export const listText = (text: string): string =>

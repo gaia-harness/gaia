@@ -74,8 +74,9 @@ export const isTrackedSpelling = ({
   isUnlisted !== true && file === trackedFile;
 
 /** The reviewer's own flag; a finding built without one counts its mark. */
-export const isFlagged = (finding: Finding): boolean =>
-  finding.isFlaggedSecurity ?? finding.isSecurity;
+export const isFlagged = (
+  finding: Pick<Finding, 'isFlaggedSecurity' | 'isSecurity'>
+): boolean => finding.isFlaggedSecurity ?? finding.isSecurity;
 
 /**
  * The set from this run's findings: each non-refuted flagged finding's file and
@@ -127,15 +128,20 @@ export const hasSecurityWords = (
 ): boolean => set.words.has(statedProblem(summary));
 
 /** Whether a security finding in `set` shares `finding`'s file. */
-const isFileCovered = (set: RunSecuritySet, finding: Finding): boolean =>
-  set.isEveryFile || set.files.has(findingFile(finding));
+const isFileCovered = (
+  set: RunSecuritySet,
+  finding: Pick<Finding, 'file' | 'trackedFile'>
+): boolean => set.isEveryFile || set.files.has(findingFile(finding));
 
 /** Whether `finding`'s own flag or its file, never its words, makes it security. */
 const isHeldBy = (set: RunSecuritySet, finding: Finding): boolean =>
   isFlagged(finding) || isFileCovered(set, finding);
 
 /** Whether `set` makes `finding` security, whatever its own flag says. */
-export const isCoveredBy = (set: RunSecuritySet, finding: Finding): boolean =>
+export const isCoveredBy = (
+  set: RunSecuritySet,
+  finding: Pick<Finding, 'file' | 'summary' | 'trackedFile'>
+): boolean =>
   isFileCovered(set, finding) || hasSecurityWords(set, finding.summary);
 
 /**

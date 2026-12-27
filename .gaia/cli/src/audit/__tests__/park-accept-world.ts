@@ -2,6 +2,7 @@ import {numberStopping} from '../accept.js';
 import type {StoppingFinding} from '../accept.js';
 import {auditFlow} from '../audit-flow.js';
 import type {AuditSummary} from '../comment.js';
+import type {FindingThreads} from '../finding-threads.js';
 import {PARK_COMMENT_MARKER} from '../publish-comments.js';
 import {publishVerdict} from '../publish.js';
 import {emptyAuditState} from '../state.js';
@@ -17,6 +18,13 @@ export const STOPPING = `${RECORDS}/stopping-12.json`;
 export const OTHER_HEAD = 'c'.repeat(40);
 
 export const BASE = 'b'.repeat(40);
+
+/** The threads of a session whose test is not about them. */
+export const quietThreads: FindingThreads = {
+  close: async () => {},
+  recordIds: async () => {},
+  sync: async () => {},
+};
 
 export const finding = (overrides: Partial<Finding>): Finding => ({
   category: 'defect',

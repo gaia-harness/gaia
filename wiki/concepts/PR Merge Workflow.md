@@ -111,6 +111,8 @@ When the person asked for one of the two audits themselves since the last run, a
 <main-checkout>/.gaia/cli/gaia audit run --pr <N> --root <worktree> > <log> 2>&1
 ```
 
+While it runs, the audit posts its findings as review threads on the pull request, and fixes and answers them itself ([[Audit Driver#Finding threads]]): act on none of them before the verdict.
+
 Whatever the verdict, when the log has a line counting the security findings `the merge base already has`, pass it on to the person, in your final report when nobody is present, and keep their detail off the pull request.
 
 Then read the log's last line, `audit <verdict> head <sha>`:

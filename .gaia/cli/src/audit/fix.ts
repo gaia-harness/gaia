@@ -264,6 +264,11 @@ const attemptFix = async (
   };
 };
 
+type FixHooks = {
+  beforeFixer?: (targets: readonly Finding[]) => Promise<void>;
+  earlierPathsOf?: EarlierPathsOf;
+};
+
 /**
  * Fixes the open findings in `findings` and commits the repair. A Minor
  * outside the prose check that is not on the pull request's own lines, a
@@ -284,20 +289,15 @@ const attemptFix = async (
  * any is paid for; what it throws stops the fix with nothing started.
  * `earlierPathsOf` gives the files a repair by the round's earlier fixes may be claimed on.
  */
-/* eslint-disable max-params -- an optional options bag beside the three-argument contract every flow step and test stub codes against */
-export const runFix = async (
+const fixFindings = async (
   context: FlowContext,
-  label: string,
-  findings: readonly Finding[],
   {
     beforeFixer,
     earlierPathsOf,
-  }: {
-    beforeFixer?: (targets: readonly Finding[]) => Promise<void>;
-    earlierPathsOf?: EarlierPathsOf;
-  } = {}
+    findings,
+    label,
+  }: FixHooks & {findings: readonly Finding[]; label: string}
 ): Promise<FixOutcome> => {
-  /* eslint-enable max-params */
   const before = gitText(context, 'rev-parse', 'HEAD');
 
   // The fixer fixes, declines or disputes an authored Minor.
@@ -346,4 +346,22 @@ export const runFix = async (
   });
 
   return second.outcome;
+};
+
+/** `fixFindings`, with the findings' review threads brought up to date before and after it. */
+/* eslint-disable max-params -- an optional options bag beside the three-argument contract every flow step and test stub codes against */
+export const runFix = async (
+  context: FlowContext,
+  label: string,
+  findings: readonly Finding[],
+  hooks: FixHooks = {}
+): Promise<FixOutcome> => {
+  /* eslint-enable max-params */
+  await context.syncThreads?.();
+
+  const outcome = await fixFindings(context, {...hooks, findings, label});
+
+  await context.syncThreads?.();
+
+  return outcome;
 };

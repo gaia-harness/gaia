@@ -8,7 +8,7 @@ import {isAcceptedFinding} from './accept.js';
 import {sandboxRunner} from './check-sandbox.js';
 import type {CheckRunner} from './check-sandbox.js';
 import {isProtectedCritical} from './leftover-settle.js';
-import {hunksBetween, isLineRemoved, shiftedLine} from './line-shift.js';
+import {lineAt} from './line-shift.js';
 import {provePreexisting} from './preexisting-check.js';
 import {isFlagged, isTrackedSpelling} from './run-security.js';
 import {sameDefectOrigin} from './same-defect.js';
@@ -37,31 +37,6 @@ const isFlaggedByReviewer = (
     isFlagged(origin) &&
     isFlaggedByReviewer(findings, origin)
   );
-};
-
-// The line `recorded` cites as the commit `to` counts it; undefined when it is
-// gone there or git cannot say.
-const lineAt = (
-  context: FlowContext,
-  {line, raisedAt: from, trackedFile: file}: Finding,
-  to: string | undefined
-): number | undefined => {
-  if (from === to) return line;
-
-  if (
-    file === undefined ||
-    from === undefined ||
-    line === undefined ||
-    to === undefined
-  ) {
-    return undefined;
-  }
-
-  const hunks = hunksBetween(context, {file, from, to});
-
-  return hunks === undefined || isLineRemoved(line, hunks) ?
-      undefined
-    : shiftedLine(line, hunks);
 };
 
 // `siteKey`, only for a finding `isTrackedSpelling` allows.
@@ -102,7 +77,11 @@ const isSameSite = (
     site ===
       trackedSiteKey({
         ...recorded,
-        line: lineAt(context, recorded, raisedAt),
+        line: lineAt(
+          context,
+          {...recorded, file: recorded.trackedFile},
+          raisedAt
+        ),
         raisedAt,
       }) &&
     isLineThere(context, raised)

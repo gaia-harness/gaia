@@ -149,7 +149,7 @@ track_scratch_directory() {
 #     absent from <head>'s last 500 commits;
 #   - a pull-request-keyed file (stopping-<n>.json, security-<n>.json,
 #     security-<n>.<time>.json, security-preexisting-<n>-<time>-<random>.json,
-#     security-seen-<n>, suite-owed-<n>) of another pull request;
+#     security-seen-<n>, suite-owed-<n>, threads-<n>.json) of another pull request;
 #   - runs.jsonl, the history every pull request's audit appends to. It feeds
 #     the shown costs alone: nothing that decides a verdict, an accept or a
 #     merge may read it, since a reviewer write to it passes here;
@@ -177,7 +177,7 @@ audit_listing() {
     name="${file#"$record_directory"/}"
     if [ "$name" = runs.jsonl ] || [[ "$name" =~ ^[^/]+\.tmp\.[0-9a-f]+$ ]]; then
       printf '%s\n' "$file" >>"$scratch/dropped"
-    elif [[ "$name" =~ ^(stopping|security|security-preexisting|security-seen|suite-owed)-([0-9]+)([-.][^/]*)?$ ]]; then
+    elif [[ "$name" =~ ^(stopping|security|security-preexisting|security-seen|suite-owed|threads)-([0-9]+)([-.][^/]*)?$ ]]; then
       [ "${BASH_REMATCH[2]}" = "$pr" ] || printf '%s\n' "$file" >>"$scratch/dropped"
     elif [ -n "$recent" ] && [[ "$name" =~ ^(record|accept)-([0-9a-f]{40})\.json$ ]]; then
       grep -qx -- "${BASH_REMATCH[2]}" <<<"$recent" || printf '%s\n' "$file" >>"$scratch/dropped"

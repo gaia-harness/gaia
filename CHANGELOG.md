@@ -16,6 +16,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Added
 
+- **An audit shows its findings on the pull request as soon as it has found them:** `gaia audit run` now posts each finding as a review comment on its line before it starts to fix, then replies with the commit or the reason and resolves the thread. A finding outside the diff stays in the summary comment alone, and a security finding gets no thread. The `GAIA-Audit progress` status now also names the model at work (#4332).
 - **See what a pull request's audits have cost, and what the next one is likely to cost:** `gaia audit runs --pr <n>` prints how many audit runs a pull request has had on your machine, how many were not clean, their total cost and time, and the time from the first run to the clean verdict with and without the wait for CI. It also estimates the next audit from your repository's own past runs, once five of the same audit have covered a whole pull request; Claude shows these lines before you choose to merge or audit again, and each run prints its estimate as it starts (#4288, #4216).
 - **One line accepts several parked findings:** `audit-accept <pr> 1-8: <reason>` or `audit-accept <pr> 1,3,5: <reason>` records every finding it names with that reason, and records nothing when one of them is not in the park. A line typed in the wrong checkout is now answered with the folder to type it in, or the command that creates one (#4153, #4154).
 

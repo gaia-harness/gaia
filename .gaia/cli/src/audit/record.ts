@@ -274,6 +274,12 @@ export const newestFirst = (records: readonly AuditRecord[]): AuditRecord[] =>
 export const recordDirectory = (mainRoot: string): string =>
   path.join(mainRoot, '.gaia/local/protected/audit');
 
+/** Whether nothing is at `file`, which `readFile` cannot tell from a file it may not read. */
+export const isAbsent = (
+  effects: Pick<FlowContext['effects'], 'run'>,
+  file: string
+): boolean => effects.run('test', ['!', '-e', file]).exitCode === 0;
+
 /** The protected audit folder's file names; undefined when it cannot be listed. */
 export const listRecords = ({
   effects,

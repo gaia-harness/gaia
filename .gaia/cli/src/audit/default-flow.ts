@@ -197,6 +197,7 @@ export const runDefaultFlow = async (
   if (!context.isUnattendedAutonomy) parkOnDiscardedTest(context);
 
   await challengeProtectedMajors(context, steps);
+  await context.syncThreads?.();
 
   const signal = steps.specialistAuditSignal(context, findings);
 

@@ -100,6 +100,8 @@ export type Finding = {
   echoedAccept?: string;
   failureScenario: string;
   file: string;
+  /** The run's last pushed fix commit when a fix marked it `fixed`; for a repair an earlier fix made, the last one before the marking fix's own. */
+  fixCommit?: string;
   /** The other files its reviewer says the fix has to change (`fix-files.ts`). */
   fixFiles?: string[];
   id: string;
@@ -458,6 +460,12 @@ export type FlowContext = {
    * fixes' gate leaves the suite out; absent runs it before each commit.
    */
   suite?: SuiteState;
+  /**
+   * Brings the pull request's review threads up to date with the findings: call
+   * it where a step has raised or settled some, never while a PR review runs,
+   * whose guard watches the folder this writes in. It never throws.
+   */
+  syncThreads?: () => Promise<void>;
   /** The run's own temp root, removed when the run ends unless `--keep-temp` or a hook script still runs in it. */
   temporaryRoot: string;
   /** Set for the fix rounds whose fix reviews have a wording check beside them. */
@@ -524,17 +532,3 @@ export const timeStage = async <T>(
     });
   }
 };
-
-/** Whether a fixer's dispute reason calls the finding polish. */
-export const isPolishReason = (reason: string): boolean =>
-  /^polish\b/i.test(reason);
-
-/** Whether `note` says an abandoned fix of this run took the finding (`settleAbandonedFix`). */
-export const isAbandonedFixNote = (note: string): boolean =>
-  /^fix \d+ /.test(note);
-
-/** A fixer's note on why it declined, disputed or called a finding polish, which the judge reads. */
-export const isFixerNote = (note: string): boolean =>
-  note.startsWith('cannot_fix:') ||
-  note.startsWith('dispute:') ||
-  isPolishReason(note);

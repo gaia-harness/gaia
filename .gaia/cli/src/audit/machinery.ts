@@ -347,16 +347,11 @@ const unquote = (value: string): string =>
     value.slice(1, -1).replaceAll("''", "'")
   : value;
 
-/**
- * The `--agents` JSON for one agent definition read from the machinery copy.
- * `claude --agent <name>` alone resolves the name in the audited tree, so a
- * branch's own edit of the definition would judge that branch; a definition
- * given on the command line outranks the project's.
- */
-export const agentDefinitionArgument = (
-  effects: Effects,
+/** One agent's definition in the machinery copy: its frontmatter fields and its prompt. */
+export const agentDefinition = (
+  effects: Pick<Effects, 'readFile'>,
   {machineryRoot, name}: {machineryRoot: string; name: string}
-): string => {
+): {fields: ReadonlyMap<string, string>; prompt: string} => {
   const text = effects.readFile(
     path.join(machineryRoot, '.claude/agents', `${name}.md`)
   );
@@ -373,6 +368,21 @@ export const agentDefinitionArgument = (
       .filter((match) => match !== null)
       .map((match) => [match[1] ?? '', unquote((match[2] ?? '').trim())])
   );
+
+  return {fields, prompt: (parts[2] ?? '').trim()};
+};
+
+/**
+ * The `--agents` JSON for one agent definition read from the machinery copy.
+ * `claude --agent <name>` alone resolves the name in the audited tree, so a
+ * branch's own edit of the definition would judge that branch; a definition
+ * given on the command line outranks the project's.
+ */
+export const agentDefinitionArgument = (
+  effects: Effects,
+  {machineryRoot, name}: {machineryRoot: string; name: string}
+): string => {
+  const {fields, prompt} = agentDefinition(effects, {machineryRoot, name});
   const tools = fields.get('tools');
   const model = fields.get('model');
 
@@ -380,7 +390,7 @@ export const agentDefinitionArgument = (
     [name]: {
       description: fields.get('description') ?? name,
       ...(model === undefined ? {} : {model}),
-      prompt: (parts[2] ?? '').trim(),
+      prompt,
       ...(tools === undefined ?
         {}
       : {tools: tools.split(',').map((tool) => tool.trim())}),

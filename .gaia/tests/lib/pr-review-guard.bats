@@ -137,6 +137,7 @@ arm_branch_history() {
   : >"$RECORD_DIRECTORY/security-seen-8"
   printf '{}\n' >"$RECORD_DIRECTORY/runs.jsonl"
   : >"$RECORD_DIRECTORY/suite-owed-8"
+  printf '{}\n' >"$RECORD_DIRECTORY/threads-8.json"
   printf '{}\n' >"$RECORD_DIRECTORY/security-8.2026-12-25T00-00-00.000Z.json"
   printf '{}\n' >"$RECORD_DIRECTORY/security-preexisting-8-2026-12-25T00-00-00.000Z-0123abcd.json"
   printf '{}\n' >"$RECORD_DIRECTORY/record-$FOREIGN_SHA.json.tmp.0123456789abcdef"
@@ -165,7 +166,7 @@ arm_branch_history() {
   [ "$output" = "PR review changed audit state: .gaia/local/protected/audit/accept-$EARLIER_SHA.json" ]
 }
 
-@test "compare stops when this pull request's stopping, security or owed-suite record changes" {
+@test "compare stops when this pull request's stopping, security, owed-suite or threads record changes" {
   arm_branch_history
   printf '{}\n' >"$RECORD_DIRECTORY/stopping-7.json"
   take_snapshot
@@ -192,6 +193,12 @@ arm_branch_history() {
   run compare_after
   [ "$status" -eq 1 ]
   [ "$output" = 'PR review changed audit state: .gaia/local/protected/audit/suite-owed-7' ]
+  rm "$RECORD_DIRECTORY/suite-owed-7"
+  echo "case: this pull request's threads"
+  printf '{}\n' >"$RECORD_DIRECTORY/threads-7.json"
+  run compare_after
+  [ "$status" -eq 1 ]
+  [ "$output" = 'PR review changed audit state: .gaia/local/protected/audit/threads-7.json' ]
 }
 
 @test "compare ignores the main session's STATE.md and log.md in the run folder and stops on any other run-folder write" {

@@ -59,7 +59,7 @@ describe('progress', () => {
   test.each([
     ['Review', 'Review'],
     ['Judge: the parser drops a row', 'Judge'],
-    ['Fix, round 2 (second pass)', 'Fix'],
+    ['Fix, round 2 (second pass)', 'Fixing'],
     ['Review (retry)', 'Review'],
   ])('%j is the %j stage', (label, stage) => {
     expect(stageOf(label)).toBe(stage);
@@ -97,6 +97,37 @@ describe('progress', () => {
     expect(
       [...effects.files.values()].join('\n').match(/"kind":"stage"/gu)
     ).toHaveLength(2);
+  });
+
+  test('the status names the model of the call at work, and none while no model works', async () => {
+    const effects = passingEffects();
+
+    await runAudit(effects, OPTIONS, async (session) => {
+      const fix = {...callSpec('fixer'), label: 'Fix'};
+
+      effects.files.set(
+        `${session.preflight.machineryRoot}/.claude/agents/security-test-writer.md`,
+        '---\nname: security-test-writer\nmodel: haiku\n---\nWrite it.'
+      );
+
+      await session.call({...fix, model: 'sonnet'});
+      await flushMacrotask();
+      await session.call({...fix, model: 'opus', step: 'fixer-2'});
+      await flushMacrotask();
+      await session.call({
+        ...fix,
+        agent: 'security-test-writer',
+        step: 'fixer-3',
+      });
+      await flushMacrotask();
+      session.stage('Checks');
+    });
+
+    expect(
+      statusPosts(effects, 'GAIA-Audit progress')
+        .filter(({state: posted}) => posted === 'pending')
+        .map(({description}) => description.split(' · ', 1)[0])
+    ).toEqual(['Fixing (Sonnet)', 'Fixing (Opus)', 'Fixing (Haiku)', 'Checks']);
   });
 
   test('an interrupted run leaves no pending status behind', async () => {

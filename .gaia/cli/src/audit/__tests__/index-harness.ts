@@ -104,10 +104,15 @@ export const passingEffects = (
 
       if (
         isGh(call, 'pr', 'view') &&
-        call.args.includes('baseRefName,headRefOid,state')
+        call.args.includes('baseRefName,headRefOid,id,state')
       ) {
         return ok(
-          JSON.stringify({baseRefName: 'main', headRefOid: HEAD, state: 'OPEN'})
+          JSON.stringify({
+            baseRefName: 'main',
+            headRefOid: HEAD,
+            id: 'PR',
+            state: 'OPEN',
+          })
         );
       }
 

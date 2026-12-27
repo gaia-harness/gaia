@@ -5,6 +5,7 @@
 import path from 'node:path';
 import {splitZStream} from '../util/git-z.js';
 import {settleDispute} from './challenge.js';
+import {isPolishReason} from './finding-notes.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {commitPaths} from './fix-declared.js';
 import {findingClass} from './fix-entry.js';
@@ -15,7 +16,7 @@ import {runBoundedAsync} from './gate.js';
 import {refuseMovedHead} from './head-check.js';
 import {hunksBetween, shiftedLine} from './line-shift.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
-import {isCriticalOrMajor, isPolishReason, logEvent} from './state.js';
+import {isCriticalOrMajor, logEvent} from './state.js';
 import {git, gitText, lines} from './step-helpers.js';
 import {markSuiteOwed} from './suite-owed.js';
 
@@ -220,16 +221,26 @@ const applyEntry = async (
     entry,
   }: {committedPaths: readonly string[]; entry: FixerEntry}
 ): Promise<void> => {
+  // The last commit is this fix's own, or with none, the latest earlier one. A
+  // repair by an earlier fix is not in this fix's commit, so it is passed over.
+  const markFixed = (isByEarlierFix = false): void => {
+    finding.outcome = 'fixed';
+    finding.fixCommit = session.context.state.fixes.findLast(
+      ({isCommitted, round}) =>
+        isCommitted && !(isByEarlierFix && round === session.round)
+    )?.after;
+  };
+
   if (entry.disposition === 'fixed') {
     const claimed =
       entry.changedPaths.length > 0 ? entry.changedPaths : [finding.file];
 
     if (claimed.some((file) => committedPaths.includes(file))) {
-      finding.outcome = 'fixed';
+      markFixed();
     } else if (
       claimed.some((file) => session.earlierPathsOf(finding).includes(file))
     ) {
-      finding.outcome = 'fixed';
+      markFixed(true);
       finding.notes.push(
         `fix ${session.round}: repaired by an earlier fix of the same round`
       );
@@ -248,14 +259,16 @@ const applyEntry = async (
     // A polish edit the fixer made anyway is fixed, so no residual row lists
     // it as left at the head. A committed file alone does not show it: the
     // commit may hold that file for another finding.
-    finding.outcome =
-      (
-        entry.changedPaths.includes(finding.file) &&
-        committedPaths.includes(finding.file) &&
-        isCitedLineCommitted(session, finding)
-      ) ?
-        'fixed'
-      : 'polish';
+    if (
+      entry.changedPaths.includes(finding.file) &&
+      committedPaths.includes(finding.file) &&
+      isCitedLineCommitted(session, finding)
+    ) {
+      markFixed();
+    } else {
+      finding.outcome = 'polish';
+    }
+
     finding.notes.push(entry.reason.slice(0, 400));
   } else if (entry.disposition === 'disputed') {
     await settleDispute(session.context, finding, entry.reason);

@@ -68,6 +68,8 @@ export type Preflight = {
   machineryRoot: string;
   /** The head when the audit started, for telling new CI failures apart. */
   preAuditHead: string;
+  /** The pull request's GraphQL id. */
+  pullRequestId: string;
   runFolder: string;
 };
 
@@ -77,6 +79,7 @@ export type PreflightResult =
 const pullRequestSchema = z.object({
   baseRefName: z.string(),
   headRefOid: z.string(),
+  id: z.string(),
   state: z.string(),
 });
 
@@ -274,7 +277,7 @@ const checkPreflight = (
 
   const view = effects.run(
     'gh',
-    ['pr', 'view', String(pr), '--json', 'baseRefName,headRefOid,state'],
+    ['pr', 'view', String(pr), '--json', 'baseRefName,headRefOid,id,state'],
     {cwd: root}
   );
   const parsed = pullRequestSchema.safeParse(
@@ -368,6 +371,7 @@ const checkPreflight = (
       isEndedByAccept,
       machineryRoot,
       preAuditHead: head,
+      pullRequestId: parsed.data.id,
       runFolder,
     },
   };
