@@ -35,6 +35,8 @@ type Run = {
   briefReply?: Partial<CallResult>;
   changes?: string[];
   flow: 'default' | 'specialist';
+  /** The challenger answers each finding with a downgrade to Minor. */
+  isDowngrading?: boolean;
   raws: Record<string, unknown>[];
 };
 
@@ -43,6 +45,7 @@ const audit = async ({
   briefReply = {result: REQUIRED},
   changes = ['src/c.ts'],
   flow,
+  isDowngrading = false,
   raws,
 }: Run): Promise<{
   commitCount: number;
@@ -93,6 +96,15 @@ const audit = async ({
   );
   context.state.requirements = [{...Q5, source: 'issue #1'}];
   steps.runFix = runFix;
+
+  if (isDowngrading) {
+    steps.challengeFindings = async (_context, findings) => {
+      for (const found of findings) {
+        found.severity = 'Minor';
+        found.challenger = 'downgrade';
+      }
+    };
+  }
 
   steps.runReview = async (reviewed, {step}) => {
     if (isRaised) return [];
@@ -187,6 +199,17 @@ test('a sibling in an unchanged file that breaks a requirement is fixed too', as
   expect(context.state.findings[0]?.outcome).toBe('fixed');
 });
 
+test('a Major the challenger downgrades off its lines is checked, then fixed', async () => {
+  const {context, questions} = await audit({
+    flow: 'specialist',
+    isDowngrading: true,
+    raws: [{...RAW, requirement: Q5, severity: 'Major'}],
+  });
+
+  expect(questions).toBe(1);
+  expect(context.state.findings[0]?.outcome).toBe('fixed');
+});
+
 const contextWith = (requirements: readonly {id: string; text: string}[]) => ({
   state: {
     ...emptyAuditState(),
@@ -247,6 +270,30 @@ describe('a finding carried to a later run', () => {
     expect(context.state.findings).toMatchObject([
       {id: 'review#2', requirement: Q5},
     ]);
+  });
+
+  test('keeps a claim the check rejected off a finding raised again', () => {
+    const settled = breaking({
+      admittedAs: undefined,
+      isRequirementRejected: true,
+      outcome: 'recorded',
+      raisedAt: 'head-1',
+      requirement: undefined,
+    });
+    const raised = breaking({
+      admittedAs: undefined,
+      id: 'review#2',
+      raisedAt: 'head-1',
+    });
+    const context = flowContext(treeWorld().effects, async () =>
+      callResult({})
+    );
+
+    context.state.findings.push(settled, raised);
+    dropReRaised(context, [raised], [settled]);
+
+    expect(context.state.findings).toHaveLength(1);
+    expect(context.state.findings[0]?.requirement).toBeUndefined();
   });
 
   test('keeps the requirement and the check in the record', () => {

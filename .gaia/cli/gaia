@@ -31432,6 +31432,7 @@ var briefVerdict = (reply2) => findVerdict(reply2, disputeKeywords);
 var dropUnrequired = (finding, keyword) => {
   if (keyword === "BRIEF-REQUIRES") return;
   if (keyword === void 0 && finding.admittedAs === "requirement") return;
+  if (finding.requirement !== void 0) finding.isRequirementRejected = true;
   delete finding.admittedAs;
   delete finding.requirement;
 };
@@ -33798,7 +33799,7 @@ var quotedIn = (text, requirements) => {
   );
 };
 var claimRequirement = (context, finding, stated) => {
-  if (finding.requirement !== void 0 || stated === null || typeof stated !== "object") {
+  if (finding.requirement !== void 0 || finding.isRequirementRejected === true || stated === null || typeof stated !== "object") {
     return;
   }
   const { id, text } = stated;
@@ -33948,7 +33949,9 @@ var takeStatement = (context, original, entry) => {
     noteOnce(original, `re-reported as: ${summary}`);
   }
   addFixFiles(original, entry.fix_files);
-  claimRequirement(context, original, entry.requirement);
+  if (original.outcome === "open" || original.outcome === "fixed") {
+    claimRequirement(context, original, entry.requirement);
+  }
 };
 var absorbReReport = (context, entry, tracked2) => {
   const original = context.state.findings.find((finding) => finding.id === entry.id) ?? adoptCarried(context, entry, tracked2);
@@ -41152,8 +41155,13 @@ var isRaiseTaken = (context, { prior, raised }) => {
   return prior.outcome !== "deferred" && !isTriedMinor(context, prior) && (prior.outcome !== "open" || !isFixableMinor(context, prior));
 };
 var shareRequirement = (prior, raised) => {
+  if (prior.isRequirementRejected === true) {
+    delete raised.requirement;
+    raised.isRequirementRejected = true;
+    return;
+  }
   raised.requirement ??= prior.requirement;
-  prior.requirement ??= raised.requirement;
+  if (prior.outcome === "open") prior.requirement ??= raised.requirement;
   if (prior.admittedAs === "requirement" && prior.requirement?.text === raised.requirement?.text) {
     raised.admittedAs = prior.admittedAs;
   }
@@ -41477,6 +41485,7 @@ var admitOne = async (context, finding, treeBefore) => {
     if (files !== void 0) setFixFiles(finding, files);
   } else {
     delete finding.requirement;
+    finding.isRequirementRejected = true;
   }
   logEvent(context, {
     finding: finding.id,
@@ -41946,6 +41955,7 @@ var challenge = async ({ context, steps }, findings) => {
   } finally {
     await context.syncThreads?.();
   }
+  await admitRequirementBreaks(context, findings);
 };
 var withReopened = async (context, review) => {
   const { findings } = context.state;

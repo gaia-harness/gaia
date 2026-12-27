@@ -139,6 +139,8 @@ export type Finding = {
   isPrecedenceSettled?: boolean;
   /** Its `question` came from an earlier run's record, not from this run. */
   isQuestionCarried?: boolean;
+  /** A check of the brief rejected the requirement it claimed, so a later raise cannot give it one back. */
+  isRequirementRejected?: boolean;
   /** A diverted security finding: its detail stays in the local record. */
   isSecurity: boolean;
   /** Only another finding's words mark it security, not its own flag or its file; set with the mark. */

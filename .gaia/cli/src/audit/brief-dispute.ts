@@ -65,6 +65,8 @@ const dropUnrequired = (
   if (keyword === 'BRIEF-REQUIRES') return;
   if (keyword === undefined && finding.admittedAs === 'requirement') return;
 
+  if (finding.requirement !== undefined) finding.isRequirementRejected = true;
+
   delete finding.admittedAs;
   delete finding.requirement;
 };

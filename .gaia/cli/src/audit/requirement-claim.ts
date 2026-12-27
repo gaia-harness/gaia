@@ -45,8 +45,8 @@ export const quotedIn = (
 
 /**
  * Gives `finding` the requirement `stated` names, in the brief's own words,
- * unless it has one. Text from a model: an unknown id, or a text that is not
- * that requirement's, is no claim.
+ * unless it has one or a check rejected its claim. Text from a model: an
+ * unknown id, or a text that is not that requirement's, is no claim.
  */
 export const claimRequirement = (
   context: RequirementContext,
@@ -55,6 +55,7 @@ export const claimRequirement = (
 ): void => {
   if (
     finding.requirement !== undefined ||
+    finding.isRequirementRejected === true ||
     stated === null ||
     typeof stated !== 'object'
   ) {

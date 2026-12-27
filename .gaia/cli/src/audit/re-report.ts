@@ -297,7 +297,11 @@ const takeStatement = (
   }
 
   addFixFiles(original, entry.fix_files);
-  claimRequirement(context, original, entry.requirement);
+
+  // A settled finding is never checked again, so a claim would stand unchecked.
+  if (original.outcome === 'open' || original.outcome === 'fixed') {
+    claimRequirement(context, original, entry.requirement);
+  }
 };
 
 /** What a re-report did to the finding this run already holds under its id. */

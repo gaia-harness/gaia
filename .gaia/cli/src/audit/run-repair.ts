@@ -244,6 +244,9 @@ export const challenge = async (
   } finally {
     await context.syncThreads?.();
   }
+
+  // A challenger's downgrade leaves a Minor whose claim no check has read.
+  await admitRequirementBreaks(context, findings);
 };
 
 // `found` adds to a review's findings the ones its re-reports reopened (that fix

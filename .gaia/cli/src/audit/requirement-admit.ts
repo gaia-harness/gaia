@@ -55,6 +55,7 @@ const admitOne = async (
     if (files !== undefined) setFixFiles(finding, files);
   } else {
     delete finding.requirement;
+    finding.isRequirementRejected = true;
   }
 
   logEvent(context, {

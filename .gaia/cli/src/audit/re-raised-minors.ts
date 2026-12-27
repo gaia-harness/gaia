@@ -97,10 +97,19 @@ const isRaiseTaken = (
 };
 
 // One defect breaks one requirement, which is checked once: whichever of the two
-// stays has what is known of it.
+// stays has what is known of it. A settled `prior` is never checked again, so it
+// takes no claim from the raise.
 const shareRequirement = (prior: Finding, raised: Finding): void => {
+  if (prior.isRequirementRejected === true) {
+    delete raised.requirement;
+    raised.isRequirementRejected = true;
+
+    return;
+  }
+
   raised.requirement ??= prior.requirement;
-  prior.requirement ??= raised.requirement;
+
+  if (prior.outcome === 'open') prior.requirement ??= raised.requirement;
 
   if (
     prior.admittedAs === 'requirement' &&
