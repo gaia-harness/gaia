@@ -72,7 +72,6 @@ const LanguageSelect = ({
   const rootHref = useHref('/');
   const pendingLocation =
     navigation.location && removeBasename(navigation.location, rootHref);
-  const pendingHref = useHref(pendingLocation ?? location);
   // `?lng` wins over the cookie in language detection, so a saved choice takes
   // effect only on a URL without it.
   const urlWithoutLanguage = removeLanguageParameter(location);
@@ -105,7 +104,10 @@ const LanguageSelect = ({
       // Back and forward change the address before the page loads; a link does
       // not, and replacing then would drop the history entry being left.
       const {hash, pathname, search} = window.location;
-      const isAddressChanged = `${pathname}${search}${hash}` === pendingHref;
+      // Both keep the `basename`, and a root's trailing slash, as written.
+      const isAddressChanged =
+        `${pathname}${search}${hash}` ===
+        `${navigation.location.pathname}${navigation.location.search}${navigation.location.hash}`;
 
       if (url !== undefined) {
         replacementRef.current = {
@@ -172,6 +174,8 @@ const LanguageSelect = ({
 
   const pendingSavesRef = useRef(0);
   const isSyncOwedRef = useRef(false);
+  // A save was stored and the page has not rendered its data yet.
+  const isStoredSaveUnrenderedRef = useRef(false);
   const [endedSaves, setEndedSaves] = useState(0);
 
   // Reads the live language: a save can end after the render that started it.
@@ -204,6 +208,8 @@ const LanguageSelect = ({
     // A save can end before the data it asked for has rendered, and until then
     // the loaded language is still the old one.
     if (isPageLoading) return;
+
+    isStoredSaveUnrenderedRef.current = false;
 
     // i18next follows the loaded language after this effect, and the effect
     // above then shows it. Reading it now would show the old one.
@@ -244,8 +250,11 @@ const LanguageSelect = ({
     const isSaved = await savePreference(new FormData(form));
     pendingSavesRef.current -= 1;
 
+    if (isSaved) isStoredSaveUnrenderedRef.current = true;
+    // Until the stored save's data renders, the current language is still the old one.
+    else if (isStoredSaveUnrenderedRef.current) isSyncOwedRef.current = true;
     // Now, not in the effect, which waits for a page that is still loading.
-    if (!isSaved) showLanguageInForce();
+    else showLanguageInForce();
 
     // A transition, so this does not render ahead of data that has already loaded.
     startTransition(() => setEndedSaves((count) => count + 1));

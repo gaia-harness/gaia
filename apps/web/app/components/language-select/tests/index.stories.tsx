@@ -97,6 +97,27 @@ const arrowTo = async (select: HTMLElement, value: string) => {
   await fireEvent.change(select, {target: {value}});
 };
 
+// Records the component's own writes; `selectOptions` does not go through the
+// `value` setter.
+const recordWrites = (select: HTMLSelectElement) => {
+  const {get, set} = Object.getOwnPropertyDescriptor(
+    HTMLSelectElement.prototype,
+    'value'
+  ) as Required<PropertyDescriptor>;
+  const shownByTheApp = fn();
+
+  Object.defineProperty(select, 'value', {
+    configurable: true,
+    get,
+    set: (value: string) => {
+      shownByTheApp(value);
+      set.call(select, value);
+    },
+  });
+
+  return shownByTheApp;
+};
+
 const expectSubmittedOnce = async (
   onSubmit: StoryArgs['onSubmit'],
   language: string
@@ -499,24 +520,11 @@ TwoQuickChoices.test(
   'never shows the old language while the last choice is being loaded',
   async ({args, canvas, userEvent}) => {
     const select = (await findSelect(canvas)) as HTMLSelectElement;
-    const {get, set} = Object.getOwnPropertyDescriptor(
-      HTMLSelectElement.prototype,
-      'value'
-    ) as Required<PropertyDescriptor>;
-    const shownByTheApp = fn();
 
     // The select can be found before its mount effect has written the current
     // language, and that write must not be recorded.
     await settle();
-    // Records the component's own writes; `selectOptions` does not use them.
-    Object.defineProperty(select, 'value', {
-      configurable: true,
-      get,
-      set: (value: string) => {
-        shownByTheApp(value);
-        set.call(select, value);
-      },
-    });
+    const shownByTheApp = recordWrites(select);
     // Slow, so the first save's end renders while the last choice is loading.
     (args.onLoad as ReturnType<typeof fn>).mockImplementation(async () => {
       await delay(SETTLE_MILLISECONDS * 2);
@@ -543,6 +551,47 @@ TwoQuickChoices.test(
     await followed;
     await settle();
     await expect(select).toHaveValue(THIRD_LANGUAGE);
+    await expect(shownByTheApp).not.toHaveBeenCalledWith(DEFAULT_LOCALE);
+  }
+);
+
+export const FailedAfterStoredSave = TwoQuickChoices.extend({
+  args: {
+    actionDelayMilliseconds: 0,
+    onLoad: fn(),
+    onSubmit: fn(),
+  },
+});
+
+FailedAfterStoredSave.test(
+  'keeps the stored language when the next save fails',
+  async ({args, canvas, msw, userEvent}) => {
+    const select = (await findSelect(canvas)) as HTMLSelectElement;
+
+    await settle();
+    const shownByTheApp = recordWrites(select);
+    (args.onLoad as ReturnType<typeof fn>).mockImplementation(async () => {
+      await delay(SETTLE_MILLISECONDS * 4);
+
+      return OTHER_LANGUAGE;
+    });
+
+    await userEvent.selectOptions(select, OTHER_LANGUAGE);
+    // The stored save's data is loading.
+    await waitFor(async () => {
+      await expect(args.onLoad).toHaveBeenCalledTimes(2);
+    });
+    msw.use(
+      http.post(
+        ACTION_PATHS.setLanguage,
+        () => new HttpResponse(null, {status: 500})
+      )
+    );
+    await userEvent.selectOptions(select, DEFAULT_LOCALE);
+
+    await waitFor(async () => {
+      await expect(select).toHaveValue(OTHER_LANGUAGE);
+    });
     await expect(shownByTheApp).not.toHaveBeenCalledWith(DEFAULT_LOCALE);
   }
 );

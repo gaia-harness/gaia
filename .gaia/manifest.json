@@ -576,6 +576,7 @@
     "apps/web/app/components/form/tests/composed-form.tsx": "owned",
     "apps/web/app/components/language-select/index.tsx": "owned",
     "apps/web/app/components/language-select/tests/index.stories.tsx": "owned",
+    "apps/web/app/components/language-select/tests/router.stories.tsx": "owned",
     "apps/web/app/components/layout/index.tsx": "owned",
     "apps/web/app/components/theme-switch/index.tsx": "owned",
     "apps/web/app/components/theme-switch/tests/index.stories.tsx": "owned",
@@ -875,7 +876,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-27T18:14:33.301Z",
+  "generated": "2026-12-27T21:24:17.547Z",
   "regions": [],
   "version": "2.4.3"
 }
