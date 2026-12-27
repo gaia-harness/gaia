@@ -134,10 +134,11 @@ export const withheldPriors = (summary: AuditSummary): Finding[] => {
 };
 
 /**
- * This run's withheld security findings no accept settles, which the record can
- * hold only as a count. A park's stopping findings are left out: its rerun needs
- * each accepted, and `keptSecurityLines` then counts them. An earlier run's
- * finding the record still carries is not counted here.
+ * The withheld security findings no accept settles that the record can hold only
+ * as a count: this run's own, and an earlier run's once this run raised a
+ * security finding, since the record then carries none. A park's stopping
+ * findings are left out: its rerun needs each accepted, and `keptSecurityLines`
+ * then counts them.
  */
 const withheldStanding = (summary: AuditSummary): Finding[] => {
   const accepts = settlingOf(summary);

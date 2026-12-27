@@ -272,8 +272,8 @@ test.each<[string, Partial<Finding>, Partial<Finding>, boolean]>([
   );
 });
 
-// A fix tried on the first Minor, then a commit put a line above it. Git answers
-// only for a path spelled as it tracks it.
+// The second commit put a line above the first Minor's. Git reads a path it does
+// not know, such as `src/own.ts:4`, as unchanged.
 test.each<[string, Partial<Finding>, number, boolean]>([
   ['the line it moved to', at('src/own.ts'), 5, true],
   ['its old line number', at('src/own.ts'), 4, false],

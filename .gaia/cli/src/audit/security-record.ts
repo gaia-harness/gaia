@@ -107,9 +107,8 @@ const entryKey = ({
  * Where a finding stands and what it states, undefined when it names no file,
  * line, commit or problem: a caller must never take two undefined keys for one
  * finding. A line means the same place only in one commit. The file is compared
- * as cited and the line is not looked up. `dropRecordedReRaised` checks both
- * first. `writeSecurityRecord` does not, on purpose: it has no git access, and
- * two findings it could mistake for one are alike in every field compared.
+ * as cited and the line is not looked up. `dropRecordedReRaised` also checks
+ * both; `writeSecurityRecord` is looser on purpose, since it does not run git.
  */
 export const siteKey = ({
   file,

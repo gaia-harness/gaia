@@ -146,7 +146,7 @@ describe('two accepted contradictions that quote the same text', () => {
 });
 
 // The rule: a finding with no summary is known by its failure scenario, and one
-// with neither only by its id, so an accept never settles one nobody saw.
+// with neither only by its id.
 describe('a person accepts one of two findings a review gave no summary', () => {
   const settledBy = (
     first: Record<string, unknown>,
