@@ -147,6 +147,13 @@ reset_fixture() {
   rm "$FIXTURE/apps/web/app/gone.ts"
   printf 'export const value = 1;\n' > "$FIXTURE/packages/lib/src/value.ts"
 
+  # A working-tree run reads only the checkout holding the script, so a copy
+  # goes inside the fixture, ignored so it is not itself a changed path.
+  mkdir -p "$FIXTURE/.gaia/scripts"
+  cp "$SCRIPT" "$FIXTURE/.gaia/scripts/"
+  printf '.gaia/\n' >> "$FIXTURE/.git/info/exclude"
+  SCRIPT="$FIXTURE/.gaia/scripts/frontend-lint-delta.sh"
+
   run "$SCRIPT" --root "$FIXTURE" --working-tree --base "$base" --plan
   [ "$status" -eq 0 ]
   expected="$(printf 'delta\napp/committed.ts\napp/kept.ts\napp/untracked.ts\nmember packages/lib')"
@@ -164,6 +171,7 @@ reset_fixture() {
   [ "$output" = full ]
 }
 
+# bats test_tags=protected
 @test "refusals: an unreadable base exits 2, and a missing --base or --root is a usage error" {
   echo "case: an unreadable base fails rather than reading as no change"
   printf 'export const kept = 2;\n' > "$FIXTURE/apps/web/app/kept.ts"
@@ -176,6 +184,32 @@ reset_fixture() {
   run "$SCRIPT" --root "$FIXTURE" --working-tree --base "$BASE"
   [ "$status" -eq 2 ]
   grep -qF -- "must be the checkout holding this script" <<<"$output"
+
+  echo "case: a working-tree plan of a checkout that does not hold the script is refused"
+  run "$SCRIPT" --root "$FIXTURE" --working-tree --base "$BASE" --plan
+  [ "$status" -eq 2 ]
+  grep -qF -- "must be the checkout holding this script" <<<"$output"
+
+  echo "case: every --working-tree run of a checkout that does not hold the script is refused"
+  stubs="$BATS_TEST_TMPDIR/stubs"
+  pnpm_ran="$BATS_TEST_TMPDIR/pnpm-ran"
+  mkdir -p "$stubs"
+  printf '#!/bin/sh\n: > "%s"\n' "$pnpm_ran" > "$stubs/pnpm"
+  chmod +x "$stubs/pnpm"
+  for options in \
+    "--base $BASE" \
+    "--base $BASE --plan" \
+    "" \
+    "--plan" \
+    "--base $BASE --skip-member packages/lib" \
+    "--base $BASE --skip-member packages/lib --plan"; do
+    read -r -a arguments <<<"$options"
+    run env PATH="$stubs:$PATH" "$SCRIPT" --root "$FIXTURE" --working-tree ${arguments[@]+"${arguments[@]}"}
+    [ "$status" -eq 2 ] || { echo "status $status for: $options" >&2; return 1; }
+    grep -qF -- "must be the checkout holding this script" <<<"$output" || { echo "got for: $options: $output" >&2; return 1; }
+    grep -qF -- "app/kept.ts" <<<"$output" && { echo "listed a path for: $options" >&2; return 1; }
+    [ ! -e "$pnpm_ran" ] || { echo "pnpm ran for: $options" >&2; return 1; }
+  done
 
   echo "case: a missing --base is a usage error"
   run "$SCRIPT" --root "$FIXTURE" --plan
