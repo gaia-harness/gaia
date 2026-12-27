@@ -100,8 +100,9 @@ const cliLint =
 const WARNING = '// a lint warning\n';
 
 /**
- * Answers as the changed-files lint does: a warning fails it only in a file
- * changed since `--base`, and with no base every file is read.
+ * Stands in for the changed-files lint: a warning fails it only in a file
+ * changed since `--base`. Without `--base` it reads every tracked file, where
+ * the real script compares with the default branch.
  */
 const lintsChangedFiles = (
   root: string,
