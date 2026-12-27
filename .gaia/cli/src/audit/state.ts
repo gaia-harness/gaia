@@ -287,7 +287,7 @@ export type AuditState = {
 
   /** The tests in scope, as the run last routed them. */
   judgedTests?: readonly {
-    /** The stored complaint the evaluator was asked about again and gave no new verdict on. */
+    /** The stored complaint of a test asked about again with no new verdict recorded. */
     complaint?: string;
     file: string;
     fullName: string;

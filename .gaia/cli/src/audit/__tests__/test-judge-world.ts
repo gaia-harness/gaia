@@ -43,7 +43,7 @@ export const routed = (
 
 export const WEAK = routed('fix', {artifact: ARTIFACT});
 type Run = {
-  /** What the last judgment says of each test it is asked about, by name. */
+  /** What the judge says of each test it is asked about, by name. */
   answers?: Record<string, object>;
   /** What the fixer reports for the weak test. */
   disposition?: string;

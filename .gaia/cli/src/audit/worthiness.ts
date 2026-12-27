@@ -101,7 +101,7 @@ export const pruneRecordedTests = (context: PruneContext): PruneResult => {
 
 export type RouteElement = {
   artifact: null | string;
-  /** What the judge said of the test before a fix, on one asked about again. */
+  /** The artifact of the earlier verdict, on a test asked about again. */
   complaint?: string;
   file: string;
   firstLine: number;
