@@ -479,10 +479,16 @@ ROWS
     if [ "$row" = linked-worktree ]; then
       says="Type the line in a Claude Code session started in $main_folder."
     else
-      says="No checkout on this machine holds that branch. Run git -C \\\"$main_folder\\\" worktree add \\\"$main_folder/.claude/worktrees/feat+grant\\\" feat/grant"
+      says="No checkout on this machine holds that branch. Run git -C $main_folder worktree add $main_folder/.claude/worktrees/feat+grant feat/grant,"
     fi
     printf '%s' "$output" | grep -qF -- "$says" || { echo "folder not named: $output"; return 1; }
   done
+  # A pull request's author picks the branch name, and a person pastes the command.
+  cp "$RECORDS/record-$PARK_HEAD.json" "$BATS_TEST_TMPDIR/record.json"
+  jq '.audit_folder |= sub("feat/grant"; "feat/$(id)")' "$BATS_TEST_TMPDIR/record.json" >"$RECORDS/record-$PARK_HEAD.json"
+  send 'audit-accept 12 1: by design' "$other_tree"
+  printf '%s' "$output" | jq -r '.systemMessage' | grep -qF 'feat+\$\(id\) feat/\$\(id\),' || { echo "branch not quoted: $output"; return 1; }
+  cp "$BATS_TEST_TMPDIR/record.json" "$RECORDS/record-$PARK_HEAD.json"
   # A linked worktree under Claude Code's own spelling of the branch holds it too.
   alf_git checkout -q --detach
   alf_git branch -q -m feat/grant worktree-feat+grant

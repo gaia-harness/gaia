@@ -14,8 +14,8 @@
 #   1. The whole submitted prompt is exactly that line. A line pasted inside
 #      longer text, quoted in a question or mentioned in passing is rejected,
 #      so no copied, quoted or generated text ever accepts. The grammar and its
-#      parser live in audit-loop-state-lib.sh (gaia_loop_parse_line); this hook
-#      never restates it.
+#      parser live in audit-loop-state-lib.sh (gaia_loop_parse_line); only the
+#      message for a malformed line restates it.
 #   2. The session is interactive. The hook's own environment must carry
 #      CLAUDE_CODE_ENTRYPOINT=cli, claude-vscode (the IDE extension) or
 #      claude-desktop (the desktop app), and every transcript record that

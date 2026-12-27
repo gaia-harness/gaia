@@ -1,8 +1,9 @@
 # shellcheck shell=bash
 #
-# Per-branch keying, the run folder path, a file lock, the interactive-session
-# check and the `audit-accept <pr> <n>: <reason>` line grammar, shared by the
-# hooks and scripts that key work by branch.
+# Per-branch keying, the run folder path, the lookup of a branch's checkout, a
+# file lock, the interactive-session check and the
+# `audit-accept <pr> <n>: <reason>` line grammar, shared by the hooks and
+# scripts that key work by branch.
 #
 # Sourcing defines functions only and runs no external command, so it is safe
 # under `set -u` with PATH empty; gaia_loop_parse_line uses builtins only,

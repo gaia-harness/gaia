@@ -48,8 +48,8 @@ _gaia_accept_where() {
     branch_name="$name"
     break
   done < <(gaia_branch_list "$1")
-  printf 'No checkout on this machine holds that branch. Run git -C "%s" worktree add "%s/.claude/worktrees/%s" %s, start a Claude Code session in that new folder, and type the line there.' \
-    "$1" "$1" "${2//\//+}" "$branch_name"
+  printf 'No checkout on this machine holds that branch. Run git -C %q worktree add %q %q, start a Claude Code session in that new folder, and type the line there.' \
+    "$1" "$1/.claude/worktrees/${2//\//+}" "$branch_name"
 }
 
 # gaia_record_park_accept <main root> <parsed line> <session id>: answers

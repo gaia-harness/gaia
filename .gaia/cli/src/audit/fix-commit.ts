@@ -33,9 +33,9 @@ const PROTECTED_PATH_TIMEOUT_SECONDS = 60;
 // Prints `<status> <path>`, NUL-ended, for each path after `$3`. `$2` is the
 // merge base's machinery, `$3` a tree whose own protected set also counts (or
 // empty). The paths are arguments, not stdin, because a replay tape
-// (`audit-floor/tape.ts`) knows a call by its arguments. That tree's two data files are read by the merge
-// base's library: a temporary data directory stands in for the library's own,
-// so none of the tree's code runs.
+// (`audit-floor/tape.ts`) knows a call by its arguments. That tree's two data
+// files are read by the merge base's library: a temporary data directory stands
+// in for the library's own, so none of the tree's code runs.
 const PROTECTED_PATHS_SCRIPT = `. "$1" || exit 2
 globs=$(autonomy_protected_globs "$2") || exit 2
 if [ -n "$3" ]; then
