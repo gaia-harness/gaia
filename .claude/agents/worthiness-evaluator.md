@@ -1,6 +1,6 @@
 ---
 name: worthiness-evaluator
-description: 'Dispatched by the shared worthiness step: a keep/fix/delete verdict per changed test, written to the verdict file the dispatch names; proposes only, edits no test or source file. Never invoked directly.'
+description: 'Dispatched by `gaia audit run` and by the worthiness step: a keep/fix/delete verdict per changed test, written to the verdict file the dispatch names; proposes only, edits no test or source file. Never invoked directly.'
 model: opus
 tools: Bash, Read, Write
 color: green

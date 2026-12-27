@@ -51,7 +51,6 @@ git merge --no-edit "origin/$default_branch"
 ```
 
 - **Before each commit**, stage new files, run `node .gaia/scripts/prose-neighbours.mjs --root . --range HEAD`, and fix each listed line your change made false.
-- **Run the worthiness step**, `.claude/skills/gaia/references/worthiness-step.md`.
 <!-- gaia:maintainer-only:start -->
 - **Land the CHANGELOG entry** ([[#CHANGELOG gate (maintainer-only)]]), and correct it when a later fix makes it false. When the pull request newly ships files, run `/distribution-vet` and commit its manifest answer.
 <!-- gaia:maintainer-only:end -->
@@ -149,7 +148,7 @@ First, in this order (a commit from either needs a new audit):
 
 Merge once the audit is clean on the current head, or the review above is complete on a pull request that takes no audit.
 
-**The interactive merge question.** With a person present and a **Fix these first** row in the summary comment, ask before any merge, whether or not a merge was asked for. First show the lines of **The cost so far** (`#### Run it`). One `AskUserQuestion`, header `Merge`, the recommended option first: `Merge it`, `Hold` (report the pull request URL and stop), `Fix these first`. When `Fix these first` is not the recommended one, recommend `Merge it`, or `Hold` while a leftover still waits on a person's decision (one `.claude/skills/gaia/references/worthiness-step.md` asks about, or one with no usable file or line), and name that leftover. Whichever is recommended, name each leftover that waits, and run `Merge it` only after the person has answered them. A leftover recorded for a follow-up does not wait. `/gaia-debt`, `/update-deps`, `/gaia-cleanse` and `/gaia-fitness` never ask it.
+**The interactive merge question.** With a person present and a **Fix these first** row in the summary comment, ask before any merge, whether or not a merge was asked for. First show the lines of **The cost so far** (`#### Run it`). One `AskUserQuestion`, header `Merge`, the recommended option first: `Merge it`, `Hold` (report the pull request URL and stop), `Fix these first`. When `Fix these first` is not the recommended one, recommend `Merge it`, or `Hold` while a leftover still waits on a person's decision (one with no usable file or line), and name that leftover. Whichever is recommended, name each leftover that waits, and run `Merge it` only after the person has answered them. A leftover recorded for a follow-up does not wait. `/gaia-debt`, `/update-deps`, `/gaia-cleanse` and `/gaia-fitness` never ask it.
 
 Without such a row, or with nobody present, merge if asked to; otherwise report the pull request as ready, with the lines of **The cost so far** when a person is present, and stop. Do either only once no leftover waits on a person's decision, as above.
 

@@ -55,12 +55,12 @@ A finding on lines the pull request itself wrote is never waived. This rubric di
 
 The threat model is [[Machinery Threat Model]], which covers GAIA's machinery only: a finding in application code keeps the full review, so crafted input never closes it as out of model.
 
-`file-tech-debt.sh file` refuses such a finding with `refused-authored`. Track a deferred one in either of these places:
+`file-tech-debt.sh file` refuses such a finding with `refused-authored`: filing debt on work the branch just wrote looks cheaper than fixing it. It reads the committed `HEAD` of the tree that holds the script, so an uncommitted edit does not count. It refuses nothing on the default branch or for a security finding. When the merge base cannot be computed it files the finding with a note, because losing one costs more than one misfile. `/gaia-residue` leaves a refused candidate for a later run from the default branch.
+
+Track a deferred finding in either of these places, and never list it as unfiled:
 
 - the deferred span of the audit's summary comment, as a row with the key line above and the number of its criterion. `/gaia-residue` never offers a row without a key.
 - queued work in the same area, as a required item.
-
-A test deferred with `worthiness-step.sh defer` is tracked by the next audit run itself.
 
 ## The debt count
 

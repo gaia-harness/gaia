@@ -76,7 +76,7 @@ The [[Determinism Classifier]] picks which judgment arm and evidence a test gets
 
 ### Verdict routing
 
-The work lifecycle and `/gaia-debt` run the worthiness step (`.claude/skills/gaia/references/worthiness-step.md`), which owns what happens to each verdict. `gaia audit run` runs its own pass, which records verdicts only.
+`gaia audit run` judges the changed tests beside its first review, so a weak test the branch wrote is tightened in the one fix round and costs no audit of its own. Every other `fix`, and every `delete`, is a recorded row for a person. A test that a fix changed is judged again at the end, and that verdict is only recorded. A test left without a verdict makes the merge refuse: `.claude/skills/gaia/references/worthiness-step.md`.
 
 ## Audit ledger
 
@@ -117,9 +117,8 @@ Each verdict appends one line to an append-only ledger, per tree:
 
 ## Consumers
 
-- The shared worthiness step (`.claude/skills/gaia/references/worthiness-step.md`)
-  owns dispatch and verdict routing for the work
-  lifecycle and `/gaia-debt`; its `worthiness-step.sh record` is the only
-  caller of the ledger writer.
+- `gaia audit run` and `.claude/skills/gaia/references/worthiness-step.md` both
+  record through `worthiness-step.sh record`, the only caller of the ledger
+  writer.
 - The merge presence gate reads this ledger, recomputes each test's signal, and
   scopes to the same worthiness selection the review reads.
