@@ -337,8 +337,8 @@ export type AuditState = {
   /**
    * Set on the rerun after an accepted park: how many unaccepted findings that
    * park withheld as security, which this run holds only as a count, less one
-   * for each of `withheldProblems` this run raised again and so counts as its
-   * own.
+   * for each distinct problem the park recorded for them that this run raised
+   * again and so counts as its own.
    */
   withheldDeferred?: number;
   /**

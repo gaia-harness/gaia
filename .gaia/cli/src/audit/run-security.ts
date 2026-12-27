@@ -62,8 +62,9 @@ export const findingFile = (
 /**
  * Whether a finding cites its tracked file exactly. Git finds nothing for some
  * other spellings, such as `a.ts:4`, and one can stand for two files, since a
- * real top-level `a/` or `b/` is cut as a diff's. An `isUnlisted` finding never does: a listing failed,
- * so its tracked file may come from a list that lacks a file a fix commit added.
+ * real top-level `a/` or `b/` is cut as a diff's. An `isUnlisted` finding never
+ * does: a listing failed, so its tracked file may come from a list that lacks a
+ * file a fix commit added.
  */
 export const isTrackedSpelling = ({
   file,
