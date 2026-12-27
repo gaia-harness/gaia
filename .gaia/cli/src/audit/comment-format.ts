@@ -88,7 +88,8 @@ export const listAnd = (items: readonly string[]): string =>
 export const capitalized = (text: string): string =>
   `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
-/** The audits a run can be. */
+// The audits a run can be: a light route is the specialist audit.
+// subset of .gaia/cli/src/audit/state.ts#auditRoutes
 export const auditKinds = ['default', 'loop', 'specialist'] as const;
 
 export type AuditKind = (typeof auditKinds)[number];
