@@ -30,7 +30,6 @@ export const NOT_CHALLENGED_TEXT =
 export {
   findingLocation,
   freshStep,
-  pathSafe,
   publicName,
   publicStem,
 } from './finding-names.js';
