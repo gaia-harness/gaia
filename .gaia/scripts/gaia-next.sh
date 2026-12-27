@@ -395,8 +395,7 @@ debt() {
 }
 
 # How each review, review comment and reply of the audit's own finding threads
-# opens. A copy of THREAD_MARKER in .gaia/cli/src/audit/finding-threads-text.ts;
-# finding-threads-readers.test.ts there holds the two equal.
+# opens. A copy of the CLI's THREAD_MARKER; a CLI test holds the two equal.
 audit_thread_marker='<!-- gaia-audit-thread'
 
 # The audit posts under the developer's own account, so only the marker tells its
