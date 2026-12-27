@@ -1,8 +1,7 @@
 /**
  * The full review-and-fix loop, selected by `--loop` and off by default: the
- * specialist route's stages with no light route, where a Minor that
- * `minor-rubric.ts` governs is fixed in the round that raised it or deferred
- * under a named criterion, never left untracked.
+ * specialist route's stages with no light route, where a Minor is settled
+ * by the full loop's rule in `minor-rubric.ts`.
  */
 import {AuditStop} from './audit-stop.js';
 import {authoredLines} from './authored-lines.js';

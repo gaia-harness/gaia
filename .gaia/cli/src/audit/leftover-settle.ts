@@ -224,13 +224,11 @@ export const parkOnLeftovers = (context: FlowContext): void => {
 
 // The full loop's settle of the findings `unacceptedAuthored` holds for: a
 // Minor raised after the last fix round, or whose fix reaches past the pull
-// request, is deferred; any other one still standing parks, since the loop
-// leaves none untracked. One the security handling holds (`isSecurityHeld`) is
-// neither deferred nor parked on here. A finding a person accepted stays
-// settled. Before it marks the last round, the loop parks on the standing
-// authored Minors its fix rounds own, so once marked, one standing here (raised
-// or reopened since, say, or carried from a parked run's prose check) has no
-// fix round left. No mark reads every finding as raised in a round.
+// request, is deferred; any other `authoredLeftStanding` gives parks, since the
+// loop leaves none untracked. Before it marks the last round, the loop parks on
+// the standing authored Minors its fix rounds own, so once marked, one standing
+// here (raised or reopened since, say, or carried from a parked run's prose
+// check) has no fix round left. No mark reads every finding as raised in a round.
 const settleAuthored = (context: FlowContext, loop: LoopContext): void => {
   const isAuthored = loop.isUnacceptedAuthored;
 

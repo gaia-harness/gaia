@@ -153,7 +153,7 @@ export type Finding = {
   outcome: FindingOutcome;
   /** The proof that the merge base already has it, when the run recorded it for that instead of parking. */
   preexisting?: PreexistingProof;
-  /** What a requirement would have to say to settle it, when none does. */
+  /** The question left open about it. */
   question?: string;
   /** HEAD when it was raised: the commit `line` counts in. */
   raisedAt?: string;
