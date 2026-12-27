@@ -7,7 +7,7 @@
 import {z} from 'zod';
 import path from 'node:path';
 import {lineAt} from './line-shift.js';
-import {recordDirectory} from './record.js';
+import {isAbsent, recordDirectory} from './record.js';
 import {statedProblem} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {parseJson} from './step-helpers.js';
@@ -73,9 +73,7 @@ export const readThreads = (
   const text = context.effects.readFile(file);
 
   if (text === undefined) {
-    return context.effects.run('test', ['!', '-e', file]).exitCode === 0 ?
-        []
-      : undefined;
+    return isAbsent(context.effects, file) ? [] : undefined;
   }
 
   const kept = threadFileSchema.safeParse(parseJson(text));

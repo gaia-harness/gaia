@@ -3,12 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {isInDiff, pullRequestLines} from './finding-threads-anchor.js';
 import type {ThreadsGitHub} from './finding-threads-api.js';
 import {postReview} from './finding-threads-github.js';
-import {
-  markedText,
-  pullRequestId,
-  saveThreads,
-  securityTest,
-} from './finding-threads-run.js';
+import {markedText, saveThreads, securityTest} from './finding-threads-run.js';
 import type {ThreadsRun} from './finding-threads-run.js';
 import {
   findingText,
@@ -77,11 +72,7 @@ const postBatch = async (
   github: ThreadsGitHub,
   {commit, placed}: {commit: string; placed: readonly Placed[]}
 ): Promise<void> => {
-  const id = await pullRequestId(run, github);
-
-  if (id === undefined) return;
-
-  // Asked again here, right before the post: a published comment stays public.
+  // Asked here, right before the post: a published comment stays public.
   const isSecurityNow = securityTest(run.context);
   const opening = placed
     .filter(({finding}) => !isSecurityNow(finding))
@@ -100,9 +91,9 @@ const postBatch = async (
   const text = reviewText({
     count: opening.length,
     isFirst: !run.hasPosted,
-    models: findingModels(run.context, github),
+    models: run.hasPosted ? [] : findingModels(run.context, github),
   });
-  const reviewId = await postReview(github, id, {
+  const reviewId = await postReview(github, run.context.pullRequestId, {
     body: `${PLAIN_MARKER}\n${text}`,
     comments: opening.map(({body, file, line}) => ({body, line, path: file})),
     commit,
@@ -142,12 +133,8 @@ export const openThreads = async (
   github: ThreadsGitHub
 ): Promise<void> => {
   const {context, known, refused} = run;
-  const isSecurityNow = securityTest(context);
   const placed = context.state.findings
-    .filter(
-      (finding) =>
-        !known.has(finding) && !refused.has(finding) && !isSecurityNow(finding)
-    )
+    .filter((finding) => !known.has(finding) && !refused.has(finding))
     .flatMap((finding) => placedIn(run, github, finding));
 
   for (const commit of new Set(placed.map(({raisedAt}) => raisedAt))) {

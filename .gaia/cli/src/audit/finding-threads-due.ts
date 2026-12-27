@@ -28,7 +28,7 @@ export type Due = {
   problem: string;
   said: FindingThread['said'];
   /** Posted only when the thread last said something else. */
-  text: () => string;
+  text: string;
   thread: FindingThread;
 };
 
@@ -44,7 +44,7 @@ const isAbout = (
 const acceptedAs = ({reason}: Acceptance): Owed => ({
   isResolved: true,
   said: 'accepted',
-  text: () => acceptedText({reason}),
+  text: acceptedText({reason}),
 });
 
 const leftAs = (
@@ -53,14 +53,14 @@ const leftAs = (
 ): Owed => ({
   isResolved: true,
   said: 'left',
-  text: () => leftText(finding, leftovers),
+  text: leftText(finding, leftovers),
 });
 
 /** What the thread says as it stands, for one owed nothing but its resolving. */
 const unchanged = ({said}: FindingThread, isResolved: boolean): Owed => ({
   isResolved,
   said,
-  text: () => '',
+  text: '',
 });
 
 const isStanding = ({said}: FindingThread): boolean =>
@@ -102,7 +102,7 @@ const owedForFinding = (
 ): Owed | undefined => {
   if (finding.outcome === 'fixed') {
     return fixedIn === undefined ? undefined : (
-        {isResolved: true, said: 'fixed', text: () => fixedText(fixedIn)}
+        {isResolved: true, said: 'fixed', text: fixedText(fixedIn)}
       );
   }
 
@@ -114,7 +114,7 @@ const owedForFinding = (
     return {
       isResolved: true,
       said: finding.outcome,
-      text: () => declinedText(finding),
+      text: declinedText(finding),
     };
   }
 
@@ -125,11 +125,10 @@ const owedForFinding = (
     isResolved: false,
     problem: statedProblem(finding.summary),
     said: 'raised-again',
-    text: () =>
-      raisedAgainText(
-        finding,
-        statedProblem(finding.summary) !== thread.problem
-      ),
+    text: raisedAgainText(
+      finding,
+      statedProblem(finding.summary) !== thread.problem
+    ),
   };
 };
 
@@ -154,7 +153,7 @@ const owedForEarlier = (
   if (carried !== undefined) return leftAs(asPriorFinding(carried), published);
 
   return isReviewed(published, thread) ?
-      {isResolved: true, said: 'gone', text: () => GONE_TEXT}
+      {isResolved: true, said: 'gone', text: GONE_TEXT}
     : undefined;
 };
 

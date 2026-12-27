@@ -14,8 +14,8 @@ import {
 import {
   asSentenceEnd,
   capitalized,
+  isLeftoverOf,
   listText,
-  rowLocation,
 } from './comment-format.js';
 import {publicCarried} from './comment-withheld.js';
 import type {AuditSummary} from './comment.js';
@@ -59,11 +59,7 @@ const unfixedOf = (
     .filter(
       (finding) =>
         !isAcceptedFinding(settlingOf(summary), finding) &&
-        !summary.leftovers.some(
-          (leftover) =>
-            `${leftover.path}:${leftover.line}` === rowLocation(finding) &&
-            leftover.summary === finding.summary
-        )
+        !summary.leftovers.some((leftover) => isLeftoverOf(leftover, finding))
     );
 
 // The earlier run's unfixed findings a narrow run carried unchecked and lists
@@ -81,8 +77,7 @@ const isListedResidual = (summary: AuditSummary, finding: Finding): boolean =>
   summary.leftovers.some(
     (leftover) =>
       leftover.class === `audit-${finding.outcome}` &&
-      `${leftover.path}:${leftover.line}` === rowLocation(finding) &&
-      leftover.summary === finding.summary
+      isLeftoverOf(leftover, finding)
   );
 
 // A requirement conflict still open on a Critical or Major blocks the merge

@@ -54,6 +54,8 @@ test('a line counts when GitHub’s diff shows it, context included, whatever th
   git(root, 'mv', 'src/old.ts', 'src/new.ts');
   write(root, 'src/new.ts', numbered({20: 'twenty'}));
   write(root, 'src/a b.ts', numbered({1: 'one'}));
+  // Git quotes this name, so the file has no path to read.
+  write(root, 'src/q"uoted.ts', '++ b/src/forged.ts\n');
   git(root, 'rm', '-q', 'src/gone.ts');
   git(root, 'add', '-A');
   git(root, 'commit', '-q', '-m', 'head');

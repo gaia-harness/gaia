@@ -18,32 +18,10 @@ import {
 // never ends cannot hold the audit.
 const THREAD_PAGES_LIMIT = 50;
 
-/** The pull request's GraphQL id, undefined when GitHub does not give it. */
-export const readPullRequestId = async (
-  github: ThreadsGitHub
-): Promise<string | undefined> => {
-  const {json, reason} = await callApi(github, [
-    `repos/{owner}/{repo}/pulls/${github.pr}`,
-  ]);
-  const parsed = z.object({node_id: z.string()}).safeParse(json);
-
-  if (parsed.success) return parsed.data.node_id;
-
-  github.onFailure('read the pull request', reason ?? 'no id');
-
-  return undefined;
-};
-
 const pendingSchema = z.object({
   node: z.object({
     reviews: z.object({
-      nodes: z.array(
-        z.object({
-          body: z.string(),
-          id: z.string(),
-          viewerDidAuthor: z.boolean(),
-        })
-      ),
+      nodes: z.array(z.object({body: z.string(), id: z.string()})),
     }),
   }),
 });
@@ -63,22 +41,22 @@ const deleteReview = async (
   return data.deletePullRequestReview != null;
 };
 
-// Whether a pending review an interrupted run left was there and is gone.
+// Whether a pending review an interrupted run left was there and is gone. GitHub
+// shows a pending review to its author alone.
 const isOwnDraftCleared = async (
   github: ThreadsGitHub,
   pullRequest: string
 ): Promise<boolean> => {
   const {data} = await callGraphql(
     github,
-    'query($id:ID!){node(id:$id){... on PullRequest{reviews(states:PENDING,first:10){nodes{id body viewerDidAuthor}}}}}',
+    'query($id:ID!){node(id:$id){... on PullRequest{reviews(states:PENDING,first:10){nodes{id body}}}}}',
     {id: pullRequest}
   );
   const parsed = pendingSchema.safeParse(data);
   const draft =
     parsed.success ?
-      parsed.data.node.reviews.nodes.find(
-        ({body, viewerDidAuthor}) =>
-          viewerDidAuthor && body.startsWith(THREAD_MARKER)
+      parsed.data.node.reviews.nodes.find(({body}) =>
+        body.startsWith(THREAD_MARKER)
       )
     : undefined;
 
@@ -232,28 +210,8 @@ const startedSchema = z.object({
   }),
 });
 
-type AliasedDocument = {
-  /** The input fields each field takes, each from a variable of its own. */
-  inputs: Readonly<Record<string, string>>;
-  mutation: string;
-  returned: string;
-};
-
-// One field for each item, `item<index>`, with its variables numbered alike, so
-// one refused item leaves the others to land.
-const aliasedField = (
-  {inputs, mutation, returned}: AliasedDocument,
-  index: number
-): string => {
-  const given = Object.entries(inputs).map(
-    ([input, variable]) =>
-      `${input}:$${variable}${variable === 'review' ? '' : index}`
-  );
-
-  return `item${index}:${mutation}(input:{${given.join(',')}}){${returned}}`;
-};
-
-// The thread ids of `threads` whose own field of one document came back.
+// The thread ids of the items whose own field, `item<index>`, came back: one
+// refused item leaves the others to land.
 const landedOf = <Item extends {threadId: string}>(
   items: readonly Item[],
   data: Record<string, unknown>
@@ -294,19 +252,9 @@ export const sendReplies = async (
   const declared = replies.map(
     (_reply, index) => `$thread${index}:ID!,$body${index}:String!`
   );
-  const answers = replies.map((_reply, index) =>
-    aliasedField(
-      {
-        inputs: {
-          body: 'body',
-          pullRequestReviewId: 'review',
-          pullRequestReviewThreadId: 'thread',
-        },
-        mutation: 'addPullRequestReviewThreadReply',
-        returned: 'comment{id}',
-      },
-      index
-    )
+  const answers = replies.map(
+    (_reply, index) =>
+      `item${index}:addPullRequestReviewThreadReply(input:{pullRequestReviewId:$review,pullRequestReviewThreadId:$thread${index},body:$body${index}}){comment{id}}`
   );
   const variables: Record<string, string> = {review};
 
@@ -352,15 +300,9 @@ export const setResolved = async (
   if (changes.length === 0) return new Set();
 
   const declared = changes.map((_change, index) => `$thread${index}:ID!`);
-  const fields = changes.map(({isResolved}, index) =>
-    aliasedField(
-      {
-        inputs: {threadId: 'thread'},
-        mutation: isResolved ? 'resolveReviewThread' : 'unresolveReviewThread',
-        returned: 'thread{id}',
-      },
-      index
-    )
+  const fields = changes.map(
+    ({isResolved}, index) =>
+      `item${index}:${isResolved ? 'resolveReviewThread' : 'unresolveReviewThread'}(input:{threadId:$thread${index}}){thread{id}}`
   );
   const {data, reason} = await callGraphql(
     github,

@@ -157,6 +157,7 @@ export const auditInRoot = async (
       machineryRoot: preflight.machineryRoot,
       mainRoot: options.mainRoot,
       pr: options.pr,
+      pullRequestId: preflight.pullRequestId,
       root: options.root,
       state,
     }),

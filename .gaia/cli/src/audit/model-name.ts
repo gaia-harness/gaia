@@ -1,4 +1,5 @@
 /** The model of a call, as the call itself or its agent's definition names it. */
+import {capitalized} from './comment-format.js';
 import {agentDefinition} from './machinery.js';
 import type {CallSpec, ModelContext} from './model.js';
 
@@ -26,5 +27,5 @@ export const shownModel = (
 
   return model === undefined || model === 'default' ?
       undefined
-    : `${model.charAt(0).toUpperCase()}${model.slice(1)}`;
+    : capitalized(model);
 };

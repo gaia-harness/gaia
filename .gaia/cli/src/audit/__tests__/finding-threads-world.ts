@@ -7,17 +7,18 @@ import {emptyAuditState} from '../state.js';
 import {finding, summary} from './comment-fixtures.js';
 import type {FakeEffects} from './fake-effects.js';
 import {argvOf, fakeEffects, ok} from './fake-effects.js';
+import {readEvents} from './gate-events.js';
 import type {FakeGitHub} from './threads-github-world.js';
 import {fakeGitHub} from './threads-github-world.js';
 
-export const RAISED_AT = 'a'.repeat(40);
+const RAISED_AT = 'a'.repeat(40);
 
 export const FIX = 'f'.repeat(40);
 
 export const PULL_REQUEST_DIFF = ['src/a.ts', 'src/b.ts']
   .map(
     (file) =>
-      `--- a/${file}\n+++ b/${file}\n@@ -0,0 +1,50 @@\n${'+x\n'.repeat(50)}`
+      `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -0,0 +1,50 @@\n${'+x\n'.repeat(50)}`
   )
   .join('');
 
@@ -64,10 +65,9 @@ export const threadsWorld = (): ThreadsWorld => {
   return {
     effects,
     failures: () =>
-      (effects.files.get('/audit/events.jsonl') ?? '')
-        .split('\n')
-        .filter((line) => line.includes('finding-threads-failed'))
-        .map((line) => (JSON.parse(line) as {call: string}).call),
+      readEvents(effects.files, '/audit')
+        .filter(({kind}) => kind === 'finding-threads-failed')
+        .map(({call = ''}) => call),
     github,
     nextRun: (given = {}, calls = []) => {
       const state = {...emptyAuditState(), ...given};
@@ -78,6 +78,7 @@ export const threadsWorld = (): ThreadsWorld => {
         machineryRoot: '/machinery',
         mainRoot: '/main',
         pr: 12,
+        pullRequestId: 'PR',
         root: '/tree',
         state,
       });

@@ -20,13 +20,17 @@ export type FakeGitHub = {
   threads: FakeThread[];
 };
 
-export type FakeReview = {
+/** The calls a test can make GitHub refuse. */
+export type RefusedCall =
+  'post' | 'read' | 'reply' | 'resolve' | 'start' | 'submit';
+
+type FakeReview = {
   body: string;
   id: number;
   isPending: boolean;
 };
 
-export type FakeThread = {
+type FakeThread = {
   /** The opening comment, then each reply. */
   comments: {body: string; review: number}[];
   commit: string;
@@ -35,10 +39,6 @@ export type FakeThread = {
   line: number;
   path: string;
 };
-
-/** The calls a test can make GitHub refuse. */
-export type RefusedCall =
-  'post' | 'read' | 'reply' | 'resolve' | 'start' | 'submit';
 
 const UNPROCESSABLE = 'gh: Unprocessable Entity (HTTP 422)';
 const ONE_PENDING = 'User can only have one pending review per pull request';
@@ -199,11 +199,7 @@ export const fakeGitHub = (): FakeGitHub => {
             reviews: {
               nodes: world.reviews
                 .filter(({isPending}) => isPending)
-                .map(({body, id}) => ({
-                  body,
-                  id: `${id}`,
-                  viewerDidAuthor: true,
-                })),
+                .map(({body, id}) => ({body, id: `${id}`})),
             },
           },
         });
@@ -281,10 +277,6 @@ export const fakeGitHub = (): FakeGitHub => {
 
     if (program !== 'gh' || api !== 'api') return undefined;
     if (args[0] === 'graphql') return graphql(input);
-
-    if (/\/pulls\/\d+$/.test(args[0] ?? '')) {
-      return ok(JSON.stringify({node_id: 'PR'}));
-    }
 
     if (args.some((argument) => /\/pulls\/\d+\/reviews$/.test(argument))) {
       world.calls.push('post');

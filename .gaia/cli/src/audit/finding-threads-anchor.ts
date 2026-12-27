@@ -27,32 +27,18 @@ export type DiffLines = ReadonlyMap<string, readonly LineRange[]>;
 
 type LineRange = {first: number; last: number};
 
+const hunkRanges = (section: string): LineRange[] =>
+  [...section.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm)].map(
+    ([, first, count = '1']) => ({
+      first: Number(first),
+      last: Number(first) + Number(count) - 1,
+    })
+  );
+
 // The new side's path; undefined for a deleted file, and for a name git quotes.
-const newPath = (header: string): string | undefined =>
+const newPath = (section: string): string | undefined =>
   // Git ends the header of a name holding a space with a tab.
-  /^\+\+\+ b\/(.*?)\t?$/.exec(header)?.[1];
-
-// The index after a hunk's body, which its header's two counts measure: a line
-// of it can read as a header itself.
-const hunkEnd = (
-  lines: readonly string[],
-  start: number,
-  counts: {newSide: number; oldSide: number}
-): number => {
-  let {newSide, oldSide} = counts;
-  let index = start;
-
-  while ((newSide > 0 || oldSide > 0) && index < lines.length) {
-    const mark = lines[index]?.charAt(0);
-
-    if (mark === '+' || mark === ' ') newSide -= 1;
-    if (mark === '-' || mark === ' ') oldSide -= 1;
-
-    index += 1;
-  }
-
-  return index;
-};
+  /^\+\+\+ b\/(.*?)\t?$/m.exec(section.split(/^@@ /m, 1)[0] ?? '')?.[1];
 
 /**
  * The pull request's diff at `head`, undefined when git cannot say. The whole
@@ -67,34 +53,15 @@ export const pullRequestLines = (
 
   if (diff.exitCode !== 0) return undefined;
 
-  const files = new Map<string, LineRange[]>();
-  const lines = diff.stdout.split('\n');
-  let ranges: LineRange[] = [];
-  let index = 0;
+  // Each line of a hunk's body starts with a mark of its own, so none reads as
+  // the start of a file or of a hunk.
+  return new Map(
+    diff.stdout.split(/^diff --git /m).flatMap((section) => {
+      const file = newPath(section);
 
-  while (index < lines.length) {
-    const line = lines[index] ?? '';
-    const hunk = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
-
-    index += 1;
-
-    if (line.startsWith('+++ ')) {
-      const file = newPath(line);
-
-      ranges = [];
-
-      if (file !== undefined) files.set(file, ranges);
-    } else if (hunk !== null) {
-      const first = Number(hunk[2]);
-      const newSide = Number(hunk[3] ?? 1);
-
-      if (newSide > 0) ranges.push({first, last: first + newSide - 1});
-
-      index = hunkEnd(lines, index, {newSide, oldSide: Number(hunk[1] ?? 1)});
-    }
-  }
-
-  return files;
+      return file === undefined ? [] : [[file, hunkRanges(section)] as const];
+    })
+  );
 };
 
 export const isInDiff = (

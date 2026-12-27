@@ -7,7 +7,13 @@ import {rowSeverity, splitFix} from '../residue/left-row.js';
 import type {Acceptance} from './accept.js';
 import {deferralTag} from './comment-deferred.js';
 import {refutationNote} from './comment-finding-row.js';
-import {asSentenceEnd, listText, plural} from './comment-format.js';
+import {
+  asSentenceEnd,
+  isLeftoverOf,
+  listAnd,
+  listText,
+  plural,
+} from './comment-format.js';
 import {unsettledQuestion} from './finding-notes.js';
 import type {Finding, Leftover} from './state.js';
 
@@ -47,7 +53,7 @@ export const findingText = (finding: Finding): string => {
   ].join('\n\n');
 };
 
-/** The body of the review that opens `count` threads, less its marker; the run's first names the `models` that found them. */
+/** The body of the review that opens `count` threads, less its marker, naming any `models` that found them. */
 export const reviewText = ({
   count,
   isFirst,
@@ -58,8 +64,7 @@ export const reviewText = ({
   models: readonly string[];
 }): string => {
   const found = `${isFirst ? '' : 'another '}${plural(count, 'finding')}`;
-  const by =
-    isFirst && models.length > 0 ? ` with ${models.join(' and ')}` : '';
+  const by = models.length > 0 ? ` with ${listAnd(models)}` : '';
 
   return `**The GAIA audit is still running.** It found ${found} on lines of this pull request${by} and now goes on to fix what it can. It answers each thread as it settles the finding. The verdict comes in its summary comment.`;
 };
@@ -92,12 +97,7 @@ export const leftText = (
   finding: Finding,
   leftovers: readonly Leftover[]
 ): string => {
-  const row = leftovers.find(
-    ({line, path, summary}) =>
-      path === finding.file &&
-      line === (finding.line ?? 0) &&
-      summary === finding.summary
-  );
+  const row = leftovers.find((leftover) => isLeftoverOf(leftover, finding));
   const question = unsettledQuestion(finding);
   const reasons =
     finding.outcome === 'deferred' ?

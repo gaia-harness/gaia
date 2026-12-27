@@ -118,7 +118,10 @@ describe('answering threads', () => {
       {isResolved: true, texts: [opening, `Fixed in ${FIX}.`]},
       {
         isResolved: true,
-        texts: [expect.any(String), expect.stringContaining('it is read once')],
+        texts: [
+          expect.any(String),
+          'Not changed. Challenger: it is read once.',
+        ],
       },
       {
         isResolved: true,
@@ -316,26 +319,24 @@ describe('security findings', () => {
     expect(world.github.reviews).toHaveLength(1);
   });
 
-  test('a finding marked while GitHub answers is still held back', async () => {
-    const {effects, github, nextRun} = threadsWorld();
+  test('a finding marked while GitHub gives the thread’s id gets no reply', async () => {
+    const world = threadsWorld();
     const raised = raise();
-    const run = nextRun({findings: [raised]});
-    const {answer, threads} = github;
+    const run = world.nextRun({findings: [raised]});
 
-    effects.runAsync = async (command, args, options) => {
+    await run.sync();
+    settleFixed(run.state, raised);
+
+    const answer = world.effects.runAsync;
+
+    world.effects.runAsync = async (command, args, options) => {
       raised.isFlaggedSecurity = true;
 
-      return (
-        answer({args, command, options}) ?? {
-          exitCode: 1,
-          stderr: '',
-          stdout: '',
-        }
-      );
+      return answer(command, args, options);
     };
     await run.sync();
 
-    expect(threads).toEqual([]);
+    expect(world.shown()).toEqual([{isResolved: false, texts: [opening]}]);
   });
 });
 

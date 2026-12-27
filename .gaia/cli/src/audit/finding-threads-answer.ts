@@ -10,7 +10,6 @@ import {
 } from './finding-threads-github.js';
 import {
   markedText,
-  pullRequestId,
   refreshThreads,
   saveThreads,
 } from './finding-threads-run.js';
@@ -52,7 +51,7 @@ const reply = async (
   {owed, pullRequest}: {owed: readonly Owed[]; pullRequest: string}
 ): Promise<void> => {
   const replies = owed.filter(isReplyOwed).flatMap(({text, threadId}) => {
-    const body = markedText(run, github, {marker: PLAIN_MARKER, text: text()});
+    const body = markedText(run, github, {marker: PLAIN_MARKER, text});
 
     return body === undefined ? [] : [{body, threadId}];
   });
@@ -102,9 +101,7 @@ export const answerThreads = async (
 
   if (takeDue().length === 0) return;
 
-  const pullRequest = await pullRequestId(run, github);
-
-  if (pullRequest === undefined) return;
+  const {pullRequestId: pullRequest} = run.context;
 
   await lookUpIds(run, github, pullRequest);
 

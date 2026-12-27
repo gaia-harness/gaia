@@ -3,7 +3,6 @@ import {recordedAccepts} from './accept-settle.js';
 import {scrubForGitHubChecked} from './comment.js';
 import type {DiffLines} from './finding-threads-anchor.js';
 import type {ThreadsGitHub} from './finding-threads-api.js';
-import {readPullRequestId} from './finding-threads-github.js';
 import {matchThreads, writeThreads} from './finding-threads-store.js';
 import type {FindingThread} from './finding-threads-store.js';
 import {isCoveredBy, isFlagged, runSecuritySet} from './run-security.js';
@@ -21,6 +20,8 @@ export type ThreadsContext = Pick<
 > & {
   /** The model calls made so far; the run adds to it. */
   calls: readonly ModelCallRecord[];
+  /** The pull request's GraphQL id. */
+  pullRequestId: string;
 };
 
 export type ThreadsRun = {
@@ -32,7 +33,6 @@ export type ThreadsRun = {
   known: Map<Finding, FindingThread>;
   /** The lines of the pull request's diff at each commit read so far. */
   linesAt: Map<string, DiffLines | undefined>;
-  pullRequest?: string;
   /** The findings of a review with no answer, which may still be on the pull request: none is posted twice. */
   refused: Set<Finding>;
   threads: FindingThread[];
@@ -43,15 +43,6 @@ export const saveThreads = (
   {effects}: ThreadsGitHub
 ): void => {
   writeThreads({...context, effects}, threads);
-};
-
-export const pullRequestId = async (
-  run: ThreadsRun,
-  github: ThreadsGitHub
-): Promise<string | undefined> => {
-  run.pullRequest ??= await readPullRequestId(github);
-
-  return run.pullRequest;
 };
 
 /**

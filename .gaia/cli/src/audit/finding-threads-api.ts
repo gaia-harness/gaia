@@ -19,34 +19,30 @@ export const callApi = async (
   args: readonly string[],
   body?: object
 ): Promise<Answer> => {
-  try {
-    const {exitCode, stderr, stdout} = await runBoundedAsync(
-      {effects, root},
-      GH_TIMEOUT_SECONDS,
-      {
-        argv: [
-          'gh',
-          'api',
-          ...args,
-          ...(body === undefined ? [] : ['--input', '-']),
-        ],
-        ...(body !== undefined && {input: JSON.stringify(body)}),
-      }
-    );
+  const {exitCode, stderr, stdout} = await runBoundedAsync(
+    {effects, root},
+    GH_TIMEOUT_SECONDS,
+    {
+      argv: [
+        'gh',
+        'api',
+        ...args,
+        ...(body === undefined ? [] : ['--input', '-']),
+      ],
+      ...(body !== undefined && {input: JSON.stringify(body)}),
+    }
+  );
 
-    return {
-      json: parseJson(stdout),
-      // The body says why GitHub refused; `gh` prints only its status.
-      ...(exitCode !== 0 && {
-        reason: `exit ${exitCode}: ${stderr.trim()} ${stdout.trim()}`.slice(
-          0,
-          500
-        ),
-      }),
-    };
-  } catch (error: unknown) {
-    return {json: undefined, reason: String(error)};
-  }
+  return {
+    json: parseJson(stdout),
+    // The body says why GitHub refused; `gh` prints only its status.
+    ...(exitCode !== 0 && {
+      reason: `exit ${exitCode}: ${stderr.trim()} ${stdout.trim()}`.slice(
+        0,
+        500
+      ),
+    }),
+  };
 };
 
 const dataSchema = z.object({data: z.record(z.string(), z.unknown())});
