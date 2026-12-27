@@ -288,7 +288,15 @@ export const applyDispositions = async (
       (candidate) => findingClass(candidate) === entry.findingClass
     );
 
-    if (finding !== undefined) {
+    if (
+      finding !== undefined &&
+      entry.disposition === 'fixed' &&
+      session.lostToUndo?.has(finding) === true
+    ) {
+      finding.notes.push(
+        `fix ${session.round}: its repair went with another fix that failed the checks`
+      );
+    } else if (finding !== undefined) {
       // eslint-disable-next-line no-await-in-loop -- disputes are settled one at a time, each its own refuter call
       await applyEntry(session, finding, {committedPaths, entry});
     }

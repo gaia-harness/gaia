@@ -13,11 +13,7 @@ import {
 import type {FixOutcome} from './fix.js';
 import type {FlowSteps} from './flow-steps.js';
 import {settleConflicts} from './judge.js';
-import {
-  authoredOpenMinors,
-  isLoopAuthoredMinor,
-  PAST_REACH_NOTE,
-} from './minor-rubric.js';
+import {isLoopAuthoredMinor, PAST_REACH_NOTE} from './minor-rubric.js';
 import {changedPaths} from './path-classes.js';
 import {dropRecordedReRaised} from './preexisting-settle.js';
 import {recordLeft} from './prose-check.js';
@@ -50,15 +46,13 @@ export const openFindings = (findings: readonly Finding[]): Finding[] =>
 export type Flow = {
   context: FlowContext;
   heldOut: Finding[];
-  /** Set for the last round: no later one takes a Minor its first fix leaves. */
-  isLastRound?: boolean;
   /** Set for a bound whose discarded security test a later fix round retries. */
   isParkHeld?: boolean;
   steps: FlowSteps;
 };
 
 /** The part of a flow one fix needs, which the default flow has too. */
-type FixFlow = Pick<Flow, 'context' | 'heldOut' | 'isLastRound'> & {
+type FixFlow = Pick<Flow, 'context' | 'heldOut'> & {
   earlierPathsOf?: EarlierPathsOf;
   /** Set where a fix review follows the round, whenever the round commits. */
   isFixReviewed?: boolean;
@@ -155,20 +149,14 @@ export const fixAndHold = async (
   return fix;
 };
 
-// Whether `rest` holds a finding that could park a fix it shares with authored
-// Minors: outside the full loop, a prose-check one too.
-const needsOwnFix = ({loop}: FlowContext, rest: readonly Finding[]): boolean =>
-  loop === undefined ?
-    openFindings(rest).some(
-      (finding) => isCriticalOrMajor(finding) || finding.source === PROSE_SOURCE
-    )
-  : confirmedFindings(rest).length > 0;
-
-// A fix abandoned over a budget parks unless the proof that the merge base has
-// the finding lets the run go on. In the default flow nothing later retries the
-// findings that abandon left open, so they are fixed again here. Each retry
-// follows at least one more finding being recorded, so it ends.
-const fixPastProven = async (
+/**
+ * One round's fix, Minors included. A fix abandoned over a budget parks unless
+ * the proof that the merge base has the finding lets the run go on. In the
+ * default flow nothing later retries the findings that abandon left open, so
+ * they are fixed again here. Each retry follows at least one more finding being
+ * recorded, so it ends.
+ */
+export const fixRound = async (
   flow: FixFlow,
   label: string,
   findings: readonly Finding[]
@@ -191,7 +179,7 @@ const fixPastProven = async (
 
   if (left.length === 0) return settled;
 
-  const retry = await fixPastProven(flow, `${label}-retry`, left);
+  const retry = await fixRound(flow, `${label}-retry`, left);
 
   return {...retry, heldOut: [...fix.heldOut, ...retry.heldOut]};
 };
@@ -222,50 +210,6 @@ export const joinFixes = (
   return second.isCommitted ?
       {...second, before: first.before, heldOut}
     : {...first, heldOut};
-};
-
-/**
- * One round's fix. An authored Minor goes in its own fix after the round's
- * other one (`needsOwnFix`), so an overrun of a Minor's scope budget that does
- * not separate abandons only the Minors' fix. When the first fix is
- * abandoned the bound stops on that abandon as it would with no Minors in the
- * round: the last round, in the flows that have one, retries them, and there
- * their own fix runs whatever came of the first. An abandon the run goes past
- * on a proof is not one (`fixPastProven`). A Minor the first fix already
- * repaired is settled by it (`repairedBy`).
- */
-export const fixRound = async (
-  flow: FixFlow,
-  label: string,
-  findings: readonly Finding[]
-): Promise<FixOutcome> => {
-  const minors = authoredOpenMinors(flow.context, findings);
-  const rest = findings.filter((finding) => !minors.includes(finding));
-
-  if (minors.length === 0 || !needsOwnFix(flow.context, rest)) {
-    return fixPastProven(flow, label, findings);
-  }
-
-  const first = await fixPastProven(flow, label, rest);
-
-  if (first.abandoned !== undefined && flow.isLastRound !== true) return first;
-
-  const repair = repairedBy(flow, first);
-  const second = await fixAndHold(
-    {
-      ...flow,
-      earlierPathsOf: (finding) => [
-        ...new Set([
-          ...(flow.earlierPathsOf?.(finding) ?? []),
-          ...(repair?.(finding) ?? []),
-        ]),
-      ],
-    },
-    `${label}-minors`,
-    minors
-  );
-
-  return joinFixes(first, second);
 };
 
 // The findings no earlier run already judged worth fixing.

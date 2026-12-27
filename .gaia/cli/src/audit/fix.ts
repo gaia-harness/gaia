@@ -17,7 +17,8 @@ import {callFixer, continueFixer, restartFixer} from './fix-fixer.js';
 import {gateWithRepairs} from './fix-gate-repairs.js';
 import {openSession} from './fix-open.js';
 import {saveDroppedFix} from './fix-patch.js';
-import {rerunTargets} from './fix-rerun.js';
+import {nextRerun} from './fix-rerun.js';
+import type {Rerun, RerunReason} from './fix-rerun.js';
 import {resetAfterFix} from './fix-reset.js';
 import {
   enforcementPromptList,
@@ -165,8 +166,8 @@ const fixAndCommit = async (
 
 type Attempt = {
   outcome: FixOutcome;
-  /** The findings to fix again without the one that overran its budget; empty when the round is over. */
-  rerun: readonly Finding[];
+  /** The round's next attempt; absent when it is over. */
+  rerun?: Rerun;
 };
 
 /** One round of the fixer on `targets`: committed, or its tree reset. */
@@ -175,15 +176,15 @@ const attemptFix = async (
   {
     earlierPathsOf,
     enforcementPaths,
-    isRerunAllowed,
     label,
     targets,
+    used,
   }: {
     earlierPathsOf?: EarlierPathsOf;
     enforcementPaths: readonly string[];
-    isRerunAllowed: boolean;
     label: string;
     targets: readonly Finding[];
+    used: ReadonlySet<RerunReason>;
   }
 ): Promise<Attempt> => {
   parkOnMovedHead(context, 'no further fix could start');
@@ -207,7 +208,7 @@ const attemptFix = async (
     round: record.round,
   });
   let abandoned: FixAbandoned | undefined;
-  let rerun: readonly Finding[] = [];
+  let rerun: Rerun | undefined;
 
   try {
     const committed = await fixAndCommit(session, {
@@ -242,11 +243,11 @@ const attemptFix = async (
     parkOnMovedHead(context, `a fix was abandoned (${ending.shownReason})`);
 
     abandoned = ending;
-    rerun = isRerunAllowed ? rerunTargets(session, ending, targets) : [];
+    rerun = nextRerun(session, ending, {targets, used});
     await settleAbandonedFix(session, {
       error: ending,
-      isRerunning: rerun.length > 0,
       record,
+      rerunReason: rerun?.reason,
       targets,
     });
   }
@@ -282,10 +283,9 @@ type FixHooks = {
  * split that stands and checks again. A fix past one finding's budget drops
  * that finding's fix alone when it separates cleanly (`dropOverBudget`), which leaves it
  * `scope-exceeded`: a Critical or Major then parks at the leftover park. One
- * that does not separate abandons the round, and the round runs again once
- * without that finding (`rerunTargets`). So does a round that fails in any
- * other way after a drop, unless that failure parks. When it has no other finding to run
- * for, or the second round overruns too, it parks when a Critical or Major is
+ * that does not separate abandons the round, and the round runs again without
+ * that finding, as any abandoned round runs again without its Minors
+ * (`nextRerun`). When no rerun is left, it parks when a Critical or Major is
  * past its budget. Neither parks on a security finding the merge base is
  * proven to have already (`recordPreexisting`). `beforeFixer` sees the findings a fixer will get, before
  * any is paid for; what it throws stops the fix with nothing started.
@@ -329,25 +329,25 @@ const fixFindings = async (
 
   await beforeFixer?.(targets);
 
-  const first = await attemptFix(context, {
-    earlierPathsOf,
-    enforcementPaths,
-    isRerunAllowed: true,
-    label,
-    targets,
-  });
+  const used = new Set<RerunReason>();
 
-  if (first.rerun.length === 0) return first.outcome;
+  const attempt = async (trying: readonly Finding[]): Promise<FixOutcome> => {
+    const {outcome, rerun} = await attemptFix(context, {
+      earlierPathsOf,
+      enforcementPaths,
+      label,
+      targets: trying,
+      used,
+    });
 
-  const second = await attemptFix(context, {
-    earlierPathsOf,
-    enforcementPaths,
-    isRerunAllowed: false,
-    label,
-    targets: first.rerun,
-  });
+    if (rerun === undefined) return outcome;
 
-  return second.outcome;
+    used.add(rerun.reason);
+
+    return attempt(rerun.targets);
+  };
+
+  return attempt(targets);
 };
 
 /** `fixFindings`, with the findings' review threads brought up to date before and after it. */

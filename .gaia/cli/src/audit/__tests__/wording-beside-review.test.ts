@@ -213,7 +213,10 @@ describe('the wording check beside a fix review', () => {
 
       if (args[1] !== 'last-round') return outcome;
 
-      for (const finding of args[2]) finding.outcome = 'open';
+      for (const finding of args[2]) {
+        finding.outcome = 'open';
+        finding.notes.push('fix 4 failed: the gate failed');
+      }
 
       return {
         ...outcome,
@@ -225,8 +228,8 @@ describe('the wording check beside a fix review', () => {
     await runFlow(run.context, run.steps);
 
     expect(run.fixed.slice(-2)).toEqual([
-      ['last-round', ['prose-check#1']],
-      ['last-round-minors', ['fix-review-2#1']],
+      ['last-round', ['fix-review-2#1', 'prose-check#1']],
+      ['last-round-retry-1', ['fix-review-2#1']],
     ]);
     expect(outcomes(run)).toContainEqual(['fix-review-2#1', 'fixed']);
   });

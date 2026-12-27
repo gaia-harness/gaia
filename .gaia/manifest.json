@@ -229,6 +229,7 @@
     ".gaia/audit/prompts/direction-check.md": "owned",
     ".gaia/audit/prompts/dispute.md": "owned",
     ".gaia/audit/prompts/distiller.md": "owned",
+    ".gaia/audit/prompts/fixer-gate-undo.md": "owned",
     ".gaia/audit/prompts/fixer-gate.md": "owned",
     ".gaia/audit/prompts/fixer-idle.md": "owned",
     ".gaia/audit/prompts/fixer-protected-path.md": "owned",

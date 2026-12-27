@@ -216,7 +216,6 @@ const lastRound = async (
 
   if (left.length === 0 && alone.length === 0) return;
 
-  const last: Flow = {...flow, isLastRound: true};
   const retried: Finding[] = [];
   let earlier: FixOutcome | undefined;
 
@@ -229,7 +228,7 @@ const lastRound = async (
     findings: readonly Finding[]
   ): Promise<void> => {
     const flowOfFix = {
-      ...last,
+      ...flow,
       earlierPathsOf: (target: Finding) => [
         ...new Set(repairs.flatMap((pathsOf) => pathsOf(target))),
       ],
@@ -267,7 +266,7 @@ const lastRound = async (
   }
 
   // Every fix is made, so this is the round's one fix review and its judge.
-  await boundedFix(last, [], {earlier, label: 'last-round'});
+  await boundedFix(flow, [], {earlier, label: 'last-round'});
   recordLeftAfterReview(context, openWording(context, wording));
 };
 

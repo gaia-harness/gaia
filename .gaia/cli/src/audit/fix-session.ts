@@ -80,8 +80,12 @@ export type FixSession = {
   isMinorsOnly: boolean;
   /** Whether a line-limit split was undone. */
   isSplitUndone?: boolean;
+  /** Whether the fixer was asked for the one undo after the repairs were spent. */
+  isUndoAsked?: boolean;
   /** The files the fixer's neighbours listing holds a line in, each with the literals those lines name. */
   listedFiles?: ReadonlyMap<string, readonly string[]>;
+  /** The findings whose own change went with a fix the fixer undid, so none counts as fixed. */
+  lostToUndo?: Set<Finding>;
   /** The release manifest drift the round opened with; undefined when the check gave no report or did not run. */
   manifestBaseline?: ReadonlySet<string>;
   /** Files no longer the fix's to stage: its tree never held them, so a restore moved them aside or, when HEAD ignores them, left them, or an earlier fix of the round deleted them. */
@@ -103,6 +107,8 @@ export type FixSession = {
   };
   /** Every file a split was tried on, an undone one's included: none is split twice. */
   splitTried?: Set<string>;
+  /** The findings the round fixes. */
+  targets: readonly Finding[];
   verifierScript: string;
   /** Per written test file: its writer and the tree before it ran. */
   writers: Map<string, {sibling: string; snapshot: string; writer: Writer}>;

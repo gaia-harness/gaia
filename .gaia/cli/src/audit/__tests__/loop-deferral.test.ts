@@ -406,34 +406,12 @@ const abandonWhen = (
 };
 
 describe('a round with a Critical or Major and an authored Minor', () => {
-  test("an abandoned fix of the Minor keeps the Major's fix and the bound going", async () => {
-    const run = harness({reviews: {review: [MAJOR, MINOR]}});
-
-    abandonWhen(
-      run,
-      (_label, findings) =>
-        findings.some((entry) => entry.severity === 'Minor'),
-      'c1'
-    );
-    await stopOf(run);
-
-    expect(run.log.slice(0, 5)).toEqual([
-      'review review',
-      'pr review',
-      'fix review review#1',
-      'abandon review-minors',
-      'review fix-review-1',
-    ]);
-    expect(byId(run.context, 'review#1')?.outcome).toBe('fixed');
-  });
-
-  test('an abandoned fix of the Major leaves the Minor for a later round', async () => {
+  test('an abandoned round leaves the Minor for a later one', async () => {
     const run = harness({reviews: {review: [MAJOR, MINOR]}});
 
     abandonWhen(run, (label) => label === 'review', 'c0');
     await stopOf(run);
 
-    expect(run.log).not.toContain('fix review-minors review#2');
     expect(run.log).not.toContain('review fix-review-1');
     expect(run.log).toContain('fix last-round review#2');
   });

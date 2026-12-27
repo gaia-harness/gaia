@@ -9,6 +9,7 @@ import {isPathWithheld} from './fix-budget.js';
 import {findingClass} from './fix-entry.js';
 import {askAboutApprovedWording} from './fix-guards.js';
 import {isParkedByGuard} from './fix-rerun.js';
+import type {RerunReason} from './fix-rerun.js';
 import {readResult} from './fix-session.js';
 import type {FixSession} from './fix-session.js';
 import {parkOnScopeExceeded} from './leftover-settle.js';
@@ -54,18 +55,23 @@ const unclaimedNote = (
 ): string =>
   `fix ${round} changed a path no finding claims${context.loop === undefined ? '' : ': left open to retry'}`;
 
+const rerunText = {
+  'over-budget': 'the fix past its scope budget',
+  'without-minors': 'its smaller findings',
+} satisfies Record<RerunReason, string>;
+
 type Abandoned = {
   error: FixAbandoned;
-  /** Whether the round runs again without the findings that overran. */
-  isRerunning: boolean;
   record: FixRecord;
+  /** Why the round runs again, when it does. */
+  rerunReason?: RerunReason;
   targets: readonly Finding[];
 };
 
 const markOverrun = (
   session: FixSession,
   guard: Extract<FixGuardFailure, {kind: 'fix-budget'}>,
-  {isRerunning, record, targets}: Omit<Abandoned, 'error'>
+  {record, rerunReason, targets}: Omit<Abandoned, 'error'>
 ): void => {
   const {context, isMinorsOnly} = session;
   const {findingIds: ids, unclaimedIds = []} = guard;
@@ -80,7 +86,9 @@ const markOverrun = (
     // again.
     if (
       unclaimedIds.includes(finding.id) &&
-      (isRerunning || isMinorsOnly || isFixableMinor(context, finding))
+      (rerunReason !== undefined ||
+        isMinorsOnly ||
+        isFixableMinor(context, finding))
     ) {
       finding.notes.push(unclaimedNote(session, record));
     } else {
@@ -119,25 +127,34 @@ const parkPastBudget = async (
  */
 export const settleAbandonedFix = async (
   session: FixSession,
-  {error, isRerunning, record, targets}: Abandoned
+  {error, record, rerunReason, targets}: Abandoned
 ): Promise<void> => {
   const {context} = session;
+  const isRerunning = rerunReason !== undefined;
+  // A rerun without the smaller findings shows whose fix it was, so no one is
+  // asked before it.
+  const isParked = !isRerunning && isParkedByGuard(session, error);
 
   // The raw output can name a diverted security finding's files, so it stays
   // in the local event below.
   record.outcome = `not committed: ${error.shownReason}`;
 
   const asked =
-    error.guard?.kind === 'approved-wording' ?
+    !isRerunning && error.guard?.kind === 'approved-wording' ?
       askedFindings(session, targets, {
         files: error.lostFrom,
         lines: error.guard.lines,
       })
     : [];
 
+  const rerunNote =
+    rerunReason === undefined ? '' : (
+      `, and the round ran again without ${rerunText[rerunReason]}`
+    );
+
   discardHeldOut(session, targets);
   context.state.tests.push(
-    `Fix round ${record.round} was abandoned (${error.shownReason}); none of its fixes was committed${isRerunning ? ', and the round ran again without the fix past its scope budget' : ''}.`
+    `Fix round ${record.round} was abandoned (${error.shownReason}); none of its fixes was committed${rerunNote}.`
   );
 
   for (const finding of targets.filter(
@@ -154,8 +171,6 @@ export const settleAbandonedFix = async (
     why: error.message,
   });
 
-  const isParked = isParkedByGuard(session, error);
-
   if (isParked && error.guard?.kind === 'approved-wording') {
     throw new AuditStop(
       'parked',
@@ -165,7 +180,7 @@ export const settleAbandonedFix = async (
   }
 
   if (error.guard?.kind === 'fix-budget') {
-    markOverrun(session, error.guard, {isRerunning, record, targets});
+    markOverrun(session, error.guard, {record, rerunReason, targets});
 
     // The rerun may still fix the others; the leftover park holds the ones
     // that overran.

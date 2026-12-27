@@ -1,7 +1,8 @@
 import {describe, expect, test} from 'vitest';
 import {AuditStop} from '../audit-stop.js';
 import {FixAbandoned} from '../fix-abandoned.js';
-import {rerunTargets} from '../fix-rerun.js';
+import {nextRerun} from '../fix-rerun.js';
+import type {RerunReason} from '../fix-rerun.js';
 import {runFix} from '../fix.js';
 import type {Finding} from '../state.js';
 import {namingE, second, third, treeWorld} from './fix-drop-world.js';
@@ -342,24 +343,62 @@ describe('one fix past its budget beside another fix', () => {
   });
 });
 
-describe('a failure only a person may decide', () => {
+describe('the next attempt at an abandoned round', () => {
+  const major = finding();
+  const minor = finding({id: 'review#3', severity: 'Minor'});
+  const overran = finding({id: 'review#2', outcome: 'scope-exceeded'});
+  const failed = new FixAbandoned('why', 'why');
+  const next = (
+    targets: Finding[],
+    {
+      error = failed,
+      isMinorsOnly = false,
+      used = [],
+    }: {
+      error?: FixAbandoned;
+      isMinorsOnly?: boolean;
+      used?: RerunReason[];
+    } = {}
+  ) => nextRerun({isMinorsOnly}, error, {targets, used: new Set(used)});
+
+  test('leaves out what overran, then everything below Major, each once', () => {
+    const targets = [major, overran, minor];
+
+    expect(next(targets)).toEqual({
+      reason: 'over-budget',
+      targets: [major, minor],
+    });
+    expect(next(targets, {used: ['over-budget']})).toEqual({
+      reason: 'without-minors',
+      targets: [major],
+    });
+    expect(
+      next(targets, {used: ['over-budget', 'without-minors']})
+    ).toBeUndefined();
+  });
+
+  test('is none for a round of one kind that overran nothing', () => {
+    expect(next([major])).toBeUndefined();
+    expect(next([minor])).toBeUndefined();
+  });
+
   test.each([
     {kind: 'approved-wording' as const, lines: ['a line']},
     {kind: 'unoffered-machinery' as const, publicDetail: 'a path'},
   ])(
-    'of kind $kind gets no second round after a drop, unless the fix is of Minors alone',
+    'after a failure of kind $kind drops only the Minors, unless the fix is of Minors alone',
     (guard) => {
-      const kept = finding();
-      const targets = [
-        kept,
-        finding({id: 'review#2', outcome: 'scope-exceeded'}),
-      ];
       const error = new FixAbandoned('why', 'why', guard);
 
-      expect(rerunTargets({isMinorsOnly: false}, error, targets)).toEqual([]);
-      expect(rerunTargets({isMinorsOnly: true}, error, targets)).toEqual([
-        kept,
-      ]);
+      expect(next([major, minor], {error})).toEqual({
+        reason: 'without-minors',
+        targets: [major],
+      });
+      expect(next([major, overran], {error})).toBeUndefined();
+      expect(next([minor, overran], {error, isMinorsOnly: true})).toEqual({
+        reason: 'over-budget',
+        targets: [minor],
+      });
     }
   );
 });

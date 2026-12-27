@@ -1,10 +1,10 @@
 /**
- * Which findings a fix round takes again after one finding's fix went past its
- * scope budget.
+ * Which findings a fix round takes again after it was abandoned.
  */
 import type {FixAbandoned} from './fix-abandoned.js';
 import type {FixSession} from './fix-session.js';
 import type {Finding} from './state.js';
+import {isCriticalOrMajor} from './state.js';
 
 /** Whether what an abandoned fix changed parks the run, since only a person may decide it. A fix opened on authored Minors alone (`isMinorsOnly`) never parks on it. */
 export const isParkedByGuard = (
@@ -14,32 +14,63 @@ export const isParkedByGuard = (
   !isMinorsOnly &&
   (guard?.kind === 'approved-wording' || guard?.kind === 'unoffered-machinery');
 
-/**
- * The still open `targets` of a round that `error` abandoned, less those whose
- * fix is known to have overrun: the ones a drop already left `scope-exceeded`,
- * whatever abandoned the round after it, and the ones the budget's own refusal
- * proves. Empty when a rerun would not help: the failure parks, no finding is
- * known to have overrun, or nothing else is left to fix. A target charged only
- * with a path no finding claims is not known to have overrun, so it is taken
- * again.
- */
-export const rerunTargets = (
-  session: Pick<FixSession, 'isMinorsOnly'>,
-  error: FixAbandoned,
-  targets: readonly Finding[]
-): Finding[] => {
-  if (isParkedByGuard(session, error)) return [];
+export type Rerun = {reason: RerunReason; targets: readonly Finding[]};
 
-  const {guard} = error;
+/** What a rerun leaves out: the findings past their scope budget, or everything below Major. */
+export type RerunReason = 'over-budget' | 'without-minors';
+
+// A target charged only with a path no finding claims is not known to have
+// overrun, so it is taken again.
+const withoutOverrun = (
+  {guard}: FixAbandoned,
+  targets: readonly Finding[]
+): {hasOverrun: boolean; left: Finding[]} => {
   const {findingIds = [], unclaimedIds = []} =
     guard?.kind === 'fix-budget' ? guard : {};
-  const hasOverrun = ({id, outcome}: Finding): boolean =>
+  const isOver = ({id, outcome}: Finding): boolean =>
     outcome === 'scope-exceeded' ||
     (findingIds.includes(id) && !unclaimedIds.includes(id));
 
-  return targets.some(hasOverrun) ?
-      targets.filter(
-        (finding) => finding.outcome === 'open' && !hasOverrun(finding)
-      )
-    : [];
+  return {
+    hasOverrun: targets.some(isOver),
+    left: targets.filter(
+      (finding) => finding.outcome === 'open' && !isOver(finding)
+    ),
+  };
+};
+
+/**
+ * The next attempt at a round that `error` abandoned, each reason once a round
+ * (`used`): first without the findings whose fix is known to have overrun, the
+ * ones a drop already left `scope-exceeded` or the ones the budget's own
+ * refusal proves; then with its Criticals and Majors alone, so nothing smaller
+ * costs them their fix. Undefined when neither would leave anything new to try.
+ * What only a person may decide (`isParkedByGuard`) takes the second alone: it
+ * parks when a Critical's or Major's own fix does it again.
+ */
+export const nextRerun = (
+  session: Pick<FixSession, 'isMinorsOnly'>,
+  error: FixAbandoned,
+  {targets, used}: {targets: readonly Finding[]; used: ReadonlySet<RerunReason>}
+): Rerun | undefined => {
+  const {hasOverrun, left} = withoutOverrun(error, targets);
+
+  if (
+    hasOverrun &&
+    left.length > 0 &&
+    !used.has('over-budget') &&
+    !isParkedByGuard(session, error)
+  ) {
+    return {reason: 'over-budget', targets: left};
+  }
+
+  const major = left.filter(isCriticalOrMajor);
+
+  return (
+      major.length > 0 &&
+        !used.has('without-minors') &&
+        !targets.every(isCriticalOrMajor)
+    ) ?
+      {reason: 'without-minors', targets: major}
+    : undefined;
 };

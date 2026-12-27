@@ -3,7 +3,6 @@ import {describe, expect, test} from 'vitest';
 import {TIMED_OUT_EXIT} from '../effects.js';
 import {runFix} from '../fix.js';
 import {settleLeftovers} from '../leftover-settle.js';
-import {fixRound} from '../run-repair.js';
 import type {FlowContext} from '../state.js';
 import {ok} from './fake-effects.js';
 import {HEAD_FILES} from './fix-once.js';
@@ -136,37 +135,6 @@ describe("a refused push of a Minors' fix", () => {
 
     expect(excluded).toContain('/mine.txt');
     expect(excluded).not.toContain('stray');
-  });
-
-  test("leaves the same round's pushed Major fix committed", async () => {
-    const {context, minor, world} = minorsFix({pushExit: 0});
-    const major = finding({id: 'review#2'});
-    const heads: string[] = [];
-
-    context.state.findings.push(major);
-
-    const outcome = await fixRound(
-      {
-        context,
-        heldOut: [],
-        steps: {
-          checkDirection: async () => {},
-          runFix: async (theContext, label, findings) => {
-            const fix = await runFix(theContext, label, findings);
-
-            heads.push(world.head);
-            world.pushExit = 1;
-
-            return fix;
-          },
-        },
-      },
-      'review',
-      [major, minor]
-    );
-
-    expect(heads).toEqual(['head-2', 'head-2']);
-    expect(outcome).toMatchObject({after: 'head-2', isCommitted: true});
   });
 
   test.each<[string, Partial<World>]>([

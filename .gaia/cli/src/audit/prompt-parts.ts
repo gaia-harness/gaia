@@ -5,23 +5,22 @@ import type {FlowContext} from './state.js';
 
 type PartContext = Pick<FlowContext, 'effects' | 'machineryRoot'>;
 
-// Prompts come from the merge base, and a branch cut before a part shipped has
-// none: its calls run without that part.
+/** Whether the merge base, which the prompts come from, has this one: a branch cut before it shipped does not. */
+export const hasPrompt = (
+  {effects, machineryRoot}: PartContext,
+  name: string
+): boolean =>
+  effects.readFile(
+    path.join(machineryRoot, '.gaia/audit/prompts', `${name}.md`)
+  ) !== undefined;
+
+// A branch cut before a part shipped has its calls run without that part.
 const promptPart = (
   context: PartContext,
   name: string,
   values: Readonly<Record<string, string>>
-): string[] => {
-  const file = path.join(
-    context.machineryRoot,
-    '.gaia/audit/prompts',
-    `${name}.md`
-  );
-
-  return context.effects.readFile(file) === undefined ?
-      []
-    : [readPrompt(context, name, values).trim()];
-};
+): string[] =>
+  hasPrompt(context, name) ? [readPrompt(context, name, values).trim()] : [];
 
 /**
  * The limits on the Minors a review reports: a Minor against a stated design
