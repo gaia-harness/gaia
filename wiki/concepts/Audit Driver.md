@@ -95,6 +95,16 @@ No call may commit, and nobody else should while the audit runs. Once HEAD is no
 
 An unexpected error in the driver itself parks with its class in the reason (`driver error: TypeError, ...`).
 
+## Finding threads
+
+The findings show on the pull request while the audit still runs. Once a step that finds has ended, and before the fix of what it found, the run posts one GitHub review with a comment for each finding on its line. In a specialist audit the first one comes after the challengers have looked at the Critical and Major findings. The first review of a run names the model that did the finding. No fix waits for an answer.
+
+- **Which findings get a thread:** each one on a line GitHub shows in the pull request's diff, unchanged context lines included. A finding on any other line, on no line or on the description is in the summary comment alone. A security finding gets no thread. One marked security after its thread was posted stays public: the audit writes nothing more about it there, and resolves the thread when a run ends clean.
+- **What the audit replies:** the commit for a fixed finding, once that commit is pushed, and the reason for a refuted, disputed or accepted one. It then resolves the thread. An accept is answered by the next run. A finding left in the code gets its reason, and its thread is resolved, only when the run ends clean.
+- **The next run goes on in the same threads.** It finds them through `threads-<pr>.json` in `.gaia/local/protected/audit/` in the main checkout, and reopens the thread of a finding it raises again. When a clean run read the code of an open thread and did not raise its finding again, it says so and resolves the thread. While that file cannot be read, a run posts nothing on the threads.
+- **The audit never reads a thread to decide anything.** A reply, an edit or a thread someone resolved changes no verdict and accepts nothing: see [[#Accepting a parked finding]].
+- **A post, reply or resolve that fails** changes no verdict and stops no fix. It is logged as a `finding-threads-failed` event in `events.jsonl` in the run's audit folder. A failed reply or resolve is tried again later in the run, a failed review is not.
+
 ## The verdict
 
 A run writes `record-<head>.json` in `.gaia/local/protected/audit/` in the main checkout, one summary comment on the pull request, and the `GAIA-Audit` status.
@@ -108,7 +118,7 @@ A run writes `record-<head>.json` in `.gaia/local/protected/audit/` in the main 
   - `gaia audit runs --pr <n>` prints the pull request's tally, each run's time with and without its own CI wait, the time from the first run's start to the clean verdict (with and without the CI wait), and the estimates, and a run prints its own estimate first. It counts only runs on this machine. A total it cannot know in full starts with `at least`: a run has no recorded cost or time, a call could not be priced, or a run is known only from its verdict record.
   - The estimate is the median and the middle half of past runs on any pull request that were asked for as the same audit and audited the whole pull request. A default audit that escalated counts as a default one, at its full cost, unless only its verdict record is left: that counts as a specialist one. Left out are runs of a narrower tier, reruns of only the stages an accepted park cut short, runs that stopped partway (a driver error, a failed step, a stage cut short or HEAD moved, and an older verdict record that is not clean), interrupted runs, runs that called no model, and runs whose tier, cost or time is not fully known. A run that parked on its findings with only the CI wait left counts. The estimate needs at least five runs that count. A rerun that reads only what changed can cost less than it says.
   - In the line from the first run's start to the clean verdict, the time without the CI wait leaves out what each run itself waited and, for every run after the first, the time since the run before it in which checks ran on the head it starts from, between the first start and the last end of the required ones. When one of these is missing, as after a killed run or for a required commit status, which carries no times, the line says the CI wait is not known.
-- **The progress status**, `GAIA-Audit progress`, is posted at each new stage and again every few minutes while one lasts, so its minutes can lag a little behind.
+- **The progress status**, `GAIA-Audit progress`, names the stage and the model at work in it, such as `Fixing (Sonnet) · 6 min · $3.10`. It is posted at each new stage and again every few minutes while one lasts, so its minutes can lag a little behind.
 - The detail of a driver error, or of a failed command behind a park, is in `events.jsonl` in the run's audit folder (`audit_folder` in the record).
 
 ## When a fix is dropped
