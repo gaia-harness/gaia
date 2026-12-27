@@ -116,6 +116,20 @@ test.each([
   }
 );
 
+test('a re-report adds the files it lists to the finding it repeats', () => {
+  const context = carrying('open');
+
+  addFindings(context, 'review', [{...RE_REPORT, fix_files: ['src/a.ts']}]);
+  addFindings(context, 'fix-review-1', [
+    {...RE_REPORT, fix_files: ['src/c.ts']},
+  ]);
+  addFindings(context, 'fix-review-2', [RE_REPORT]);
+
+  expect(context.state.findings).toEqual([
+    expect.objectContaining({fixFiles: ['src/c.ts', 'src/a.ts']}),
+  ]);
+});
+
 test.each([
   ['only the driver set its verdict', [], undefined],
   ['a challenger ruled on it', ['STANDS'], true],

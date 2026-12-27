@@ -100,6 +100,8 @@ export type Finding = {
   echoedAccept?: string;
   failureScenario: string;
   file: string;
+  /** The other files its reviewer says the fix has to change (`fix-files.ts`). */
+  fixFiles?: string[];
   id: string;
   /**
    * Whether it reads as on lines the pull request wrote: the full loop sets it

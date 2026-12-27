@@ -77,6 +77,7 @@ const harness = (script: Script): Harness => {
                 decision,
                 evidence: 'src/a.ts:3',
                 finding: entry,
+                fixFiles: ['src/b.ts'],
                 reasoning: 'ruled.',
               },
             ];
@@ -307,6 +308,7 @@ describe("a judge's redirect", () => {
     await expect(stopOf(run)).resolves.toBeUndefined();
     expect(byId(run.context, 'review#1')).toMatchObject({
       deferral: {by: 'driver', criterion: 3},
+      fixFiles: ['src/b.ts'],
       outcome: 'deferred',
     });
   });
@@ -323,6 +325,7 @@ describe("a judge's redirect", () => {
       asked: 'refute',
       decision: 'redirect',
       evidence: '',
+      fixFiles: ['src/c.ts'],
       reasoning: 'redirected.',
     });
     // The redirect's own fix review raises an authored Minor.
@@ -336,6 +339,9 @@ describe("a judge's redirect", () => {
       );
 
     await expect(stopOf(run)).resolves.toBeUndefined();
+    expect(byId(run.context, 'final-gate-fix-review#1')).toMatchObject({
+      fixFiles: ['src/c.ts'],
+    });
     expect(byId(run.context, 'redirect-review#1')).toMatchObject({
       deferral: {by: 'driver', criterion: 4},
       outcome: 'deferred',

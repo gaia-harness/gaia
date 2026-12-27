@@ -158,7 +158,7 @@ const settleUnfixedMinors = async (
   const redirected: Finding[] = [];
 
   for (const ruling of rulings) {
-    const {approach, decision, finding, reasoning} = ruling;
+    const {decision, finding, reasoning} = ruling;
     const reason = firstSentence(reasoning);
 
     if (decision === 'out-of-model') {
@@ -168,7 +168,7 @@ const settleUnfixedMinors = async (
         reason: minorRefutation(context, ruling),
       };
     } else if (decision === 'redirect') {
-      redirectFinding(finding, approach);
+      redirectFinding(finding, ruling);
       finding.outcome = 'open';
       redirected.push(finding);
     } else {

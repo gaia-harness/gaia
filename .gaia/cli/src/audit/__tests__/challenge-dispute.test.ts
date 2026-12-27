@@ -46,6 +46,34 @@ describe('settleDispute', () => {
     expect(target.notes[0]).toContain('dispute: out of scope; brief:');
   });
 
+  test.each([
+    ['\nFIX-FILES: ["src/b.ts"]', ['src/b.ts']],
+    ['\n- `FIX-FILES: ["src/b.ts"]`', ['src/b.ts']],
+    ['', undefined],
+    ['\nFIX-FILES: src/b.ts', undefined],
+  ])(
+    'BRIEF-REQUIRES replaces the listed files with its own: %j',
+    async (line, fixFiles) => {
+      const target = finding('r#1', 'Minor', {fixFiles: ['src/old.ts']});
+
+      await dispute(`BRIEF-REQUIRES: "Q2: reject empty names"${line}`, target);
+
+      expect(target.direction).toBe('"Q2: reject empty names"');
+      expect(target.fixFiles).toEqual(fixFiles);
+    }
+  );
+
+  test('BRIEF-SILENT keeps the files the reviewer listed', async () => {
+    const target = finding('r#1', 'Major', {
+      challenger: 'stands',
+      fixFiles: ['src/old.ts'],
+    });
+
+    await dispute('BRIEF-SILENT: needs a rule', target);
+
+    expect(target.fixFiles).toEqual(['src/old.ts']);
+  });
+
   test('a bare verdict keyword, or a dispute with no verdict line, leaves no question or reason', async () => {
     const silent = finding('r#1', 'Minor');
     const conflicted = finding('r#2', 'Minor');

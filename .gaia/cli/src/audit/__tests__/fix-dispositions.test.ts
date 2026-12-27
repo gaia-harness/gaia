@@ -90,6 +90,26 @@ describe('the fixer dispositions', () => {
     expect(await disposedWithNotes(false)).not.toHaveProperty('earlier_notes');
   });
 
+  test('hands the fixer the files a finding lists, and none for one that lists none', async () => {
+    const world = newWorld();
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([fixer(world, effects)]);
+
+    await runFix(flowContext(effects, call), 'round-1', [
+      finding({fixFiles: ['src/b.ts', 'new: src/c.ts']}),
+      finding({id: 'review#2'}),
+    ]);
+
+    const {entries} = JSON.parse(
+      effects.files.get(`${AUDIT}/fix-1/dispositions.json`) ?? ''
+    ) as {entries: Record<string, unknown>[]};
+
+    expect(entries.map((entry) => entry.fix_files)).toEqual([
+      ['src/b.ts', 'new: src/c.ts'],
+      undefined,
+    ]);
+  });
+
   // Only prose findings reach the fixer as Minors; the rest are recorded.
   test('a polish dispute is recorded as polish on a Minor', async () => {
     const {target} = await runWith(

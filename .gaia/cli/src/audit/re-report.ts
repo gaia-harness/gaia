@@ -5,6 +5,7 @@
 import {settlingAccepts} from './accept-settle.js';
 import {matchingAccept} from './accept.js';
 import {carriedNotes} from './finding-notes.js';
+import {addFixFiles} from './fix-files.js';
 import {
   deferralCriterionText,
   isFixableMinor,
@@ -269,6 +270,21 @@ const adoptCarried = (
   return {...finding, ...keptQuestion(prior, finding)};
 };
 
+// What a re-report of the same place says of it: new wording, and the files its
+// fix still needs.
+const takeStatement = (
+  original: Finding,
+  entry: Record<string, unknown>
+): void => {
+  const summary = stringOrEmpty(entry.summary);
+
+  if (summary !== '' && summary !== original.summary) {
+    noteOnce(original, `re-reported as: ${summary}`);
+  }
+
+  addFixFiles(original, entry.fix_files);
+};
+
 /** What a re-report did to the finding this run already holds under its id. */
 type ReReport = {
   /** This re-report brought the carried finding into the run. */
@@ -316,11 +332,7 @@ export const absorbReReport = (
 
   addOnce(context, original);
 
-  const summary = stringOrEmpty(entry.summary);
-
-  if (!isElsewhere && summary !== '' && summary !== original.summary) {
-    noteOnce(original, `re-reported as: ${summary}`);
-  }
+  if (!isElsewhere) takeStatement(original, entry);
 
   // One note per reopening: the judge counts the fixes that did not hold.
   if (original.outcome === 'fixed') {
