@@ -317,6 +317,8 @@ export const auditInRoot = async (
       message,
     });
     process.stderr.write(`gaia audit: publishing failed: ${message}\n`);
+    // The total may be written by now, and this run did not end clean.
+    resetCostTotal(effects, options, preflight);
     exitCode = EXIT.driverFailure;
     // The publish may have stopped after the status (a failed `gh pr ready`
     // leaves a clean status on a draft), so the line never claims the verdict

@@ -7,8 +7,9 @@
 import {z} from 'zod';
 import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
+import {auditLabel} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
-import type {BuildReadout} from './cost-table.js';
+import type {BuildReadout, TableRun} from './cost-table.js';
 import {costTable, withoutTotal} from './cost-table.js';
 import {runBounded} from './gate.js';
 import type {PublishContext} from './publish.js';
@@ -92,11 +93,16 @@ const BRANCH_REFUSED_LINE = /^usage pr: --branch names no feature branch$/m;
 const NOT_THE_VIEW = 'usage readout printed something other than its JSON view';
 
 // `key` is null when no edge or merge row resolves a branch, and `sum` is then
-// absent. `first_spend_at` is absent from a merge-base copy older than it.
+// absent. `first_spend_at`, `hooks_registered` and `unflushed` are absent from
+// a merge-base copy older than them.
 const usageViewSchema = z.object({
+  active_lower_bound: z.boolean().nullish(),
   active_seconds: z.number().int().nonnegative().nullish(),
   first_spend_at: z.iso.datetime().nullish(),
+  hooks_registered: z.boolean().optional(),
   key: z.string().nullable(),
+  /** Some of the branch's spend may predate coverage start. */
+  lower_bound: z.boolean().optional(),
   sum: z
     .object({
       total: z.number(),
@@ -105,6 +111,7 @@ const usageViewSchema = z.object({
       usd: z.number().nullable(),
     })
     .optional(),
+  unflushed: z.boolean().optional(),
 });
 
 const buildReadoutOf = (usage: ProcessResult): BuildReadout => {
@@ -116,15 +123,28 @@ const buildReadoutOf = (usage: ProcessResult): BuildReadout => {
 
   if (!view.success) return {missing: 'unavailable'};
 
-  const {active_seconds: active, first_spend_at: first, sum} = view.data;
+  const {
+    active_lower_bound: isActiveLowerBound,
+    active_seconds: active,
+    first_spend_at: first,
+    hooks_registered: isHooksRegistered,
+    lower_bound: isLowerBound,
+    sum,
+    unflushed: isUnflushed,
+  } = view.data;
 
   // A branch the ledger never saw still answers, with a total of zero.
   if (sum === undefined || sum.total === 0) return {missing: 'not recorded'};
+
+  // Spend not yet flushed, or no longer captured, is in no figure.
+  const isIncomplete = isUnflushed === true || isHooksRegistered === false;
 
   return {
     activeSeconds: active ?? undefined,
     dollars: sum.unpriced.length > 0 ? undefined : (sum.usd ?? undefined),
     firstSpendAt: first ?? undefined,
+    isActiveMinimum: isIncomplete || isActiveLowerBound === true,
+    isCostMinimum: isIncomplete || isLowerBound === true,
   };
 };
 
@@ -210,24 +230,44 @@ const headBranchUsage = (
     );
 };
 
+type PublishedRun = Pick<
+  AuditSummary,
+  | 'calls'
+  | 'isLoopRequested'
+  | 'isSpecialistRequested'
+  | 'route'
+  | 'verdict'
+  | 'wallSeconds'
+>;
+
 /**
- * Writes the cost block into the PR body. The run's own entry has to be in the run
- * history by then: its row is read from there.
+ * Writes the cost block into the PR body. Each run's row is read from the run
+ * history; the publishing run still gets one, its cost not recorded, when the
+ * history could not be written.
  */
 export const replaceBuildCost = (
   context: PublishContext,
-  {calls, verdict}: Pick<AuditSummary, 'calls' | 'verdict'>
+  published: PublishedRun
 ): void => {
   const {auditFolder, effects, machineryRoot, pr} = context;
+  const {calls, verdict, wallSeconds} = published;
   const excluded = path.join(auditFolder, 'child-sessions.txt');
-  const runs = readRunEntries(context)
+  const history = readRunEntries(context);
+  const runs: TableRun[] = history
     .filter((run) => run.pr === pr)
     .toSorted((first, second) =>
       first.started_at.localeCompare(second.started_at)
     );
-  // This run's own calls too: its history entry may have failed to write.
+
+  if (!history.some((run) => run.audit_folder === auditFolder)) {
+    runs.push({audit: auditLabel(published), wall_seconds: wallSeconds});
+  }
+
+  // Every pull request's runs: the readout is keyed by branch, which an earlier
+  // pull request may share. This run's own calls too: its history entry may
+  // have failed to write.
   const sessions = new Set([
-    ...runs.flatMap((run) => run.child_sessions ?? []),
+    ...history.flatMap((run) => run.child_sessions ?? []),
     ...calls.map((call) => call.sessionId),
   ]);
 
@@ -282,8 +322,9 @@ export const replaceBuildCost = (
 };
 
 /**
- * Takes the total out of the cost block as another run starts, so a run that is
- * stopped leaves no total behind. A failure is logged and stops nothing.
+ * Takes the total out of the cost block as another run starts, or as a publish
+ * fails, so only a run that ended clean leaves a total. A failure is logged and
+ * stops nothing.
  */
 export const resetCostTotal = (
   effects: BodyContext['effects'],

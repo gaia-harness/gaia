@@ -149,8 +149,8 @@ _keys() { gaia_usage_keys_json "${MAIN_ROOT:-.}" "$TELEMETRY_DIRECTORY/usage.jso
 
 # jq refuses to compile a def that names an unbound global, so every call
 # binds all of them: the stores as $usage_store and $links_store, plus $keys, $rates, $pr, $key,
-# and $reference from the shell globals below.
-KEYS='{}' RATES=null PR_JSON=null EXCLUDED_JSON='{}'
+# $reference and $excluded_ids from the shell globals below.
+KEYS='{}' RATES=null PR_JSON=null EXCLUDED_IDS_FILE=/dev/null
 _jq_store() {
   local filter="$1" usage_file="$TELEMETRY_DIRECTORY/usage.jsonl" links_file="$TELEMETRY_DIRECTORY/links.jsonl"
   shift
@@ -164,7 +164,7 @@ _jq_store() {
   # argv, where Linux refuses any one argument over 128 KiB. Bound ahead of the
   # defs, it is the $keys their bodies name, as the global was.
   jq -n --rawfile usage_store "$usage_file" --rawfile links_store "$links_file" --rawfile _keysraw /dev/fd/3 --argjson rates "$RATES" \
-    --argjson pr "$PR_JSON" --arg key "$KEY" --arg reference "${ARGS[0]-}" --argjson excluded "$EXCLUDED_JSON" "$@" \
+    --argjson pr "$PR_JSON" --arg key "$KEY" --arg reference "${ARGS[0]-}" --rawfile excluded_ids "$EXCLUDED_IDS_FILE" "$@" \
     "(\$_keysraw | fromjson) as \$keys | $GAIA_USAGE_JQ_DEFS$pricing$GAIA_USAGE_RESOLVE_JQ$GAIA_USAGE_MODEL_JQ$GAIA_USAGE_VIEW_JQ $filter" \
     3<<<"$KEYS"
 }
@@ -355,7 +355,8 @@ _readout() {
   local view="$1" legacy="$2" render="$3" view_json hooks=0 unflushed
   shift 3
   view_json="$(gaia_usage_memo_readout "$TELEMETRY_DIRECTORY" "$MAIN_ROOT" "$RATE_TABLE" "$view" \
-    --argjson pr "$PR_JSON" --arg key "$KEY" --arg reference "${ARGS[0]-}" --argjson excluded "$EXCLUDED_JSON")" || {
+    --argjson pr "$PR_JSON" --arg key "$KEY" --arg reference "${ARGS[0]-}" \
+    --rawfile excluded_ids "$EXCLUDED_IDS_FILE")" || {
     gaia_usage_memo_trace "fallback=legacy"
     _readout_legacy "$legacy" "$render" "$@"
     return 0
@@ -380,20 +381,21 @@ subcommand_pr() {
     _error "pr needs a PR number, --branch, or --key"; return 0
   fi
   # The audit driver passes the sessions its run history holds, to leave the audits out of
-  # the build cost it posts. A validated id needs no JSON escaping, so the
-  # set is written as a literal object.
-  local excluded='' session_id
+  # the build cost it posts.
+  local session_id
   if [ -n "$EXCLUDE_SESSIONS_FILE" ]; then
     [ -r "$EXCLUDE_SESSIONS_FILE" ] || { _error "--exclude-sessions file is not readable"; return 0; }
     while IFS= read -r session_id || [ -n "$session_id" ]; do
       [ -n "$session_id" ] || continue
       gaia_usage_valid_reference "session:$session_id" || { _error "--exclude-sessions holds an invalid session id"; return 0; }
-      excluded="$excluded\"$session_id\":true,"
     done <"$EXCLUDE_SESSIONS_FILE"
+    EXCLUDED_IDS_FILE="$EXCLUDE_SESSIONS_FILE"
   fi
-  EXCLUDED_JSON="{${excluded%,}}"
-  _readout 'usage_view_pr_of($usage_records; $links; $pr; (if $key == "" then null else $key end); $memo_keys; $excluded)' \
-    'usage_view_pr($pr; (if $key == "" then null else $key end); $excluded)' usage_render_pr \
+  # The list grows with the run history, so jq reads it from the file: Linux
+  # refuses any one argument over 128 KiB.
+  local excluded_set='(reduce ($excluded_ids | split("\n")[] | select(. != "")) as $id ({}; .[$id] = true))'
+  _readout "usage_view_pr_of(\$usage_records; \$links; \$pr; (if \$key == \"\" then null else \$key end); \$memo_keys; $excluded_set)" \
+    "usage_view_pr(\$pr; (if \$key == \"\" then null else \$key end); $excluded_set)" usage_render_pr \
     "$PARTIAL" "$UNCONFIRMED" "$BRANCH" "$JSON"
 }
 

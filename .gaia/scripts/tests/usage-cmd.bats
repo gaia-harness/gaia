@@ -187,10 +187,24 @@ reset_ledger() {
   run --separate-stderr run_usage pr 12 --branch feat/x --json
   [ "$status" -eq 0 ]
   [ "$(jq -r '.first_spend_at' <<<"$output")" = '2026-10-01T01:00:00Z' ]
+  [ "$(jq -c '[.hooks_registered, .unflushed]' <<<"$output")" = '[false,false]' ]
   local marker
   for marker in 'capture hooks not registered' 'branch spend may predate coverage start' 'unpriced model(s) claude-unlisted-1'; do
     grep -qF -- "$marker" <<<"$stderr" || { printf 'missing marker: %s\n%s\n' "$marker" "$stderr" >&2; return 1; }
   done
+}
+
+@test "pr --exclude-sessions drops the listed sessions' spend, however long the list" {
+  printf '%s\n' \
+    '{"schema_version":1,"kind":"segment","key":"branch:feat/x","session_id":"s","inherit":false,"first_ts":"2026-10-01T02:00:00Z","last_ts":"2026-10-01T03:00:00Z","messages":1,"by_model":{"claude-opus-5-5":{"fresh_input":100000,"output":10000}}}' \
+    '{"schema_version":1,"kind":"segment","key":"branch:feat/x","session_id":"t","inherit":false,"first_ts":"2026-10-01T01:00:00Z","last_ts":"2026-10-01T01:10:00Z","messages":1,"by_model":{"claude-opus-5-5":{"fresh_input":5,"output":5}}}' >"$TELEMETRY_DIRECTORY/usage.jsonl"
+  # Past the 128 KiB one argument may hold on Linux.
+  local list="$TEMPORARY_DIRECTORY/excluded"
+  seq -f 'audit-session-of-an-earlier-run-%06g' 1 4000 >"$list"
+  printf 's\n' >>"$list"
+  run --separate-stderr run_usage pr 12 --branch feat/x --exclude-sessions "$list" --json
+  [ "$status" -eq 0 ]
+  [ "$(jq -c '.sum.total' <<<"$output")" = 10 ]
 }
 
 @test "pr --line is refused, never ignored" {

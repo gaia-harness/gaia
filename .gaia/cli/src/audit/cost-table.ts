@@ -6,6 +6,12 @@ import type {RunEntry} from './run-record.js';
 export type BuildReadout =
   BuildSpend | {missing: 'not recorded' | 'unavailable'};
 
+/** What a run's row is read from. */
+export type TableRun = Pick<
+  RunEntry,
+  'audit' | 'cost_usd' | 'has_unpriced' | 'has_unreported_call' | 'wall_seconds'
+>;
+
 /** What the usage ledger holds for the build, the audits' own sessions left out. */
 type BuildSpend = {
   activeSeconds?: number;
@@ -13,10 +19,14 @@ type BuildSpend = {
   dollars?: number;
   /** Undefined when the readout is older than the field. */
   firstSpendAt?: string;
+  /** The readout knows `activeSeconds` leaves some of the build out. */
+  isActiveMinimum?: boolean;
+  /** The readout knows `dollars` leaves some of the build out. */
+  isCostMinimum?: boolean;
 };
 
 /** A figure, or the words that say why there is none. */
-type Cell = {missing: string} | {value: number};
+type Cell = {isMinimum?: boolean; value: number} | {missing: string};
 
 type Row = {activeSeconds: Cell; cost: Cell; step: string; wallSeconds: Cell};
 
@@ -48,13 +58,21 @@ const exactDuration = (totalSeconds: number): string => {
   return minutes > 0 ? `${minutes}m${seconds}s` : `${seconds}s`;
 };
 
+const figureText = (text: string, isMinimum: boolean): string =>
+  isMinimum ? `at least ${text}` : text;
+
 const cellText = (cell: Cell, format: (value: number) => string): string =>
-  'value' in cell ? format(cell.value) : cell.missing;
+  'value' in cell ?
+    figureText(format(cell.value), cell.isMinimum === true)
+  : cell.missing;
 
-const knownOr = (value: number | undefined, missing: Cell): Cell =>
-  value === undefined ? missing : {value};
+const knownOr = (
+  value: number | undefined,
+  missing: Cell,
+  isMinimum?: boolean
+): Cell => (value === undefined ? missing : {isMinimum, value});
 
-const runCost = (run: RunEntry): Cell => {
+const runCost = (run: TableRun): Cell => {
   if (run.cost_usd === undefined || run.has_unreported_call === true) {
     return NOT_RECORDED;
   }
@@ -62,13 +80,27 @@ const runCost = (run: RunEntry): Cell => {
   return run.has_unpriced === true ? NO_PRICE : {value: run.cost_usd};
 };
 
-const runRow = (run: RunEntry): Row => ({
+const runRow = (run: TableRun, step: string): Row => ({
   // The run's whole time, its wait for CI included.
   activeSeconds: knownOr(run.wall_seconds, NOT_KNOWN),
   cost: runCost(run),
-  step: runNames[run.audit],
+  step,
   wallSeconds: knownOr(run.wall_seconds, NOT_KNOWN),
 });
+
+// Repeated audits of one kind are numbered, so the total's note names one row.
+const runRows = (runs: readonly TableRun[]): Row[] =>
+  runs.map((run, index) => {
+    const isSameKind = (other: TableRun): boolean => other.audit === run.audit;
+    const name = runNames[run.audit];
+
+    return runRow(
+      run,
+      runs.filter(isSameKind).length > 1 ?
+        `${name} ${runs.slice(0, index + 1).filter(isSameKind).length}`
+      : name
+    );
+  });
 
 const sum = (values: readonly number[]): number =>
   values.reduce((total, value) => total + value, 0);
@@ -97,12 +129,19 @@ const buildRow = (build: BuildReadout, wallSeconds: Cell): Row => {
   }
 
   return {
-    activeSeconds: knownOr(build.activeSeconds, NOT_KNOWN),
+    activeSeconds: knownOr(
+      build.activeSeconds,
+      NOT_KNOWN,
+      build.isActiveMinimum
+    ),
     // To the cent, as the audits' are, so the shown rows add up to the total.
     cost:
       build.dollars === undefined ?
         NO_PRICE
-      : {value: Number(build.dollars.toFixed(2))},
+      : {
+          isMinimum: build.isCostMinimum,
+          value: Number(build.dollars.toFixed(2)),
+        },
     step: 'Build',
     wallSeconds,
   };
@@ -117,19 +156,20 @@ const totalText = (
   const known = rows.flatMap((row) => {
     const cell = row[column];
 
-    return 'value' in cell ? [cell.value] : [];
+    return 'value' in cell ? [cell] : [];
   });
 
   if (known.length === 0) return NOT_KNOWN.missing;
 
-  const missing = new Set(
-    rows.filter((row) => 'missing' in row[column]).map((row) => row.step)
+  const missing = rows
+    .filter((row) => 'missing' in row[column])
+    .map((row) => row.step);
+  const total = figureText(
+    format(sum(known.map((cell) => cell.value))),
+    known.some((cell) => cell.isMinimum === true)
   );
-  const total = format(sum(known));
 
-  return missing.size === 0 ?
-      total
-    : `${total}, without ${listAnd([...missing])}`;
+  return missing.length === 0 ? total : `${total}, without ${listAnd(missing)}`;
 };
 
 /** `isDone`: the run that is publishing ended clean, so the total is final. */
@@ -142,7 +182,7 @@ export const costTable = ({
   build: BuildReadout;
   isDone: boolean;
   now: Date;
-  runs: readonly RunEntry[];
+  runs: readonly TableRun[];
 }): string => {
   const auditSeconds = sum(runs.map((run) => run.wall_seconds ?? 0));
   const wall = wallClock(build, auditSeconds, now);
@@ -151,7 +191,7 @@ export const costTable = ({
       build,
       wall === undefined ? NOT_KNOWN : {value: wall - auditSeconds}
     ),
-    ...runs.map(runRow),
+    ...runRows(runs),
   ];
 
   return [

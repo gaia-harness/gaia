@@ -379,7 +379,8 @@ _usage_markers() {
 
 # usage_render_pr <view-json> <hooks_ok> <unflushed> <partial 0|1> <unconfirmed 0|1> <raw branch or ""> [json 0|1]
 # The figures print as the plain Cost line. json prints the view itself, every
-# figure unrounded, and the markers that say why one is low or missing on stderr.
+# figure unrounded, plus hooks_registered and unflushed, which say a figure is
+# low, and the markers that say why one is low or missing on stderr.
 # Tab is IFS whitespace, so `read` collapses an empty field; every field the
 # view can leave empty gets a placeholder, and the key's `-` is mapped back here.
 usage_render_pr() {
@@ -392,7 +393,8 @@ usage_render_pr() {
     [ "$lower_bound" = true ] && extra[${#extra[@]}]="$(usage_marker_lower_bound)"
     [ "$active_lower_bound" = true ] && extra[${#extra[@]}]="$(usage_marker_active_minimum)"
     _usage_markers "$(jq -c '{sum}' <<<"$view_json")" "$hooks" "$unflushed" ${extra[@]+"${extra[@]}"} >&2
-    jq -c . <<<"$view_json"
+    jq -c --arg hooks "$hooks" --arg unflushed "$unflushed" \
+      '. + {hooks_registered: ($hooks == "1"), unflushed: ($unflushed != "")}' <<<"$view_json"
     return 0
   fi
   [ "$key" = - ] && key=""

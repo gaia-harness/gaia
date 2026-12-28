@@ -46469,20 +46469,29 @@ var exactDuration = (totalSeconds) => {
   if (hours > 0) return `${hours}h${minutes}m${seconds}s`;
   return minutes > 0 ? `${minutes}m${seconds}s` : `${seconds}s`;
 };
-var cellText = (cell, format) => "value" in cell ? format(cell.value) : cell.missing;
-var knownOr = (value, missing) => value === void 0 ? missing : { value };
+var figureText = (text, isMinimum) => isMinimum ? `at least ${text}` : text;
+var cellText = (cell, format) => "value" in cell ? figureText(format(cell.value), cell.isMinimum === true) : cell.missing;
+var knownOr = (value, missing, isMinimum) => value === void 0 ? missing : { isMinimum, value };
 var runCost = (run84) => {
   if (run84.cost_usd === void 0 || run84.has_unreported_call === true) {
     return NOT_RECORDED;
   }
   return run84.has_unpriced === true ? NO_PRICE : { value: run84.cost_usd };
 };
-var runRow = (run84) => ({
+var runRow = (run84, step) => ({
   // The run's whole time, its wait for CI included.
   activeSeconds: knownOr(run84.wall_seconds, NOT_KNOWN),
   cost: runCost(run84),
-  step: runNames[run84.audit],
+  step,
   wallSeconds: knownOr(run84.wall_seconds, NOT_KNOWN)
+});
+var runRows = (runs) => runs.map((run84, index) => {
+  const isSameKind = (other) => other.audit === run84.audit;
+  const name = runNames[run84.audit];
+  return runRow(
+    run84,
+    runs.filter(isSameKind).length > 1 ? `${name} ${runs.slice(0, index + 1).filter(isSameKind).length}` : name
+  );
 });
 var sum = (values) => values.reduce((total, value) => total + value, 0);
 var wallClock = (build2, auditSeconds, now) => {
@@ -46499,9 +46508,16 @@ var buildRow = (build2, wallSeconds) => {
     return { activeSeconds: NOT_KNOWN, cost: build2, step: "Build", wallSeconds };
   }
   return {
-    activeSeconds: knownOr(build2.activeSeconds, NOT_KNOWN),
+    activeSeconds: knownOr(
+      build2.activeSeconds,
+      NOT_KNOWN,
+      build2.isActiveMinimum
+    ),
     // To the cent, as the audits' are, so the shown rows add up to the total.
-    cost: build2.dollars === void 0 ? NO_PRICE : { value: Number(build2.dollars.toFixed(2)) },
+    cost: build2.dollars === void 0 ? NO_PRICE : {
+      isMinimum: build2.isCostMinimum,
+      value: Number(build2.dollars.toFixed(2))
+    },
     step: "Build",
     wallSeconds
   };
@@ -46509,14 +46525,15 @@ var buildRow = (build2, wallSeconds) => {
 var totalText = (rows, column, format) => {
   const known = rows.flatMap((row) => {
     const cell = row[column];
-    return "value" in cell ? [cell.value] : [];
+    return "value" in cell ? [cell] : [];
   });
   if (known.length === 0) return NOT_KNOWN.missing;
-  const missing = new Set(
-    rows.filter((row) => "missing" in row[column]).map((row) => row.step)
+  const missing = rows.filter((row) => "missing" in row[column]).map((row) => row.step);
+  const total = figureText(
+    format(sum(known.map((cell) => cell.value))),
+    known.some((cell) => cell.isMinimum === true)
   );
-  const total = format(sum(known));
-  return missing.size === 0 ? total : `${total}, without ${listAnd([...missing])}`;
+  return missing.length === 0 ? total : `${total}, without ${listAnd(missing)}`;
 };
 var costTable = ({
   build: build2,
@@ -46531,7 +46548,7 @@ var costTable = ({
       build2,
       wall === void 0 ? NOT_KNOWN : { value: wall - auditSeconds }
     ),
-    ...runs.map(runRow)
+    ...runRows(runs)
   ];
   return [
     "| Step | Cost | Active | Wall clock |",
@@ -46573,7 +46590,7 @@ var runEntrySchema = external_exports.object({
   has_unpriced: external_exports.literal(true).optional(),
   /**
    * A model call reported neither usage nor a cost, as one that was killed, so
-   * `cost_usd` leaves out what it spent.
+   * `cost_usd` may leave out what it spent.
    */
   has_unreported_call: external_exports.literal(true).optional(),
   head: external_exports.string(),
@@ -46778,26 +46795,42 @@ var USAGE_ERROR_LINE = /^usage(?: [a-z-]+)?: .*$/m;
 var BRANCH_REFUSED_LINE = /^usage pr: --branch names no feature branch$/m;
 var NOT_THE_VIEW = "usage readout printed something other than its JSON view";
 var usageViewSchema = external_exports.object({
+  active_lower_bound: external_exports.boolean().nullish(),
   active_seconds: external_exports.number().int().nonnegative().nullish(),
   first_spend_at: external_exports.iso.datetime().nullish(),
+  hooks_registered: external_exports.boolean().optional(),
   key: external_exports.string().nullable(),
+  /** Some of the branch's spend may predate coverage start. */
+  lower_bound: external_exports.boolean().optional(),
   sum: external_exports.object({
     total: external_exports.number(),
     unpriced: external_exports.array(external_exports.string()),
     // Null when no rate table loads.
     usd: external_exports.number().nullable()
-  }).optional()
+  }).optional(),
+  unflushed: external_exports.boolean().optional()
 });
 var buildReadoutOf = (usage) => {
   if (usage.exitCode !== 0) return { missing: "unavailable" };
   const view = usageViewSchema.safeParse(parseJson(usage.stdout));
   if (!view.success) return { missing: "unavailable" };
-  const { active_seconds: active, first_spend_at: first, sum: sum3 } = view.data;
+  const {
+    active_lower_bound: isActiveLowerBound,
+    active_seconds: active,
+    first_spend_at: first,
+    hooks_registered: isHooksRegistered,
+    lower_bound: isLowerBound,
+    sum: sum3,
+    unflushed: isUnflushed
+  } = view.data;
   if (sum3 === void 0 || sum3.total === 0) return { missing: "not recorded" };
+  const isIncomplete = isUnflushed === true || isHooksRegistered === false;
   return {
     activeSeconds: active ?? void 0,
     dollars: sum3.unpriced.length > 0 ? void 0 : sum3.usd ?? void 0,
-    firstSpendAt: first ?? void 0
+    firstSpendAt: first ?? void 0,
+    isActiveMinimum: isIncomplete || isActiveLowerBound === true,
+    isCostMinimum: isIncomplete || isLowerBound === true
   };
 };
 var isMissing = (build2, why) => "missing" in build2 && build2.missing === why;
@@ -46840,14 +46873,19 @@ var headBranchUsage = (context, readUsage) => {
   logUsageMarkers(context, "head", usage);
   return BRANCH_REFUSED_LINE.test(usage.stderr) ? void 0 : buildReadoutOf(usage);
 };
-var replaceBuildCost = (context, { calls, verdict }) => {
+var replaceBuildCost = (context, published) => {
   const { auditFolder, effects, machineryRoot, pr } = context;
+  const { calls, verdict, wallSeconds } = published;
   const excluded = path92.join(auditFolder, "child-sessions.txt");
-  const runs = readRunEntries(context).filter((run84) => run84.pr === pr).toSorted(
+  const history = readRunEntries(context);
+  const runs = history.filter((run84) => run84.pr === pr).toSorted(
     (first, second) => first.started_at.localeCompare(second.started_at)
   );
+  if (!history.some((run84) => run84.audit_folder === auditFolder)) {
+    runs.push({ audit: auditLabel(published), wall_seconds: wallSeconds });
+  }
   const sessions = /* @__PURE__ */ new Set([
-    ...runs.flatMap((run84) => run84.child_sessions ?? []),
+    ...history.flatMap((run84) => run84.child_sessions ?? []),
     ...calls.map((call) => call.sessionId)
   ]);
   sessions.delete("");
@@ -50363,6 +50401,7 @@ var auditInRoot = async (effects, {
     });
     process.stderr.write(`gaia audit: publishing failed: ${message}
 `);
+    resetCostTotal(effects, options, preflight);
     exitCode = EXIT.driverFailure;
     verdict = "publish-failed";
   }

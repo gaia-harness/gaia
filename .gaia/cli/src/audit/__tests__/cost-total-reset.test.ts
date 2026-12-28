@@ -63,6 +63,24 @@ describe('another run starting', () => {
     expect(effects.files.get(RECORD)).toBeDefined();
   });
 
+  test('takes the total out again when the publish fails after writing it', async () => {
+    let body = 'Description.';
+    const effects: FakeEffects = passingEffects((call) => {
+      if (isGh(call, 'pr', 'view', '12', '--json', 'body')) return ok(body);
+
+      if (isGh(call, 'pr', 'edit')) {
+        body = effects.files.get(call.args.at(-1) ?? '') ?? body;
+      }
+
+      return isGh(call, 'pr', 'ready') ? fail('HTTP 502') : undefined;
+    });
+
+    await runAudit(effects, OPTIONS, async () => {});
+
+    expect(effects.runs.some((call) => isGh(call, 'pr', 'ready'))).toBe(true);
+    expect(body).toContain('| **Total** | - | - | - |');
+  });
+
   test.each([
     ['no total shown', OPEN],
     ['no block', 'Prose.\n| **Total** | 3 |\n'],

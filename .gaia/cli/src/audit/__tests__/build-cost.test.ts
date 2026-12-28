@@ -10,7 +10,8 @@ import {recordDirectory} from '../record.js';
 import type {RunEntry} from '../run-record.js';
 import {readRunEntries} from '../run-record.js';
 import type {RecordVerdict} from '../state.js';
-import type {RunCall} from './fake-effects.js';
+import {CALL, isHeadBranchView, isUsage, TABLE_HEAD} from './cost-world.js';
+import type {View} from './cost-world.js';
 import {argvOf, fail, fakeEffects, ok} from './fake-effects.js';
 import {
   contextFor,
@@ -46,13 +47,6 @@ const run = (
   ...overrides,
 });
 
-type View = {
-  active_seconds?: number;
-  first_spend_at?: string;
-  key: null | string;
-  sum?: {total: number; unpriced: string[]; usd: null | number};
-};
-
 const VIEW = {
   active_seconds: 10_227,
   first_spend_at: at(0),
@@ -64,24 +58,6 @@ const viewOf = (overrides: Partial<View> = {}): ProcessResult =>
   ok(`${JSON.stringify({...VIEW, ...overrides})}\n`);
 
 const EMPTY_VIEW = viewOf({sum: {total: 0, unpriced: [], usd: 0}});
-
-const isUsage = (call: RunCall): boolean => argvOf(call)[2] === 'pr';
-
-const isHeadBranchView = (call: RunCall): boolean =>
-  call.args.includes('headRefName,isCrossRepository');
-
-// A call that was killed, so it reported neither usage nor a cost.
-const CALL = {
-  cliCostUsd: 0,
-  exitCode: 143,
-  kind: 'review',
-  label: 'Review',
-  model: 'opus',
-  sessionId: 'child-a',
-  step: 'review-1',
-  usageByModel: {},
-  wallSeconds: 1,
-};
 
 const PUBLISHED_AT = 24_605;
 
@@ -123,7 +99,11 @@ const publishCost = (options: {
       ...CALL,
       sessionId,
     })),
+    isLoopRequested: false,
+    isSpecialistRequested: false,
+    route: 'default',
     verdict: options.verdict ?? 'clean',
+    wallSeconds: 100,
   });
 
   return {
@@ -134,13 +114,16 @@ const publishCost = (options: {
   };
 };
 
+// The second is the publishing run's own entry.
 const TWO_RUNS = [
   run(20_000),
-  run(23_000, {audit: 'specialist', cost_usd: 10.66, wall_seconds: 1606}),
+  run(23_000, {
+    audit: 'specialist',
+    audit_folder: FOLDER,
+    cost_usd: 10.66,
+    wall_seconds: 1606,
+  }),
 ];
-
-const TABLE_HEAD = `| Step | Cost | Active | Wall clock |
-|---|---:|---:|---:|`;
 
 describe('the cost table', () => {
   test('a clean run replaces the earlier block with the build, each run and a total that adds up', () => {
@@ -166,11 +149,13 @@ ${TABLE_HEAD}
 ${BUILD_COST_END}
 
 After.`);
-    // Every run's own spend stays out of the build row, not only the last one's.
+    // Every run's own spend stays out of the build row, another pull request's
+    // on the same branch included.
     expect(excluded?.split('\n').toSorted()).toEqual([
       '',
       'child-20000',
       'child-23000',
+      'other',
     ]);
     expect(argvOf(runs.find(isUsage) ?? {args: [], command: ''})).toEqual([
       'bash',
@@ -193,7 +178,7 @@ After.`);
           verdict: 'interrupted',
           wall_seconds: undefined,
         }),
-        run(20_000, {audit: 'loop'}),
+        run(20_000, {audit: 'loop', audit_folder: FOLDER}),
       ],
       verdict: 'parked',
     });
@@ -251,6 +236,7 @@ After.`);
         run(20_000, {has_unpriced: true}),
         run(23_000, {
           audit: 'specialist',
+          audit_folder: FOLDER,
           has_unpriced: true,
           has_unreported_call: true,
         }),
@@ -260,6 +246,46 @@ After.`);
     expect(body).toContain('| Audit | no price |');
     expect(body).toContain('| Specialist audit | not recorded |');
     expect(body).toContain('**$62.69, without Audit and Specialist audit**');
+  });
+
+  test('a publishing run the history does not hold gets a numbered row the total names', () => {
+    const {body} = publishCost({runs: [run(20_000)]});
+
+    expect(body).toContain(`| Audit 1 | $4.65 | 23m48s | 23m48s |
+| Audit 2 | not recorded | 1m40s | 1m40s |
+| **Total** | **$67.34, without Audit 2** |`);
+  });
+
+  test.each<[string, Partial<View>, string, string]>([
+    [
+      'spend before coverage start',
+      {lower_bound: true},
+      '| Build | at least $62.69 | 2h50m27s |',
+      '| **Total** | **at least $78.00** | **3h41m1s** |',
+    ],
+    [
+      'spend before active-time tracking',
+      {active_lower_bound: true},
+      '| Build | $62.69 | at least 2h50m27s |',
+      '| **Total** | **$78.00** | **at least 3h41m1s** |',
+    ],
+    [
+      'an unflushed transcript',
+      {unflushed: true},
+      '| Build | at least $62.69 | at least 2h50m27s |',
+      '| **Total** | **at least $78.00** | **at least 3h41m1s** |',
+    ],
+    [
+      'unregistered capture hooks',
+      {hooks_registered: false},
+      '| Build | at least $62.69 | at least 2h50m27s |',
+      '| **Total** | **at least $78.00** | **at least 3h41m1s** |',
+    ],
+  ])('states a minimum as one: %s', (_title, view, buildRow, totalRow) => {
+    const {body} = publishCost({runs: TWO_RUNS, usage: viewOf(view)});
+
+    expect(body).toContain(buildRow);
+    expect(body).toContain(totalRow);
   });
 });
 
@@ -281,8 +307,19 @@ describe('the build readout', () => {
     expect(body).toContain('| Build | $62.69 |');
   });
 
+  test('asks for no head branch of a fork, and reads none', () => {
+    const {body, runs} = publishCost({usage: EMPTY_VIEW});
+
+    expect(
+      argvOf(runs.find(isHeadBranchView) ?? {args: [], command: ''})
+    ).toContain('if .isCrossRepository then "" else .headRefName end');
+    expect(
+      runs.filter((call) => isUsage(call) && argvOf(call).includes('--branch'))
+    ).toEqual([]);
+    expect(body).toContain('| Build | not recorded |');
+  });
+
   test.each<[string, ProcessResult, ProcessResult | undefined]>([
-    ['a fork', ok('\n'), undefined],
     ['a failed head-branch lookup', fail('rate limited'), undefined],
     [
       'a head branch the readout refuses',

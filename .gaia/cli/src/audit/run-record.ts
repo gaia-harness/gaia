@@ -49,7 +49,7 @@ const runEntrySchema = z.object({
   has_unpriced: z.literal(true).optional(),
   /**
    * A model call reported neither usage nor a cost, as one that was killed, so
-   * `cost_usd` leaves out what it spent.
+   * `cost_usd` may leave out what it spent.
    */
   has_unreported_call: z.literal(true).optional(),
   head: z.string(),
