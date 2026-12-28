@@ -317,7 +317,7 @@ const settleFailure = async (
     }
 
     // A person can rerun a flaky check while its siblings are still running,
-    // and a read gh gave no count for says nothing either way.
+    // and a read that does not tell is worth a second try.
     if (isNoneFailing !== false && !spent.unnamed) {
       spent.unnamed = true;
 

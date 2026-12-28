@@ -352,8 +352,8 @@ const toRecordFinding = (held: Finding): RecordFinding => {
  */
 export type PriorFinding = RecordFinding;
 
-// A security finding is never handed on, nor is a failing test suite, which no
-// review can settle, nor a weak test, whose verdict the ledger keeps.
+// Leaves out a security finding, a failing test suite, which no review can
+// settle, and a weak test, whose verdict the ledger keeps.
 const isHandedOn = (finding: Finding): boolean =>
   !finding.isSecurity &&
   finding.source !== SUITE_SOURCE &&
@@ -391,8 +391,8 @@ export const recheckFindings = (
     .map(toRecordFinding);
 
 /**
- * Every non-security finding the run holds but a failing test suite's, settled
- * ones included, with its id: a fix review that re-reads the code they are in
+ * Every finding of the run `isHandedOn` allows, settled ones included, with its
+ * id: a fix review that re-reads the code they are in
  * would otherwise raise each again as new. `absorbReReport` (re-report.ts)
  * decides what a re-report by id reopens.
  */
@@ -400,8 +400,8 @@ export const heldRunFindings = (findings: readonly Finding[]): PriorFinding[] =>
   findings.filter(isHandedOn).map(toRecordFinding);
 
 /**
- * The weak tests a fix marked fixed, which only the review of that fix is
- * handed: it reads whether each change was asked for and now proves something.
+ * The weak tests a fix marked fixed, which only the review of the audit's own
+ * fix is handed: it reads whether each change was asked for and now proves something.
  */
 export const fixedWeakTests = (findings: readonly Finding[]): PriorFinding[] =>
   findings

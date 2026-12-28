@@ -284,11 +284,9 @@ export const parkedMinors = (
     .map((prior) => asFinding(prior, isOutcomeKept));
 
 /**
- * The Critical and Major findings the parked run recorded or called polish,
- * such as a sibling in a file the pull request did not change. Its park offered
- * none of them for accept but a break of the audit's own fix, so one no accept
- * settles is carried under its recorded
- * outcome.
+ * The Critical and Major code findings the parked run recorded or called polish,
+ * such as a sibling in a file the pull request did not change, that no accept
+ * settles, each under its recorded outcome.
  */
 export const parkedRecordedMajors = (
   context: ParkedContext,

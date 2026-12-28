@@ -214,7 +214,6 @@ const settleHead = async (
     });
     const isLast = areReviewsSpent(reviews);
 
-    // The gate, the test check and the CI wait have all ended by here.
     if (isLast) parkOnFixBreaks(context, {isEveryStageRun: true});
 
     parkOnUnfixableCi(failures, {isCiFixSpent, isLast, toRepair});

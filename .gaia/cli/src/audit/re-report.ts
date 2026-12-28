@@ -229,8 +229,8 @@ const isRetriedMinor = (context: FlowContext, finding: Finding): boolean =>
     isFixableMinor(context, finding)
   : !isCriticalOrMajor(finding) && context.loop.isUnacceptedAuthored(finding);
 
-// The finding an earlier run left under the id `entry` echoes, which the narrow
-// plan carries, rebuilt as this run's; the caller adds it once it accepts the
+// The finding an earlier run left under the id `entry` echoes
+// (`carriedFindings`), rebuilt as this run's; the caller adds it once it accepts the
 // re-report. `entry` gives the scenario and category, as the re-report states
 // them; a category it leaves out stays the record's.
 const adoptCarried = (
@@ -343,8 +343,8 @@ type ReReport = {
  * carried, under the id a scoped review echoes from its prior findings;
  * undefined when there is none, or when
  * the entry names another file without flagging security, since that is a new
- * finding under a reused id. It reopens a re-reported fixed finding, since its
- * fix did not hold, and a settled one `isReopenable` allows that it raises to
+ * finding under a reused id. It reopens one whose fix did not hold,
+ * and a settled one `isReopenable` allows that it raises to
  * Critical or Major, which would otherwise stand with nothing left to act on
  * it, dropping its earlier question and challenge; a carried recorded Minor
  * reopens only when raised to Critical (an unaccepted authored one is already reopened on adoption, except a prose-check one outside the full loop).

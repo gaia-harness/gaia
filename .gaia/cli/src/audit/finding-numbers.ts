@@ -16,7 +16,7 @@ export const carriedFindings = ({
 
 /**
  * The highest number an id of `source` (`<source>#<n>`) has in this run, in
- * the findings a narrow plan carries or in `parkedIds`; 0 when none has one. A
+ * `carriedFindings` or in `parkedIds`; 0 when none has one. A
  * new finding is numbered past it, so it never takes the id of an earlier one.
  */
 export const lastFindingNumber = (

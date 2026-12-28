@@ -142,8 +142,8 @@ const fixRecheckFindings = (context: FlowContext): PriorFinding[] => {
 
 /**
  * The findings the run holds that are clear of its security set, settled ones
- * included, for a review that reads their code again: none of a failing test
- * suite's (`heldRunFindings`), and none carried from an accepted park.
+ * included, for a review that reads their code again: only those
+ * `heldRunFindings` keeps, and none carried from an accepted park.
  */
 const heldFindings = (
   context: FlowContext,

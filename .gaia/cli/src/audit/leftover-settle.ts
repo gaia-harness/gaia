@@ -90,11 +90,7 @@ export const unrepairedBreaks = (
   );
 };
 
-/**
- * Parks on whatever an audit's fix broke and nothing repaired, a Minor too. Call
- * it after the repair, and again once no review is left. `isEveryStageRun` says
- * that this park cuts no stage short, so accepting it needs no further audit.
- */
+/** Parks on `unrepairedBreaks`. `isEveryStageRun`: see `AuditState`. */
 export const parkOnFixBreaks = (
   {state}: FlowContext,
   {isEveryStageRun = false}: {isEveryStageRun?: boolean} = {}
@@ -108,7 +104,7 @@ export const parkOnFixBreaks = (
 
   throw new AuditStop(
     'parked',
-    `the audit's own fix broke something that is still broken: ${publicName(first)}`,
+    `something the audit's own fix got wrong is still broken: ${publicName(first)}`,
     broken
   );
 };
@@ -304,9 +300,8 @@ const leftoverOf = (finding: Finding, tag: ReasonTag): Leftover => {
 };
 
 /**
- * Whatever is still open after the bound is recorded for a person, never
- * waved through: a Critical or Major left open parks. Every flow calls this
- * last. Each leftover carries the comment's reason tag: one a person's accept
+ * Settles whatever is still open after the bound.
+ * Each leftover carries the comment's reason tag: one a person's accept
  * settles (`settlingAccepts`) is kept by decision, any other takes
  * `leftStandingTag`'s.
  */

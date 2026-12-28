@@ -74,7 +74,7 @@ export const readDeclaredNames = (
 /**
  * Whether gh shows no required check but the audit's own status failing on the
  * pull request now, by the read the wait script fails on. gh does not list the
- * checks of a workflow a ruleset requires. Undefined when gh gives no count.
+ * checks of a workflow a ruleset requires. Undefined when the read does not tell.
  */
 export const isNoneFailingNow = (
   context: CiReadContext

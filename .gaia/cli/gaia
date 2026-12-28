@@ -36972,7 +36972,7 @@ var parkOnFixBreaks = ({ state }, { isEveryStageRun = false } = {}) => {
   if (isEveryStageRun) state.isEveryStageRun = true;
   throw new AuditStop(
     "parked",
-    `the audit's own fix broke something that is still broken: ${publicName(first)}`,
+    `something the audit's own fix got wrong is still broken: ${publicName(first)}`,
     broken
   );
 };
