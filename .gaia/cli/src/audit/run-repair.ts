@@ -175,7 +175,12 @@ export const fixRound = async (
     heldOut: fix.heldOut,
     isCommitted: fix.isCommitted,
   };
-  const left = openFindings(open);
+  // The fix took what CI found on the reviewed head too, and no later
+  // collection hands those out again.
+  const fromCi = flow.context.state.findings.filter(
+    ({source}) => source === 'ci'
+  );
+  const left = openFindings([...new Set([...open, ...fromCi])]);
 
   if (left.length === 0) return settled;
 

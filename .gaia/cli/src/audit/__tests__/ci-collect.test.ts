@@ -2,9 +2,11 @@
 import {describe, expect, test} from 'vitest';
 import {waitForCi} from '../ci.js';
 import {runDefaultFlow} from '../default-flow.js';
+import type {FixAbandoned} from '../fix-abandoned.js';
 import {runFix} from '../fix.js';
+import {fixRound} from '../run-repair.js';
 import {runFlow} from '../run.js';
-import type {FlowContext} from '../state.js';
+import type {Finding, FlowContext} from '../state.js';
 import {harness as defaultHarness} from './default-flow-harness.js';
 import {ok} from './fake-effects.js';
 import {
@@ -103,6 +105,48 @@ const world = (
 
   return {effects, scripted};
 };
+
+test('a fix retried without a pre-existing finding still takes what CI found', async () => {
+  const {context, steps} = defaultHarness({review: [{}]});
+  const raised = (id: string, source: string): Finding =>
+    ({id, notes: [], outcome: 'open', source}) as unknown as Finding;
+  const preexisting = raised('security', 'review');
+  const major = raised('major', 'review');
+  const fromCi = raised('ci', 'ci');
+  const tried: (readonly Finding[])[] = [];
+
+  context.state.findings = [preexisting, major];
+
+  await fixRound(
+    {
+      context,
+      heldOut: [],
+      steps: {
+        ...steps,
+        runFix: async (_context, _label, findings) => {
+          tried.push(findings);
+          const outcome = {
+            after: 'a',
+            before: 'a',
+            heldOut: [],
+            isCommitted: false,
+          };
+
+          if (tried.length > 1) return outcome;
+
+          context.state.findings.push(fromCi);
+          Object.assign(preexisting, {outcome: 'recorded', preexisting: {}});
+
+          return {...outcome, abandoned: {} as FixAbandoned};
+        },
+      },
+    },
+    'round-1',
+    [preexisting, major]
+  );
+
+  expect(tried[1]).toEqual([major, fromCi]);
+});
 
 describe.each(Object.entries(audits))(
   'the %s audit',

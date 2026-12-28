@@ -37443,7 +37443,8 @@ var readRows = (context, sha2) => {
       },
       ...typeof row.started_at === "string" && { startedAt: row.started_at },
       isActionsRun: row.app === "github-actions",
-      isRunningAction: isRunningAction(row)
+      isRunningAction: isRunningAction(row),
+      isSkipped: row.state === "skipped"
     })),
     ...newestPerName(parseLines(statuses).map(toRow(commitStatusState)))
   ];
@@ -37782,7 +37783,7 @@ var readRedOnBase = (context, required2) => {
     const rows = readRows(context, commit2);
     const read = rows && stopCancelledLegs(context, rows, required2);
     if (read === void 0) throw unreadable();
-    return read;
+    return read.filter((row) => row.isSkipped !== true);
   });
   return new Set(
     required2.filter((name) => {
@@ -38017,12 +38018,17 @@ var rerunStuck = async (context, head) => {
   }
   if (rerun?.isFinished !== true) throw unfinishedPark("CI did not finish");
 };
-var settleFailure = async (context, head, { isRerunSpent }) => {
+var settleFailure = async (context, head, spent) => {
   const checks = await finishedChecks(context, head);
   if (checks === void 0) return "unfinished";
+  if (failingOf(checks).length === 0) {
+    context.state.ciNotOurs = [];
+    return { kind: "green" };
+  }
   const redOnBase = readRedOnBase(context, checks.required);
   const failed = rerunnableFailures(checks, redOnBase);
-  if (!isRerunSpent && failed.length > 0 && !isHeadMoved(context)) {
+  if (!spent.failed && failed.length > 0 && !isHeadMoved(context)) {
+    spent.failed = true;
     const rerun = await rerunFailedChecks(context, failed);
     if (rerun !== "none") return rerun === "finished" ? "rerun" : rerun;
   }
@@ -38038,8 +38044,7 @@ var readCi = async (context, head) => {
       return { kind: "green" };
     }
     if (waited === "failed") {
-      waited = await settleFailure(context, head, { isRerunSpent: spent.failed });
-      spent.failed = true;
+      waited = await settleFailure(context, head, spent);
     }
     if (waited === "unfinished") {
       if (spent.stuck) throw unfinishedPark("CI did not finish");
@@ -42299,7 +42304,10 @@ var fixRound = async (flow, label, findings) => {
     heldOut: fix.heldOut,
     isCommitted: fix.isCommitted
   };
-  const left = openFindings(open2);
+  const fromCi = flow.context.state.findings.filter(
+    ({ source }) => source === "ci"
+  );
+  const left = openFindings([.../* @__PURE__ */ new Set([...open2, ...fromCi])]);
   if (left.length === 0) return settled;
   const retry = await fixRound(flow, `${label}-retry`, left);
   return { ...retry, heldOut: [...fix.heldOut, ...retry.heldOut] };
@@ -43751,6 +43759,12 @@ var askAgain = ({ state }, element2) => {
   const complaint = state.findings.find((candidate2) => isTightened(candidate2, element2))?.failureScenario ?? state.judgedTests?.find((judged) => testOf(judged) === testOf(element2))?.complaint;
   return complaint === void 0 ? element2 : { ...element2, complaint, route: "evaluate" };
 };
+var askUnanswered = ({ state }, element2) => {
+  const complaint = state.judgedTests?.find(
+    (judged) => testOf(judged) === testOf(element2)
+  )?.complaint;
+  return complaint === void 0 ? element2 : { ...element2, complaint, route: "evaluate" };
+};
 var reopenStillWeak = ({ state }, pending) => {
   for (const finding of state.findings) {
     if (pending.some((element2) => isTightened(finding, element2))) {
@@ -43814,7 +43828,7 @@ var evaluateAndRecord = async (context, elements, step) => {
 var askEvaluator = async (context, routed, step) => {
   const toAsk = routed.filter(({ route }) => route === "evaluate");
   if (toAsk.length === 0) {
-    return { asked: /* @__PURE__ */ new Set(), elements: routed, outdated: /* @__PURE__ */ new Set() };
+    return { asked: /* @__PURE__ */ new Set(), elements: routed, outdated: /* @__PURE__ */ new Map() };
   }
   const isRecorded = await evaluateAndRecord(context, routed, step);
   const elements = routeOnce(context);
@@ -43822,8 +43836,10 @@ var askEvaluator = async (context, routed, step) => {
   return {
     asked: new Set(toAsk.map(testOf)),
     elements,
-    outdated: new Set(
-      toAsk.filter(({ complaint }) => !isRecorded && complaint !== void 0).map(testOf)
+    outdated: new Map(
+      toAsk.flatMap(
+        (element2) => isRecorded || element2.complaint === void 0 ? [] : [[testOf(element2), element2.complaint]]
+      )
     )
   };
 };
@@ -43832,14 +43848,22 @@ var judgeTests = async (context, { isAfterCiFix }) => {
   if (routed === void 0) return;
   const answer = await askEvaluator(
     context,
-    // The pass before the CI wait has asked again about the complaints.
-    isAfterCiFix ? routed : routed.map((element2) => askAgain(context, element2)),
+    routed.map(
+      (element2) => isAfterCiFix ? askUnanswered(context, element2) : askAgain(context, element2)
+    ),
     // Its own files, so no verdict of the pass before it is read as new.
     isAfterCiFix ? "worthiness-after-ci" : "worthiness"
   );
   if (answer === void 0) return;
   const { asked, elements, outdated } = answer;
-  keepJudgedTests(context, elements, asked);
+  keepJudgedTests(
+    context,
+    elements.map((element2) => {
+      const complaint = outdated.get(testOf(element2));
+      return complaint === void 0 ? element2 : { ...element2, complaint };
+    }),
+    asked
+  );
   const weak = elements.filter(({ route }) => !QUIET_ROUTES.has(route));
   const pending = weak.filter((element2) => !outdated.has(testOf(element2)));
   const notJudgedAgain = weak.length - pending.length;
@@ -45673,14 +45697,15 @@ var offerLine = (state) => {
 var closingLines = (run84, state, {
   movedAside,
   securityRecord,
-  summary
+  summary,
+  verdict
 }) => [
   preexistingLine(run84, state, securityRecord),
   ...droppedFixLines(state),
   exemptedLine(summary),
   owedSuiteLine(run84, state),
   movedAside,
-  draftLine(state, summary.verdict),
+  draftLine(state, verdict),
   offerLine(state)
 ].filter((line) => line !== void 0);
 
@@ -49646,7 +49671,7 @@ var auditInRoot = async (effects, {
   const closing = closingLines(
     { effects, mainRoot: options.mainRoot, pr: options.pr, root: options.root },
     session.state,
-    { movedAside, securityRecord, summary }
+    { movedAside, securityRecord, summary, verdict }
   );
   for (const line of closing) process.stdout.write(`${line}
 `);

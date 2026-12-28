@@ -48,7 +48,7 @@ export const draftBeforePush = (context: FlowContext): void => {
 /** What a run that stops without a clean verdict says of a pull request it converted. */
 export const draftLine = (
   {draft}: Pick<AuditState, 'draft'>,
-  verdict: RecordVerdict
+  verdict: 'publish-failed' | RecordVerdict
 ): string | undefined =>
   draft === 'converted' && verdict !== 'clean' ?
     'the pull request is now a draft: the audit converted it before its first push, and a clean verdict marks it ready again'

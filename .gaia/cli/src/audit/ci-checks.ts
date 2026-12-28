@@ -13,6 +13,8 @@ export type CheckRow = {
   isActionsRun?: boolean;
   /** A GitHub Actions job that is queued or running, and needs no person to go on. */
   isRunningAction?: boolean;
+  /** A check run GitHub skipped, which `state` reads as a pass. */
+  isSkipped?: boolean;
   name: string;
   startedAt?: string;
   state: CheckState;
@@ -142,6 +144,7 @@ export const readRows = (
       ...(typeof row.started_at === 'string' && {startedAt: row.started_at}),
       isActionsRun: row.app === 'github-actions',
       isRunningAction: isRunningAction(row),
+      isSkipped: row.state === 'skipped',
     })),
     ...newestPerName(parseLines(statuses).map(toRow(commitStatusState))),
   ];

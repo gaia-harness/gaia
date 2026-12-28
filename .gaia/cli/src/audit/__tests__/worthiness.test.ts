@@ -205,6 +205,20 @@ describe('runWorthiness', () => {
     });
   });
 
+  test('the pass after a CI fix asks again about a complaint the pass before it got no verdict on', async () => {
+    const {calls, context, verbs} = tightened({
+      recordExit: 1,
+      routes: [[OLD], [OLD], [OLD], [OLD]],
+    });
+
+    await runWorthiness(context);
+    await runWorthiness(context, {isAfterCiFix: true});
+
+    expect(calls).toHaveLength(2);
+    expect(context.state.leftovers).toEqual([]);
+    expect(verbs).not.toContain('settle');
+  });
+
   test('asks again about a weak verdict older than its file when no review of the run did', async () => {
     const {calls, context} = setup({
       routes: [

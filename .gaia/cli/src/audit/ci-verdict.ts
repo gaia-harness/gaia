@@ -50,7 +50,8 @@ export const readRedOnBase = (
 
     if (read === undefined) throw unreadable();
 
-    return read;
+    // A job its condition skipped never ran, so it says nothing of the commit.
+    return read.filter((row) => row.isSkipped !== true);
   });
 
   return new Set(
@@ -159,7 +160,7 @@ const withoutCancelled = (
   return read.filter(({state}) => state !== 'stopped');
 };
 
-const failingOf = ({required, rows}: FinishedChecks): string[] =>
+export const failingOf = ({required, rows}: FinishedChecks): string[] =>
   required.filter((name) => stateOf(rows, name) === 'fail');
 
 /**

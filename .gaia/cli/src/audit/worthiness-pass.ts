@@ -57,6 +57,20 @@ const askAgain = (
     );
 };
 
+// For the pass after a CI fix: only what the pass before it got no new verdict on.
+const askUnanswered = (
+  {state}: FlowContext,
+  element: RouteElement
+): RouteElement => {
+  const complaint = state.judgedTests?.find(
+    (judged) => testOf(judged) === testOf(element)
+  )?.complaint;
+
+  return complaint === undefined ? element : (
+      {...element, complaint, route: 'evaluate'}
+    );
+};
+
 // A fix claimed to have tightened these, and the tests are still not worth keeping.
 const reopenStillWeak = (
   {state}: FlowContext,
@@ -150,7 +164,7 @@ const evaluateAndRecord = async (
   return recordExit === 0;
 };
 
-/** Asks about the tests in `routed` that need it, and routes again; `outdated` holds those asked about again that got no new verdict. */
+/** Asks about the tests in `routed` that need it, and routes again; `outdated` holds those asked about again that got no new verdict, each with its complaint. */
 const askEvaluator = async (
   context: FlowContext,
   routed: readonly RouteElement[],
@@ -160,13 +174,13 @@ const askEvaluator = async (
   | {
       asked: ReadonlySet<string>;
       elements: readonly RouteElement[];
-      outdated: ReadonlySet<string>;
+      outdated: ReadonlyMap<string, string>;
     }
 > => {
   const toAsk = routed.filter(({route}) => route === 'evaluate');
 
   if (toAsk.length === 0) {
-    return {asked: new Set(), elements: routed, outdated: new Set()};
+    return {asked: new Set(), elements: routed, outdated: new Map()};
   }
 
   const isRecorded = await evaluateAndRecord(context, routed, step);
@@ -179,10 +193,12 @@ const askEvaluator = async (
   return {
     asked: new Set(toAsk.map(testOf)),
     elements,
-    outdated: new Set(
-      toAsk
-        .filter(({complaint}) => !isRecorded && complaint !== undefined)
-        .map(testOf)
+    outdated: new Map(
+      toAsk.flatMap((element) =>
+        isRecorded || element.complaint === undefined ?
+          []
+        : [[testOf(element), element.complaint] as const]
+      )
     ),
   };
 };
@@ -200,8 +216,11 @@ const judgeTests = async (
 
   const answer = await askEvaluator(
     context,
-    // The pass before the CI wait has asked again about the complaints.
-    isAfterCiFix ? routed : routed.map((element) => askAgain(context, element)),
+    routed.map((element) =>
+      isAfterCiFix ?
+        askUnanswered(context, element)
+      : askAgain(context, element)
+    ),
     // Its own files, so no verdict of the pass before it is read as new.
     isAfterCiFix ? 'worthiness-after-ci' : 'worthiness'
   );
@@ -210,7 +229,15 @@ const judgeTests = async (
 
   const {asked, elements, outdated} = answer;
 
-  keepJudgedTests(context, elements, asked);
+  keepJudgedTests(
+    context,
+    elements.map((element) => {
+      const complaint = outdated.get(testOf(element));
+
+      return complaint === undefined ? element : {...element, complaint};
+    }),
+    asked
+  );
 
   const weak = elements.filter(({route}) => !QUIET_ROUTES.has(route));
   const pending = weak.filter((element) => !outdated.has(testOf(element)));
@@ -248,7 +275,8 @@ const judgeTests = async (
 /**
  * Runs the last worthiness pass; a script that cannot answer is recorded, never
  * parked. `isAfterCiFix` is the pass after the fix of a CI failure, which asks
- * only about tests with no verdict on their current content.
+ * only about tests with no verdict on their current content and those the pass
+ * before it asked about again with no new verdict recorded.
  */
 export const runWorthiness = async (
   context: FlowContext,

@@ -276,6 +276,35 @@ describe('waitForCi', () => {
     });
   });
 
+  test('is green when only the GAIA-Audit status an earlier run left failed the wait', async () => {
+    const {context} = setup({
+      heads: {
+        [NEW_HEAD]: {
+          runs: [checkRun('success')],
+          statuses: [{name: 'GAIA-Audit', state: 'failure', url: ''}],
+        },
+      },
+      wait: {exitCode: 4},
+    });
+
+    await expect(waitForCi(context)).resolves.toEqual({kind: 'green'});
+  });
+
+  test('judges by the merge base when the base branch tip skipped the check', async () => {
+    const {context} = setup({
+      heads: {
+        [BASE_TIP]: {runs: [checkRun('skipped', '2')]},
+        [MERGE_BASE]: {runs: [checkRun('failure', '1')]},
+        [NEW_HEAD]: {runs: [checkRun('failure')]},
+      },
+      wait: {exitCode: 4},
+    });
+
+    await expect(waitForCi(context)).rejects.toThrow(
+      'it also fails on the base branch'
+    );
+  });
+
   test('parks on a check that also fails on the base branch, without blaming or rerunning it', async () => {
     const {context, effects} = setup({
       heads: {

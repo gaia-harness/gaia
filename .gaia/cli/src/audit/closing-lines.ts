@@ -5,7 +5,7 @@ import {exemptedLine} from './exempted-files.js';
 import {draftLine} from './fix-draft.js';
 import {droppedFixLines} from './fix-patch.js';
 import {preexistingLine} from './security-record.js';
-import type {AuditState} from './state.js';
+import type {AuditState, RecordVerdict} from './state.js';
 import {owedSuiteLine} from './suite-owed.js';
 
 /** The offer line a default audit prints before its verdict line. */
@@ -26,10 +26,13 @@ export const closingLines = (
     movedAside,
     securityRecord,
     summary,
+    verdict,
   }: {
     movedAside: string | undefined;
     securityRecord: string | undefined;
     summary: AuditSummary;
+    /** The verdict as published, which can differ from the one in `summary`. */
+    verdict: 'publish-failed' | RecordVerdict;
   }
 ): string[] =>
   [
@@ -38,6 +41,6 @@ export const closingLines = (
     exemptedLine(summary),
     owedSuiteLine(run, state),
     movedAside,
-    draftLine(state, summary.verdict),
+    draftLine(state, verdict),
     offerLine(state),
   ].filter((line) => line !== undefined);

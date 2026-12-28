@@ -18,6 +18,7 @@ import type {CiReadContext} from './ci-required.js';
 import {readDeclaredNames, readRequiredNames} from './ci-required.js';
 import {rerunFailedChecks, rerunStuckChecks} from './ci-rerun.js';
 import {
+  failingOf,
   judgeFailures,
   readRedOnBase,
   rerunnableFailures,
@@ -235,20 +236,30 @@ const rerunStuck = async (
 
 // One failed read: `rerun` when the failed checks finished again, so CI is read
 // once more, `unfinished` when some check has not ended, else the verdict.
+// `spent.failed` is set once the failed checks were asked to run again.
 const settleFailure = async (
   context: FlowContext,
   head: string,
-  {isRerunSpent}: {isRerunSpent: boolean}
-): Promise<'rerun' | 'unfinished' | CiVerdict> => {
+  spent: {failed: boolean}
+): Promise<'rerun' | 'unfinished' | CiVerdict | {kind: 'green'}> => {
   const checks = await finishedChecks(context, head);
 
   if (checks === undefined) return 'unfinished';
+
+  // The wait also fails on the GAIA-Audit status an earlier run left on the
+  // commit, which is no CI check.
+  if (failingOf(checks).length === 0) {
+    context.state.ciNotOurs = [];
+
+    return {kind: 'green'};
+  }
 
   const redOnBase = readRedOnBase(context, checks.required);
   const failed = rerunnableFailures(checks, redOnBase);
 
   // A person's push to the branch makes a rerun of the commit before it pointless.
-  if (!isRerunSpent && failed.length > 0 && !isHeadMoved(context)) {
+  if (!spent.failed && failed.length > 0 && !isHeadMoved(context)) {
+    spent.failed = true;
     const rerun = await rerunFailedChecks(context, failed);
 
     if (rerun !== 'none') return rerun === 'finished' ? 'rerun' : rerun;
@@ -270,8 +281,9 @@ const readCi = async (
   for (;;) {
     // eslint-disable-next-line no-await-in-loop -- each wait follows the rerun before it
     const first = await waitOnce(context);
-    let waited: 'rerun' | Awaited<ReturnType<typeof waitOnce>> | CiVerdict =
-      first;
+    let waited:
+      | Awaited<ReturnType<typeof settleFailure>>
+      | Awaited<ReturnType<typeof waitOnce>> = first;
 
     if (waited === 'green') {
       context.state.ciNotOurs = [];
@@ -281,8 +293,7 @@ const readCi = async (
 
     if (waited === 'failed') {
       // eslint-disable-next-line no-await-in-loop -- as above
-      waited = await settleFailure(context, head, {isRerunSpent: spent.failed});
-      spent.failed = true;
+      waited = await settleFailure(context, head, spent);
     }
 
     if (waited === 'unfinished') {

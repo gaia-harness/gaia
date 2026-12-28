@@ -1,4 +1,5 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
+import {closingLines} from '../closing-lines.js';
 import {draftLine} from '../fix-draft.js';
 import {runFix} from '../fix.js';
 import type {FakeEffects} from './fake-effects.js';
@@ -99,6 +100,23 @@ describe('the draft state before a push', () => {
       expect.stringContaining('could not convert pull request 7 to draft'),
     ]);
     expect(draftLine(context.state, 'parked')).toBeUndefined();
+  });
+
+  test('the closing lines follow the published verdict, not the one before publishing', async () => {
+    const {context} = await pushed('false\n');
+    const summary = {
+      exemptedFiles: [],
+      verdict: 'clean',
+    } as unknown as Parameters<typeof closingLines>[2]['summary'];
+
+    expect(
+      closingLines(context, context.state, {
+        movedAside: undefined,
+        securityRecord: undefined,
+        summary,
+        verdict: 'publish-failed',
+      }).join('\n')
+    ).toContain('is now a draft');
   });
 
   test('a run that commits nothing drafts nothing', async () => {
