@@ -2,7 +2,7 @@
 type: decision
 status: active
 created: 2026-10-27
-updated: 2026-12-10
+updated: 2026-12-29
 promoted_at: 2026-10-27T03:07:07Z
 promoted_hash: sha256:ef54f268bc7d36a4659d7d81d0e0d1ee687fa96d1870280242f63dbc2b8aff78
 pr_number: 3116
@@ -50,6 +50,6 @@ The folder sits under the tracked `.gaia/` tree, outside the gitignored `.gaia/l
 
 ### The legacy ledger is read, never written
 
-The earlier per-clone ledger, `.gaia/local/codify/declines.json`, is still read, read-only, under the same age-lapse and material-rise terms, so a decline made before the committed store keeps suppressing on its own clone until it lapses, exactly as long as a committed decline would. Nothing writes it, from a codify run or from the background tally, and nothing copies its entries into the committed store. While both sources are read, a class is suppressed when either suppresses it. An unreadable legacy ledger fails open: it suppresses nothing and is reported as a structured `malformed_decline_ledger` error, because an unparseable file can never age-lapse and failing closed would silence a clone indefinitely.
+The earlier per-clone ledger, `.gaia/local/codify/declines.json`, is still read, read-only, on the same terms as a committed decline, tally schema version included, so an entry recorded under an older version suppresses nothing. Nothing writes it, from a codify run or from the background tally, and nothing copies its entries into the committed store. While both sources are read, a class is suppressed when either suppresses it. An unreadable legacy ledger fails open: it suppresses nothing and is reported as a structured `malformed_decline_ledger` error, because an unparseable file can never age-lapse and failing closed would silence a clone indefinitely.
 
 The review snapshot that silences a clone's nudge after a completed review stays per-clone. A committed single-baseline snapshot would conflict on every review and force a pull request for each one, and once declines and approvals are shared a teammate's later run already lists only deferred and genuinely new candidates. A clone that has declined a class but whose pull request has not merged still lists that class on a manual `/gaia-codify` run, which is honest: an unmerged decline is not yet team policy.

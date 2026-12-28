@@ -3,8 +3,8 @@
  * policy-memory loop.
  *
  * Resolves the rolling 90-day merged-PR window via `gh`, extracts the findings
- * each PR's comments carry (every revision of the audit driver's summary
- * comment, or a legacy block on a PR merged before it), counts distinct PRs
+ * each PR's comments and reviews carry (every summary the audit driver posted,
+ * or a legacy block on a PR merged before it), counts distinct PRs
  * per `finding_class` at any severity, drops classes a promoted rule already
  * covers or a decline
  * (committed store or legacy ledger) suppresses, and prints the candidate
@@ -16,8 +16,8 @@
  * to get the live list.
  *
  * No LLM, no drafting, no writes other than the one-time state-directory move
- * `resolveCodifyRoot` may do. The window read and the comment-history read are
- * the only network access, and they are non-fatal: a gh failure or a window
+ * `resolveCodifyRoot` may do. The window read is the only network access, and
+ * it is non-fatal: a gh failure or a window
  * the paged read cannot finish yields an empty candidate list and
  * `gh_ok: false` rather than aborting the refresher.
  *

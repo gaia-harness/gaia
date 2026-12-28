@@ -12,7 +12,7 @@ import path from 'node:path';
 import {execGaiaGit, execGaiaGitRaw} from '../util/git-env.js';
 import {readMergedPrWindow} from '../util/merged-pr-window.js';
 import {runGh} from '../util/run-process.js';
-import type {PrComment} from './leftovers.js';
+import type {PrComment, PrReview} from './leftovers.js';
 import {residueText} from './leftovers.js';
 
 export type CorpusProvider = {
@@ -48,13 +48,17 @@ type PrRecord = {
 };
 
 /** A merged PR as read, before its audit leftovers join its body. */
-type RawPrRecord = PrRecord & {comments?: PrComment[]};
+type RawPrRecord = PrRecord & {comments?: PrComment[]; reviews?: PrReview[]};
 
-// The audit records leftovers in its summary comment, older PRs in their
+// The audit records leftovers in its posted summary, older PRs in their
 // body; attribution reads one text holding both.
-const withAuditLeftovers = ({comments, ...pr}: RawPrRecord): PrRecord => ({
+const withAuditLeftovers = ({
+  comments,
+  reviews,
+  ...pr
+}: RawPrRecord): PrRecord => ({
   ...pr,
-  body: residueText(pr.body, comments),
+  body: residueText(pr.body, comments, reviews),
 });
 
 // --- fixture provider -------------------------------------------------------
@@ -113,7 +117,7 @@ const mergedPrsLive = (
 ): MergedPrsResult => {
   const window = readMergedPrWindow<RawPrRecord & {createdAt: string}>({
     cwd,
-    fields: ['body', 'comments', 'headRefOid', 'mergedAt'],
+    fields: ['body', 'comments', 'headRefOid', 'mergedAt', 'reviews'],
     sinceIso,
   });
 

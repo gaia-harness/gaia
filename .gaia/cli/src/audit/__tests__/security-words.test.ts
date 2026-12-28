@@ -1,5 +1,5 @@
 /**
- * A security finding's words stay out of the summary comment wherever they come
+ * A security finding's words stay out of the summary wherever they come
  * back: on another file, under another list, or on a later run a person's
  * accept is all that remembers it by. Whatever is withheld is still counted.
  */

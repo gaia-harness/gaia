@@ -229,19 +229,19 @@ reset_ledger() {
   true
 }
 
-# make_transcript <bytes>: one candidate transcript for the main checkout.
+# make_transcript <bytes>: a main-checkout transcript of the session PR 503 counts.
 make_transcript() {
   local project_directory
   project_directory="$PROJECTS_DIRECTORY/$(printf '%s' "$MAIN" | LC_ALL=C sed 's/[^A-Za-z0-9]/-/g')"
   mkdir -p "$project_directory"
-  head -c "$1" /dev/zero | tr '\0' 'x' >"$project_directory/sess-1.jsonl"
-  TRANSCRIPT="$project_directory/sess-1.jsonl"
+  head -c "$1" /dev/zero | tr '\0' 'x' >"$project_directory/s74.jsonl"
+  TRANSCRIPT="$project_directory/s74.jsonl"
 }
 
 # cursors <offset>: the cursor cache in its frozen shape, one file entry.
 cursors() {
   jq -n --arg transcript_path "$TRANSCRIPT" --argjson offset "$1" '{schema_version: 1, ledger_bytes: 0,
-    files: {($transcript_path): {session_id: "sess-1", role: "main", offset: $offset, size: $offset}}, pairs: {}}' >"$TELEMETRY_DIRECTORY/usage-cursors.json"
+    files: {($transcript_path): {session_id: "s74", role: "main", offset: $offset, size: $offset}}, pairs: {}}' >"$TELEMETRY_DIRECTORY/usage-cursors.json"
 }
 
 @test "UAT-025: a transcript larger than its cursor prints the unflushed marker beside the figure; a flushed one does not" {

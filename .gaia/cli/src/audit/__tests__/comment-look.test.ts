@@ -238,7 +238,7 @@ const CASES: {name: string; render: () => string}[] = [
   },
 ];
 
-describe('the summary comment renders each approved sample', () => {
+describe('the summary renders each approved sample', () => {
   test.each(CASES)('$name', ({name, render}) => {
     expect(visible(render())).toBe(sample(name).trim());
   });

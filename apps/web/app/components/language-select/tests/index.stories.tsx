@@ -1,11 +1,7 @@
 import type {ReactNode} from 'react';
 import {useEffect} from 'react';
 import {I18nextProvider} from 'react-i18next';
-import {
-  Link,
-  useRouteLoaderData,
-  UNSAFE_useScrollRestoration as useScrollRestoration,
-} from 'react-router';
+import {Link, useRouteLoaderData} from 'react-router';
 import i18next from 'i18next';
 import {delay, http, HttpResponse} from 'msw';
 import {expect, fireEvent, fn, waitFor, within} from 'storybook/test';
@@ -21,8 +17,6 @@ const OTHER_LANGUAGE = (DEFAULT_LOCALE as string) === 'ja' ? 'en' : 'ja';
 
 type StoryArgs = {
   actionDelayMilliseconds: number;
-  /** The URL fragment the story with a root loader starts on. */
-  hash?: string;
   languages: string[];
   /**
    * Set to give the story a root loader and a URL carrying `?lng`. The loader
@@ -54,14 +48,14 @@ const meta = preview.type<{args: StoryArgs}>().meta({
   component: LanguageSelect,
   decorators: [
     stubs.reactRouter(({args}) => {
-      const {hash = '', onLoad} = args as StoryArgs;
+      const {onLoad} = args as StoryArgs;
 
       if (!onLoad) return {};
 
       return {
         destinations: ['/about'],
         id: 'root',
-        initialEntry: `/?lng=${DEFAULT_LOCALE}${hash}`,
+        initialEntry: `/?lng=${DEFAULT_LOCALE}`,
         loader: async ({request}) => ({
           language:
             ((await onLoad(request.url)) as string | undefined) ??
@@ -470,46 +464,6 @@ PagedWhileSaving.test(
         expect.stringMatching(/\/\?page=2$/)
       );
     });
-  }
-);
-
-// The scrolling `<ScrollRestoration>` does, without the `<script>` it renders,
-// which React reports as an error on a client-only render.
-const RouterScroll = () => {
-  useScrollRestoration();
-
-  return undefined;
-};
-
-export const ScrolledWithHash = meta.story({
-  args: {hash: '#pricing', onLoad: fn()},
-  render: ({languages}) => (
-    <>
-      <div className="h-96" />
-      <LanguageSelect languages={languages} />
-      <div className="h-screen" />
-      <div id="pricing">Pricing</div>
-      <div className="h-screen" />
-      <RouterScroll />
-    </>
-  ),
-});
-
-ScrolledWithHash.test(
-  'stays where the user scrolled when the URL carries a hash',
-  async ({args, canvas, userEvent}) => {
-    const select = await findSelect(canvas);
-
-    // The first render scrolls to the hash.
-    await settle();
-    window.scrollTo(0, 100);
-    await userEvent.selectOptions(select, OTHER_LANGUAGE);
-
-    await waitFor(async () => {
-      await expect(args.onLoad).toHaveBeenCalledTimes(2);
-    });
-    await settle();
-    await expect(window.scrollY).toBe(100);
   }
 );
 

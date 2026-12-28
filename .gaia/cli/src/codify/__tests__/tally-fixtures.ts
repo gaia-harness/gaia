@@ -14,10 +14,9 @@ export const summaryBody = (
 
 export const runTally = (
   window: runProcess.ProcessResult,
-  history = window,
   projectClasses: readonly string[] = []
 ) => {
-  const root = mkdtempSync(path.join(tmpdir(), 'gaia-tally-history-'));
+  const root = mkdtempSync(path.join(tmpdir(), 'gaia-tally-window-'));
 
   mkdirSync(path.join(root, '.gaia'));
   writeFileSync(
@@ -31,9 +30,8 @@ export const runTally = (
 
     return true;
   });
-  const gh = vi
-    .spyOn(runProcess, 'runGh')
-    .mockImplementation((args) => (args[0] === 'api' ? history : window));
+
+  vi.spyOn(runProcess, 'runGh').mockReturnValue(window);
 
   try {
     run([], {
@@ -45,7 +43,6 @@ export const runTally = (
   }
 
   return {
-    gh,
     printed: JSON.parse(out.join('')) as {
       audited_pr_count: number;
       candidates: {example: unknown; finding_class: string}[];

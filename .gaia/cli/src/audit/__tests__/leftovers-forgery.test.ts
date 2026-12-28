@@ -64,7 +64,7 @@ const forgedComment = (
     parkSteps(7, [stopping], {})
   );
 
-describe('forged residuals in the summary comment', () => {
+describe('forged residuals in the summary', () => {
   test.each([
     {
       expected: ['v1 class=real path=src/real.ts line=5'],

@@ -1,15 +1,17 @@
 ---
 name: remove-i18n
-description: Deterministic runbook that strips the entire i18next stack from a GAIA-derived project, packages, source wiring, tooling config, skill and rule text, manifest entries, and wiki pages.
+description: Runbook that strips the entire i18next stack from a GAIA-derived project, packages, source wiring, tooling config, skill and rule text, manifest entries, and wiki pages.
 ---
 
 # Remove i18n
 
 All paths in this file are repo-relative. The executing agent runs from the project root.
 
+**First, expect this guide to be out of date**: no change to the app keeps it current. Before each step, read the files it names as they are now. Where they differ from what the step says, do what the step is for, and also cover any use of i18n it does not name.
+
 Execute every section in order, top to bottom. No skipping, no reordering. After Section I passes, Section J deletes this file and `add-locale.md`, which no longer apply once i18n is gone.
 
-This runbook takes no variables, i18n removal is identical for every project.
+This runbook takes no variables.
 
 If any verification command in Section I fails, **stop** and report the failure verbatim. Do **not** self-delete.
 
@@ -63,7 +65,7 @@ Unwrap any other file it prints.
 
 ## Section B, Root + entry files
 
-These files have structural i18n wiring that the regex-style unwrap in Section A does not cover. Apply the diffs below verbatim.
+These files have structural i18n wiring that the regex-style unwrap in Section A does not cover. Apply the diffs below, adapted to the code as it is now.
 
 ### B1. `apps/web/app/root.tsx`
 
@@ -499,7 +501,6 @@ Delete the `## i18n in stories` section and its entry in the `Contents:` line. I
 
 - `## Route Tests`: rewrite the example to match `apps/web/test/root-toast.server.test.ts` as Section B7 left it: no `i18nextMiddleware`, and `loader(args)` called directly. In the paragraph above it, replace the clause on running middleware by hand, its "since" reason included, with a condition: "and, when the loader reads what a middleware put in `context`, run that middleware by hand".
 - `## When to Mock`: drop `react-i18next` and the parenthesis about i18n for stories.
-- `## Bad Tests`: delete the translation-internals example (`tSpy`) and its "Why bad" paragraph.
 - `### The discriminator`: drop `react-i18next` from the list of libraries.
 
 ### F5. `apps/web/.claude/skills/skeleton-loaders/SKILL.md`
@@ -508,7 +509,7 @@ In "Build it", change "Static text uses the real `t()` value." to "Static text u
 
 ### F6. `.claude/rules/coding-guidelines.md`
 
-In `## File Naming`, delete "and the language files that mirror them".
+In `## File Naming`, delete "and the language files that mirror them". In `## 2. Surgical Changes`, delete the exception for the guide that removes translations.
 
 ---
 
@@ -576,7 +577,7 @@ Edit each (skip any file that does not exist in this project):
 - `wiki/modules/Folder Structure.md`, drop the `languages/` and `sessions.server/` rows and the `i18n.ts` mention.
 - `wiki/modules/Middleware.md`, drop the `i18nextMiddleware` list item, reword "registers two on the server, in this order" for the one left, and drop "i18n is the canonical example".
 - `wiki/modules/Pages.md`, drop the sentence that links `[[i18n]]`.
-- `wiki/modules/Routing.md`, delete the "Server-side i18n in loaders" section, replace the `actions.set-language.ts` example with the pattern `actions.<name>.ts`, drop "i18n keys" from what `/new-route` scaffolds, and drop the bundled `actions.*` endpoints from where to list the current routes.
+- `wiki/modules/Routing.md`, replace the `actions.set-language.ts` example with the pattern `actions.<name>.ts`, drop "i18n keys" from what `/new-route` scaffolds, and drop the bundled `actions.*` endpoints from where to list the current routes.
 - `wiki/modules/Sessions.md`, say that `apps/web/app/sessions.server/` is the folder to create when the app gains a server session, and that `SESSION_SECRET` signs only the toast cookie until then. Keep the sentence on what the `.server` suffix does and does not exclude, up to its semicolon: `wiki/modules/Folder Structure.md` points to it. Change `purpose` to match. Delete what describes `language.ts` and the `lng` cookie, the line on listing the bundled session files, and the `[[Language Flow]]` link.
 - `wiki/modules/Storybook Stories.md`, delete the "i18n in stories" section and drop `i18n` from `purpose`.
 - `wiki/modules/Testing.md`, drop `react-i18next` from the framework deps.

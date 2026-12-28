@@ -2,8 +2,8 @@ import {
   createMemoryRouter,
   Outlet,
   RouterProvider,
+  ScrollRestoration,
   useNavigation,
-  UNSAFE_useScrollRestoration as useScrollRestoration,
 } from 'react-router';
 import {http, HttpResponse} from 'msw';
 import {expect, waitFor} from 'storybook/test';
@@ -31,6 +31,17 @@ const Page = () => (
   </>
 );
 
+/** The page with the select, tall enough to scroll away from its anchor. */
+const TallPage = () => (
+  <>
+    <div className="h-96" />
+    <Page />
+    <div className="h-screen" />
+    <div id="pricing">Pricing</div>
+    <div className="h-screen" />
+  </>
+);
+
 /** A page without the select, tall enough to scroll away from its anchor. */
 const OtherPage = () => (
   <>
@@ -45,10 +56,13 @@ const OtherPage = () => (
 const Layout = () => {
   useKeepScroll();
   useTrackSubmission();
-  // The scrolling `<ScrollRestoration>` does, without its `<script>`.
-  useScrollRestoration();
 
-  return <Outlet />;
+  return (
+    <>
+      <Outlet />
+      <ScrollRestoration />
+    </>
+  );
 };
 
 type Setup = {
@@ -98,6 +112,7 @@ const createStoryRouter = ({initialEntries, slowPath}: Setup) => {
           {Component: Page, loader, path: '/'},
           {Component: Page, loader, path: '/about'},
           {action, Component: OtherPage, loader, path: '/other'},
+          {Component: TallPage, loader, path: '/tall'},
         ],
         Component: Layout,
       },
@@ -105,7 +120,9 @@ const createStoryRouter = ({initialEntries, slowPath}: Setup) => {
     {
       basename: '/base',
       // The entry the story starts on is already loaded.
-      hydrationData: {loaderData: {'0-0': null, '0-1': null, '0-2': null}},
+      hydrationData: {
+        loaderData: {'0-0': null, '0-1': null, '0-2': null, '0-3': null},
+      },
       initialEntries: initialEntries as string[],
       initialIndex: initialEntries.length - 1,
     }
@@ -248,6 +265,30 @@ LeftWithAPagePending.test(
     } finally {
       window.history.replaceState(window.history.state, '', address);
     }
+  }
+);
+
+export const ScrolledWithHash = meta.story({
+  args: {initialEntries: ['/base/tall?lng=en#pricing']},
+});
+
+ScrolledWithHash.test(
+  'stays where the user scrolled when the URL carries a hash',
+  async ({canvas, loaded, userEvent}) => {
+    const {answerSave, loadedUrls} = loaded as ReturnType<
+      typeof createStoryRouter
+    >;
+    const select = await canvas.findByRole('combobox');
+
+    window.scrollTo(0, 100);
+    await userEvent.selectOptions(select, OTHER_LANGUAGE);
+    answerSave();
+
+    await waitFor(async () => {
+      await expect(loadedUrls).toHaveLength(1);
+    });
+    await settle();
+    await expect(window.scrollY).toBe(100);
   }
 );
 

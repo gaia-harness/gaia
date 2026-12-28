@@ -1,5 +1,5 @@
 /**
- * Whether the summary comment gives a defect a person accepted its
+ * Whether the summary gives a defect a person accepted its
  * `Kept by decision` row, counts it as a security finding, or drops it.
  */
 import {describe, expect, test} from 'vitest';

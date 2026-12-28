@@ -1,5 +1,5 @@
-/** The tools that read a pull request's comments: the audit's threads on it change nothing they read. */
-import {afterEach, expect, test, vi} from 'vitest';
+/** The tools that read a pull request's audits: they read its summaries, and nothing else the audit writes there. */
+import {afterEach, describe, expect, test, vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {fetchWindowPrs} from '../../codify/tally-window-prs.js';
@@ -9,6 +9,7 @@ import {renderComment} from '../comment.js';
 import {
   findingText,
   PLAIN_MARKER,
+  runMarker,
   THREAD_MARKER,
 } from '../finding-threads-text.js';
 import {finding, summary} from './comment-fixtures.js';
@@ -19,7 +20,7 @@ afterEach(() => vi.restoreAllMocks());
 
 const LEFT = finding({outcome: 'recorded', summary: 'The total skips a row.'});
 
-// The summary comment of a run that left `lines` of the file in the code.
+// The summary of a run that left `lines` of the file in the code.
 const summaryText = (lines: readonly number[]): string =>
   renderComment(
     summary({
@@ -38,20 +39,24 @@ const comment = (body: string) => ({
   body,
   createdAt: '2026-12-20T00:00:00Z',
   id: 'IC_1',
-  includesCreatedEdit: false,
+});
+
+const review = (body: string) => ({
+  authorAssociation: 'OWNER',
+  body,
+  submittedAt: '2026-12-20T01:00:00Z',
 });
 
 // `gh pr list` with one merged pull request: it gives the fields asked for alone.
-const answerWith = (threads: readonly string[]): void => {
+const answerWith = (reviews: readonly string[]): void => {
   const pullRequest: Record<string, unknown> = {
     body: 'Closes #1',
     comments: [comment(summaryText([4]))],
     createdAt: '2026-12-20T00:00:00Z',
     headRefOid: 'a'.repeat(40),
-    latestReviews: threads.map(comment),
     mergedAt: '2026-12-21T00:00:00Z',
     number: 7,
-    reviews: threads.map(comment),
+    reviews: reviews.map(review),
   };
 
   vi.spyOn(runProcess, 'runGh').mockImplementation((args) => {
@@ -67,18 +72,31 @@ const answerWith = (threads: readonly string[]): void => {
   });
 };
 
-test.each([
+describe.each([
   ['residue', () => liveProvider('/repo').mergedPrs(null)],
   ['codify', () => fetchWindowPrs('/repo', NOW)],
-])('%s reads the same with and without threads', (_name, read) => {
-  answerWith([]);
+])('%s', (_name, read) => {
+  test('reads nothing from a reply or from a review with no summary yet', () => {
+    answerWith([]);
 
-  const without = read();
+    const without = read();
+    const text = findingText(LEFT);
 
-  answerWith([`${PLAIN_MARKER}\n${findingText(LEFT)}`, summaryText([4, 9])]);
+    answerWith([`${PLAIN_MARKER}\n${text}`, `${runMarker('r1')}\n${text}`]);
 
-  expect(JSON.stringify(without)).toContain(LEFT.file);
-  expect(read()).toEqual(without);
+    expect(JSON.stringify(without)).toContain(LEFT.file);
+    expect(read()).toEqual(without);
+  });
+
+  test('reads a summary that is the body of a review', () => {
+    answerWith([]);
+
+    const without = read();
+
+    answerWith([summaryText([4, 9])]);
+
+    expect(read()).not.toEqual(without);
+  });
 });
 
 test('gaia-next.sh knows the audit’s threads by the marker the audit writes', () => {

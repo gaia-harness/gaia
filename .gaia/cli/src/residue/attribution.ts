@@ -35,7 +35,7 @@ export type {ResidueKey} from './key.js';
 
 /**
  * The residuals heading, current spelling first, then each older one. The
- * summary comment writes the first one level down; merged pull request bodies
+ * audit summary writes the first one level down; merged pull request bodies
  * keep the older one, which every reader and the PR review's strip still
  * accept. This list and the pull request body script's list it copies are the
  * only shipped places an older spelling may remain.

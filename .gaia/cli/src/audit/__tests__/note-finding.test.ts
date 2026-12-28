@@ -125,7 +125,7 @@ describe('what the audit does with a note', () => {
   });
 });
 
-describe('the summary comment', () => {
+describe('the summary', () => {
   test('shows a note as one line, with no fix', () => {
     const text = renderComment(
       summary({
@@ -300,7 +300,7 @@ describe('the summary comment', () => {
   );
 });
 
-describe('who reads the summary comment', () => {
+describe('who reads the summary', () => {
   test('codify and residue read the same with and without notes', () => {
     const without = readersOf([]);
 

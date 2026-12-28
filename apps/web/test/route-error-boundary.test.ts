@@ -4,9 +4,23 @@ import routes from '~/routes';
 type RouteEntry = Awaited<typeof routes>[number];
 type RouteModule = {default?: unknown; ErrorBoundary?: unknown};
 
-// Not `import.meta.glob`: knip would count every file it matches as used.
-const loadRouteModule = async (file: string): Promise<RouteModule> =>
-  (await import(/* @vite-ignore */ `../app/${file}`)) as RouteModule;
+// A pattern no wider than the routes: knip counts every file it matches as used.
+const routeModules = import.meta.glob<RouteModule>(
+  '../app/routes/**/*.{ts,tsx}'
+);
+
+const loadRouteModule = async (file: string): Promise<RouteModule> => {
+  const load = routeModules[`../app/${file}`] as
+    (() => Promise<RouteModule>) | undefined;
+
+  if (!load) {
+    throw new Error(
+      `No route file at app/${file}. This test finds the ones under app/routes; add the folder to its pattern if yours is elsewhere`
+    );
+  }
+
+  return load();
+};
 
 const findUnprotectedPages = async (
   entries: RouteEntry[],

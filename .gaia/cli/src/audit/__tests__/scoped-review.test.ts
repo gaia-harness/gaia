@@ -718,7 +718,7 @@ describe('the record fields', () => {
   });
 });
 
-describe('the summary comment', () => {
+describe('the summary', () => {
   test('lists a carried deferred finding no review re-reported as a Carried row', () => {
     const plan = delta({
       priorFindings: [

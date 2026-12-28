@@ -24,7 +24,7 @@ const RECORD = `/main/.gaia/local/protected/audit/record-${HEAD}.json`;
 const isStatus = (call: RunCall): boolean =>
   call.args.includes('context=GAIA-Audit');
 
-// A scan of the park detail alone: the summary comment's scan reads the
+// A scan of the park detail alone: the summary's scan reads the
 // marker-led comment body.
 const isDetailScan = (call: RunCall): boolean => {
   const argv = argvOf(call);

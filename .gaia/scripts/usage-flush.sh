@@ -10,8 +10,9 @@
 #
 # Contract with the hooks that call it: exits 0 and prints nothing on stdout,
 # diagnostics on stderr. The one exception is a missing or unparseable library
-# (usage-lib.sh, usage-parse-lib.sh), which exits non-zero with one stderr line
-# naming the file; the hooks launch it detached or discard its status.
+# among those sourced before the arguments are read, which exits non-zero with
+# one stderr line naming the file; the hooks launch it detached or discard its
+# status.
 # `--finished-main` asserts the session's main transcript is quiescent up to its
 # current size (Stop and the merge hook fire only after the issuing message is
 # complete), which lets the trailing message group commit instead of waiting for
@@ -117,7 +118,7 @@ UF_RESEARCH_ROOTS_JSON='' UF_PROMPT_LIMITS_JSON=''
 UF_WORK="$(mktemp -d "${TMPDIR:-/tmp}/gaia-usage-flush.XXXXXX" 2>/dev/null)" || exit 0
 UF_SWEEP_LOCK="$UF_TELEMETRY_DIRECTORY/usage-sweep.lock.d"
 UF_SWEEP_OWNED=0
-UF_COMMITTED=0
+UF_CACHE_DUE=0
 # shellcheck disable=SC2329  # invoked by the EXIT trap
 _uf_cleanup() {
   rm -rf "$UF_WORK" 2>/dev/null
@@ -199,7 +200,8 @@ _uf_refresh_session_rows() {
 }
 
 # Sets UF_LEDGER_BYTES_READ (ledger bytes read, at a line boundary), UF_CURSOR_OFFSET (this path's
-# cursor offset, -1 for none), and UF_HIGH_WATER_MARK (the pair's high-water mark JSON).
+# cursor offset, -1 for none), UF_PAIR_OFFSET (the offset of the pair's latest cursor at any
+# path, -1 for none), and UF_HIGH_WATER_MARK (the pair's high-water mark JSON).
 # The fold reads the session's own cursor rows, not the cursor cache: every
 # cursor row for this path and this (session, role) carries the session id, so
 # folding those rows alone gives the same answer as folding the whole ledger,
@@ -210,9 +212,9 @@ _uf_load_state() {
   fold_output="$(grep -F '"kind":"cursor"' "$UF_WORK/session_rows" | jq -nrR --arg cache_text "" --arg transcript_path "$path" --arg pair_key "$key" \
     "$GAIA_USAGE_FOLD_JQ"'
     fold({files: {}, pairs: {}})
-      | "\(.files[$transcript_path].offset | if type == "number" then . else -1 end)\t\(.pairs[$pair_key] // {hw_ts: null, hw_ids: []} | tojson)"' 2>/dev/null)" || return 1
+      | "\(.files[$transcript_path].offset | if type == "number" then . else -1 end)\t\(.pairs[$pair_key].offset | if type == "number" then . else -1 end)\t\(.pairs[$pair_key] // {hw_ts: null, hw_ids: []} | tojson)"' 2>/dev/null)" || return 1
   [ -n "$fold_output" ] || return 1
-  IFS=$'\t' read -r UF_CURSOR_OFFSET UF_HIGH_WATER_MARK <<<"$fold_output"
+  IFS=$'\t' read -r UF_CURSOR_OFFSET UF_PAIR_OFFSET UF_HIGH_WATER_MARK <<<"$fold_output"
 }
 
 # Rc 0 when a cursor row for (session, role) landed in the ledger after byte ledger_bytes_read.
@@ -241,14 +243,15 @@ _uf_closes_changed() {
 _uf_write_cache() {
   local size="$1" prune="$2" ledger_bytes cache="$UF_CACHE" temporary_cache_file="$UF_TELEMETRY_DIRECTORY/.usage-cursors.tmp.$$" gone="$UF_WORK/gone" cached_path try=0
   : >"$gone"
+  : >>"$UF_WORK/settled"
   while [ "$try" -lt 2 ]; do
     try=$((try + 1))
     ledger_bytes="$(_uf_cache_ledger_bytes)" || ledger_bytes=""
     if [ "$try" = 2 ] || [ -z "$ledger_bytes" ] || [ "$ledger_bytes" -gt "$size" ]; then ledger_bytes=0 cache=/dev/null; fi
     _uf_range "$UF_LEDGER" "$ledger_bytes" "$size" | grep -F '"kind":"cursor"' |
-      jq -ncR --rawfile cache_text "$cache" --argjson ledger_bytes "$size" "$GAIA_USAGE_FOLD_JQ"'
+      jq -ncR --rawfile cache_text "$cache" --slurpfile settled "$UF_WORK/settled" --argjson ledger_bytes "$size" "$GAIA_USAGE_FOLD_JQ"'
         (if $cache_text == "" then {files: {}, pairs: {}} else base end) as $cache_base
-        | if $cache_base == null then error("bad cache") else fold($cache_base) end
+        | if $cache_base == null then error("bad cache") else (fold($cache_base) | .files += ($settled | add // {})) end
         | {schema_version: 1, ledger_bytes: $ledger_bytes, files, pairs}' >"$temporary_cache_file" 2>/dev/null && break
   done
   [ -s "$temporary_cache_file" ] || { rm -f "$temporary_cache_file"; return 1; }
@@ -283,10 +286,11 @@ _uf_commit_locked() {
   return 0
 }
 
-# Runs under with_ledger_lock, once per run after its last commit. The cache
-# is a hint for which files have nothing to parse; no commit decision reads
-# it, so a run killed before this point leaves it behind the ledger and only
-# costs the next run a parse that commits nothing.
+# Runs under with_ledger_lock, once at the end of a run that committed a file
+# or found one whose cache entry was missing or stale. The cache is a hint for which
+# files have nothing to parse; no commit decision reads it, so a run killed
+# before this point leaves it behind the ledger and only costs the next run a
+# recheck that commits nothing.
 # shellcheck disable=SC2329  # invoked by with_ledger_lock
 _uf_cache_locked() {
   local cache_started_at
@@ -400,7 +404,18 @@ _uf_prepare() {
   _uf_load_state "$transcript_file" "$session_id" "$role" || return 1
   offset="$UF_CURSOR_OFFSET"
   [ "$offset" -ge 0 ] || offset=0
-  [ "$size" -ne "$UF_CURSOR_OFFSET" ] || return 1
+  # A path with its own older cursor whose pair reached this size elsewhere is a
+  # file that moved back. A path with no cursor still gets its own row, which
+  # carries the activity facts of a relocated copy.
+  if [ "$size" -eq "$UF_CURSOR_OFFSET" ] || { [ "$UF_CURSOR_OFFSET" -ge 0 ] && [ "$size" -eq "$UF_PAIR_OFFSET" ]; }; then
+    # The ledger holds the whole file, but the cache does not say so. When the
+    # entry was pruned or left stale while the file was at another path, the
+    # incremental fold never reads an old cursor row again, so hand the entry
+    # to the cache write.
+    jq -nc --arg path "$transcript_file" --arg session_id "$session_id" --arg role "$role" --argjson offset "$size" \
+      '{($path): {session_id: $session_id, role: $role, offset: $offset, size: $offset}}' >>"$UF_WORK/settled" && UF_CACHE_DUE=1
+    return 1
+  fi
   # Truncated below its cursor: reread from the start; the high-water mark
   # drops what was already counted.
   [ "$size" -ge "$offset" ] || offset=0
@@ -449,8 +464,8 @@ _uf_flush_file() {
     exit_status=0
     with_ledger_lock "$UF_TELEMETRY_DIRECTORY" _uf_commit_locked "$UF_BATCH" "$session_id" "$role" "$UF_LEDGER_BYTES_READ" || exit_status=$?
     case "$exit_status" in
-      0) UF_COMMITTED=1; return 0 ;;
-      3) _uf_log "another flusher committed ${role//[^A-Za-z0-9._-]/?} of ${session_id//[^A-Za-z0-9._-]/?} first; reparsing" ;;
+      0) UF_CACHE_DUE=1; return 0 ;;
+      3) _uf_log "${role//[^A-Za-z0-9._-]/?} of ${session_id//[^A-Za-z0-9._-]/?} not committed on this attempt: a cursor or close row landed first" ;;
       75) _uf_log "ledger lock timed out; ${transcript_file//[^A-Za-z0-9._\/ -]/?} is left for the next trigger"; return 0 ;;
       *) _uf_log "commit failed for ${transcript_file//[^A-Za-z0-9._\/ -]/?}"; return 0 ;;
     esac
@@ -566,7 +581,7 @@ _uf_sweep() {
 }
 
 if [ "$UF_SWEEP" = 1 ]; then _uf_sweep; else _uf_session; fi
-if [ "$UF_COMMITTED" = 1 ]; then
+if [ "$UF_CACHE_DUE" = 1 ]; then
   with_ledger_lock "$UF_TELEMETRY_DIRECTORY" _uf_cache_locked || _uf_log "ledger lock timed out; cursor cache not rewritten"
 fi
 exit 0

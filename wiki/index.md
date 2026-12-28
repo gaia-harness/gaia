@@ -142,7 +142,7 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[GAIA Next]]: `/gaia-next` and `.claude/loop.md`: the one-job-per-run queue a `/loop` drives, its skips under autonomy, untrusted review comments, how the loop ends, and the permission mode an unattended run needs
 - [[Shell Testing and CI]]: the audit's shell checklist, the bats stack (`pnpm test:shell`), and the default-on `Shellcheck and bats` CI job for a project's own shell
 - [[API Service Pattern]]
-- [[Data Loading]]: server loader vs `clientLoader` vs `clientLoader` + TanStack Query, the service and QueryClient wiring, security and cost gaps, and turning Query on later.
+- [[Data Loading]]: `clientLoader` with and without TanStack Query, what happens when a request fails, the service and QueryClient wiring, cost gaps, and turning Query on later.
 - [[Accessibility]]
 - [[Forensics]]: bug-report bridge with redaction and classification
 - [[Pre-commit Hooks]]: the native commit hooks: per-package gate, generated-settings and retired-path guards, and the machine-local reference scan on staged lines and commit messages
@@ -154,7 +154,7 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[Audit Disposition and Debt Fix]]: what happens to a problem that is found and not fixed on the spot: filing a `tech-debt` issue, the security divert, findings on lines the branch wrote, and the statusline debt count.
 - [[Issue Writing]]: how Claude writes any GitHub issue body, for a fresh-context agent first and a skimming human second; principles and per-kind prompts, not a form.
 - [[GitHub Labels]]: the label registry at `.gaia/labels.json`, the palette rule, the generated page, and `gaia labels sync`, and where project labels go.
-- [[Policy-Memory Loop]]: prune-first self-improvement; recurring finding_class (read from the audit driver's summaries) -> statusline nudge -> `/gaia-codify` -> path-scoped rule -> `/gaia-cleanse` prunes only on obsolescence/redundancy/supersession/duplication.
+- [[Policy-Memory Loop]]: prune-first self-improvement; recurring finding_class (read from the audit driver's posted summaries) -> statusline nudge -> `/gaia-codify` -> path-scoped rule -> `/gaia-cleanse` prunes only on obsolescence/redundancy/supersession/duplication.
 - [[Incremental CI Skipping]]: required checks skip when the delta since they last passed green has no relevant files; `resolve-check-base.sh`.
 - [[Claude Hooks]]
 - [[Machinery Threat Model]]: who GAIA's own machinery defends against (a cooperative but fallible Claude, never an attacker; outside content excepted), what is in and out of scope, and the test a security or fail-open finding on machinery must pass.

@@ -33,7 +33,8 @@ const noSkillImportCheck = (context: RuleContext): readonly RawFinding[] =>
     })
   );
 
-const globProblem = (entry: unknown): string | undefined => {
+/** Why a rule's `paths:` entry is no usable glob, or `undefined` when it is one. */
+export const globProblem = (entry: unknown): string | undefined => {
   if (typeof entry !== 'string') {
     return 'is not a string';
   }

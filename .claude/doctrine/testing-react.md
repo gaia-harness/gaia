@@ -1,6 +1,6 @@
 # React Testing Reference (Storybook stories + Vitest projects + MSW)
 
-Contents: Layers; Components, pages and stories; Served HTML; Production start; Tools and locations; Component Tests via Stories; Hook Tests via `renderHook`; Service Tests via MSW; Route Tests; When to Mock; Testing Forms with Conform; Bad Tests; Worth Keeping: the Discriminator, Composition, and Platform Rules; Red Flags.
+Contents: Layers; Components, pages and stories; Served HTML; Production start; Tools and locations; Component Tests via Stories; Hook Tests via `renderHook`; Service Tests via MSW; Route Tests; When to Mock; Testing Forms with Conform; Worth Keeping: the Discriminator, Composition, and Platform Rules; Red Flags.
 
 This file owns which layer a test of the web package, `apps/web/`, goes on, and how to write it there. Read `.claude/doctrine/testing.md` first: it owns what to test, the layer rule, the unit-test conditions, and how guards and security rows are proven. Paths other than `.claude/` and `wiki/` ones are relative to `apps/web/`.
 
@@ -218,49 +218,7 @@ export const Default = meta.story({
 
 A requirement that validation messages come from the server is proven by a browser test with JavaScript on: submit invalid input, wait for the POST's response, then assert the server's message. A native form post with `serializeForm` skips the client validation that can cancel the submit, so it cannot prove this.
 
-## Bad Tests
-
-```tsx
-// BAD: asserts on translation internals, not user output
-export const GreetsTheUser = meta.story({
-  render: () => <Greeting name="Ada" />, // with react-i18next mocked to a tSpy
-});
-
-GreetsTheUser.test('greets the user', async () => {
-  await expect(tSpy).toHaveBeenCalledWith('greeting.hello', {name: 'Ada'});
-});
-```
-
-Why bad: it passes even when the greeting never reaches the page. Assert `getByText(i18next.t('greeting.hello', {name: 'Ada'}))`.
-
-```tsx
-// BAD: mocks react-router, tests the mock
-vi.mock('react-router', () => ({useNavigate: () => mockNavigate}));
-export const Default = meta.story({});
-
-Default.test('navigates to done on submit', async ({canvas, userEvent}) => {
-  await userEvent.click(canvas.getByRole('button'));
-  await expect(mockNavigate).toHaveBeenCalledWith('/done');
-});
-```
-
-Why bad: tests the mock, not the component. Use `stubs.reactRouter({destinations: ['/done']})` and assert on the resulting page (`findByText('Navigated to /done')`).
-
-```tsx
-// BAD: reads MSW internals
-test('saveThing called POST', async () => {
-  const handler = server
-    .listHandlers()
-    .find((h) => h.info.path.endsWith('/things'));
-  expect(handler).toBeDefined();
-});
-```
-
-Why bad: handler existence proves nothing. Assert on the effect, database state after the call, or the returned value.
-
 ## Worth Keeping: the Discriminator, Composition, and Platform Rules
-
-A test that passes can still be worthless. The honesty rules ("Bad Tests" above) ask whether a test _can_ fail for a real reason; these rules ask whether the test is worth having at all. Tests that re-prove a dependency, re-prove a child component, or pin the byte output of a platform formatter add maintenance cost and break on unrelated upgrades while catching none of your bugs.
 
 ### The discriminator
 
@@ -322,8 +280,4 @@ The null-amount guard and the cents-to-major conversion and the currency-to-loca
 
 ## Red Flags
 
-- `vi.fn()` spy on a function the component uses internally
-- `toHaveBeenCalled` as the only assertion (you're testing call-through, not behavior)
-- Importing from `../internals` or `.server.ts` files the public consumer wouldn't touch
-- Test names like "`useX` returns an object with `a`, `b`, `c`", that's testing shape, not behavior
 - A fixture file larger than the code it tests

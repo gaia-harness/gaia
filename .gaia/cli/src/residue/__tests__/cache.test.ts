@@ -119,6 +119,23 @@ describe('attribution cache', () => {
       },
       title: 'a cache stamped v5 reads as empty',
     },
+    {
+      // v7 attributions joined every summary comment, so they can hold leftovers a later run fixed.
+      setup: (root) => {
+        writeAttributionCache(root, {
+          ...emptyAttributionCache(),
+          high_water_merged_at: '2026-01-01T00:00:00Z',
+        });
+        writeFileSync(
+          cacheFilePath(root),
+          readFileSync(cacheFilePath(root), 'utf8').replace(
+            `"schema":"${ATTRIBUTION_CACHE_SCHEMA}"`,
+            '"schema":"v7"'
+          )
+        );
+      },
+      title: 'a cache stamped v7 reads as empty',
+    },
   ])('$title', ({setup}) => {
     const root = makeRoot();
 

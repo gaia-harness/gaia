@@ -10,7 +10,7 @@
  *   shape is accepted: `react-doctor/<rule-id>`, `axe/<rule-id>`, `knip/<issue-type>`,
  *   `cve/<advisory-id>`.
  * - The audit bucket is open too: `audit/<category>` carries the audit
- *   driver's finding category (`gaia audit run`'s summary comment). A reviewer
+ *   driver's finding category (`gaia audit run`'s posted summary). A reviewer
  *   puts a closed class there when one names the finding's root cause, and
  *   `resolveAuditClass` reads any closed class back; any other category (`defect` by
  *   default) says nothing about the cause, so the tally only counts it. It is
@@ -54,8 +54,8 @@ const ORACLE_PREFIXES: readonly FindingClassPrefix[] = [
   'cve',
 ];
 
-// The tally reads classes from the text of pull-request comments, and the
-// class is displayed verbatim downstream, so an oracle slug is held to an id
+// The tally reads classes from the text of pull-request comments and reviews,
+// and the class is displayed verbatim downstream, so an oracle slug is held to an id
 // shape: one or more `/`-joined segments of letters, digits, `.`, `_`, and
 // `-`, each starting with a letter or digit. That admits every id the oracles
 // emit (axe rule ids, knip issue types, numeric, GHSA, and CVE advisory ids,
