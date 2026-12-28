@@ -278,13 +278,17 @@ describe('waitForCi on a check that failed', () => {
     expect(context.state.findings).toEqual([]);
   });
 
-  test('gets its rerun when it first fails after its run was restarted for a hung check', async () => {
+  // `failsAfter` is the check that fails once the run has been restarted.
+  const restartedThenFailing = (
+    failsAfter: 'build' | 'test'
+  ): ReturnType<typeof stuckOn> => {
     const passed = {state: 'success', status: 'completed'};
     const failedNow = {state: 'failure', status: 'completed'};
     const build = {...running('build', '99'), ...passed, id: 20};
-    const {context, effects, ghRuns} = stuckOn([failed, build], [4, 4, 0], {
+    const world = stuckOn([failed, build], [4, 4, 0], {
       required: ['test', 'build'],
     });
+    const {effects} = world;
     const {run, runs} = effects;
     let isRestarted = false;
 
@@ -305,13 +309,34 @@ describe('waitForCi on a check that failed', () => {
         return answer;
       }
 
+      const after = (name: string): object =>
+        asked === 2 && name === failsAfter ? failedNow : passed;
       const rows = [
-        isHung ? running('test', '99') : {...failed, ...passed},
-        {...build, ...(asked === 2 ? failedNow : passed), id: 20 + asked},
+        isHung ? running('test', '99') : {...failed, ...after('test')},
+        {...build, ...after('build'), id: 20 + asked},
       ];
 
       return ok(rows.map((row) => JSON.stringify(row)).join('\n'));
     };
+
+    return world;
+  };
+
+  test('gets its rerun when it first fails after its run was restarted for a hung check', async () => {
+    const {context, ghRuns} = restartedThenFailing('build');
+
+    await expect(waitForCi(context)).resolves.toEqual({kind: 'green'});
+    expect(ghRuns()).toEqual([
+      'rerun 99 --failed',
+      'cancel 99',
+      'rerun 99',
+      'rerun 99 --failed',
+    ]);
+    expect(context.state.findings).toEqual([]);
+  });
+
+  test('gets a second rerun when it fails again after its run was restarted', async () => {
+    const {context, ghRuns} = restartedThenFailing('test');
 
     await expect(waitForCi(context)).resolves.toEqual({kind: 'green'});
     expect(ghRuns()).toEqual([

@@ -27,9 +27,12 @@ describe('waitForCi, after the wait script reports a failure', () => {
 
   test('parks when the failed required check is one the audit cannot name', async () => {
     const {context} = setup({
+      failingNow: '1\n',
       heads: {[NEW_HEAD]: {runs: [checkRun('success')]}},
       wait: {exitCode: 4},
     });
+
+    context.state.ciNotOurs = ['test: it also fails on the base branch'];
 
     await expect(waitForCi(context)).rejects.toMatchObject({
       message: expect.stringContaining(
@@ -37,6 +40,32 @@ describe('waitForCi, after the wait script reports a failure', () => {
       ) as string,
       verdict: 'parked',
     });
+    expect(context.state.ciNotOurs).toEqual([]);
+  });
+
+  test('waits again when no required check is failing by the time it looks', async () => {
+    const {context} = setup({
+      failingNow: '0\n',
+      heads: {[NEW_HEAD]: {runs: [checkRun('success')]}},
+      wait: {exitCode: 4, laterExitCode: 0},
+    });
+
+    await expect(waitForCi(context)).resolves.toEqual({kind: 'green'});
+  });
+
+  test('waits again only once for a failure it cannot find', async () => {
+    const {context, effects} = setup({
+      failingNow: '0\n',
+      heads: {[NEW_HEAD]: {runs: [checkRun('success')]}},
+      wait: {exitCode: 4},
+    });
+
+    await expect(waitForCi(context)).rejects.toMatchObject({
+      verdict: 'parked',
+    });
+    expect(
+      effects.runs.filter(({args}) => args[0]?.endsWith('pr-wait-merge.sh'))
+    ).toHaveLength(2);
   });
 
   test.each([

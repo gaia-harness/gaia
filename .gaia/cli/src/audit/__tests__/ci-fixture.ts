@@ -59,13 +59,17 @@ const checkRowReader = (
   };
 };
 
-// Answers a `gh pr` read: its mergeability in turn, else the base branch.
+// Answers a `gh pr` read: the failing count, its mergeability in turn, else the
+// base branch.
 const prReader = (
-  mergeable: readonly string[] = ['MERGEABLE']
+  mergeable: readonly string[] = ['MERGEABLE'],
+  failingNow = ''
 ): ((args: readonly string[]) => string) => {
   const answers = [...mergeable];
 
   return (args) => {
+    if (args[1] === 'checks') return failingNow;
+
     if (!args.includes('mergeable')) return 'main';
 
     return (answers.length > 1 ? answers.shift() : answers[0]) ?? '';
@@ -77,6 +81,8 @@ export const setup = (options: {
   annotations?: Record<number, string>;
   /** Every context the base branch declares; else `required` and GAIA-Audit. */
   declared?: string[];
+  /** What the failing count from `gh pr checks --required` prints. */
+  failingNow?: string;
   /** Where HEAD is, when not where the run's last fix left it. */
   headNow?: string;
   heads?: Heads;
@@ -90,14 +96,16 @@ export const setup = (options: {
   /** What `gh pr view --json mergeable` reads, in turn; the last one repeats. */
   mergeable?: string[];
   required?: string[];
-  wait: {exitCode: number; stderr?: string};
+  /** `laterExitCode` answers every wait after the first. */
+  wait: {exitCode: number; laterExitCode?: number; stderr?: string};
 }): {context: FlowContext; effects: FakeEffects} => {
+  let waits = 0;
   const readCheckRows = checkRowReader(
     options.heads ?? {},
     options.laterRuns ?? {}
   );
   const headNow = options.headNow ?? (options.isUnfixed ? OLD_HEAD : NEW_HEAD);
-  const readPr = prReader(options.mergeable);
+  const readPr = prReader(options.mergeable, options.failingNow);
   const effects = fakeEffects({
     onRun: (call: RunCall) => {
       if (call.command === 'git') {
@@ -139,13 +147,17 @@ export const setup = (options: {
         );
       }
 
-      return call.args[0]?.endsWith('pr-wait-merge.sh') ?
-          {
-            exitCode: options.wait.exitCode,
-            stderr: options.wait.stderr ?? '',
-            stdout: '',
-          }
-        : ok();
+      if (!call.args[0]?.endsWith('pr-wait-merge.sh')) return ok();
+
+      waits += 1;
+
+      const {exitCode, laterExitCode = exitCode, stderr = ''} = options.wait;
+
+      return {
+        exitCode: waits === 1 ? exitCode : laterExitCode,
+        stderr,
+        stdout: '',
+      };
     },
   });
   const context: FlowContext = {

@@ -37589,6 +37589,23 @@ var readDeclaredNames = (context) => {
     return void 0;
   }
 };
+var isNoneFailingNow = (context) => {
+  const read = context.effects.run(
+    "gh",
+    [
+      "pr",
+      "checks",
+      String(context.pr),
+      "--required",
+      "--json",
+      "bucket",
+      "--jq",
+      'map(select(.bucket == "fail" or .bucket == "cancel")) | length'
+    ],
+    { cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS }
+  );
+  return read.exitCode === 0 && read.stdout.trim() === "0";
+};
 var readRequiredNames = (context) => readDeclaredNames(context)?.filter((name) => name !== AUDIT_STATUS);
 
 // src/audit/ci-rerun.ts
@@ -38054,30 +38071,31 @@ var settleFailure = async (context, head, spent) => {
   const checks = await finishedChecks(context, head);
   if (checks === void 0) return "unfinished";
   if (failingOf(checks).length === 0) {
+    context.state.ciNotOurs = [];
     if (stateOf(checks.rows, AUDIT_STATUS) !== "fail") {
+      if (!spent.unnamed && isNoneFailingNow(context)) {
+        spent.unnamed = true;
+        return "rerun";
+      }
       throw new AuditStop(
         "parked",
         "a required check failed that the audit could not name. Find it with gh pr checks --required, fix the cause or rerun it, then run the audit again"
       );
     }
     await requireMergeable(context);
-    context.state.ciNotOurs = [];
     return { kind: "green" };
   }
   const redOnBase = readRedOnBase(context, checks.required);
-  const failed = rerunnableFailures(checks, redOnBase).filter(
-    ({ name }) => !spent.rerunNames.has(name)
-  );
+  const failed = rerunnableFailures(checks, redOnBase);
   if (!spent.failed && failed.length > 0 && !isHeadMoved(context)) {
     spent.failed = true;
-    for (const { name } of failed) spent.rerunNames.add(name);
     const rerun = await rerunFailedChecks(context, failed);
     if (rerun !== "none") return rerun === "finished" ? "rerun" : rerun;
   }
   return judgeFailures(context, checks, redOnBase);
 };
 var readCi = async (context, head) => {
-  const spent = { failed: false, rerunNames: /* @__PURE__ */ new Set(), stuck: false };
+  const spent = { failed: false, stuck: false, unnamed: false };
   for (; ; ) {
     const first = await waitOnce(context);
     let waited = first;

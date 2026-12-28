@@ -71,6 +71,31 @@ export const readDeclaredNames = (
   }
 };
 
+/**
+ * Whether gh shows no required check failing on the pull request now, by the
+ * read the wait script fails on. It also lists a check GitHub requires by a rule
+ * the declared names do not come from, such as a ruleset's required workflow.
+ * False when gh gives no count.
+ */
+export const isNoneFailingNow = (context: CiReadContext): boolean => {
+  const read = context.effects.run(
+    'gh',
+    [
+      'pr',
+      'checks',
+      String(context.pr),
+      '--required',
+      '--json',
+      'bucket',
+      '--jq',
+      'map(select(.bucket == "fail" or .bucket == "cancel")) | length',
+    ],
+    {cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS}
+  );
+
+  return read.exitCode === 0 && read.stdout.trim() === '0';
+};
+
 /** The declared contexts CI answers for. */
 export const readRequiredNames = (
   context: CiReadContext
