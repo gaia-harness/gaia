@@ -80,7 +80,7 @@ export const readCaptureRows = (
   return {rows: deduplicated, sessions: sessions.size};
 };
 
-// GAIA's own spans in a PR body (build cost, audit sections, stamps) are not
+// GAIA's own spans in a PR body (the cost table, audit sections, stamps) are not
 // the author's description of the change.
 const GAIA_SPAN_PATTERN =
   /<!-- ?(gaia[:-][\w:-]*?):start ?-->[\s\S]*?<!-- ?\1:end ?-->/g;

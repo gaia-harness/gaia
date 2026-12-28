@@ -46478,7 +46478,7 @@ var runCost = (run84) => {
   return run84.has_unpriced === true ? NO_PRICE : { value: run84.cost_usd };
 };
 var runRow = (run84) => ({
-  // A run has no idle time to take off.
+  // The run's whole time, its wait for CI included.
   activeSeconds: knownOr(run84.wall_seconds, NOT_KNOWN),
   cost: runCost(run84),
   step: runNames[run84.audit],

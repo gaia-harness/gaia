@@ -1,8 +1,8 @@
 /**
  * The cost block the audit writes into the pull request body: the build's own
  * cost from `usage.sh pr --json` on the branch the pull request is linked to,
- * or else its head branch, with every recorded audit run's sessions left out,
- * then a row for each of those runs.
+ * or else its head branch, with the sessions the run history holds left out,
+ * then a row for each run.
  */
 import {z} from 'zod';
 import path from 'node:path';

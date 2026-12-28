@@ -62,7 +62,7 @@ An adopter who needs a price the distributed table lacks or gets wrong writes `.
 
 ## The Cost line and the cost box
 
-Cost output has one shape rule. One line item prints as one plain line, built by one formatter so each reads the same:
+Cost output in the terminal has one shape rule. One line item prints as one plain line, built by one formatter so each reads the same:
 
 ```
 Cost: 0.4M tokens, $0.40, 2h1m0s (2m0s active)

@@ -9,7 +9,7 @@ export type BuildReadout =
 /** What the usage ledger holds for the build, the audits' own sessions left out. */
 type BuildSpend = {
   activeSeconds?: number;
-  /** Undefined when a model it used has no price. */
+  /** Undefined when a model it used has no price, or no rate table loads. */
   dollars?: number;
   /** Undefined when the readout is older than the field. */
   firstSpendAt?: string;
@@ -63,7 +63,7 @@ const runCost = (run: RunEntry): Cell => {
 };
 
 const runRow = (run: RunEntry): Row => ({
-  // A run has no idle time to take off.
+  // The run's whole time, its wait for CI included.
   activeSeconds: knownOr(run.wall_seconds, NOT_KNOWN),
   cost: runCost(run),
   step: runNames[run.audit],

@@ -379,8 +379,8 @@ subcommand_pr() {
   elif [ "$PR_JSON" = null ]; then
     _error "pr needs a PR number, --branch, or --key"; return 0
   fi
-  # The audit driver passes the sessions of every recorded audit run, so the build cost it
-  # posts is the work's alone. A validated id needs no JSON escaping, so the
+  # The audit driver passes the sessions its run history holds, to leave the audits out of
+  # the build cost it posts. A validated id needs no JSON escaping, so the
   # set is written as a literal object.
   local excluded='' session_id
   if [ -n "$EXCLUDE_SESSIONS_FILE" ]; then

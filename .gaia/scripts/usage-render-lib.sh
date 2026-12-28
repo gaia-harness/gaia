@@ -66,8 +66,8 @@ usage_note_lower_bound() { printf 'Includes a model GAIA has no price for, so th
 usage_note_session_only() { printf 'Only this session is counted; if the run also used earlier sessions, their usage is not included.'; }
 usage_note_active_minimum() { printf 'Some of this spend predates active-time tracking, so the active time is a minimum.'; }
 # The per-PR block says the same through a `  ! ` marker instead of a Note.
-usage_marker_lower_bound() { printf 'lower bound: branch spend may predate coverage start'; }
 usage_marker_active_minimum() { printf 'lower bound: some spend predates active-time tracking'; }
+usage_marker_lower_bound() { printf 'lower bound: branch spend may predate coverage start'; }
 
 # gaia_usage_interval_view <session_id> <t0> <t1>: one compact JSON line
 # {tokens, dollars, elapsed_seconds, unpriced, active_pieces, active_covered,
