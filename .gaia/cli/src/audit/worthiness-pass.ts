@@ -1,5 +1,6 @@
 /**
- * The last worthiness pass, after the final gate and before the CI wait. The
+ * The last worthiness pass, after the final gate and before the CI wait, and
+ * once more when a fix of a CI failure followed that wait. The
  * test judge beside the first review (`test-judge.ts`) has judged most tests by
  * then, so this one asks only about those with no verdict at their current
  * content, and about those whose stored complaint a later change may have met.
@@ -134,9 +135,10 @@ const settleAsLeftover = (
 /** Whether every asked test has a recorded verdict. */
 const evaluateAndRecord = async (
   context: FlowContext,
-  elements: readonly RouteElement[]
+  elements: readonly RouteElement[],
+  step: string
 ): Promise<boolean> => {
-  const asked = await evaluate(context, elements, 'worthiness');
+  const asked = await evaluate(context, elements, step);
   const recordExit = recordVerdicts(context, asked);
 
   if (!asked.isOk || recordExit !== 0) {
@@ -151,7 +153,8 @@ const evaluateAndRecord = async (
 /** Asks about the tests in `routed` that need it, and routes again; `outdated` holds those asked about again that got no new verdict. */
 const askEvaluator = async (
   context: FlowContext,
-  routed: readonly RouteElement[]
+  routed: readonly RouteElement[],
+  step: string
 ): Promise<
   | undefined
   | {
@@ -166,7 +169,7 @@ const askEvaluator = async (
     return {asked: new Set(), elements: routed, outdated: new Set()};
   }
 
-  const isRecorded = await evaluateAndRecord(context, routed);
+  const isRecorded = await evaluateAndRecord(context, routed, step);
   const elements = routeOnce(context);
 
   // routeOnce has recorded the failure; overwriting it with a count would
@@ -184,7 +187,10 @@ const askEvaluator = async (
   };
 };
 
-const judgeTests = async (context: FlowContext): Promise<void> => {
+const judgeTests = async (
+  context: FlowContext,
+  {isAfterCiFix}: {isAfterCiFix: boolean}
+): Promise<void> => {
   const routed =
     context.state.judgedTests === undefined ?
       routeFirst(context)
@@ -194,7 +200,10 @@ const judgeTests = async (context: FlowContext): Promise<void> => {
 
   const answer = await askEvaluator(
     context,
-    routed.map((element) => askAgain(context, element))
+    // The pass before the CI wait has asked again about the complaints.
+    isAfterCiFix ? routed : routed.map((element) => askAgain(context, element)),
+    // Its own files, so no verdict of the pass before it is read as new.
+    isAfterCiFix ? 'worthiness-after-ci' : 'worthiness'
   );
 
   if (answer === undefined) return;
@@ -217,9 +226,15 @@ const judgeTests = async (context: FlowContext): Promise<void> => {
 
   for (const element of pending) settleAsLeftover(context, element, raisedAt);
 
+  const earlier = context.state.testValue;
+  const recordedEarlier =
+    isAfterCiFix && earlier !== undefined && 'recorded' in earlier ?
+      earlier.recorded
+    : 0;
+
   context.state.testValue = {
     checked: elements.length - unjudged - notJudgedAgain,
-    recorded: pending.length,
+    recorded: recordedEarlier + pending.length,
     ...(notJudgedAgain > 0 ? {notJudgedAgain} : {}),
     ...(unjudged > 0 ? {unjudged} : {}),
   };
@@ -230,10 +245,17 @@ const judgeTests = async (context: FlowContext): Promise<void> => {
   });
 };
 
-/** Runs the last worthiness pass; a script that cannot answer is recorded, never parked. */
-export const runWorthiness = async (context: FlowContext): Promise<void> => {
+/**
+ * Runs the last worthiness pass; a script that cannot answer is recorded, never
+ * parked. `isAfterCiFix` is the pass after the fix of a CI failure, which asks
+ * only about the tests that fix changed.
+ */
+export const runWorthiness = async (
+  context: FlowContext,
+  {isAfterCiFix = false}: {isAfterCiFix?: boolean} = {}
+): Promise<void> => {
   // First, so each row sits at its test's current line before settle writes
   // beside it; the rows themselves are read back as the run publishes.
   pruneRecordedTests(context);
-  await judgeTests(context);
+  await judgeTests(context, {isAfterCiFix});
 };

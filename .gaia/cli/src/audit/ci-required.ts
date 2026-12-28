@@ -14,13 +14,8 @@ export type CiReadContext = Pick<
   'effects' | 'machineryRoot' | 'pr' | 'root'
 >;
 
-/**
- * Every required context the base branch declares, the audit's own included,
- * read by the wait script's own library so the set has one reader.
- */
-export const readDeclaredNames = (
-  context: CiReadContext
-): string[] | undefined => {
+/** The branch the pull request merges into; undefined when it cannot be read. */
+export const readBaseBranch = (context: CiReadContext): string | undefined => {
   const base = context.effects.run(
     'gh',
     [
@@ -34,9 +29,21 @@ export const readDeclaredNames = (
     ],
     {cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS}
   );
-  const baseBranch = base.stdout.trim();
+  const branch = base.stdout.trim();
 
-  if (base.exitCode !== 0 || baseBranch === '') return undefined;
+  return base.exitCode !== 0 || branch === '' ? undefined : branch;
+};
+
+/**
+ * Every required context the base branch declares, the audit's own included,
+ * read by the wait script's own library so the set has one reader.
+ */
+export const readDeclaredNames = (
+  context: CiReadContext
+): string[] | undefined => {
+  const baseBranch = readBaseBranch(context);
+
+  if (baseBranch === undefined) return undefined;
 
   // The script's gh runs as a grandchild, so only a group stop bounds it.
   const declared = runBounded(context, GH_TIMEOUT_SECONDS, [

@@ -9,7 +9,22 @@ export const OLD_HEAD = 'a'.repeat(40);
 
 export const MOVED_HEAD = 'c'.repeat(40);
 
+/** The tip of the base branch, as the checks read names it. */
+export const BASE_TIP = 'heads/main';
+
+/** The commit the pull request starts from. */
+export const MERGE_BASE = 'base';
+
 const BRANCH = 'feat/x';
+
+const COMMITTED_FIX: FlowContext['state']['fixes'][number] = {
+  after: NEW_HEAD,
+  before: OLD_HEAD,
+  isCommitted: true,
+  label: 'round-1',
+  outcome: 'committed',
+  round: 1,
+};
 
 type Heads = Record<string, {runs?: object[]; statuses?: object[]}>;
 
@@ -31,7 +46,8 @@ const checkRowReader = (
   const reads = new Map<string, number>();
 
   return (endpoint) => {
-    const sha = /commits\/([0-9a-f]+)\//.exec(endpoint)?.[1] ?? '';
+    const sha =
+      /commits\/(.+)\/(?:check-runs|statuses)$/.exec(endpoint)?.[1] ?? '';
 
     if (!endpoint.endsWith('check-runs')) return heads[sha]?.statuses;
 
@@ -51,6 +67,8 @@ export const setup = (options: {
   /** Where HEAD is, when not where the run's last fix left it. */
   headNow?: string;
   heads?: Heads;
+  /** The run made no fix, so it leaves the head it started on. */
+  isUnfixed?: boolean;
   /** What `gh run view --json jobs` prints. */
   jobs?: string;
   laterRuns?: LaterRuns;
@@ -63,13 +81,12 @@ export const setup = (options: {
     options.heads ?? {},
     options.laterRuns ?? {}
   );
+  const headNow = options.headNow ?? (options.isUnfixed ? OLD_HEAD : NEW_HEAD);
   const effects = fakeEffects({
     onRun: (call: RunCall) => {
       if (call.command === 'git') {
         return ok(
-          call.args.includes('--show-current') ?
-            `${BRANCH}\n`
-          : `${options.headNow ?? NEW_HEAD}\n`
+          call.args.includes('--show-current') ? `${BRANCH}\n` : `${headNow}\n`
         );
       }
 
@@ -115,7 +132,7 @@ export const setup = (options: {
   });
   const context: FlowContext = {
     auditFolder: '/audit',
-    base: 'base',
+    base: MERGE_BASE,
     branch: BRANCH,
     briefFile: '/brief.md',
     call: async () => {
@@ -133,16 +150,7 @@ export const setup = (options: {
     runFolder: '/run',
     state: {
       ...emptyAuditState(),
-      fixes: [
-        {
-          after: NEW_HEAD,
-          before: OLD_HEAD,
-          isCommitted: true,
-          label: 'round-1',
-          outcome: 'committed',
-          round: 1,
-        },
-      ],
+      fixes: options.isUnfixed ? [] : [COMMITTED_FIX],
     },
     temporaryRoot: '/tmp-root',
   };

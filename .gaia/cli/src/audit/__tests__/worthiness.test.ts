@@ -59,6 +59,25 @@ describe('runWorthiness', () => {
     expect(context.state.leftovers).toEqual([]);
   });
 
+  test('the pass after a CI fix asks only about a test with no verdict, in files of its own', async () => {
+    const other = {fullName: 'another'};
+    const {calls, context, effects} = tightened({
+      routes: [
+        [element('keep'), element('evaluate', other)],
+        [element('keep'), element('delete', other)],
+      ],
+    });
+
+    context.state.testValue = {checked: 1, recorded: 1};
+    await runWorthiness(context, {isAfterCiFix: true});
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.prompt).toContain('Test: a.test.ts › another');
+    expect(calls[0]?.prompt).not.toContain('does a thing');
+    expect(effects.files.has('/audit/worthiness/route.json')).toBe(false);
+    expect(context.state.testValue).toEqual({checked: 2, recorded: 2});
+  });
+
   test("a second try starts without the first one's verdict file", async () => {
     const {calls, context, effects} = setup({
       routes: [[element('evaluate')], [element('keep')]],

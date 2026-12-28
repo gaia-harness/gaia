@@ -2,6 +2,7 @@
 import type {AuditSummary} from './comment.js';
 import type {Effects} from './effects.js';
 import {exemptedLine} from './exempted-files.js';
+import {draftLine} from './fix-draft.js';
 import {droppedFixLines} from './fix-patch.js';
 import {preexistingLine} from './security-record.js';
 import type {AuditState} from './state.js';
@@ -37,5 +38,6 @@ export const closingLines = (
     exemptedLine(summary),
     owedSuiteLine(run, state),
     movedAside,
+    draftLine(state, summary.verdict),
     offerLine(state),
   ].filter((line) => line !== undefined);

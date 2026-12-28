@@ -1,4 +1,8 @@
-/** One rerun of the CI checks that never finished, in case they only hung. */
+/**
+ * One rerun of the CI checks that gave no good answer: the ones that never
+ * finished, in case they only hung, and the ones that failed, in case they are
+ * flaky.
+ */
 import type {CheckRow} from './ci-checks.js';
 import {readRows, runIdOf, stateOf} from './ci-checks.js';
 import type {FlowContext} from './state.js';
@@ -276,4 +280,55 @@ export const rerunStuckChecks = async (
   logEvent(context, {isRerun, kind: 'ci-rerun', leftCancelled, runs, stuck});
 
   return {isFinished: isRerun, leftCancelled};
+};
+
+/**
+ * Reruns the failed jobs of the GitHub Actions runs behind `failed` once, and
+ * waits for the new attempts to end. `none` when nothing could be started: a
+ * check no run stands behind, or a run GitHub refuses to start again.
+ * `unfinished` when a new attempt did not end in time.
+ */
+export const rerunFailedChecks = async (
+  context: FlowContext,
+  failed: readonly CheckRow[]
+): Promise<'finished' | 'none' | 'unfinished'> => {
+  const runs = [...new Set(failed.flatMap(({url}) => runIdOf(url) ?? []))];
+  const started = await Promise.all(
+    runs.map(async (run) => {
+      // GitHub reruns only a finished run, and jobs that no required check
+      // waits for can still be going.
+      const isEnded = await pollUntil(
+        context,
+        RERUN_POLLS,
+        () => attemptOf(context, run)?.isCompleted !== false
+      );
+      const number = attemptOf(context, run)?.number;
+
+      return (
+          isEnded &&
+            number !== undefined &&
+            gh(context, 'rerun', run, '--failed').isOk
+        ) ?
+          [{number, run}]
+        : [];
+    })
+  );
+  const restarts = started.flat();
+
+  logEvent(context, {
+    kind: 'ci-rerun-failed',
+    runs: restarts.map(({run}) => run),
+  });
+
+  if (restarts.length === 0) return 'none';
+
+  const isFinished = await pollUntil(context, RERUN_POLLS, () =>
+    restarts.every(({number, run}) => {
+      const now = attemptOf(context, run);
+
+      return now !== undefined && now.number > number && now.isCompleted;
+    })
+  );
+
+  return isFinished ? 'finished' : 'unfinished';
 };

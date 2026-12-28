@@ -1,4 +1,4 @@
-/** CI checks still unfinished when the wait gives up: rerun once, then the audit parks. */
+/** One rerun of a CI check: one still unfinished when the wait gives up, and one that failed. */
 import {describe, expect, test, vi} from 'vitest';
 import {waitForCi} from '../ci.js';
 import type {FlowContext} from '../state.js';
@@ -25,12 +25,15 @@ const stuckOn = (
   waits: number[],
   {
     isCancelSlow = false,
+    isEnded = false,
     isRerunHung = false,
     isRerunRefused = false,
     required,
   }: {
     /** The cancelled run still reads as going when the wait for its end is over. */
     isCancelSlow?: boolean;
+    /** The run has ended before anything is asked of it. */
+    isEnded?: boolean;
     /** The new attempt never ends. */
     isRerunHung?: boolean;
     isRerunRefused?: boolean;
@@ -73,7 +76,9 @@ const stuckOn = (
 
     if (!rerun.has(id)) {
       return ok(
-        isCancelSlow || !cancelled.has(id) ? '1 in_progress\n' : '1 completed\n'
+        isEnded || (cancelled.has(id) && !isCancelSlow) ?
+          '1 completed\n'
+        : '1 in_progress\n'
       );
     }
 
@@ -309,4 +314,46 @@ describe('waitForCi on a check that never finishes', () => {
       expect(ghRuns()).toEqual(ghCalls);
     }
   );
+});
+
+describe('waitForCi on a check that failed', () => {
+  const failed = {
+    ...running('test', '99'),
+    state: 'failure',
+    status: 'completed',
+  };
+
+  test('reruns its failed jobs once, and one that passes then gives no finding', async () => {
+    const {context, ghRuns} = stuckOn([failed], [4, 0], {
+      isEnded: true,
+    });
+
+    await expect(waitForCi(context)).resolves.toEqual({kind: 'green'});
+    expect(ghRuns()).toEqual(['rerun 99 --failed']);
+    expect(context.state.findings).toEqual([]);
+  });
+
+  test('is a Critical finding when it fails again, with no second rerun', async () => {
+    const {context, ghRuns} = stuckOn([failed], [4, 4, 0], {
+      isEnded: true,
+    });
+
+    await expect(waitForCi(context)).resolves.toMatchObject({
+      findings: [{file: 'test', severity: 'Critical'}],
+      kind: 'new-failures',
+    });
+    expect(ghRuns()).toEqual(['rerun 99 --failed']);
+  });
+
+  test('is judged as it stands when GitHub refuses the rerun', async () => {
+    const {context} = stuckOn([failed], [4, 0], {
+      isEnded: true,
+      isRerunRefused: true,
+    });
+
+    await expect(waitForCi(context)).resolves.toMatchObject({
+      findings: [{file: 'test'}],
+      kind: 'new-failures',
+    });
+  });
 });

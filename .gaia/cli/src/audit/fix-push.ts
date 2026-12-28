@@ -5,6 +5,7 @@ import {unfinishedPark} from './audit-stop.js';
 import {runBoundedAsync} from './bounded-run.js';
 import {TIMED_OUT_EXIT} from './effects.js';
 import {FixAbandoned} from './fix-abandoned.js';
+import {draftBeforePush} from './fix-draft.js';
 import {excludeUntracked} from './fix-exclude.js';
 import {saveDroppedFix} from './fix-patch.js';
 import type {FixSession} from './fix-session.js';
@@ -102,6 +103,8 @@ export const pushFix = async (
   findings: readonly Finding[],
   record: FixRecord
 ): Promise<void> => {
+  draftBeforePush(session.context);
+
   const includeUntracked = excludeUntracked(session.context);
   const push = await runBoundedAsync(session.context, PUSH_TIMEOUT_SECONDS, [
     'git',

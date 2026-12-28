@@ -49,8 +49,8 @@ export const owedCommit = (context: OwedContext): string | undefined => {
  * Records that a fix commit about to be made owes a suite, before its sha is
  * known, so a run stopped as the commit lands leaves the record. `restore` takes
  * it back, for a commit that is refused or undone. `name` puts the commit's sha
- * in it, or takes it back when the commit changed only comments or
- * documentation.
+ * in it, or takes it back when the commit is proven to change no code
+ * (`selectCodeChanges`).
  */
 export const markSuiteOwed = (
   context: FlowContext

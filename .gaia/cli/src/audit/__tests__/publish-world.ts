@@ -31,7 +31,7 @@ export const summary = (
 ): AuditSummary => ({
   accepted: [],
   calls: [],
-  ciPreexisting: [],
+  ciNotOurs: [],
   findings: [],
   head: HEAD,
   isEveryStageRun: false,

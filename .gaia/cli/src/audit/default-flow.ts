@@ -80,6 +80,8 @@ const escalate = async (
   const reason = `audit, then specialist: ${reasons.join('; ')}`;
 
   logEvent(context, {kind: 'escalated', reasons});
+  // The specialist reviews read a new head, whose first fix waits for its CI too.
+  context.state.isCiCollected = false;
   await steps.runSpecialistFlow(context, {
     ...flowSteps,
     routeAudit: () => ({reason, route: 'specialist'}),
@@ -87,7 +89,7 @@ const escalate = async (
 };
 
 // A run that will park parks before the wait; otherwise one fix for the
-// failures the audit introduced, one more wait, and still red parks.
+// failures no fix has had yet, one more wait, and still red parks.
 const defaultCi = async (
   context: FlowContext,
   steps: DefaultFlowSteps
@@ -104,6 +106,11 @@ const defaultCi = async (
   parkOnDiscardedTest(context);
   await steps.runProseCheck(context, fix.before);
   parkOnDiscardedTest(context);
+
+  // The pass before the wait has not read a test that fix changed.
+  if (fix.isCommitted) {
+    await steps.runWorthiness(context, {isAfterCiFix: true});
+  }
 
   const second = await steps.waitForCi(context);
 

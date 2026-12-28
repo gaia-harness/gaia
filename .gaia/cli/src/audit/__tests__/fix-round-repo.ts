@@ -280,7 +280,7 @@ export const fixRound = async (
     runFolder: path.join(scratch, 'run'),
     state: {
       ...emptyAuditState(),
-      isPreAuditCiSettled: true,
+      isCiCollected: true,
       ...(answers.unofferedPaths && unfiredSignal(before)),
     },
     temporaryRoot,

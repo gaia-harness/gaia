@@ -147,6 +147,11 @@ export const ciPath = async (flow: Flow): Promise<void> => {
   await reviewOnce(flow, 'ci', fix);
   await proseCheck(flow, 'ci-prose', fix.before);
 
+  // The pass before the wait has not read a test that fix changed.
+  if (fix.isCommitted) {
+    await steps.runWorthiness(context, {isAfterCiFix: true});
+  }
+
   const second = await steps.waitForCi(context);
 
   if (second.kind === 'new-failures') {

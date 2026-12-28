@@ -150,58 +150,6 @@ export const readRows = (
 /** A time in which checks ran. */
 export type CiSpan = {completedAt: string; startedAt: string};
 
-/**
- * When checks ran on the head, from the first start to the last end of the
- * `required` ones, as spans that do not overlap: a time in which nothing ran,
- * such as the hours before somebody reran a flake, is in none. Between those two
- * times every check counts, since a required one may wait on a job that is not.
- * Undefined when no required check ran, or when one that did names no times, as
- * a commit status never does.
- */
-export const ciSpansOf = (
-  rows: readonly CheckRow[],
-  required: readonly string[]
-): CiSpan[] | undefined => {
-  const timed = rows
-    .map(({completedAt = '', name, startedAt = ''}) => ({
-      end: Date.parse(completedAt),
-      name,
-      start: Date.parse(startedAt),
-    }))
-    .filter(({end, start}) => !Number.isNaN(end) && !Number.isNaN(start));
-  const own = timed.filter(({name}) => required.includes(name));
-
-  if (
-    own.length === 0 ||
-    own.length < rows.filter(({name}) => required.includes(name)).length
-  ) {
-    return undefined;
-  }
-
-  const from = Math.min(...own.map(({start}) => start));
-  const to = Math.max(...own.map(({end}) => end));
-  const spans: {end: number; start: number}[] = [];
-
-  for (const row of timed.toSorted(
-    (first, second) => first.start - second.start
-  )) {
-    const start = Math.max(row.start, from);
-    const end = Math.min(row.end, to);
-    const last = spans.at(-1);
-
-    if (last !== undefined && start <= last.end) {
-      last.end = Math.max(last.end, end);
-    } else if (start < end) {
-      spans.push({end, start});
-    }
-  }
-
-  return spans.map(({end, start}) => ({
-    completedAt: new Date(end).toISOString(),
-    startedAt: new Date(start).toISOString(),
-  }));
-};
-
 // GitHub creates a job that waits on others a moment after the last of them
 // ends, so one read in that gap shows neither that job nor anything running.
 const MISSING_CHECK_REREAD_SECONDS = 10;
@@ -327,3 +275,70 @@ export const isUnfinished = (
 ): boolean =>
   stateOf(rows, name) === 'pending' &&
   rows.some((row) => row.name === name || row.isRunningAction === true);
+
+/**
+ * When checks ran on the head, from the first start to the last end of the
+ * `required` ones, as spans that do not overlap: a time in which nothing ran,
+ * such as the hours before somebody reran a flake, is in none. Between those two
+ * times every check counts, since a required one may wait on a job that is not.
+ * With a required check unfinished they run from the first start of any check to
+ * `now`. Undefined when no required check ran and none is to come, or when one
+ * that did names no times, as a commit status never does.
+ */
+export const ciSpansOf = (
+  rows: readonly CheckRow[],
+  required: readonly string[],
+  now: Date
+): CiSpan[] | undefined => {
+  // A head just pushed has no check yet.
+  if (rows.length === 0) return [];
+
+  const isAnyUnfinished = required.some((name) => isUnfinished(rows, name));
+  const timed = rows
+    .map(({completedAt, name, startedAt = '', state}) => ({
+      end:
+        completedAt === undefined && state === 'pending' ?
+          now.getTime()
+        : Date.parse(completedAt ?? ''),
+      name,
+      start: Date.parse(startedAt),
+    }))
+    .filter(({end, start}) => !Number.isNaN(end) && !Number.isNaN(start));
+  const isUntimed = rows.some(
+    ({completedAt, name, startedAt, state}) =>
+      state !== 'pending' &&
+      required.includes(name) &&
+      Number.isNaN(Date.parse(startedAt ?? '') + Date.parse(completedAt ?? ''))
+  );
+
+  if (isUntimed) return undefined;
+
+  const own =
+    isAnyUnfinished ? timed : timed.filter(({name}) => required.includes(name));
+
+  if (own.length === 0) return undefined;
+
+  const from = Math.min(...own.map(({start}) => start));
+  const to =
+    isAnyUnfinished ? now.getTime() : Math.max(...own.map(({end}) => end));
+  const spans: {end: number; start: number}[] = [];
+
+  for (const row of timed.toSorted(
+    (first, second) => first.start - second.start
+  )) {
+    const start = Math.max(row.start, from);
+    const end = Math.min(row.end, to);
+    const last = spans.at(-1);
+
+    if (last !== undefined && start <= last.end) {
+      last.end = Math.max(last.end, end);
+    } else if (start < end) {
+      spans.push({end, start});
+    }
+  }
+
+  return spans.map(({end, start}) => ({
+    completedAt: new Date(end).toISOString(),
+    startedAt: new Date(start).toISOString(),
+  }));
+};

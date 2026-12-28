@@ -24066,11 +24066,11 @@ var appendEvent = (effects, auditFolder, event) => {
 };
 var emptyAuditState = () => ({
   accepted: [],
-  ciPreexisting: [],
+  ciNotOurs: [],
   findings: [],
   fixes: [],
+  isCiCollected: false,
   isEveryStageRun: false,
-  isPreAuditCiSettled: false,
   isUnattended: false,
   isUnattendedAutonomy: false,
   leftovers: [],
@@ -31578,6 +31578,34 @@ var runBoundedAsync = async (context, timeoutSeconds, command) => {
   });
 };
 
+// src/audit/fix-draft.ts
+var draftBeforePush = (context) => {
+  const { effects, pr, root, state } = context;
+  if (state.draft !== void 0) return;
+  const gh2 = (...args) => effects.run("gh", ["pr", ...args], {
+    cwd: root,
+    timeoutSeconds: GH_TIMEOUT_SECONDS
+  });
+  const read = gh2("view", String(pr), "--json", "isDraft", "--jq", ".isDraft");
+  if (read.exitCode === 0 && read.stdout.trim() === "true") {
+    state.draft = "unchanged";
+    return;
+  }
+  const converted = read.exitCode === 0 ? gh2("ready", String(pr), "--undo") : read;
+  state.draft = converted.exitCode === 0 ? "converted" : "unchanged";
+  logEvent(context, {
+    kind: "draft",
+    state: state.draft,
+    stderr: converted.stderr.trim().slice(-300)
+  });
+  process.stderr.write(
+    state.draft === "converted" ? `gaia audit: converted pull request ${pr} to draft, so CI that skips drafts does not run on each push of the audit; a clean verdict marks it ready again
+` : `gaia audit: could not convert pull request ${pr} to draft, so CI that skips drafts may run on each push of the audit
+`
+  );
+};
+var draftLine = ({ draft }, verdict) => draft === "converted" && verdict !== "clean" ? "the pull request is now a draft: the audit converted it before its first push, and a clean verdict marks it ready again" : void 0;
+
 // src/audit/fix-patch.ts
 import path23 from "node:path";
 var findingsIn = (session, findings, files) => {
@@ -31698,6 +31726,7 @@ var undoUnpushedCommit = async (session, findings, record2) => {
   return true;
 };
 var pushFix = async (session, findings, record2) => {
+  draftBeforePush(session.context);
   const includeUntracked = excludeUntracked(session.context);
   const push = await runBoundedAsync(session.context, PUSH_TIMEOUT_SECONDS, [
     "git",
@@ -37310,36 +37339,6 @@ var readRows = (context, sha2) => {
     ...newestPerName(parseLines(statuses).map(toRow(commitStatusState)))
   ];
 };
-var ciSpansOf = (rows, required2) => {
-  const timed = rows.map(({ completedAt = "", name, startedAt = "" }) => ({
-    end: Date.parse(completedAt),
-    name,
-    start: Date.parse(startedAt)
-  })).filter(({ end, start }) => !Number.isNaN(end) && !Number.isNaN(start));
-  const own2 = timed.filter(({ name }) => required2.includes(name));
-  if (own2.length === 0 || own2.length < rows.filter(({ name }) => required2.includes(name)).length) {
-    return void 0;
-  }
-  const from = Math.min(...own2.map(({ start }) => start));
-  const to = Math.max(...own2.map(({ end }) => end));
-  const spans = [];
-  for (const row of timed.toSorted(
-    (first, second) => first.start - second.start
-  )) {
-    const start = Math.max(row.start, from);
-    const end = Math.min(row.end, to);
-    const last = spans.at(-1);
-    if (last !== void 0 && start <= last.end) {
-      last.end = Math.max(last.end, end);
-    } else if (start < end) {
-      spans.push({ end, start });
-    }
-  }
-  return spans.map(({ end, start }) => ({
-    completedAt: new Date(end).toISOString(),
-    startedAt: new Date(start).toISOString()
-  }));
-};
 var MISSING_CHECK_REREAD_SECONDS = 10;
 var readSettledRows = (context, sha2, required2) => {
   const rows = readRows(context, sha2);
@@ -37396,56 +37395,45 @@ var stateOf = (rows, name) => {
   return own2.some((row) => row.state === "pass") ? "pass" : "pending";
 };
 var isUnfinished = (rows, name) => stateOf(rows, name) === "pending" && rows.some((row) => row.name === name || row.isRunningAction === true);
-
-// src/audit/ci-log-tail.ts
-var LOG_TAIL_LINES = 60;
-var OTHER_JOBS_LOG_LINES = 300;
-var jobOf = (line) => line.includes("	") ? line.slice(0, line.indexOf("	")) : "";
-var JOB_TIME = /^\d{4}-\d\d-\d\dT[\d.:]+Z$/u;
-var gatheredBy = (jobTimes, ownJob, required2) => {
-  const times = new Map(
-    jobTimes.split("\n").map((line) => {
-      const [name = "", ...stamps] = line.split("	");
-      return [
-        name,
-        stamps.map((stamp) => JOB_TIME.test(stamp) ? stamp : void 0)
-      ];
-    })
+var ciSpansOf = (rows, required2, now) => {
+  if (rows.length === 0) return [];
+  const isAnyUnfinished = required2.some((name) => isUnfinished(rows, name));
+  const timed = rows.map(({ completedAt, name, startedAt = "", state }) => ({
+    end: completedAt === void 0 && state === "pending" ? now.getTime() : Date.parse(completedAt ?? ""),
+    name,
+    start: Date.parse(startedAt)
+  })).filter(({ end, start }) => !Number.isNaN(end) && !Number.isNaN(start));
+  const isUntimed = rows.some(
+    ({ completedAt, name, startedAt, state }) => state !== "pending" && required2.includes(name) && Number.isNaN(Date.parse(startedAt ?? "") + Date.parse(completedAt ?? ""))
   );
-  const ownStart = times.get(ownJob ?? "")?.[0];
-  return (job) => {
-    if (required2.includes(job)) return false;
-    const end = times.get(job)?.[1];
-    return ownStart === void 0 || end === void 0 || end <= ownStart;
-  };
-};
-var tailPerJob = (lines2, {
-  isGathered,
-  ownJob
-}) => {
-  const linesByJob = /* @__PURE__ */ new Map();
-  for (const line of lines2) {
-    const job = jobOf(line);
-    const jobLines = linesByJob.get(job);
-    if (jobLines === void 0) linesByJob.set(job, [line]);
-    else jobLines.push(line);
+  if (isUntimed) return void 0;
+  const own2 = isAnyUnfinished ? timed : timed.filter(({ name }) => required2.includes(name));
+  if (own2.length === 0) return void 0;
+  const from = Math.min(...own2.map(({ start }) => start));
+  const to = isAnyUnfinished ? now.getTime() : Math.max(...own2.map(({ end }) => end));
+  const spans = [];
+  for (const row of timed.toSorted(
+    (first, second) => first.start - second.start
+  )) {
+    const start = Math.max(row.start, from);
+    const end = Math.min(row.end, to);
+    const last = spans.at(-1);
+    if (last !== void 0 && start <= last.end) {
+      last.end = Math.max(last.end, end);
+    } else if (start < end) {
+      spans.push({ end, start });
+    }
   }
-  const own2 = linesByJob.get(ownJob ?? "") ?? [];
-  const others = [...linesByJob].filter(([job]) => job !== (ownJob ?? "") && isGathered(job)).map(([, jobLines]) => jobLines);
-  const otherTail = Math.min(
-    LOG_TAIL_LINES,
-    Math.ceil(OTHER_JOBS_LOG_LINES / Math.max(others.length, 1))
-  );
-  return [
-    ...others.flatMap((jobLines) => jobLines.slice(-otherTail)),
-    ...own2.slice(-LOG_TAIL_LINES)
-  ];
+  return spans.map(({ end, start }) => ({
+    completedAt: new Date(end).toISOString(),
+    startedAt: new Date(start).toISOString()
+  }));
 };
 
 // src/audit/ci-required.ts
 import path52 from "node:path";
 var AUDIT_STATUS = "GAIA-Audit";
-var readDeclaredNames = (context) => {
+var readBaseBranch = (context) => {
   const base = context.effects.run(
     "gh",
     [
@@ -37459,8 +37447,12 @@ var readDeclaredNames = (context) => {
     ],
     { cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS }
   );
-  const baseBranch = base.stdout.trim();
-  if (base.exitCode !== 0 || baseBranch === "") return void 0;
+  const branch = base.stdout.trim();
+  return base.exitCode !== 0 || branch === "" ? void 0 : branch;
+};
+var readDeclaredNames = (context) => {
+  const baseBranch = readBaseBranch(context);
+  if (baseBranch === void 0) return void 0;
   const declared = runBounded(context, GH_TIMEOUT_SECONDS, [
     "bash",
     "-c",
@@ -37595,6 +37587,216 @@ var rerunStuckChecks = async (context, { head, required: required2 }) => {
   logEvent(context, { isRerun, kind: "ci-rerun", leftCancelled, runs, stuck });
   return { isFinished: isRerun, leftCancelled };
 };
+var rerunFailedChecks = async (context, failed) => {
+  const runs = [...new Set(failed.flatMap(({ url: url2 }) => runIdOf(url2) ?? []))];
+  const started = await Promise.all(
+    runs.map(async (run84) => {
+      const isEnded = await pollUntil(
+        context,
+        RERUN_POLLS,
+        () => attemptOf(context, run84)?.isCompleted !== false
+      );
+      const number4 = attemptOf(context, run84)?.number;
+      return isEnded && number4 !== void 0 && gh(context, "rerun", run84, "--failed").isOk ? [{ number: number4, run: run84 }] : [];
+    })
+  );
+  const restarts = started.flat();
+  logEvent(context, {
+    kind: "ci-rerun-failed",
+    runs: restarts.map(({ run: run84 }) => run84)
+  });
+  if (restarts.length === 0) return "none";
+  const isFinished = await pollUntil(
+    context,
+    RERUN_POLLS,
+    () => restarts.every(({ number: number4, run: run84 }) => {
+      const now = attemptOf(context, run84);
+      return now !== void 0 && now.number > number4 && now.isCompleted;
+    })
+  );
+  return isFinished ? "finished" : "unfinished";
+};
+
+// src/audit/ci-log-tail.ts
+var LOG_TAIL_LINES = 60;
+var OTHER_JOBS_LOG_LINES = 300;
+var jobOf = (line) => line.includes("	") ? line.slice(0, line.indexOf("	")) : "";
+var JOB_TIME = /^\d{4}-\d\d-\d\dT[\d.:]+Z$/u;
+var gatheredBy = (jobTimes, ownJob, required2) => {
+  const times = new Map(
+    jobTimes.split("\n").map((line) => {
+      const [name = "", ...stamps] = line.split("	");
+      return [
+        name,
+        stamps.map((stamp) => JOB_TIME.test(stamp) ? stamp : void 0)
+      ];
+    })
+  );
+  const ownStart = times.get(ownJob ?? "")?.[0];
+  return (job) => {
+    if (required2.includes(job)) return false;
+    const end = times.get(job)?.[1];
+    return ownStart === void 0 || end === void 0 || end <= ownStart;
+  };
+};
+var tailPerJob = (lines2, {
+  isGathered,
+  ownJob
+}) => {
+  const linesByJob = /* @__PURE__ */ new Map();
+  for (const line of lines2) {
+    const job = jobOf(line);
+    const jobLines = linesByJob.get(job);
+    if (jobLines === void 0) linesByJob.set(job, [line]);
+    else jobLines.push(line);
+  }
+  const own2 = linesByJob.get(ownJob ?? "") ?? [];
+  const others = [...linesByJob].filter(([job]) => job !== (ownJob ?? "") && isGathered(job)).map(([, jobLines]) => jobLines);
+  const otherTail = Math.min(
+    LOG_TAIL_LINES,
+    Math.ceil(OTHER_JOBS_LOG_LINES / Math.max(others.length, 1))
+  );
+  return [
+    ...others.flatMap((jobLines) => jobLines.slice(-otherTail)),
+    ...own2.slice(-LOG_TAIL_LINES)
+  ];
+};
+
+// src/audit/ci-verdict.ts
+var unreadable = () => new AuditStop("parked", "CI failed and its checks could not be read");
+var readRedOnBase = (context, required2) => {
+  const branch = readBaseBranch(context);
+  if (branch === void 0) throw unreadable();
+  const commits = [`heads/${branch}`, context.base].map((commit2) => {
+    const rows = readRows(context, commit2);
+    const read = rows && stopCancelledLegs(context, rows, required2);
+    if (read === void 0) throw unreadable();
+    return read;
+  });
+  return new Set(
+    required2.filter((name) => {
+      const judging = commits.find(
+        (rows) => rows.some(
+          (row) => row.name === name && (row.state === "fail" || row.state === "pass")
+        )
+      );
+      return judging !== void 0 && wasRed(judging, name);
+    })
+  );
+};
+var readRun = (context, runs, runId) => {
+  const view = (...query) => context.effects.run("gh", ["run", "view", runId, ...query], {
+    cwd: context.root,
+    timeoutSeconds: GH_TIMEOUT_SECONDS
+  }).stdout;
+  const run84 = runs.get(runId) ?? {
+    jobs: view(
+      "--json",
+      "jobs",
+      "--jq",
+      '.jobs[] | [.name, .startedAt, .completedAt, .conclusion, ([.steps[]? | select(.conclusion == "failure")] | length)] | @tsv'
+    ),
+    log: view("--log-failed")
+  };
+  runs.set(runId, run84);
+  return run84;
+};
+var failureLogTail = ({ jobs, log }, row, required2) => {
+  const tail = tailPerJob(log.trimEnd().split("\n"), {
+    isGathered: gatheredBy(jobs, row.name, required2),
+    ownJob: row.name
+  }).join("\n");
+  return tail === "" ? `the failed job's log is empty (${row.url})` : tail;
+};
+var isServiceFailure = ({ jobs }, name, required2) => {
+  const isGathered = gatheredBy(jobs, name, required2);
+  const failed = jobs.split("\n").map((line) => {
+    const cells = line.split("	");
+    return {
+      conclusion: cells[3] ?? "",
+      failedSteps: cells[4] ?? "",
+      job: cells[0] ?? ""
+    };
+  }).filter(
+    ({ conclusion }) => conclusion === "cancelled" || conclusion === "failure"
+  );
+  const gathered = failed.filter(({ job }) => job !== name && isGathered(job));
+  const causes = gathered.length > 0 ? gathered : failed.filter(({ job }) => job === name);
+  return causes.length > 0 && causes.every(
+    ({ conclusion, failedSteps }) => conclusion === "failure" && failedSteps === "0"
+  );
+};
+var withoutCancelled = (context, { required: required2, rows }) => {
+  if (!isHeadMoved(context)) return rows;
+  const read = stopCancelledLegs(context, rows, required2);
+  if (read === void 0) throw unreadable();
+  return read.filter(({ state }) => state !== "stopped");
+};
+var failingOf = ({ required: required2, rows }) => required2.filter((name) => stateOf(rows, name) === "fail");
+var judgeFailures = (context, checks, redOnBase) => {
+  const { required: required2 } = checks;
+  const rows = withoutCancelled(context, checks);
+  const failing2 = failingOf({ required: required2, rows });
+  if (failing2.length === 0) {
+    throw new AuditStop(
+      "parked",
+      "required CI checks were cancelled or gave no verdict on the commit the audit left"
+    );
+  }
+  const runs = /* @__PURE__ */ new Map();
+  const blamed = [];
+  const notOurs = [];
+  for (const name of failing2) {
+    const row = rows.find(
+      (candidate2) => candidate2.name === name && (candidate2.state === "fail" || candidate2.state === "stopped")
+    );
+    const runId = runIdOf(row?.url ?? "");
+    if (redOnBase.has(name)) {
+      notOurs.push(`${name}: it also fails on the base branch`);
+    } else if (row === void 0 || runId === void 0) {
+      blamed.push({
+        log: `no job log is available for this check (${row?.url ?? "no link"})`,
+        name
+      });
+    } else {
+      const run84 = readRun(context, runs, runId);
+      if (isServiceFailure(run84, name, required2)) {
+        notOurs.push(`${name}: the CI service broke before a step failed`);
+      } else {
+        blamed.push({ log: failureLogTail(run84, row, required2), name });
+      }
+    }
+  }
+  context.state.ciNotOurs = notOurs;
+  logEvent(context, {
+    blamed: blamed.map(({ name }) => name),
+    kind: "ci",
+    notOurs
+  });
+  if (blamed.length === 0) return { kind: "not-ours" };
+  return {
+    findings: addFindings(
+      context,
+      "ci",
+      blamed.map(({ log, name }) => ({
+        category: "ci",
+        failure_scenario: log,
+        file: name,
+        severity: "Critical",
+        summary: `required check ${name} fails, and does not fail on the base branch`
+      }))
+    ),
+    kind: "new-failures"
+  };
+};
+var rerunnableFailures = (checks, redOnBase) => {
+  const names = new Set(
+    failingOf(checks).filter((name) => !redOnBase.has(name))
+  );
+  return checks.rows.filter(
+    ({ name, state }) => names.has(name) && (state === "fail" || state === "stopped")
+  );
+};
 
 // src/audit/ci.ts
 var WAIT_BOUND_MINUTES = 45;
@@ -37602,34 +37804,6 @@ var WAIT_INTERVAL_SECONDS = 30;
 var WAIT_ATTEMPTS = WAIT_BOUND_MINUTES * 60 / WAIT_INTERVAL_SECONDS + 1;
 var WAIT_DEADLINE_SECONDS = (WAIT_BOUND_MINUTES + 15) * 60;
 var CI_WAIT_STAGE = "Waiting for CI";
-var failureLogTail = (context, row, {
-  required: required2,
-  runs
-}) => {
-  const runId = runIdOf(row?.url ?? "");
-  if (runId === void 0) {
-    return `no job log is available for this check (${row?.url ?? "no link"})`;
-  }
-  const view = (...query) => context.effects.run("gh", ["run", "view", runId, ...query], {
-    cwd: context.root,
-    timeoutSeconds: GH_TIMEOUT_SECONDS
-  }).stdout;
-  const run84 = runs.get(runId) ?? {
-    jobTimes: view(
-      "--json",
-      "jobs",
-      "--jq",
-      ".jobs[] | [.name, .startedAt, .completedAt] | @tsv"
-    ),
-    log: view("--log-failed")
-  };
-  runs.set(runId, run84);
-  const tail = tailPerJob(run84.log.trimEnd().split("\n"), {
-    isGathered: gatheredBy(run84.jobTimes, row?.name, required2),
-    ownJob: row?.name
-  }).join("\n");
-  return tail === "" ? `the failed job's log is empty (${row?.url})` : tail;
-};
 var readStartChecks = (context, head, { isEveryRowRequired = false } = {}) => {
   const required2 = readRequiredNames(context);
   const rows = required2 === void 0 ? void 0 : readSettledRows(context, head, required2);
@@ -37637,6 +37811,9 @@ var readStartChecks = (context, head, { isEveryRowRequired = false } = {}) => {
     return {
       problem: `cannot read PR ${context.pr}'s required checks with gh`
     };
+  }
+  if (!isEveryRowRequired) {
+    return { ciBefore: ciSpansOf(rows, required2, context.effects.now()) };
   }
   const red = required2.find((name) => stateOf(rows, name) === "fail");
   if (red !== void 0) {
@@ -37650,110 +37827,29 @@ var readStartChecks = (context, head, { isEveryRowRequired = false } = {}) => {
       problem: rows.some((row) => row.name === unfinished) ? `required check ${unfinished} has not passed on the head yet; wait for every required check to pass, then run the audit again` : `required check ${unfinished} has no run on the head yet and may be waiting for the GitHub Actions jobs still queued or running there, such as ${rows.find((row) => row.isRunningAction)?.name}; wait for them to finish, or cancel one that is stuck, then run the audit again`
     };
   }
-  const unstarted = isEveryRowRequired ? required2.find((name) => stateOf(rows, name) === "pending") : void 0;
-  return unstarted === void 0 ? { ciBefore: ciSpansOf(rows, required2) } : {
+  const unstarted = required2.find((name) => stateOf(rows, name) === "pending");
+  return unstarted === void 0 ? { ciBefore: ciSpansOf(rows, required2, context.effects.now()) } : {
     problem: `required check ${unstarted} has no run on the head; start one there (workflow_dispatch where its workflow allows it) before an accepted park can end. If nothing can start it, an accept cannot end an audit of this pull request: delete .gaia/local/protected/audit/accept-${head}.json and run the audit again for a full audit`
   };
 };
-var unreadable = () => new AuditStop("parked", "CI failed and its checks could not be read");
-var settledRows = async (context, head, baseline) => {
-  const { before, required: required2 } = baseline;
+var finishedChecks = async (context, head) => {
+  const required2 = readRequiredNames(context);
+  if (required2 === void 0) throw unreadable();
   for (let attempt = 1; ; attempt += 1) {
-    const now = readRows(context, head);
-    if (now === void 0) throw unreadable();
-    const isAnyBlamed = required2.some(
-      (name) => stateOf(now, name) === "fail" && !wasRed(before, name)
-    );
+    const rows = readRows(context, head);
+    if (rows === void 0) throw unreadable();
     const isAnyPending = required2.some(
-      (name) => stateOf(now, name) === "pending"
+      (name) => stateOf(rows, name) === "pending"
     );
-    if (isAnyBlamed || !isAnyPending) return now;
+    if (!isAnyPending) return { required: required2, rows };
     if (attempt >= WAIT_ATTEMPTS) return void 0;
     await sleep(context, WAIT_INTERVAL_SECONDS * 1e3);
   }
 };
-var auditedCommit = ({ preAuditHead, state }) => leftHead(state.fixes, preAuditHead);
-var withoutCancelled = (context, rows, required2) => {
-  if (!isHeadMoved(context)) return rows;
-  const read = stopCancelledLegs(context, rows, required2);
-  if (read === void 0) throw unreadable();
-  return read.filter(({ state }) => state !== "stopped");
-};
-var classifyFailures = async (context) => {
-  const required2 = readRequiredNames(context);
-  const head = auditedCommit(context);
-  const rows = readRows(context, context.preAuditHead);
-  if (required2 === void 0 || rows === void 0) {
-    throw unreadable();
-  }
-  const before = stopCancelledLegs(context, rows, required2);
-  if (before === void 0) throw unreadable();
-  const settled = await settledRows(context, head, { before, required: required2 });
-  if (settled === void 0) return { kind: "unfinished" };
-  const now = withoutCancelled(context, settled, required2);
-  const failing2 = required2.filter((name) => stateOf(now, name) === "fail");
-  const blamed = failing2.filter((name) => !wasRed(before, name));
-  const preexisting = failing2.filter((name) => wasRed(before, name));
-  for (const name of preexisting) {
-    if (!context.state.ciPreexisting.includes(name)) {
-      context.state.ciPreexisting.push(name);
-    }
-  }
-  logEvent(context, { blamed, kind: "ci", preexisting });
-  if (blamed.length === 0) {
-    if (required2.some(
-      (name) => stateOf(settled, name) === "fail" && stateOf(now, name) !== "fail"
-    )) {
-      throw new AuditStop(
-        "parked",
-        "required CI checks were cancelled or gave no verdict on the commit the audit left"
-      );
-    }
-    return { kind: "green" };
-  }
-  const runs = /* @__PURE__ */ new Map();
-  const raw = blamed.map((name) => ({
-    category: "ci",
-    failure_scenario: failureLogTail(
-      context,
-      now.find(
-        (row) => row.name === name && (row.state === "fail" || row.state === "stopped")
-      ),
-      {
-        required: required2,
-        runs
-      }
-    ),
-    file: name,
-    severity: "Critical",
-    summary: `required check ${name} was not red before the audit and fails now`
-  }));
-  return { findings: addFindings(context, "ci", raw), kind: "new-failures" };
-};
-var waitOutPreAuditChecks = async (context, required2) => {
-  for (let attempt = 1; attempt <= WAIT_ATTEMPTS; attempt += 1) {
-    const rows = readSettledRows(context, context.preAuditHead, required2);
-    if (rows === void 0) return;
-    const running = required2.filter(
-      (name) => isUnfinished(rows, name) && !wasRed(rows, name)
-    );
-    if (running.length === 0) return;
-    context.stage?.(CI_WAIT_STAGE);
-    logEvent(context, { attempt, kind: "pre-audit-ci-wait", running });
-    await sleep(context, WAIT_INTERVAL_SECONDS * 1e3);
-  }
-};
-var settlePreAuditCi = async (context) => {
-  if (context.state.isPreAuditCiSettled) return;
-  context.state.isPreAuditCiSettled = true;
-  const required2 = readRequiredNames(context);
-  if (required2 === void 0) return;
-  await timeStage(
-    context,
-    CI_WAIT_STAGE,
-    async () => waitOutPreAuditChecks(context, required2)
-  );
-};
+var auditedCommit = ({
+  preAuditHead,
+  state
+}) => leftHead(state.fixes, preAuditHead);
 var waitOnce = async (context) => {
   context.stage?.(CI_WAIT_STAGE);
   const waited = await context.effects.runAsync(
@@ -37771,7 +37867,7 @@ var waitOnce = async (context) => {
     { cwd: context.root, timeoutSeconds: WAIT_DEADLINE_SECONDS }
   );
   logEvent(context, { exitCode: waited.exitCode, kind: "ci-wait" });
-  if (waited.exitCode === 0) return { kind: "green" };
+  if (waited.exitCode === 0) return "green";
   if (waited.exitCode === 2) {
     logEvent(context, {
       kind: "ci-wait-refused",
@@ -37785,16 +37881,12 @@ var waitOnce = async (context) => {
       "the base branch conflicts with the pull request"
     );
   }
-  if (waited.exitCode === 4) return classifyFailures(context);
+  if (waited.exitCode === 4) return "failed";
   const isUnfinishedWait = waited.exitCode === 5 || waited.exitCode === TIMED_OUT_EXIT2;
   if (isUnfinishedWait && readDeclaredNames(context)?.length === 0) {
-    throw unfinishedPark(
-      "the base branch requires no check, so CI cannot be shown to have passed: a repository admin runs /setup-gaia to register GAIA-Audit as a required check on the default branch, or adds it by hand on any other base branch, then the audit runs again"
-    );
+    return "nothing-required";
   }
-  if (isUnfinishedWait) {
-    return { kind: "unfinished" };
-  }
+  if (isUnfinishedWait) return "unfinished";
   if (waited.exitCode === 6) {
     throw new AuditStop(
       "parked",
@@ -37806,22 +37898,82 @@ var waitOnce = async (context) => {
     `the CI wait stopped (exit ${waited.exitCode})`
   );
 };
-var waitWithRerun = async (context) => {
-  const first = await waitOnce(context);
-  if (first.kind !== "unfinished") return first;
+var rerunStuck = async (context, head) => {
   const required2 = readRequiredNames(context);
-  const head = auditedCommit(context);
   const rerun = required2 === void 0 ? void 0 : await rerunStuckChecks(context, { head, required: required2 });
   if (rerun !== void 0 && rerun.leftCancelled.length > 0) {
     throw unfinishedPark(
       `CI did not finish: rerun GitHub Actions run(s) ${rerun.leftCancelled.join(", ")}, which the audit cancelled but could not start again`
     );
   }
-  const second = rerun?.isFinished === true ? await waitOnce(context) : first;
-  if (second.kind === "unfinished") throw unfinishedPark("CI did not finish");
-  return second;
+  if (rerun?.isFinished !== true) throw unfinishedPark("CI did not finish");
 };
-var waitForCi = async (context) => timeStage(context, CI_WAIT_STAGE, async () => waitWithRerun(context));
+var settleFailure = async (context, head, { isRerunSpent }) => {
+  const checks = await finishedChecks(context, head);
+  if (checks === void 0) return "unfinished";
+  const redOnBase = readRedOnBase(context, checks.required);
+  const failed = rerunnableFailures(checks, redOnBase);
+  if (!isRerunSpent && failed.length > 0 && !isHeadMoved(context)) {
+    const rerun = await rerunFailedChecks(context, failed);
+    if (rerun !== "none") return rerun === "finished" ? "rerun" : rerun;
+  }
+  return judgeFailures(context, checks, redOnBase);
+};
+var readCi = async (context, head) => {
+  const spent = { failed: false, stuck: false };
+  for (; ; ) {
+    const first = await waitOnce(context);
+    let waited = first;
+    if (waited === "green") {
+      context.state.ciNotOurs = [];
+      return { kind: "green" };
+    }
+    if (waited === "failed") {
+      waited = await settleFailure(context, head, { isRerunSpent: spent.failed });
+      spent.failed = true;
+    }
+    if (waited === "unfinished") {
+      if (spent.stuck) throw unfinishedPark("CI did not finish");
+      spent.stuck = true;
+      await rerunStuck(context, head);
+    } else if (waited !== "rerun") {
+      return waited;
+    }
+  }
+};
+var settledCi = async (context) => {
+  const { state } = context;
+  const head = auditedCommit(context);
+  if (state.ciRead?.head === head) return state.ciRead.result;
+  const result = await timeStage(
+    context,
+    CI_WAIT_STAGE,
+    async () => readCi(context, head)
+  );
+  if (result !== "nothing-required") state.ciRead = { head, result };
+  return result;
+};
+var collectCi = async (context) => {
+  if (context.state.isCiCollected) return [];
+  context.state.isCiCollected = true;
+  const result = await settledCi(context);
+  return result !== "nothing-required" && result.kind === "new-failures" ? result.findings : [];
+};
+var waitForCi = async (context) => {
+  const result = await settledCi(context);
+  if (result === "nothing-required") {
+    throw unfinishedPark(
+      "the base branch requires no check, so CI cannot be shown to have passed: a repository admin runs /setup-gaia to register GAIA-Audit as a required check on the default branch, or adds it by hand on any other base branch, then the audit runs again"
+    );
+  }
+  if (result.kind === "not-ours") {
+    throw new AuditStop(
+      "parked",
+      `required checks fail for a reason the pull request did not cause, so the audit did not fix them: ${context.state.ciNotOurs.join("; ")}. Fix the cause or rerun the checks, then run the audit again`
+    );
+  }
+  return result;
+};
 
 // src/audit/fix-budget.ts
 import path56 from "node:path";
@@ -41098,7 +41250,6 @@ ${readPrompt(session.context, "fixer-protected-path", {})}` : "";
     refuseRemadeDrops(session);
     checkFixBudget(session, committing, { isAboutToCommit: true });
   }
-  await settlePreAuditCi(session.context);
   const committedPaths = await commitAndPush(session, findings, {
     label,
     record: record2
@@ -41197,14 +41348,16 @@ var fixFindings = async (context, {
     finding.notes.push("a PR body finding: recorded, not fixed by the fixer");
   }
   const enforcementPaths = readEnforcementPaths(context);
-  const targets = routeUnfixable(
+  const reviewed = routeUnfixable(
     context,
     open2.filter((finding) => finding.file !== PR_BODY_FILE),
     enforcementPaths
   );
-  if (targets.length === 0) {
+  if (reviewed.length === 0) {
     return { after: before, before, heldOut: [], isCommitted: false };
   }
+  parkOnMovedHead(context, "no further fix could start");
+  const targets = [.../* @__PURE__ */ new Set([...reviewed, ...await collectCi(context)])];
   await beforeFixer?.(targets);
   const used = /* @__PURE__ */ new Set();
   const attempt = async (trying) => {
@@ -43539,8 +43692,8 @@ var settleAsLeftover = (context, element2, raisedAt) => {
     test: { fullName: element2.fullName, signal: element2.signal }
   });
 };
-var evaluateAndRecord = async (context, elements) => {
-  const asked = await evaluate(context, elements, "worthiness");
+var evaluateAndRecord = async (context, elements, step) => {
+  const asked = await evaluate(context, elements, step);
   const recordExit = recordVerdicts2(context, asked);
   if (!asked.isOk || recordExit !== 0) {
     context.state.tests.push(
@@ -43549,12 +43702,12 @@ var evaluateAndRecord = async (context, elements) => {
   }
   return recordExit === 0;
 };
-var askEvaluator = async (context, routed) => {
+var askEvaluator = async (context, routed, step) => {
   const toAsk = routed.filter(({ route }) => route === "evaluate");
   if (toAsk.length === 0) {
     return { asked: /* @__PURE__ */ new Set(), elements: routed, outdated: /* @__PURE__ */ new Set() };
   }
-  const isRecorded = await evaluateAndRecord(context, routed);
+  const isRecorded = await evaluateAndRecord(context, routed, step);
   const elements = routeOnce(context);
   if (elements === void 0) return void 0;
   return {
@@ -43565,12 +43718,15 @@ var askEvaluator = async (context, routed) => {
     )
   };
 };
-var judgeTests = async (context) => {
+var judgeTests = async (context, { isAfterCiFix }) => {
   const routed = context.state.judgedTests === void 0 ? routeFirst(context) : routeOnce(context);
   if (routed === void 0) return;
   const answer = await askEvaluator(
     context,
-    routed.map((element2) => askAgain(context, element2))
+    // The pass before the CI wait has asked again about the complaints.
+    isAfterCiFix ? routed : routed.map((element2) => askAgain(context, element2)),
+    // Its own files, so no verdict of the pass before it is read as new.
+    isAfterCiFix ? "worthiness-after-ci" : "worthiness"
   );
   if (answer === void 0) return;
   const { asked, elements, outdated } = answer;
@@ -43584,9 +43740,11 @@ var judgeTests = async (context) => {
   reopenStillWeak(context, pending);
   closeNowKept(context, elements, raisedAt);
   for (const element2 of pending) settleAsLeftover(context, element2, raisedAt);
+  const earlier = context.state.testValue;
+  const recordedEarlier = isAfterCiFix && earlier !== void 0 && "recorded" in earlier ? earlier.recorded : 0;
   context.state.testValue = {
     checked: elements.length - unjudged2 - notJudgedAgain,
-    recorded: pending.length,
+    recorded: recordedEarlier + pending.length,
     ...notJudgedAgain > 0 ? { notJudgedAgain } : {},
     ...unjudged2 > 0 ? { unjudged: unjudged2 } : {}
   };
@@ -43596,9 +43754,9 @@ var judgeTests = async (context) => {
     routed: elements.length
   });
 };
-var runWorthiness = async (context) => {
+var runWorthiness = async (context, { isAfterCiFix = false } = {}) => {
   pruneRecordedTests(context);
-  await judgeTests(context);
+  await judgeTests(context, { isAfterCiFix });
 };
 
 // src/audit/flow-steps.ts
@@ -43906,6 +44064,9 @@ var ciPath = async (flow) => {
   const fix = await fixAndHold(flow, "ci", first.findings);
   await reviewOnce(flow, "ci", fix);
   await proseCheck(flow, "ci-prose", fix.before);
+  if (fix.isCommitted) {
+    await steps.runWorthiness(context, { isAfterCiFix: true });
+  }
   const second = await steps.waitForCi(context);
   if (second.kind === "new-failures") {
     throw park2(`CI red: ${second.findings[0]?.summary ?? "a required check"}`);
@@ -44757,6 +44918,7 @@ var DEFAULT_FINAL_GATE_REPAIRS = 1;
 var escalate = async (context, steps, reasons) => {
   const reason = `audit, then specialist: ${reasons.join("; ")}`;
   logEvent(context, { kind: "escalated", reasons });
+  context.state.isCiCollected = false;
   await steps.runSpecialistFlow(context, {
     ...flowSteps,
     routeAudit: () => ({ reason, route: "specialist" })
@@ -44771,6 +44933,9 @@ var defaultCi = async (context, steps) => {
   parkOnDiscardedTest(context);
   await steps.runProseCheck(context, fix.before);
   parkOnDiscardedTest(context);
+  if (fix.isCommitted) {
+    await steps.runWorthiness(context, { isAfterCiFix: true });
+  }
   const second = await steps.waitForCi(context);
   if (second.kind === "new-failures") {
     throw new AuditStop(
@@ -45406,6 +45571,7 @@ var closingLines = (run84, state, {
   exemptedLine(summary),
   owedSuiteLine(run84, state),
   movedAside,
+  draftLine(state, summary.verdict),
   offerLine(state)
 ].filter((line) => line !== void 0);
 
@@ -47334,8 +47500,8 @@ var renderComment = (summary, steps = []) => {
     ],
     ...echoedAcceptSection(summary),
     ...bulletSection(
-      "### Checks already red before the audit",
-      summary.ciPreexisting.map(listText)
+      "### Required checks that fail for a reason the pull request did not cause",
+      summary.ciNotOurs.map(listText)
     ),
     ...exemptedSection(summary),
     ...block(testsLines(summary)),
@@ -76865,7 +77031,7 @@ var run82 = async (argv) => {
 // src/index.ts
 var HELP_TEXT76 = `Usage: gaia <subcommand> [args]
 
-  audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist | --loop] [--progress] [--keep-temp]
+  audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist | --loop] [--wording] [--progress] [--keep-temp]
   audit gate-paths < <changed paths>
   audit specialist-question --pr <n> [--root <abs worktree>] [--answer yes|no]
   audit runs --pr <n> [--root <abs worktree>]
