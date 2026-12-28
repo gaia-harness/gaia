@@ -29,9 +29,10 @@ ASSERTION_PATTERN="($DECLARATION_PATTERN|"'(^|[^A-Za-z0-9_])(expect(\.[A-Za-z]+)
 SCRIPT_DISABLE_PATTERN='(^|[^A-Za-z0-9_])(it|test|describe)(\.[A-Za-z]+)*\.(skip|skipIf|runIf|only|todo|fixme)([^A-Za-z0-9_]|$)'
 SHELL_DISABLE_PATTERN='(^|[;&|{)]|(^|[[:space:]])(then|else|do)[[:space:]])[[:space:]]*skip([[:space:];&|}]|$)'
 
-# What else stops a test from running, for a weak test's own file: a skip option,
-# and a skip called on or destructured from the test context. A number or an array
-# after either is a query's paging or a filter, not a test's.
+# What else stops a test from running, for a weak test's own file: a skip, only
+# or todo option, and a skip called on or destructured from the test context. A
+# number after either, or an array after the option, is a query's paging or a
+# filter, not a test's.
 WEAK_TEST_DISABLE_PATTERN="($SCRIPT_DISABLE_PATTERN|"'(^|[^A-Za-z0-9_])(skip|only|todo)[[:space:]]*:[[:space:]]*[^[:space:]0-9[]|(^|[^A-Za-z0-9_])skip[[:space:]]*\(([^0-9]|$))'
 
 # Trims each line and masks string and number literals, so a changed expected
@@ -267,9 +268,10 @@ count_tests() {
 }
 
 # refuse_lost_weak_tests <from> <to>: a weak-test-lost error for each file of a
-# test-value entry that is gone, holds fewer tests or gained a marker that stops
-# one from running. Such an entry names its own test file, which refuse_lost_tests
-# reads as a license to remove the test, and only a person may allow that.
+# test-value entry that is gone, holds fewer tests, cannot be read or gained a
+# marker that stops a test from running. Such an entry names its own test file,
+# which refuse_lost_tests reads as a license to remove the test, and only a
+# person may allow that.
 refuse_lost_weak_tests() {
   local from="$1" to="$2" file_path before after disable_pattern
   while IFS= read -r file_path; do

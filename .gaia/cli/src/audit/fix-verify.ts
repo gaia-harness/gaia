@@ -22,7 +22,8 @@ const lostTestKinds = [
 const lostTestNotes = {
   'assertion-removed': 'it removed a test assertion',
   'test-deleted': 'it deleted a test',
-  'weak-test-lost': 'it deleted a weak test or stopped it from running',
+  'weak-test-lost':
+    'it deleted or stopped a weak test, or left its file unreadable',
 } satisfies Record<(typeof lostTestKinds)[number], string>;
 
 const VERIFIER_TIMEOUT_SECONDS = 600;
@@ -139,7 +140,7 @@ const verify = async (
   return {errors, isPassing: check.exitCode === 0};
 };
 
-// The weak tests a refused fix deleted or stopped, by the file each error names.
+// The findings whose weak test's file a `weak-test-lost` error names.
 const lostWeakTests = (
   {targets}: FixSession,
   errors: readonly string[]
@@ -184,7 +185,7 @@ export const verifyWithRetry = async (
   throw findingIds.length > 0 ?
       new FixAbandoned(
         message,
-        'a fix deleted a weak test or stopped it from running',
+        'a fix deleted or stopped a weak test, or left its file unreadable',
         {findingIds, kind: 'undone-fix'}
       )
     : new FixAbandoned(message, 'the fix verifier refused it');

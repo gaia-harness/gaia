@@ -62,6 +62,20 @@ const rerunText = {
   'without-undone': 'the fix that failed a check',
 } satisfies Record<RerunReason, string>;
 
+const noteOfRerun = ({guard}: FixAbandoned, rerun?: Rerun): string => {
+  if (rerun === undefined) return '';
+
+  const undone = guard?.kind === 'undone-fix' ? guard.findingIds : [];
+  const isUndoneLeftOut =
+    rerun.reason === 'without-minors' &&
+    undone.length > 0 &&
+    !rerun.targets.some(({id}) => undone.includes(id));
+  const alsoLeftOut =
+    isUndoneLeftOut ? ` and ${rerunText['without-undone']}` : '';
+
+  return `, and the round ran again without ${rerunText[rerun.reason]}${alsoLeftOut}`;
+};
+
 type Abandoned = {
   error: FixAbandoned;
   record: FixRecord;
@@ -170,10 +184,7 @@ export const settleAbandonedFix = async (
       })
     : [];
 
-  const rerunNote =
-    rerun === undefined ? '' : (
-      `, and the round ran again without ${rerunText[rerun.reason]}`
-    );
+  const rerunNote = noteOfRerun(error, rerun);
 
   discardHeldOut(session, targets);
   context.state.tests.push(

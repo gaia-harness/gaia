@@ -128,12 +128,15 @@
 # (toHaveLength(3) to toHaveLength(0)); an assertion spelled some other way
 # than audit-fix-verify-tests-lib.sh's ASSERTION_PATTERN is not seen; a test
 # disabled some other way than that library's SCRIPT_DISABLE_PATTERN or
-# SHELL_DISABLE_PATTERN passes (context.skip(), a skip option, xit, a Storybook
-# tag, an early return), of which weak-test-lost misses only the early return, as does a marker in a new file or one that only moved
-# within its file; and a path in an --extra-declared file is not judged, so a
-# fixer repair edit to a test the security writer or the gate's autofix also
-# changed goes unchecked, except a line-limit split, which the driver checks
-# with --writer-snapshot. An assertion wrapped over
+# SHELL_DISABLE_PATTERN passes when the edit leaves every assertion and
+# declaration line as it was (context.skip(), a skip option, a Storybook tag or an
+# early return, each on a line of its own), as does a marker in a new file or one
+# that only moved within its file, though weak-test-lost refuses more of these in a weak test's
+# own file (WEAK_TEST_DISABLE_PATTERN and its test count); and a path in an
+# --extra-declared file is not judged, so a fixer repair edit to a test the
+# security writer or the gate's autofix also changed goes unchecked, except in a
+# weak test's own file and in a line-limit split, which the driver checks with
+# --writer-snapshot. An assertion wrapped over
 # several lines is compared
 # line by line, so a wrapped one added to a file can hide a wrapped one deleted
 # from it. Under --writer-sibling-snapshot a story's wrapped assertion is compared

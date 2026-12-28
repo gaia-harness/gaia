@@ -38901,7 +38901,7 @@ var lostTestKinds = [
 var lostTestNotes = {
   "assertion-removed": "it removed a test assertion",
   "test-deleted": "it deleted a test",
-  "weak-test-lost": "it deleted a weak test or stopped it from running"
+  "weak-test-lost": "it deleted or stopped a weak test, or left its file unreadable"
 };
 var VERIFIER_TIMEOUT_SECONDS = 600;
 var verify = async (session, alsoDeclared) => {
@@ -39004,7 +39004,7 @@ var verifyWithRetry = async (session, extraDeclared, dropped = "") => {
   const findingIds = lostWeakTests(session, verdict.errors);
   throw findingIds.length > 0 ? new FixAbandoned(
     message,
-    "a fix deleted a weak test or stopped it from running",
+    "a fix deleted or stopped a weak test, or left its file unreadable",
     { findingIds, kind: "undone-fix" }
   ) : new FixAbandoned(message, "the fix verifier refused it");
 };
@@ -40775,6 +40775,13 @@ var rerunText = {
   "without-minors": "its smaller findings",
   "without-undone": "the fix that failed a check"
 };
+var noteOfRerun = ({ guard: guard2 }, rerun) => {
+  if (rerun === void 0) return "";
+  const undone = guard2?.kind === "undone-fix" ? guard2.findingIds : [];
+  const isUndoneLeftOut = rerun.reason === "without-minors" && undone.length > 0 && !rerun.targets.some(({ id }) => undone.includes(id));
+  const alsoLeftOut = isUndoneLeftOut ? ` and ${rerunText["without-undone"]}` : "";
+  return `, and the round ran again without ${rerunText[rerun.reason]}${alsoLeftOut}`;
+};
 var markOverrun = (session, guard2, { record: record2, rerun, targets }) => {
   const { context, isMinorsOnly: isMinorsOnly2 } = session;
   const { findingIds: ids, unclaimedIds = [] } = guard2;
@@ -40818,7 +40825,7 @@ var settleAbandonedFix = async (session, { error: error62, record: record2, reru
     files: error62.lostFrom,
     lines: error62.guard.lines
   }) : [];
-  const rerunNote = rerun === void 0 ? "" : `, and the round ran again without ${rerunText[rerun.reason]}`;
+  const rerunNote = noteOfRerun(error62, rerun);
   discardHeldOut(session, targets);
   context.state.tests.push(
     `Fix round ${record2.round} was abandoned (${error62.shownReason}); none of its fixes was committed${rerunNote}.`

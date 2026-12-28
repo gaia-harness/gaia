@@ -1,6 +1,6 @@
 /**
  * What a fixer undid to get a failing gate step past: which entry it gave up,
- * and whether the rest of the round's fixes are still in the tree.
+ * and whether the undo changed a file of a fix that stays.
  */
 import path from 'node:path';
 import {FixAbandoned} from './fix-abandoned.js';
@@ -74,8 +74,8 @@ const restoreStaleBundles = (session: FixSession): void => {
 
 /**
  * After a gate repair: puts back to HEAD each file only an undone entry
- * claimed. The round goes on when the undo changed no file that another fix
- * claimed or its finding cites. Otherwise, or when that cannot be told, it
+ * claimed. A round without security tests goes on when the undo changed no file
+ * that another fix claimed or its finding cites. Otherwise, or when that cannot be told, it
  * abandons the fix with an `undone-fix` guard naming the undone findings, so
  * the round can run again without them.
  */
