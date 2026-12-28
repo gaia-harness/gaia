@@ -47,7 +47,10 @@ export type BriefInput = {
   mainRoot: string;
   pr: number;
   root: string;
-  /** Rulings a person made on earlier heads, one brief line each. */
+  /**
+   * Rulings a person made on any head of this PR, security ones left out, as
+   * list items ready for the brief.
+   */
   rulings?: readonly string[];
   /** The branch's run folder, holding `captures.list`. */
   runFolder: string;

@@ -13,7 +13,7 @@ import {renderComment, SUMMARY_MARKER} from '../comment.js';
 import {REASON_TAGS} from '../reason-tags.js';
 import {summary} from './comment-fixtures.js';
 
-// The reader trusts only an audit summary comment from a repository
+// The reader trusts only an audit summary from a repository
 // writer, so this helper wraps each body as a MEMBER's summary comment.
 const extractLeftovers = (comments: readonly {body?: null | string}[]) =>
   extractLeftoversFrom(

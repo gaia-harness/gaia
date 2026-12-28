@@ -1,9 +1,10 @@
 import {z} from 'zod';
 /**
  * The one GitHub review of an audit run, and the only place that writes it. It
- * is posted with the first findings, its body is replaced by the summary at the
- * end, and it collapses what earlier runs posted. Each call waits for its
- * answer, so that no interrupt lands between a post and the id it gives.
+ * is posted with the first findings and its body replaced by the summary at the
+ * end, or posted at the end with the summary, and it collapses what earlier runs
+ * posted. Each call waits for its answer, so that no interrupt lands between a
+ * post and the id it gives.
  */
 import {randomUUID} from 'node:crypto';
 import {SUMMARY_MARKER} from '../residue/leftovers.js';
