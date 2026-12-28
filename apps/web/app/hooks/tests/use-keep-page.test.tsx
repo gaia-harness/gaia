@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import type {RouteObject} from 'react-router';
+import type {DataStrategyFunction, RouteObject} from 'react-router';
 import {
   createMemoryRouter,
   data,
@@ -24,12 +24,17 @@ const PAGE_FAILED = 'pageNotLoaded';
 const PAGE_NOT_FOUND = 'pageNotFound';
 
 const App = () => {
+  const count = useFetcher<string>();
   useKeepPage();
   useKeepScroll();
 
   return (
     <>
       <header>Header</header>
+      <button onClick={async () => count.load('/list')} type="button">
+        Count
+      </button>
+      <p>{`Count: ${count.data ?? 'none'}`}</p>
       <Outlet />
       <Toaster />
     </>
@@ -57,6 +62,9 @@ const List = () => {
       <button onClick={async () => more.load('/list?page=2')} type="button">
         More
       </button>
+      <button onClick={async () => more.load('/list?page=3')} type="button">
+        Skip ahead
+      </button>
       <button onClick={async () => other.load('/list?page=9')} type="button">
         Other row
       </button>
@@ -70,6 +78,24 @@ const List = () => {
     </main>
   );
 };
+
+// As in the app, whose own strategy hands the middleware fewer arguments than
+// React Router's default one does.
+const dataStrategy: DataStrategyFunction = async ({
+  matches,
+  runClientMiddleware,
+}) =>
+  runClientMiddleware(async () =>
+    Object.fromEntries(
+      await Promise.all(
+        matches
+          .filter((match) => match.shouldCallHandler())
+          .map(
+            async (match) => [match.route.id, await match.resolve()] as const
+          )
+      )
+    )
+  );
 
 const LayoutError = () => <RouteError error={useRouteError()} />;
 
@@ -130,6 +156,7 @@ const renderApp = async (
                 path: 'returns-nothing',
               },
               {
+                action: answer('done'),
                 Component: () => <h1>Other page</h1>,
                 loader: answer('other'),
                 path: 'other',
@@ -146,7 +173,7 @@ const renderApp = async (
         ...rootRoute,
       },
     ],
-    {initialEntries: [initialEntry]}
+    {dataStrategy, initialEntries: [initialEntry]}
   );
   const screen = await render(<RouterProvider router={router} />);
   // The messages belong to the app, not the page, so they outlive a test.
@@ -317,6 +344,46 @@ describe('a failed request', () => {
 
     await expect.element(screen.getByText('Other row: item 9')).toBeVisible();
     await expect.element(screen.getByText(LOAD_FAILED)).toBeVisible();
+  });
+
+  test('closes the message about a fetcher once it loads from another address', async () => {
+    const {screen, setFailing} = await renderApp();
+    setFailing(true);
+    await screen.getByRole('button', {name: 'More'}).click();
+    await expect.element(screen.getByText(LOAD_FAILED)).toBeVisible();
+    setFailing(false);
+
+    await screen.getByRole('button', {name: 'Skip ahead'}).click();
+
+    await expect.element(screen.getByText('item 1, item 3')).toBeVisible();
+    await expect.element(screen.getByText(LOAD_FAILED)).not.toBeInTheDocument();
+  });
+
+  test('keeps a page when a fetcher loaded the address of the page before it', async () => {
+    const {router, screen, setFailing} = await renderApp();
+    await screen.getByRole('button', {name: 'Count'}).click();
+    await expect.element(screen.getByText('Count: item 1')).toBeVisible();
+    await router.navigate('/other');
+    setFailing(true);
+    await router.navigate('/other', {formData, formMethod: 'post'});
+    await expect.element(screen.getByText(SEND_FAILED)).toBeVisible();
+    setFailing(false);
+
+    await router.revalidate();
+
+    // A message that closes stays in the page while it animates out.
+    await new Promise((resolve) => {
+      setTimeout(resolve, 1000);
+    });
+    await expect.element(screen.getByText(SEND_FAILED)).toBeVisible();
+
+    setFailing(true);
+    await router.revalidate();
+
+    await expect.element(screen.getByText(LOAD_FAILED)).toBeVisible();
+    await expect
+      .element(screen.getByRole('heading', {name: 'Other page'}))
+      .toBeVisible();
   });
 
   test('shows the layout error page for a new page, which can be tried again', async () => {

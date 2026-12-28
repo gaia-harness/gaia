@@ -1,6 +1,7 @@
 import {use, useEffect} from 'react';
 import {useTranslation} from 'react-i18next';
 import {
+  UNSAFE_DataRouterContext as DataRouterContext,
   UNSAFE_DataRouterDataContext as DataRouterDataContext,
   useHref,
   useLocation,
@@ -20,10 +21,14 @@ export const useKeepPage = (): void => {
   // Not `useMatches`: it gives `undefined` both for a loader that failed and for
   // one that returned nothing.
   const loaderData = use(DataRouterDataContext)?.loaderData;
+  const router = use(DataRouterContext)?.router;
   const {revalidate} = useRevalidator();
   const pathnameHref = useHref(pathname);
 
   useEffect(() => {
+    // Without it no request can be told apart, so a failed one shows an error page.
+    if (!router) return;
+
     setKeptPage({
       href: `${pathnameHref}${search}`,
       loaderData: loaderData ?? {},
@@ -43,6 +48,7 @@ export const useKeepPage = (): void => {
         },
       },
       pathname: pathnameHref,
+      router,
       sendFailed: {
         close: sendFailed.close,
         show: () => {
@@ -55,5 +61,5 @@ export const useKeepPage = (): void => {
     return () => {
       setKeptPage(undefined);
     };
-  }, [hash, loaderData, pathname, pathnameHref, revalidate, search, t]);
+  }, [hash, loaderData, pathname, pathnameHref, revalidate, router, search, t]);
 };

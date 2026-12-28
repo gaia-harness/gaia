@@ -3,9 +3,10 @@ import {expect, test} from '../fixtures';
 import {errorToast, openPageWithDraft} from '../utils';
 
 // The router React Router's own entry puts on the window. No page here has a
-// router form, so the spec sends one through it.
+// router form or a fetcher that loads, so the specs send theirs through it.
 type RouterWindow = Window & {
   __reactRouterDataRouter: {
+    fetch: (key: string, routeId: string, to: string) => Promise<void>;
     navigate: (
       to: string,
       options: {formData: FormData; formMethod: 'post'}
@@ -66,4 +67,32 @@ test('a form stays when its post to another address fails', async ({
   await expect(page).toHaveURL('/');
   await expect(draft).toHaveValue('unsaved words');
   await expect.poll(getScroll).toBe(scroll);
+});
+
+test('the message closes once the same fetcher loads from another address', async ({
+  context,
+  page,
+}) => {
+  await openPageWithDraft(page);
+  const search = async (letters: string) =>
+    page.evaluate(
+      async (to) =>
+        // eslint-disable-next-line no-underscore-dangle -- React Router's name
+        (window as unknown as RouterWindow).__reactRouterDataRouter.fetch(
+          'search',
+          'root',
+          to
+        ),
+      `/?index&q=${letters}`
+    );
+  await context.route(isDataRequest, async (route) =>
+    route.fulfill({body: 'Bad gateway', status: 502})
+  );
+  await search('a');
+  await expect(errorToast(page)).toHaveCount(1);
+  await context.unroute(isDataRequest);
+
+  await search('ab');
+
+  await expect(errorToast(page)).toHaveCount(0);
 });

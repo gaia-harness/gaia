@@ -1,4 +1,8 @@
-import type {DataStrategyFunctionArgs, MiddlewareFunction} from 'react-router';
+import type {
+  createMemoryRouter,
+  DataStrategyFunctionArgs,
+  MiddlewareFunction,
+} from 'react-router';
 import {data, replace} from 'react-router';
 import {keepScroll} from '~/hooks/use-keep-scroll';
 
@@ -10,6 +14,8 @@ export type KeptPage = {
   loadFailed: Message;
   /** The path of `href`. */
   pathname: string;
+  /** Read `router.state` when it is needed: it is the state at that moment. */
+  router: Pick<ReturnType<typeof createMemoryRouter>, 'createHref' | 'state'>;
   sendFailed: Message;
   /** The address on screen as a redirect takes it, without the `basename`. */
   url: string;
@@ -27,19 +33,15 @@ export const setKeptPage = (next: KeptPage | undefined): void => {
   page = next;
 };
 
-type FailedLoad = Pick<Load, 'isPageLoad'> & {
-  /** The number of requests started before it failed. */
-  failedAt: number;
-};
-
-// The loads that failed and have not loaded since, by address. The message stays
-// up while one is left.
-const failedLoads = new Map<string, FailedLoad>();
+// The loads that failed and have not loaded since, by fetcher, each with the
+// number of requests started before it failed. The message stays up while one is
+// left.
+const failedLoads = new Map<Load['fetcherId'], number>();
 let requestCount = 0;
 
-// A navigation reloads the page's fetchers too, and those requests look like the
-// page's own except for their address.
-const fetcherHrefs = new Set<string>();
+// The key of the fetcher that last loaded an address, by that address. A reload
+// asks for it again, and nothing else in that request names the fetcher.
+const fetcherKeys = new Map<string, string>();
 
 // A `basename` alone is an address both with and without its trailing slash.
 const isSamePath = (a: string, b: string): boolean =>
@@ -53,6 +55,10 @@ const getQuery = (search: string): string =>
       ([name, value]) => name !== 'index' || value !== ''
     )
   ).toString();
+
+const isSameAddress = (a: URL, b: URL): boolean =>
+  isSamePath(a.pathname, b.pathname) &&
+  getQuery(a.search) === getQuery(b.search);
 
 type Thrown = null | {
   data?: unknown;
@@ -83,42 +89,68 @@ const isFailure = ({result, type}: Results[string]): boolean => {
 };
 
 type Load = {
+  /** Which fetcher asked: `undefined` for the page itself. */
+  fetcherId: string | undefined;
   href: string;
-  isPageLoad: boolean;
   isSamePage: boolean;
   /** The order the requests started in. */
   startedAt: number;
 };
 
+/** The page's own request asks for the address the router goes to, or is on. */
+const isPageAddress = ({router}: KeptPage, url: URL): boolean => {
+  const {location, navigation} = router.state;
+
+  return isSameAddress(
+    url,
+    new URL(router.createHref(navigation.location ?? location), url)
+  );
+};
+
+const getFetcherId = (
+  {router}: KeptPage,
+  href: string,
+  isFetcherCall: boolean
+): string => {
+  const loading = [...router.state.fetchers].filter(
+    ([, {state}]) => state === 'loading'
+  );
+
+  // With two at once, nothing tells which of them this request belongs to.
+  if (isFetcherCall && loading.length === 1) {
+    const [[key]] = loading;
+    fetcherKeys.set(href, key);
+
+    return key;
+  }
+
+  return fetcherKeys.get(href) ?? href;
+};
+
 /**
- * For a Try again or a new page: a revalidation asks each fetcher for its latest
- * address, which can differ from the one that failed, and a fetcher that still
- * fails is recorded again.
+ * For a Try again, whose reload skips a fetcher that is no longer on the page and
+ * records one that fails again, and for a new page, which most fetchers do not
+ * outlive.
  */
 export const forgetFetcherFailures = (): void => {
-  for (const [href, {isPageLoad}] of failedLoads) {
-    if (!isPageLoad) failedLoads.delete(href);
+  for (const fetcherId of failedLoads.keys()) {
+    if (fetcherId !== undefined) failedLoads.delete(fetcherId);
   }
 };
 
 const closeMessagesAfterLoad = (
   current: KeptPage,
-  {href, isPageLoad, isSamePage, startedAt}: Load
+  {fetcherId, isSamePage, startedAt}: Load
 ): void => {
-  if (isPageLoad && !isSamePage) {
+  if (fetcherId === undefined && !isSamePage) {
     forgetFetcherFailures();
     current.sendFailed.close();
   }
 
-  for (const [failedHref, failed] of failedLoads) {
-    // A page load answers for the page's earlier ones, but not for a fetcher's,
-    // which it need not load again. Another fetcher can load from the same path,
-    // so only the same address answers for a fetcher.
-    const isAnswered = failedHref === href || (isPageLoad && failed.isPageLoad);
+  const failedAt = failedLoads.get(fetcherId);
 
-    if (isAnswered && failed.failedAt < startedAt) {
-      failedLoads.delete(failedHref);
-    }
+  if (failedAt !== undefined && failedAt < startedAt) {
+    failedLoads.delete(fetcherId);
   }
 
   if (failedLoads.size === 0) current.loadFailed.close();
@@ -127,10 +159,12 @@ const closeMessagesAfterLoad = (
 const answerFailedLoad = (
   current: KeptPage,
   results: Results,
-  {href, isPageLoad, isSamePage}: Load
+  {fetcherId, href, isSamePage}: Load
 ): Results => {
-  // The error page of a new page takes this one's place, so what belongs to this
-  // one ends here: its Try again then loads the same page, which closes nothing.
+  const isPageLoad = fetcherId === undefined;
+
+  // The error page of a new page takes this one's place. Its Try again loads the
+  // same page, which answers neither for a post nor for a fetcher, so both end here.
   if (isPageLoad && !isSamePage) {
     forgetFetcherFailures();
     current.sendFailed.close();
@@ -162,7 +196,7 @@ const answerFailedLoad = (
 
   // An error left in place shows an error page, which needs no message.
   if (answers.every(([, {type}]) => type === 'data')) {
-    failedLoads.set(href, {failedAt: requestCount, isPageLoad});
+    failedLoads.set(fetcherId, requestCount);
     current.loadFailed.show();
   }
 
@@ -218,23 +252,27 @@ export const keepPageMiddleware: MiddlewareFunction<Results> = async (
 
   // The message about an earlier post is out of date once another one starts.
   if (isPost) page?.sendFailed.close();
-  // The page's own reload after a fetcher's post has this initiator too.
-  else if (initiator === 'fetcher' && href !== page?.href) {
-    fetcherHrefs.add(href);
-  }
 
   const results = await next();
 
   if (!page || request.signal.aborted) return results;
 
   const isSamePage = isSamePath(url.pathname, page.pathname);
+  const isFetcherCall = initiator === 'fetcher';
   // A page load has the root's data, unless the root has a `shouldRevalidate`
-  // that left it out.
+  // that left it out. The page's reload after a fetcher's post has the fetcher as
+  // its initiator too.
   const isPageLoad =
-    'root' in results ||
-    (initiator !== 'fetcher' &&
-      (href === page.href || !fetcherHrefs.has(href)));
-  const load = {href, isPageLoad, isSamePage, startedAt};
+    'root' in results || (!isFetcherCall && isPageAddress(page, url));
+  const load = {
+    fetcherId:
+      isPageLoad || isPost ? undefined : (
+        getFetcherId(page, href, isFetcherCall)
+      ),
+    href,
+    isSamePage,
+    startedAt,
+  };
   const failures = Object.values(results).filter((item) => isFailure(item));
 
   if (failures.length === 0) {
@@ -254,14 +292,9 @@ export const keepPageMiddleware: MiddlewareFunction<Results> = async (
   if (!isPost) return answerFailedLoad(page, results, load);
 
   // A change of query alone leaves the page too: it can be what opened the form.
-  const isSameAddress =
-    isSamePage &&
-    getQuery(url.search) === getQuery(page.href.slice(page.pathname.length));
+  const isLeavingPage =
+    initiator === 'navigation' && !isSameAddress(url, new URL(page.href, url));
 
   // A fetcher's post leaves the page where it is.
-  return answerFailedPost(
-    page,
-    results,
-    initiator === 'navigation' && !isSameAddress
-  );
+  return answerFailedPost(page, results, isLeavingPage);
 };
