@@ -288,7 +288,7 @@ _uf_commit_locked() {
 # or found one whose cache entry was missing or stale. The cache is a hint for which
 # files have nothing to parse; no commit decision reads it, so a run killed
 # before this point leaves it behind the ledger and only costs the next run a
-# parse that commits nothing.
+# recheck that commits nothing.
 # shellcheck disable=SC2329  # invoked by with_ledger_lock
 _uf_cache_locked() {
   local cache_started_at
