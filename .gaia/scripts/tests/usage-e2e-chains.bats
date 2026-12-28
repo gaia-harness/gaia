@@ -234,4 +234,8 @@ close_row() {
   held=$((held + $(wc -c <"$late_path") - recorded))
   run run_usage pr --branch fix/own
   has_line "  ! unflushed: 2 file(s), $held bytes not yet recorded"
+  # An excluded session does not count towards the figure, so it is not named.
+  printf 's-late\n' >"$BATS_TEST_TMPDIR/excluded"
+  run run_usage pr --branch fix/own --exclude-sessions "$BATS_TEST_TMPDIR/excluded"
+  has_line "  ! unflushed: 1 file(s), $(wc -c <"$sidecar_path" | tr -d ' ') bytes not yet recorded"
 }
