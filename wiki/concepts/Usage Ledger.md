@@ -156,7 +156,7 @@ Some usage is priced too low with no marker: a long-prompt call recorded without
 | --- | --- |
 | `usage tracking inactive: jq not found` | `jq` is absent; nothing is read or written |
 | `capture hooks not registered` | `usage-capture.sh` is not registered under both Stop and SessionStart |
-| `unflushed: <n> file(s), <bytes> bytes not yet recorded` | Some transcript has bytes the ledger has not folded in yet. A per-PR readout names only transcripts of the sessions in its figure; the others name every session's |
+| `unflushed: <n> file(s), <bytes> bytes not yet recorded` | Some transcript has bytes the ledger has not folded in yet. A per-PR readout names only transcripts of the pull request's sessions: those in its figure, and recorded ones whose unread lines are on its branch inside its window. The others name every session's |
 | `Some usage was still being saved, so these figures may be low. ...` | The merge hook's capped flush did not finish before the figure was read; the sentence names the command that reads the final numbers |
 | `merge not confirmed; boundary not recorded (record it: ...)` | No confirmed merge, or the merge row's write timed out; the marker carries the rerun command |
 | `lower bound: branch spend may predate coverage start` | The branch's earliest spend is within a day of coverage start |

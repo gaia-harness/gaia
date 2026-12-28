@@ -347,16 +347,53 @@ usage_models_of() {
     <<<"$1" 2>/dev/null
 }
 
+# _usage_unread_on_branch <view-json> <path> <offset>: rc 0 when the file holds
+# assistant lines past <offset> on the view's branch and inside its window.
+_usage_unread_on_branch() {
+  local view_json="$1" path="$2" offset="$3" key window raw_branch
+  local -a raw_branches=()
+  key="$(jq -r '.key // empty' <<<"$view_json")"
+  [ -n "$key" ] || return 1
+  window="$(jq -c '.window' <<<"$view_json")"
+  while IFS= read -r raw_branch; do raw_branches[${#raw_branches[@]}]="$raw_branch"; done < <(
+    tail -c +"$((offset + 1))" "$path" 2>/dev/null |
+      jq -rR --argjson window "$window" 'fromjson? | objects | select(.type == "assistant")
+        | (try (.timestamp | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) catch null) as $epoch
+        | select($epoch != null and ($window.from == null or $window.from < $epoch) and ($window.to == null or $epoch <= $window.to))
+        | .gitBranch | strings' 2>/dev/null | sort -u
+  )
+  [ "${#raw_branches[@]}" -gt 0 ] || return 1
+  gaia_usage_branch_map "${raw_branches[@]}" 2>/dev/null |
+    jq -e --arg key "$key" 'any(.[]; .key == $key)' >/dev/null 2>&1
+}
+
 # usage_unflushed <projects_root> <main_root> <telemetry_dir> <view-json>:
 # "<files>\t<bytes>" not yet recorded, or nothing. A view that names its
-# sessions (session_ids) limits the count to their transcripts. A truncated
-# file counts whole, since the flusher re-reads it from the start.
+# sessions (session_ids) limits the count to their transcripts, plus those of a
+# session recorded elsewhere whose unread lines are on the view's branch. A
+# truncated file counts whole, since the flusher re-reads it from the start.
 usage_unflushed() {
-  { jq -r 'if .session_ids then .session_ids[] else "*" end' <<<"$4"; echo; gaia_usage_due_files "$1" "$2" "$3"; } |
-    awk -F '\t' '!listed { if ($0 == "") listed = 1; else sessions[$0] = 1; next }
-      { session = $3; if (!sub(/\/subagents\/.*/, "", session)) sub(/\.jsonl$/, "", session); sub(/.*\//, "", session) }
-      !("*" in sessions) && !(session in sessions) { next }
-      { file_bytes = $1 - $2; if (file_bytes < 0) file_bytes = $1; file_count++; byte_total += file_bytes } END { if (file_count) printf "%d\t%d\n", file_count, byte_total }'
+  local view_json="$4" cache="$3/usage-cursors.json" sessions size offset path session file_bytes file_count=0 byte_total=0
+  sessions="$(jq -r 'if .session_ids then .session_ids[] else "*" end' <<<"$view_json")"
+  while IFS=$'\t' read -r size offset path; do
+    [ -n "$path" ] || continue
+    session="${path%%/subagents/*}"
+    session="${session##*/}"
+    session="${session%.jsonl}"
+    case $'\n'"$sessions"$'\n' in
+      *$'\n*\n'* | *$'\n'"$session"$'\n'*) ;;
+      *)
+        # A session with nothing recorded yet is not tied to a pull request.
+        jq -e --arg prefix "$session|" 'any(.pairs | keys[]; startswith($prefix))' "$cache" >/dev/null 2>&1 || continue
+        _usage_unread_on_branch "$view_json" "$path" "$((size < offset ? 0 : offset))" || continue
+        ;;
+    esac
+    file_bytes=$((size - offset))
+    [ "$file_bytes" -ge 0 ] || file_bytes="$size"
+    file_count=$((file_count + 1))
+    byte_total=$((byte_total + file_bytes))
+  done < <(gaia_usage_due_files "$1" "$2" "$3")
+  [ "$file_count" -eq 0 ] || printf '%d\t%d\n' "$file_count" "$byte_total"
 }
 
 # The memo path loads rates in a subshell, so the status is read again here

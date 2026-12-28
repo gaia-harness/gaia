@@ -181,6 +181,16 @@ close_row() {
   run run_usage reconcile
   lacks "unflushed:"
   grep -Eq '^  all segments: tokens 3,336  est\. ' <<<"$output"
+  # A cache that still holds an older offset for the path it moved back to.
+  local cache="$TELEMETRY_DIRECTORY/usage-cursors.json" ledger_before
+  jq -c --arg path "$transcript_path" '.files[$path] = {session_id: "s-move", role: "main", offset: 1, size: 1}' "$cache" >"$cache.old"
+  mv "$cache.old" "$cache"
+  run run_usage reconcile
+  lacks "unflushed:"
+  ledger_before="$(cat "$TELEMETRY_DIRECTORY/usage.jsonl")"
+  flush_session s-move
+  [ "$(cat "$TELEMETRY_DIRECTORY/usage.jsonl")" = "$ledger_before" ]
+  [ "$(jq -r --arg path "$transcript_path" '.files[$path].offset' "$cache")" -eq "$(wc -c <"$transcript_path")" ]
 }
 
 @test "a cursor cache that already lost a recorded transcript gets its entry back on the next flush, which records nothing" {
@@ -214,4 +224,14 @@ close_row() {
   held="$(wc -c <"$sidecar_path" | tr -d ' ')"
   run run_usage pr --branch fix/own
   has_line "  ! unflushed: 1 file(s), $held bytes not yet recorded"
+  # A session recorded only on the default branch, now spending on this one.
+  local late_path recorded
+  late_path="$(transcript_path_for_session s-late)"
+  write_assistant_message "$late_path" s-late "$REPO" main l1 2026-10-01T09:00:04.000Z 4 4
+  flush_session s-late
+  recorded="$(wc -c <"$late_path" | tr -d ' ')"
+  write_assistant_message "$late_path" s-late "$REPO" fix/own l2 2026-10-01T09:00:05.000Z 5 5
+  held=$((held + $(wc -c <"$late_path") - recorded))
+  run run_usage pr --branch fix/own
+  has_line "  ! unflushed: 2 file(s), $held bytes not yet recorded"
 }

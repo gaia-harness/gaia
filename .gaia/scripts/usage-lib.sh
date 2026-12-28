@@ -128,8 +128,8 @@ gaia_usage_candidate_directories() {
 # One line per due file, oldest mtime first: "<size>\t<offset>\t<path>". A
 # truncated file reports its cached offset so the caller can reset. A file with
 # no cursor and no bytes is not due, so an empty transcript never pins the
-# unflushed marker. A file with no cursor at this path is not due either when
-# its (session, role) was recorded to exactly its size: it only moved.
+# unflushed marker. A file is not due either when its (session, role) was
+# recorded to exactly its size, whatever this path's cursor says: it only moved.
 gaia_usage_due_files() {
   local projects_root="${1%/}" main_root="$2" telemetry_directory="$3"
   local cache="$telemetry_directory/usage-cursors.json" project_directory
@@ -152,9 +152,10 @@ gaia_usage_due_files() {
         | select(.relative_path | test("\\A[^/]+/([^/]+\\.jsonl|[^/]+/subagents/(workflows/[^/]+/)?agent-[^/]*\\.jsonl)\\z"))
         | . as $file_entry
         | ($files[$file_entry.path] | if . == null then null else (try (.offset | tonumber) catch 0) end) as $cursor_offset
-        | select(($cursor_offset == null and $file_entry.size > 0
+        | select(($cursor_offset != null or $file_entry.size > 0)
+              and $file_entry.size != $cursor_offset
               and (($pairs[.relative_path | sub("^[^/]+/"; "") | if test("/subagents/") then sub("/subagents/"; "|subagents/") else sub("\\.jsonl$"; "|main") end]
-                | objects | .offset) // null) != $file_entry.size) or ($cursor_offset != null and $file_entry.size != $cursor_offset))
+                | objects | .offset) // null) != $file_entry.size)
         | {size, modified_time, path, offset: ($cursor_offset // 0)}]
       | sort_by(.modified_time) | .[] | "\(.size)\t\(.offset)\t\(.path)"' 2>/dev/null
 }

@@ -200,7 +200,8 @@ _uf_refresh_session_rows() {
 }
 
 # Sets UF_LEDGER_BYTES_READ (ledger bytes read, at a line boundary), UF_CURSOR_OFFSET (this path's
-# cursor offset, -1 for none), and UF_HIGH_WATER_MARK (the pair's high-water mark JSON).
+# cursor offset, -1 for none), UF_PAIR_OFFSET (the offset of the pair's latest cursor at any
+# path, -1 for none), and UF_HIGH_WATER_MARK (the pair's high-water mark JSON).
 # The fold reads the session's own cursor rows, not the cursor cache: every
 # cursor row for this path and this (session, role) carries the session id, so
 # folding those rows alone gives the same answer as folding the whole ledger,
@@ -211,9 +212,9 @@ _uf_load_state() {
   fold_output="$(grep -F '"kind":"cursor"' "$UF_WORK/session_rows" | jq -nrR --arg cache_text "" --arg transcript_path "$path" --arg pair_key "$key" \
     "$GAIA_USAGE_FOLD_JQ"'
     fold({files: {}, pairs: {}})
-      | "\(.files[$transcript_path].offset | if type == "number" then . else -1 end)\t\(.pairs[$pair_key] // {hw_ts: null, hw_ids: []} | tojson)"' 2>/dev/null)" || return 1
+      | "\(.files[$transcript_path].offset | if type == "number" then . else -1 end)\t\(.pairs[$pair_key].offset | if type == "number" then . else -1 end)\t\(.pairs[$pair_key] // {hw_ts: null, hw_ids: []} | tojson)"' 2>/dev/null)" || return 1
   [ -n "$fold_output" ] || return 1
-  IFS=$'\t' read -r UF_CURSOR_OFFSET UF_HIGH_WATER_MARK <<<"$fold_output"
+  IFS=$'\t' read -r UF_CURSOR_OFFSET UF_PAIR_OFFSET UF_HIGH_WATER_MARK <<<"$fold_output"
 }
 
 # Rc 0 when a cursor row for (session, role) landed in the ledger after byte ledger_bytes_read.
@@ -250,7 +251,7 @@ _uf_write_cache() {
     _uf_range "$UF_LEDGER" "$ledger_bytes" "$size" | grep -F '"kind":"cursor"' |
       jq -ncR --rawfile cache_text "$cache" --slurpfile settled "$UF_WORK/settled" --argjson ledger_bytes "$size" "$GAIA_USAGE_FOLD_JQ"'
         (if $cache_text == "" then {files: {}, pairs: {}} else base end) as $cache_base
-        | if $cache_base == null then error("bad cache") else fold($cache_base | .files = (($settled | add // {}) + .files)) end
+        | if $cache_base == null then error("bad cache") else (fold($cache_base) | .files += ($settled | add // {})) end
         | {schema_version: 1, ledger_bytes: $ledger_bytes, files, pairs}' >"$temporary_cache_file" 2>/dev/null && break
   done
   [ -s "$temporary_cache_file" ] || { rm -f "$temporary_cache_file"; return 1; }
@@ -403,10 +404,14 @@ _uf_prepare() {
   _uf_load_state "$transcript_file" "$session_id" "$role" || return 1
   offset="$UF_CURSOR_OFFSET"
   [ "$offset" -ge 0 ] || offset=0
-  if [ "$size" -eq "$UF_CURSOR_OFFSET" ]; then
+  # A path with its own older cursor whose pair reached this size elsewhere is a
+  # file that moved back. A path with no cursor still gets its own row, which
+  # carries the activity facts of a relocated copy.
+  if [ "$size" -eq "$UF_CURSOR_OFFSET" ] || { [ "$UF_CURSOR_OFFSET" -ge 0 ] && [ "$size" -eq "$UF_PAIR_OFFSET" ]; }; then
     # The ledger holds the whole file, but the cache does not say so. When the
-    # entry was pruned while the file was at another path, the incremental fold
-    # never reads the old cursor row again, so hand the entry to the cache write.
+    # entry was pruned or left stale while the file was at another path, the
+    # incremental fold never reads an old cursor row again, so hand the entry
+    # to the cache write.
     jq -nc --arg path "$transcript_file" --arg session_id "$session_id" --arg role "$role" --argjson offset "$size" \
       '{($path): {session_id: $session_id, role: $role, offset: $offset, size: $offset}}' >>"$UF_WORK/settled" && UF_CACHE_DUE=1
     return 1
