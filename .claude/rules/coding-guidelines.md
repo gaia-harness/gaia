@@ -16,7 +16,7 @@ Use the first of these that fully solves the need: code this repository already 
 
 ## 2. Surgical Changes
 
-No unrelated refactors. But fix everything your change makes wrong: a caller of a contract you changed, a doc or test that describes it, a defect only your change makes reachable, and each twin of the code you changed in the same flow. Find them by meaning, not only by the text you edited. An older defect in code your change touches is a judgment call: fix it when your change needs it fixed to work, when you would otherwise have to work around it, or when the fix is easy. File any other defect as tech debt.
+No unrelated refactors. But fix everything your change makes wrong: a caller of a contract you changed, a doc or test that describes it, a defect only your change makes reachable, and each twin of the code you changed in the same flow. Find them by meaning, not only by the text you edited. The one exception is `remove-i18n.md`, the guide for removing translations: it is not kept current, so never correct it, or report it as out of date, for a change that does not edit it. An older defect in code your change touches is a judgment call: fix it when your change needs it fixed to work, when you would otherwise have to work around it, or when the fix is easy. File any other defect as tech debt.
 
 ## 3. Test What Matters
 

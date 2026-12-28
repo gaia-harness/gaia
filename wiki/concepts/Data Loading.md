@@ -12,30 +12,6 @@ How a route gets its data, and how the data layer behind it is wired. The rule t
 
 Related: [[API Service Pattern]], [[Services]], [[Thin Routes]], [[Routing]], [[Ky]], [[State]], [[Stories as Tests]], [[MSW Handlers]]
 
-## The rule in one table
-
-| Who owns the data                                  | Where it is read                                  |
-| -------------------------------------------------- | ------------------------------------------------- |
-| The URL (the page cannot render without it)        | The route's `loader` or `clientLoader`            |
-| A component (an in-place widget, not a route)      | `useQuery` or `useMutation` inside the component  |
-| Both (route shows it, a widget keeps it fresh)     | `clientLoader` primes the cache, the page reads `useSuspenseQuery` |
-
-`react-code` owns the wording and the review checks. The `clientLoader` and component-owned rows need TanStack Query; the server loader row does not.
-
-## Server loader
-
-The default for first-paint, public, and SEO content. The server runs the loader, renders the page with the data, and ships finished HTML. Nothing waits on JavaScript to show content.
-
-```tsx
-export const loader = async ({
-  request,
-}: Route.LoaderArgs): Promise<LoaderData> => ({
-  items: await getAllItems(request.signal),
-});
-```
-
-Scaffold: `gaia scaffold route items --group _public --data server --service items --shape list`.
-
 ## clientLoader
 
 A route that exports `clientLoader` and no `loader` renders only `HydrateFallback` on the server. The content then waits on the HTML, the JavaScript, hydration, and finally the fetch. That wait is the first-load cost, paid once per full page load; later in-app navigations call the `clientLoader` directly with no document round trip. The title and meta tags come from `HydrateFallback` and the page, since there is no server loader to resolve them.
@@ -81,7 +57,13 @@ The root's loader runs in the same request as a page's, so a request that gets n
 - **A post** gets `null`, and a message asks the user to check before sending it again: the server may have acted on it. A form that posts to another address goes back to its page.
 - **A new page** keeps the root's data, so its error shows in the layout ([[Routing#Error pages]]).
 
-A load's 4xx or redirect passes through. `useKeepPage` (`apps/web/app/hooks/use-keep-page.ts`), called in the root, tells the middleware what is on screen and hands it the router. They read `UNSAFE_DataRouterContext`, `UNSAFE_DataRouterDataContext` and `unstable_initiator`, names React Router can change in any release: the typecheck then fails. React Router's docs call these results read-only in client middleware, so `apps/web/.playwright/e2e/keep-page.spec.ts` is what fails when an update stops honoring the changed ones. What a component still handles itself: the `react-code` skill, `## Failed Requests`.
+A load's 4xx or redirect passes through. `useKeepPage` (`apps/web/app/hooks/use-keep-page.ts`), called in the root, tells the middleware what is on screen. The middleware reads `unstable_initiator`, a name React Router can change in any release: the typecheck then fails. Use no `UNSAFE_` export of React Router: adopters' Claude copies the template's patterns, and such an export is a last resort. React Router's docs call these results read-only in client middleware, so `apps/web/.playwright/e2e/keep-page.spec.ts` is what fails when an update stops honoring the changed ones. What a component still handles itself: the `react-code` skill, `## Failed Requests`.
+
+Known limits, accepted to keep the code small:
+
+- The "could not load" message closes after any later load that succeeds, so with several fetchers it can close early or late.
+- A loader that returns nothing loses the page when its reload fails: return `null`.
+- An app whose root opts out of reloads with `shouldRevalidate` is not covered.
 
 With no connection, a page whose code the browser never downloaded shows the browser's own offline page, because React Router reloads the document when a route's code cannot load.
 
@@ -111,9 +93,7 @@ Route actions are the default for mutations: the form posts, the action runs the
 
 ## Security
 
-- Identity changes (sign-in, sign-out, user switch) call `queryClient.clear()` or do a full document navigation, because the browser cache holds the previous user's data.
-- The `clientLoader` and Query variants suit unauthenticated or cookie-authenticated APIs. Tokens never enter the root loader's `ENV`; the config a browser service needs is non-secret by construction.
-- A service is isomorphic and imports nothing named `*.server*`; React Router's build error for a dot-server import in the client graph is the guard that keeps it so.
+The `clientLoader` and Query variants suit unauthenticated or cookie-authenticated APIs. The rest: the `react-code` skill, `## Data Loading`.
 
 ## Adopter recipe: server-side prefetch with dehydrate
 

@@ -6,7 +6,7 @@ tools: Bash, Read, Write
 color: green
 ---
 
-Contents: Input scope; The two axes; Non-triviality: render-only stories and vacuous tests; Verdicts; Hard delete constraints; How you run; Output.
+Contents: Input scope; The two axes; Non-triviality: render-only stories and vacuous tests; Verdicts; Hard delete constraints; Output.
 
 Before judging any test, Read `.claude/doctrine/testing.md`. It owns which test
 to write and at which layer, what makes a test hollow and how guards and
@@ -241,16 +241,6 @@ field on the ledger line `worthiness-step.sh record` writes from your verdict.
   browser test never counts as the covering sibling for it,
   even when it asserts the same property, and neither does a sibling also
   proposed for `delete`.
-
-## How you run
-
-1. Resolve the in-scope changed test files (file list or `git diff`).
-2. For each, read the file and its siblings.
-3. For each test unit in each file (a test body, a `.test()`, a `base story`, or
-   a play-only story), judge both axes and assign a verdict.
-4. For every non-keep verdict, produce the machine-checkable artifact; for a
-   composition delete, machine-verify the cited sibling first.
-5. Write the verdict file and return a short summary. Edit no test or source file.
 
 ## Output
 

@@ -37,13 +37,10 @@ Reasons and examples: `wiki/concepts/Data Loading.md`.
 
 - A failed post ends with `actionData` or `fetcher.data` as `null`, not an error. Close a dialog, clear a form or show "saved" only on a result that says it worked, never because the state is `idle` again or there are no errors.
 - A failed `fetcher.load` leaves the fetcher `idle` with no new data. Load from an effect once per address, never whenever there is no data, or the effect requests again and again while the server fails.
+- A loader with no data returns `null`, never nothing: a page whose loader returned nothing is lost when its reload fails.
 - Let a `clientLoader` or `clientAction` throw. Catching its error and returning empty data hides the failure.
 - Give `<Await>` an `errorElement` with a way to try again: its data can break off after the page has loaded.
 - Export `ErrorBoundary` from every new layout route: `export const ErrorBoundary = RouteError;` (`~/components/errors/route-error`).
-
-## Routes
-
-A route file holds only its data exports and one component that renders the page. UI, hooks, state and the form's schema go in the page folder.
 
 ## References
 

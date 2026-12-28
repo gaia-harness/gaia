@@ -25,17 +25,12 @@ const PAGE_FAILED = 'pageNotLoaded';
 const PAGE_NOT_FOUND = 'pageNotFound';
 
 const App = () => {
-  const count = useFetcher<string>();
   useKeepPage();
   useKeepScroll();
 
   return (
     <>
       <header>Header</header>
-      <button onClick={async () => count.load('/list')} type="button">
-        Count
-      </button>
-      <p>{`Count: ${count.data ?? 'none'}`}</p>
       <Outlet />
       <Toaster />
     </>
@@ -44,7 +39,6 @@ const App = () => {
 
 const List = () => {
   const more = useFetcher<string>();
-  const other = useFetcher<string>();
   const save = useFetcher<string>();
   const loaded = useLoaderData<string>();
   const [items, setItems] = useState(['item 1']);
@@ -68,10 +62,6 @@ const List = () => {
       <button onClick={async () => more.load('/list?page=3')} type="button">
         Skip ahead
       </button>
-      <button onClick={async () => other.load('/list?page=9')} type="button">
-        Other row
-      </button>
-      <p>{`Other row: ${other.data ?? 'none'}`}</p>
       <button
         onClick={async () => save.submit({}, {action: '/list', method: 'post'})}
         type="button"
@@ -83,7 +73,8 @@ const List = () => {
 };
 
 // As in the app, whose own strategy hands the middleware fewer arguments than
-// React Router's default one does.
+// React Router's default one does, and loads the root's data with every page
+// unless a post was refused.
 const dataStrategy: DataStrategyFunction = async ({
   matches,
   runClientMiddleware,
@@ -92,7 +83,11 @@ const dataStrategy: DataStrategyFunction = async ({
     Object.fromEntries(
       await Promise.all(
         matches
-          .filter((match) => match.shouldCallHandler())
+          .filter((match) =>
+            match.shouldCallHandler(
+              (match.shouldRevalidateArgs?.actionStatus ?? 200) < 400
+            )
+          )
           .map(
             async (match) => [match.route.id, await match.resolve()] as const
           )
@@ -110,7 +105,7 @@ const renderApp = async (
   vi.spyOn(console, 'error').mockImplementation(() => {});
   let isFailing = false;
 
-  const answer = (result?: string) => async () => {
+  const answer = (result: string) => async () => {
     // A request takes time. React Router's error page clears on a retry only
     // once it has rendered the retry under way, which an instant answer skips.
     await new Promise((resolve) => {
@@ -156,11 +151,6 @@ const renderApp = async (
                   throw data(new TypeError('Broken'), 422);
                 },
                 path: 'refused',
-              },
-              {
-                Component: () => <input aria-label="Draft" />,
-                loader: answer(),
-                path: 'returns-nothing',
               },
               {
                 action: answer('done'),
@@ -257,19 +247,6 @@ describe('a failed request', () => {
     }
   );
 
-  test('keeps a page whose loader returns nothing', async () => {
-    const {router, screen, setFailing} = await renderApp(
-      {},
-      '/returns-nothing'
-    );
-    setFailing(true);
-
-    await router.navigate('/returns-nothing?page=2');
-
-    await expect.element(screen.getByText(LOAD_FAILED)).toBeVisible();
-    await expect.element(screen.getByLabelText('Draft')).toHaveValue('typed');
-  });
-
   test.each([
     {
       message: PAGE_NOT_FOUND,
@@ -291,29 +268,15 @@ describe('a failed request', () => {
     await expect.element(screen.getByText(LOAD_FAILED)).not.toBeInTheDocument();
   });
 
-  test('keeps the page when the root leaves itself out of a load', async () => {
-    const {router, screen, setFailing} = await renderApp({
-      shouldRevalidate: () => false,
-    });
-    setFailing(true);
-
-    await router.navigate('/list?page=2');
-
-    await expect.element(screen.getByText(LOAD_FAILED)).toBeVisible();
-    await expect.element(screen.getByLabelText('Draft')).toHaveValue('typed');
-    await router.navigate('/other');
-    await expect.element(screen.getByText(PAGE_FAILED)).toBeVisible();
-  });
-
-  test('keeps a page with an encoded query when its reload after a post fails and the root leaves itself out', async () => {
+  test('keeps a page whose query React Router encodes when its reload after a post fails', async () => {
     // The router asks this after a post is answered and before the page's reload.
     const afterPost = vi.fn();
     const {screen, setFailing} = await renderApp(
       {
-        shouldRevalidate: () => {
+        shouldRevalidate: ({defaultShouldRevalidate}) => {
           afterPost();
 
-          return false;
+          return defaultShouldRevalidate;
         },
       },
       '/list?tags=a,b'
@@ -328,10 +291,8 @@ describe('a failed request', () => {
     await expect.element(screen.getByLabelText('Draft')).toHaveValue('typed');
   });
 
-  test('shows the load error for a page a fetcher posted on, when the root leaves itself out', async () => {
-    const {router, screen, setFailing} = await renderApp({
-      shouldRevalidate: () => false,
-    });
+  test('shows the layout error page for a page a fetcher has posted on', async () => {
+    const {router, screen, setFailing} = await renderApp();
     await screen.getByRole('button', {name: 'Save'}).click();
     await expect.element(screen.getByText('Save result: saved')).toBeVisible();
     await router.navigate('/other');
@@ -342,7 +303,7 @@ describe('a failed request', () => {
     await expect.element(screen.getByText(PAGE_FAILED)).toBeVisible();
   });
 
-  test('closes the message about a post when a new page fails to load', async () => {
+  test('closes the messages about a load and a post when a new page fails to load', async () => {
     const {router, screen, setFailing} = await renderApp();
     setFailing(true);
     await router.navigate('/list?page=2');
@@ -355,40 +316,6 @@ describe('a failed request', () => {
     await expect.element(screen.getByText(PAGE_FAILED)).toBeVisible();
     await expect.element(screen.getByText(SEND_FAILED)).not.toBeInTheDocument();
     await expect.element(screen.getByText(LOAD_FAILED)).not.toBeInTheDocument();
-  });
-
-  test('keeps the message about a fetcher until it is tried again, across a search', async () => {
-    const {router, screen, setFailing} = await renderApp();
-    setFailing(true);
-    await screen.getByRole('button', {name: 'More'}).click();
-    const tryAgain = screen.getByRole('button', {name: TRY_AGAIN});
-    await expect.element(tryAgain).toBeVisible();
-    setFailing(false);
-
-    await router.navigate('/list?page=3');
-
-    // A message that closes stays in the page while it animates out.
-    await new Promise((resolve) => {
-      setTimeout(resolve, 1000);
-    });
-    await expect.element(screen.getByText(LOAD_FAILED)).toBeVisible();
-
-    await tryAgain.click();
-
-    await expect.element(screen.getByText(LOAD_FAILED)).not.toBeInTheDocument();
-  });
-
-  test('keeps the message about a fetcher when another one loads from its path', async () => {
-    const {screen, setFailing} = await renderApp();
-    setFailing(true);
-    await screen.getByRole('button', {name: 'More'}).click();
-    await expect.element(screen.getByText(LOAD_FAILED)).toBeVisible();
-    setFailing(false);
-
-    await screen.getByRole('button', {name: 'Other row'}).click();
-
-    await expect.element(screen.getByText('Other row: item 9')).toBeVisible();
-    await expect.element(screen.getByText(LOAD_FAILED)).toBeVisible();
   });
 
   test('closes the message about a fetcher once it loads from another address', async () => {
@@ -404,10 +331,8 @@ describe('a failed request', () => {
     await expect.element(screen.getByText(LOAD_FAILED)).not.toBeInTheDocument();
   });
 
-  test('keeps a page when a fetcher loaded the address of the page before it', async () => {
+  test('keeps the page and the message about a post across its reloads', async () => {
     const {router, screen, setFailing} = await renderApp();
-    await screen.getByRole('button', {name: 'Count'}).click();
-    await expect.element(screen.getByText('Count: item 1')).toBeVisible();
     await router.navigate('/other');
     setFailing(true);
     await router.navigate('/other', {formData, formMethod: 'post'});

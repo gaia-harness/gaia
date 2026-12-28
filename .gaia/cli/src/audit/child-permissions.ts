@@ -21,6 +21,7 @@ const DRIVER_OWNED_FILES = [
   'events.jsonl',
   'fix-*/**',
   'gate-*.log',
+  'instructions-root.md',
   'instructions.md',
   'machinery/**',
   'oracles/**',

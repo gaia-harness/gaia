@@ -37,8 +37,7 @@ Both `actions.*` and `resources.*` hold no-UI server-side form endpoints. Use `a
 
 ## Thin Routes Convention
 
-> [!key-insight] Routes are thin
-> Route files in `apps/web/app/routes/` handle only **loader, action, and rendering the page component**. All UI lives in `apps/web/app/pages/`. This keeps routes easy to scan and pages easy to test in isolation. See [[Thin Routes]].
+What a route file holds: [[Thin Routes]].
 
 `/new-route` scaffolds routes in this shape: route file, page folder, tests, story, i18n keys, all in one pass.
 
@@ -53,14 +52,6 @@ Run `gaia scaffold route --help` for the flag set.
 ### Action paths
 
 `apps/web/app/action-paths.ts` exports `ACTION_PATHS`, the single source of truth for every path the app posts to under `actions.*`/`resources.*` (e.g. `themeSwitch: '/resources/theme-switch'`). React Router derives each path from its route file's name, so a hand-copied literal at a call site goes stale silently the moment that file renames: the submission 404s. The components and the test router stub all read `ACTION_PATHS` instead of keeping their own copies, and `apps/web/test/action-paths.test.ts` resolves the app's real route config to assert every declared path still resolves to a served route.
-
-## Server-side i18n in loaders
-
-Use `getInstance()` from the i18next middleware to translate meta tags. See [[i18n]].
-
-## Actions
-
-Route modules export `loader`, `clientLoader`, `action`, `clientAction`, and `HydrateFallback` as the route needs them, plus a one-line default render; hooks live in the page. Which loader to export is the decision in [[Data Loading]]. See [[Thin Routes#Actions]].
 
 ## Where to look up the inventory
 

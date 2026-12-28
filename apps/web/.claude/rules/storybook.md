@@ -6,7 +6,7 @@ paths:
 
 # Storybook Conventions
 
-Contents: Stories are the tests; When to write a story; Accessibility; Vitest and Chromatic; File location; Typing; Title convention; Decorator order; Padding / layout; Story variant naming; Dark-mode and Chromatic; i18n in stories; Test data.
+Contents: Stories are the tests; When to write a story; File location; Typing; Title convention; Decorator order; Padding / layout; Story variant naming; Dark-mode and Chromatic; i18n in stories; Test data.
 
 The `new-component` skill scaffolds the canonical story shape. This rule covers what to do when authoring or extending a story beyond that scaffold.
 
@@ -58,14 +58,6 @@ render: (args) => <Toggle label="Notifications" {...args} onChange={() => {}} />
 Which stories and `.test()`s a component or page needs, including keyboard and focus code, render-only stories and the page landmark check: `.claude/doctrine/testing-react.md` (`## Components, pages and stories`). Name each `.test()` for the behavior (`'submits on Enter'`, not `'test 1'`). A story with no `.test()` still runs and is axe-checked, but an axe pass says nothing about focus order, keyboard operation or the accessible state of controls a user drives. When a keyboard or focus test is owed, assert the keyboard path (Tab, Enter, Escape, arrows as the widget requires) and the focus outcome (where focus lands, or that it returns to the trigger).
 
 Configure a story through props and args (for example `LanguageSelect`'s `languages` prop, which its stories set to the languages each one needs), not by mutating shared constants.
-
-## Accessibility
-
-addon-a11y runs on every story with the WCAG 2.0/2.1 A and AA tags and fails on a violation of any impact; only the `region` rule is off, because a story renders a fragment outside the page landmarks. The config is `.storybook/a11y.ts`, which `.storybook/preview.ts` sets as `parameters.a11y`. Before a story's own check, the preview waits up to 10 seconds for it to render, so the check covers content from a slow route loader. An `aria-busy="true"` region in the canvas counts as not yet rendered, so a route's `HydrateFallback` is waited out only when it carries one; a story that shows a busy region on purpose sets `storyScan: {rendersBusy: true}` and skips that wait. The check runs again for each attached `.test()`, without that wait. Both run in the current light theme in the `storybook` project and again in dark in the `storybook-dark` project. Do not opt a story out (`parameters.a11y.test: 'todo'` or `'off'`, `parameters.a11y.disable`, the `a11y.manual` global, the `!test` tag, or any per-story `parameters.a11y.context`, `config` or `options` that differs from the shared config); fix the markup instead. `test/story-a11y-opt-out.test.tsx` fails on any story carrying one of those opt-outs, unless its id and a reason are recorded there.
-
-## Vitest and Chromatic
-
-The `theme` global (`light` or `dark`) puts the `dark` class on `<html>`: the toolbar, a Chromatic mode and the `storybook-dark` Vitest project each set it. Vitest renders each story and runs the play, then each attached `.test()` as its own run (play first, loaders and axe included), once in the current theme (`storybook`) and once in dark (`storybook-dark`, whose setup file `test/setup.story-dark.ts` also fails a story that logs a console or page error, renders no content, still shows an undeclared `aria-busy="true"` region, or lacks the dark class; a story that renders a whole Document sets the parameter `storyScan: {rendersDocument: true}`, one that shows only a toast `{rendersToast: true}`, one that renders nothing by design `{rendersNothing: true}`). Chromatic snapshots each story once per mode (light, then dark), running the play in each.
 
 ## File location
 

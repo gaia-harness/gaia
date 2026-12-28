@@ -14,6 +14,8 @@ const EXCLUDED_PATHSPECS = [
   // Both CLI bundles; the glob avoids naming the maintainer one, which no
   // adopter tree has.
   ':(exclude,glob).gaia/cli/gaia*',
+  // Not kept current, so a change never makes it false.
+  ':(exclude)apps/web/.claude/instructions/remove-i18n.md',
   ':!**/*.snap',
   ':!**/*.json',
   ':!**/*.jsonl',
