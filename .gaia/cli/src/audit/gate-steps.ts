@@ -11,6 +11,8 @@ export type GateResult = {
   failedStep?: string;
   isPassing: boolean;
   logFile: string;
+  /** The steps that ran and passed, when the gate did. */
+  passed?: readonly string[];
 };
 
 export type GateStep = {
@@ -222,5 +224,5 @@ export const runSteps = async (
     tier,
   });
 
-  return {isPassing: true, logFile};
+  return {isPassing: true, logFile, passed};
 };

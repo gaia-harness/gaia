@@ -15,7 +15,7 @@
 #                                        bounded and retried once, like the
 #                                        setup action's install)
 #   2. pnpm typecheck
-#   3. pnpm lint
+#   3. frontend-lint-delta.sh           (lints what the fix changed)
 #   4. playwright install chromium     (Vitest's browser and storybook
 #                                        projects launch headless Chromium;
 #                                        on Linux its apt dependencies
@@ -184,7 +184,7 @@ install_browsers() {
 # ---------------------------------------------------------------------------
 run_step install   bash "$(dirname "$0")/../actions/gaia-setup-node/bounded-install.sh" --attempt-seconds 180 -- pnpm install --frozen-lockfile --ignore-scripts || exit 1
 run_step typecheck pnpm typecheck                  || exit 1
-run_step lint      pnpm lint                       || exit 1
+run_step lint      bash .gaia/scripts/frontend-lint-delta.sh --root . --working-tree || exit 1
 run_step browsers  install_browsers                || exit 1
 run_step test      pnpm test --run                 || exit 1
 run_step knip      pnpm knip                       || exit 1

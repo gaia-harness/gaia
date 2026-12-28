@@ -62,7 +62,6 @@ git merge --no-edit "origin/$default_branch"
 - **Check the commits made since the truth check started**, beside the verify below: follow step 4 of `.claude/skills/gaia-truth/SKILL.md` (`## Check a branch`).
 - **Run `bash .gaia/tests/verify-harness.sh branch`** once per pull request, after the last planned edit, with the resume point written first (`#### Run it`, **Checkpoint before the wait**). After it passes, run no local verify before a later audit.
 <!-- gaia:maintainer-only:end -->
-- **Push, then read all of `gh pr checks <N>`**, not only the required rows. Read a red row's job log before changing code: a flake wants a rerun. Test `$?` on `gh pr checks` itself, never on a pipeline.
 
 While writing the change:
 
@@ -94,13 +93,11 @@ When the person asked for one of the two audits themselves since the last run, a
 - A non-zero exit: say that the check failed, and run the audit the person chose, or the default one when they chose none.
 
 1. Put wording the user approved word for word under `## Approved wording` in the pull request body, and each deliberate choice a reviewer may question under `## Design choices`, one bullet each. A choice never holds back a Critical, Major or security finding.
-2. Push, then run `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --until-green --attempts 90` in the background with a `timeout` of 3600000: it waits up to 45 minutes, and an unattended session stops a background call with no `timeout` after 10 or 30. When it ends with no verdict line, run it again. Never use `gh pr checks --required --watch` for this: GitHub lists a required check that waits on other jobs, such as `Vitest and Playwright`, only when those jobs end, so the watch can end green before it. Run each `gh run watch` below in the background with the same `timeout` of 3600000, and when it ends before the workflow run does, run it again. When `gh pr checks <N>` lists no workflow run right after a push, GitHub has not listed them yet: read it again after a minute, and go on without CI only when it still lists none five minutes after the push.
-   - `GREEN`: go on. When `gh pr checks <N> --required` lists no check but `GAIA-Audit`, it is the only required one, so first wait for the workflow runs `gh pr checks <N>` lists, as under `TIMEOUT`.
-   - `CHECK_FAILED`: a `GAIA-Audit` failure is an earlier audit's verdict on this head, so go on when it is the only one. The audit refuses to start while another required check is unfinished: find its workflow run with `gh pr checks <N>`, wait with `gh run watch <run id>`, then run it again. For any other failure, read the job log, then push a fix or run a flake again, and wait again. After a rerun, first wait for it with `gh run watch <run id>`: a required job that waits on others can still list its old failure until they end, which ends the wait at once.
-   - `CONFLICTING`: merge the default branch in, push, and wait again.
-   - `TIMEOUT`: stderr says why. When no required check is declared, wait the same way for the workflow runs that `gh pr checks <N>` lists, handle a red job as under `CHECK_FAILED`, then go on. When a check it names still runs, wait again. When it never started and nothing else runs, go on.
-   - `MERGED` or `CLOSED`: stop, and say so.
-   - Exit 2: fix what stderr names and run it again.
+2. Push, and start the audit at once: it reviews while CI runs, and its first fix waits for the required checks and takes the ones that failed ([[Audit Driver#CI]]).
+   - When the pull request conflicts with the default branch, merge that branch in first: GitHub starts no CI on a conflicting one.
+   - When `gh pr checks <N>` already shows a red check that is not required, read its job log and fix or rerun it first: the audit reads only the required ones.
+   - When the base branch requires no check but `GAIA-Audit`, the audit has no CI to read: first wait in the background with `gh run watch <run id>` for each workflow run `gh pr checks <N>` lists, and fix a red one. When it lists none, read it again after a minute, and go on without CI only when it still lists none five minutes after the push.
+   - Before you push new commits by hand to a pull request that is out of draft and will be audited again, run `gh pr ready <N> --undo`, so CI that skips drafts does not run on every push. A clean audit marks it ready again.
 3. Run `bash .gaia/scripts/rate-limits.sh read`. Open `.claude/doctrine/rate-limit-checkpoint.md` only when a line prints `warning` or `critical`.
 4. **Checkpoint before the wait.** Rewrite `STATE.md` in `.gaia/local/runs/<branch>/` (from the default branch, `.gaia/local/runs/session-<session id>/`): what is running and its log path, the head sha, decisions in force, and what to do on each outcome. After a compaction, read it before acting.
 5. Run the audit in the background with a `timeout` of 7200000, the maximum, and wait for its exit notification; never poll it. `<main-checkout>` is the first line of `git worktree list`: always its bundle, never the branch's. `<worktree>` is the absolute path of the checkout holding the branch.

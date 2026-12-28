@@ -11,6 +11,7 @@ import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import type {ProcessResult} from '../util/run-process.js';
 import {runBoundedAsync} from './bounded-run.js';
+import {settleCheckedTree, startCheckedTree} from './commit-checks.js';
 import {isCliBundleInput} from './fix-generated.js';
 import {
   changedPaths,
@@ -221,16 +222,21 @@ const tierSteps = (
   const isRebuildingBundles =
     context.isMaintainerRepo &&
     (paths === undefined || paths.some(isCliBundleInput));
+
   // The harness round covers shell and hook files no frontend pattern
   // selects, so it runs on any non-empty maintainer delta.
-  const readingSteps = (): {sideBySide: readonly GateStep[]} => ({
-    sideBySide: [
-      ...(hasCodeChange(context, {isAffecting}) ?
-        [typecheckStep, knipStep]
-      : []),
-      ...(isMaintainerDelta ? harnessSteps : []),
-    ],
-  });
+  const readingSteps = (): {sideBySide: readonly GateStep[]} => {
+    const hasCode = hasCodeChange(context, {isAffecting});
+
+    if (hasCode) startCheckedTree(context);
+
+    return {
+      sideBySide: [
+        ...(hasCode ? [typecheckStep, knipStep] : []),
+        ...(isMaintainerDelta ? harnessSteps : []),
+      ],
+    };
+  };
 
   return [
     // The steps that write files come before the ones that read them, and the
@@ -290,7 +296,8 @@ const runTier = async (
       runSteps(context, {label, logFile, steps, tier})
     );
 
-    if (tier === 'final' && result.isPassing) recordFinalPass(context);
+    if (tier === 'fix') settleCheckedTree(context, result);
+    else if (result.isPassing) recordFinalPass(context);
 
     return result;
   };

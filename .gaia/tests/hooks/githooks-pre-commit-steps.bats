@@ -29,6 +29,8 @@ setup() {
   git -C "$REPO" commit --quiet -m "init"
   mkdir -p "$REPO/.gaia/scripts" "$REPO/.claude/hooks/lib" "$REPO/node_modules/.bin"
   cp "$REPO_ROOT/.gaia/scripts/precommit-packages.sh" "$REPO/.gaia/scripts/"
+  cp "$REPO_ROOT/.gaia/scripts/audited-commit-check.sh" "$REPO/.gaia/scripts/"
+  cp "$REPO_ROOT/.gaia/scripts/main-root-lib.sh" "$REPO/.gaia/scripts/"
   cp "$REPO_ROOT/.claude/hooks/lib/gaia-packages.sh" "$REPO/.claude/hooks/lib/"
   cp "$REPO_ROOT/.claude/hooks/lib/safe-read.sh" "$REPO/.claude/hooks/lib/"
   : >"$STEP_LOG"
@@ -100,6 +102,43 @@ stage_and_run_hook() {
   stage_and_run_hook packages/lib/src/value.ts
   [ "$status" -ne 0 ]
   [ "$(cat "$STEP_LOG")" = "typecheck" ]
+}
+
+# record_audited_checks <check>...
+# Writes the audit's record for the tree staged now, one line per check.
+record_audited_checks() {
+  local folder="$REPO/.gaia/local/protected/audit" check
+  mkdir -p "$folder"
+  for check in "$@"; do
+    printf '%s\tapps/web\n' "$check"
+  done >"$folder/commit-checks-$(git -C "$REPO" write-tree)"
+}
+
+@test "a check the audit passed on exactly the staged files is not repeated: both recorded, one recorded, one byte changed, lint-staged changed the files" {
+  local row label recorded lintstaged change expected
+  for row in \
+    "both recorded|typecheck test:lint-staged|echo lint-staged >> '$STEP_LOG'||lint-staged" \
+    "one recorded|test:lint-staged|echo lint-staged >> '$STEP_LOG'||typecheck lint-staged" \
+    "one byte changed|typecheck test:lint-staged|echo lint-staged >> '$STEP_LOG'|2|typecheck lint-staged test" \
+    "lint-staged changed the files|typecheck test:lint-staged|echo lint-staged >> '$STEP_LOG'; echo fixed > '$REPO/apps/web/src/value.ts'; git -C '$REPO' add apps/web/src/value.ts||lint-staged test"; do
+    IFS='|' read -r label recorded lintstaged change expected <<<"$row"
+    git -C "$REPO" read-tree HEAD
+    write_member apps/web "{\"typecheck\":\"echo typecheck >> '$STEP_LOG'\",\"test:lint-staged\":\"echo test >> '$STEP_LOG'\"}" ',"lint-staged":{"*.ts":"true"}'
+    printf '#!/bin/sh\n%s\n' "$lintstaged" >"$REPO/node_modules/.bin/lint-staged"
+    mkdir -p "$REPO/apps/web/src"
+    echo "export const value = 1;" >"$REPO/apps/web/src/value.ts"
+    git -C "$REPO" add apps/web/src/value.ts
+    # shellcheck disable=SC2086 # one argument per recorded check
+    record_audited_checks $recorded
+    if [ -n "$change" ]; then
+      echo "export const value = $change;" >"$REPO/apps/web/src/value.ts"
+      git -C "$REPO" add apps/web/src/value.ts
+    fi
+    : >"$STEP_LOG"
+    run env PATH="$PATH" sh -c 'cd "$1" && "$2" </dev/null' _ "$REPO" "$HOOK_ABSOLUTE_PATH"
+    [ "$status" -eq 0 ] || { echo "case $label: status=$status output=$output"; return 1; }
+    [ "$(tr '\n' ' ' <"$STEP_LOG" | sed 's/ $//')" = "$expected" ] || { echo "case $label: steps=[$(cat "$STEP_LOG")] want [$expected]"; return 1; }
+  done
 }
 
 @test "the first failing step stops the later ones" {
