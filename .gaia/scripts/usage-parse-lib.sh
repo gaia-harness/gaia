@@ -235,7 +235,7 @@ def fold($cache_state):
       | select(.schema_version == 1 and .kind == "cursor" and (.path | type) == "string"
           and (.session_id | type) == "string" and (.role | type) == "string")) as $cursor_row ($cache_state;
     .files[$cursor_row.path] = {session_id: $cursor_row.session_id, role: $cursor_row.role, offset: $cursor_row.offset, size: $cursor_row.size}
-    | .pairs[$cursor_row.session_id + "|" + $cursor_row.role] = {hw_ts: $cursor_row.hw_ts, hw_ids: ($cursor_row.hw_ids // [])});
+    | .pairs[$cursor_row.session_id + "|" + $cursor_row.role] = {hw_ts: $cursor_row.hw_ts, hw_ids: ($cursor_row.hw_ids // []), offset: $cursor_row.offset});
 def base: ($cache_text | try fromjson catch null)
   | if type == "object" and (.files | type) == "object" and (.pairs | type) == "object" then . else null end;
 '

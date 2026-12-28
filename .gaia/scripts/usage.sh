@@ -342,7 +342,7 @@ _readout_legacy() {
   RATES="$USAGE_RATES"
   view_json="$(_jq_store "$view" -c)" || { _error "could not read the usage ledger"; return 0; }
   gaia_usage_hooks_registered "$MAIN_ROOT" && hooks=1
-  unflushed="$(usage_unflushed "$PROJECTS_ROOT" "$MAIN_ROOT" "$TELEMETRY_DIRECTORY")"
+  unflushed="$(usage_unflushed "$PROJECTS_ROOT" "$MAIN_ROOT" "$TELEMETRY_DIRECTORY" "$view_json")"
   "$render" "$view_json" "$hooks" "$unflushed" "$@"
 }
 
@@ -362,7 +362,7 @@ _readout() {
     return 0
   }
   gaia_usage_hooks_registered "$MAIN_ROOT" && hooks=1
-  unflushed="$(usage_unflushed "$PROJECTS_ROOT" "$MAIN_ROOT" "$TELEMETRY_DIRECTORY")"
+  unflushed="$(usage_unflushed "$PROJECTS_ROOT" "$MAIN_ROOT" "$TELEMETRY_DIRECTORY" "$view_json")"
   "$render" "$view_json" "$hooks" "$unflushed" "$@"
 }
 
