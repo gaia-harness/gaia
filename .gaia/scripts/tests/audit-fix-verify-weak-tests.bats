@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # bats file_tags=installed-dependencies
-# audit-fix-verify.sh: what a fix may do to the file of a weak test. The check
+# audit-fix-verify.sh: what a weak test's fix may do to test files. The check
 # counts tests with the extractor, which needs the installed `typescript`.
 
 . "$BATS_TEST_DIRNAME/helpers/audit-fix-verify-fixture.sh"

@@ -31,10 +31,10 @@ SHELL_DISABLE_PATTERN='(^|[;&|{)]|(^|[[:space:]])(then|else|do)[[:space:]])[[:sp
 
 # The further forms refused in a weak test's own file: a skip, only or todo
 # option, a skip called on or destructured from the test context, a return with
-# no value, and Storybook's `!test` tag. A number after a skip, or an array after
-# the option, is a query's paging or a filter, not a test's. The list is closed
-# on purpose: it catches an honest fixer's mistake, and the test judge's last
-# look records what passes it.
+# no value (in bats, `return 0` too), and Storybook's `!test` tag. A number after
+# a skip, or an array after the option, is a query's paging or a filter, not a
+# test's. The list is closed on purpose: it catches an honest fixer's mistake,
+# and the test judge's last look records what passes it.
 WEAK_TEST_DISABLE_PATTERN="($SCRIPT_DISABLE_PATTERN|"'(^|[^A-Za-z0-9_])(skip|only|todo)[[:space:]]*:[[:space:]]*[^[:space:]0-9[]|(^|[^A-Za-z0-9_])skip[[:space:]]*\(([^0-9]|$)|(^|[^A-Za-z0-9_$.])return[[:space:]]*([;}]|$)|["`'"'"']!test["`'"'"'])'
 WEAK_BATS_DISABLE_PATTERN="($SHELL_DISABLE_PATTERN|"'(^|[;&|{)]|(^|[[:space:]])(then|else|do)[[:space:]])[[:space:]]*return([[:space:]]+0)?[[:space:]]*([;&|}]|$))'
 

@@ -27,7 +27,6 @@ const lostTestNotes = {
     'it deleted or stopped a weak test, or left its file unreadable',
 } satisfies Record<(typeof lostTestKinds)[number], string>;
 
-// The kinds for a test file no finding names.
 const otherLostKinds = [
   'assertion-removed',
   'test-deleted',
@@ -182,8 +181,8 @@ const lostWeakTests = (
 /**
  * Verifies, giving the fixer its one verifier continuation per fix on a
  * refusal, with `dropped` naming any fixes a drop reverted; a refusal past it
- * abandons the fix. One that lost a weak test names its finding, so the round
- * can run again without it.
+ * abandons the fix. When a weak test's fix lost a test, it names that finding,
+ * so the round can run again without it.
  */
 export const verifyWithRetry = async (
   session: FixSession,

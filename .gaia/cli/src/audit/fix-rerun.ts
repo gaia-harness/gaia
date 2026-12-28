@@ -46,8 +46,8 @@ const withoutOverrun = (
  * refusal proves; then without the findings an `undone-fix` guard names, whatever
  * the others' severity; then with its Criticals and Majors alone, so nothing
  * smaller costs them their fix. None takes back a finding whose fix was undone
- * unless nothing else is left. Undefined
- * when none would leave anything new to try. What only a person may decide
+ * unless it has no other it may take. Undefined when none would leave anything
+ * new to try. What only a person may decide
  * (`isParkedByGuard`) takes the last alone: it parks when a Critical's or
  * Major's own fix does it again.
  */

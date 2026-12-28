@@ -74,7 +74,7 @@ const fixNotes = (finding: Pick<Finding, 'notes'>): readonly string[] => {
     : finding.notes;
 };
 
-/** Whether a fix of `finding` was tried and taken back. */
+/** Whether a fix of `finding` was tried and did not land. */
 export const hasFailedFix = (finding: Pick<Finding, 'notes'>): boolean =>
   fixNotes(finding).some(isFailedFixNote);
 
