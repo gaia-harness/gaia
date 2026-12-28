@@ -302,57 +302,61 @@ describe(
       expect(target.outcome).toBe('fixed');
     });
 
-    test('that deletes a weak test loses only that finding, which is recorded', async () => {
-      const weak = broken({
-        admittedAs: 'weak-test',
-        severity: 'Minor',
-        source: TEST_VALUE_SOURCE,
-      });
-      const {before, outcome, root, state, target} = await fixRound(
-        scratch,
-        KEPT,
-        {
-          isAuthoredMinorTaken: true,
-          others: [weak],
-          steps: (repositoryRoot) => {
-            const deleting = edits(repositoryRoot, {
-              entries: [
-                fixedEntry('review#1', KEPT),
-                fixedEntry('review#2', BROKEN),
-              ],
-              files: {[BROKEN]: BREAKS, [KEPT]: FIXED},
-            });
+    test.each([
+      ['a weak test', 'weak-test-lost', `${BROKEN}: the file was deleted`],
+      ['another test', 'test-deleted', BROKEN],
+    ])(
+      'for a weak test that deletes %s loses only that finding, which is recorded',
+      async (_name, kind, detail) => {
+        const weak = broken({
+          admittedAs: 'weak-test',
+          ...(kind === 'test-deleted' ? {file: 'app/weak.test.ts'} : {}),
+          severity: 'Minor',
+          source: TEST_VALUE_SOURCE,
+        });
+        const {before, outcome, root, state, target} = await fixRound(
+          scratch,
+          KEPT,
+          {
+            isAuthoredMinorTaken: true,
+            others: [weak],
+            steps: (repositoryRoot) => {
+              const deleting = edits(repositoryRoot, {
+                entries: [
+                  fixedEntry('review#1', KEPT),
+                  fixedEntry('review#2', BROKEN),
+                ],
+                files: {[BROKEN]: BREAKS, [KEPT]: FIXED},
+              });
 
-            return [
-              deleting,
-              deleting,
-              edits(repositoryRoot, {
-                entries: [fixedEntry('review#1', KEPT)],
-                files: {[KEPT]: FIXED},
-              }),
-            ];
-          },
-          verifierErrors: (repositoryRoot) =>
-            failsWhileBroken(repositoryRoot).exitCode === 0 ?
-              []
-            : [
-                {
-                  detail: `${BROKEN}: the file was deleted`,
-                  kind: 'weak-test-lost',
-                },
-              ],
-        }
-      );
+              return [
+                deleting,
+                deleting,
+                edits(repositoryRoot, {
+                  entries: [fixedEntry('review#1', KEPT)],
+                  files: {[KEPT]: FIXED},
+                }),
+              ];
+            },
+            verifierErrors: (repositoryRoot) =>
+              failsWhileBroken(repositoryRoot).exitCode === 0 ?
+                []
+              : [{detail, kind}],
+          }
+        );
 
-      expect(outcome.isCommitted).toBe(true);
-      expect(outcome.dropped).toEqual([weak]);
-      expect(committedFiles(root, before)).toEqual([KEPT]);
-      expect(target.outcome).toBe('fixed');
-      expect(weak.outcome).toBe('recorded');
-      expect(weak.notes.join('\n')).toContain('cannot_fix: a fix deleted');
-      expect(state.tests.join('\n')).toContain(
-        'it deleted or stopped a weak test'
-      );
-    });
+        expect(outcome.isCommitted).toBe(true);
+        expect(outcome.dropped).toEqual([weak]);
+        expect(committedFiles(root, before)).toEqual([KEPT]);
+        expect(target.outcome).toBe('fixed');
+        expect(weak.outcome).toBe('recorded');
+        expect(weak.notes.join('\n')).toContain('cannot_fix: a fix for a weak');
+        expect(state.tests.join('\n')).toContain(
+          kind === 'test-deleted' ? 'it deleted a test' : (
+            'it deleted or stopped a weak test'
+          )
+        );
+      }
+    );
   }
 );

@@ -63,13 +63,32 @@ check_weak_test() {
   # rows: markers, the ones only a weak test's file is searched for included
   for line in "it.skip('names the owner', () => {" "it('names the owner', {skip: true}, () => {" \
     "it('names the owner', {todo: 'later'}, () => {" "it('names the owner', (context) => { context.skip();" \
-    "it('names the owner', ({skip}) => { skip('later');"; do
+    "it('names the owner', ({skip}) => { skip('later');" "it('names the owner', () => { return;" \
+    "it('names the owner', () => { if (!owner) return"; do
     reset_case
     seed_weak_test
     REPLACEMENT="$line" awk '/names the owner/ { print ENVIRON["REPLACEMENT"]; next } { print }' \
       "$REPO/$TEST_FILE" >"$BATS_TEST_TMPDIR/edited" && cp "$BATS_TEST_TMPDIR/edited" "$REPO/$TEST_FILE"
     check_weak_test
     assert_fail_kind weak-test-lost "$TEST_FILE: it" || return 1
+  done
+  # row: a story's tag changed to the one that stops its test
+  reset_case
+  seed_weak_test
+  printf '%s\n' "export const tagged = {tags: ['play']};" >>"$REPO/$TEST_FILE"
+  git -C "$REPO" commit -qam tagged
+  take_baseline
+  take_digests
+  edit_test "s/'play'/'!test'/"
+  check_weak_test
+  assert_fail_kind weak-test-lost "$TEST_FILE: export const tagged" || return 1
+  # rows: a bats test that returns early, alone on its line or after a check
+  for line in 'return' 'false || return 0'; do
+    reset_case
+    seed_weak_test suite/a.bats
+    printf '@test "a" {\n  true\n}\n@test "b" {\n  %s\n  true\n}\n' "$line" >"$REPO/suite/a.bats"
+    check_weak_test suite/a.bats
+    assert_fail_kind weak-test-lost "suite/a.bats: " || return 1
   done
   # rows: a bats test skipped, and one deleted
   reset_case
@@ -82,4 +101,34 @@ check_weak_test() {
   printf '@test "a" {\n  true\n}\n' >"$REPO/suite/a.bats"
   check_weak_test suite/a.bats
   assert_fail_kind weak-test-lost "suite/a.bats: it holds 1 tests, and held 2"
+}
+
+# bats test_tags=protected
+@test "lost tests: a weak test's finding licenses no change to another test it names" {
+  local other=app/other.test.ts action
+  for action in delete strip; do
+    reset_case
+    seed_weak_test
+    printf '%s\n' "it('repeats it', () => {" "  expect(owner).toBe('ada');" '});' >"$REPO/$other"
+    git -C "$REPO" add -A
+    git -C "$REPO" commit -q --allow-empty -m other
+    write_dispositions "$(default_entries | jq -c --arg path "$TEST_FILE" --arg text "repeats $other, fold the two" \
+      '.[0] += {path: $path, reason: "test-value", title: $text, failure_mode: $text, suggested_fix: $text}')"
+    take_baseline
+    take_digests
+    if [ "$action" = delete ]; then
+      rm "$REPO/$other"
+    else
+      printf '%s\n' "it('repeats it', () => {" '});' >"$REPO/$other"
+    fi
+    edit b.txt
+    edit_test "s/toBe\('ada'\)/toEqual({name: 'ada'})/"
+    default_result | jq --arg path "$TEST_FILE" --arg other "$other" '.results[0].path = $path
+      | .changed_paths = ["b.txt", $path, $other] | .results[0].changed_paths = [$path, $other]' >"$RESULT_FILE"
+    do_check
+    case "$action" in
+      delete) assert_fail_kind test-deleted "$other" || return 1 ;;
+      strip) assert_fail_kind assertion-removed "$other" || return 1 ;;
+    esac
+  done
 }

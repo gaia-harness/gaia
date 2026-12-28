@@ -93,8 +93,8 @@ describe('settleDispute', () => {
     const refuted = finding('r#3', 'Major');
     const {context} = await dispute('no idea', silent);
 
-    applyChallengerReply(context, conflicted, 'REQUIREMENT-CONFLICT');
-    applyChallengerReply(context, refuted, 'REFUTED');
+    applyChallengerReply(context, conflicted, 'REQUIREMENT-CONFLICT:');
+    applyChallengerReply(context, refuted, 'REFUTED:');
 
     expect(silent.question).toBeUndefined();
     expect(conflicted.question).toBeUndefined();

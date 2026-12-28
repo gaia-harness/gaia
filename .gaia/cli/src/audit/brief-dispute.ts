@@ -110,16 +110,13 @@ const settleAgainstBrief = async (
   );
 
   // The no-verdict fallback line is the driver's own, not the model's words.
-  const detail = verdict === undefined ? '' : verdictDetail(keyword, line);
+  const detail = verdict === undefined ? '' : verdictDetail(line);
 
   dropUnrequired(finding, verdict?.keyword);
 
   if (keyword === 'BRIEF-REQUIRES') {
     finding.outcome = 'open';
-    const colon = line.indexOf(':');
-
-    finding.direction =
-      (colon === -1 ? line : line.slice(colon + 1)).trim() || line;
+    finding.direction = detail || line;
     // The new direction may need other files than the reviewer's fix did.
     setFixFiles(finding, repliedFixFiles(reply));
   } else if (

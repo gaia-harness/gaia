@@ -28447,7 +28447,6 @@ var recordedImpacts = (context, head) => {
 };
 
 // src/audit/challenge-verdict.ts
-var LEADING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "*", "-", ">", "`"]);
 var TRAILING_MARKUP = /* @__PURE__ */ new Set([" ", "	", "\r", "*", "`"]);
 var PATH_LIKE = String.raw`(?<![\w./@-])(?:~?\/)?[\w@.-]+(?:\/[\w@.-]+)*`;
 var FILE_LINE = new RegExp(String.raw`${PATH_LIKE}:\d+`, "g");
@@ -28581,63 +28580,29 @@ var withoutClosingDots = (token) => {
   return token.slice(0, end);
 };
 var namedPaths = (text) => [...text.matchAll(PATH_TOKEN2)].map(([token]) => withoutClosingDots(token)).filter((token) => token.includes("/"));
-var stripMarkup = (text) => {
-  let start = 0;
-  let end = text.length;
-  while (start < end && LEADING_MARKUP.has(text.charAt(start))) start += 1;
-  while (end > start && TRAILING_MARKUP.has(text.charAt(end - 1))) end -= 1;
-  const stripped = text.slice(start, end);
-  const trailing = text.slice(end).trimEnd();
-  const closer = trailing.indexOf("`");
-  const keywordCloser = text.slice(0, start).includes("`") && /^[\w-]+`/.test(stripped) ? 1 : 0;
-  const detailBackticks = (stripped.match(/`/g) ?? []).length - keywordCloser;
-  return detailBackticks % 2 === 1 && closer !== -1 ? `${stripped}${trailing.slice(0, closer + 1)}` : stripped;
+var VERDICT = /(?<![\w-])([A-Z]+(?:-[A-Z]+)*)((?<=DOWNGRADE)[*`]*\s[*`]*(?:[Cc]ritical|[Mm]ajor|[Mm]inor))?[*`]*:/g;
+var PLACEHOLDER2 = /^\s*<[^<>]*>[\s*`]*(?::|$)/;
+var verdictDetail = (line) => line.slice(line.indexOf(":") + 1).replace(/^[*`]+(?=\s)/, "").trim();
+var withoutClosingMarkup = (line) => {
+  let end = line.length;
+  while (end > 0 && TRAILING_MARKUP.has(line.charAt(end - 1))) end -= 1;
+  const stripped = line.slice(0, end);
+  const closer = line.indexOf("`", end);
+  const backticks = verdictDetail(stripped).split("`").length - 1;
+  return backticks % 2 === 1 && closer !== -1 ? line.slice(0, closer + 1) : stripped;
 };
-var PLACEHOLDER_DETAIL = /^<[^<>]*>$/;
-var isPlaceholder = (keyword, line) => PLACEHOLDER_DETAIL.test(
-  line.slice(keyword.length).replace(/^\s*:?\s*/, "").trim()
-);
-var AFTER_SENTENCE = /(?<!\b(?:e\.g|i\.e))[.!?]["'”’)]*\s*([*`]*)/g;
-var AFTER_OPENING_KEYWORD = /^[*`]*\s*(?:$|:|\.(?=[\s*`]|$))/;
-var DOWNGRADE_TIER = /^[*`]*\s+(?:to\s+)?[*`(]*(?:critical|major|minor)\b[*`]*\)?/i;
-var afterKeyword = (keyword, line) => {
-  const rest = line.slice(keyword.length);
-  return keyword === "DOWNGRADE" ? rest.replace(DOWNGRADE_TIER, "") : rest;
-};
-var isOpeningVerdict = (keyword, line) => line.startsWith(keyword) && AFTER_OPENING_KEYWORD.test(afterKeyword(keyword, line));
-var inlineVerdicts = (reply2, keywords) => reply2.split("\n").flatMap(
-  (whole) => [...whole.matchAll(AFTER_SENTENCE)].flatMap((match) => {
-    const [matched, markup = ""] = match;
-    const line = stripMarkup(
-      whole.slice(match.index + matched.length - markup.length)
-    );
-    const keyword = keywords.find(
-      (candidate2) => line.startsWith(candidate2) && /^[*`]*:/.test(afterKeyword(candidate2, line))
-    );
-    return keyword === void 0 || isPlaceholder(keyword, line) ? [] : [{ keyword, line }];
-  })
-);
 var findVerdict = (reply2, keywords) => {
-  for (const line of reply2.split("\n").map(stripMarkup)) {
-    const keyword = keywords.find(
-      (candidate2) => isOpeningVerdict(candidate2, line)
-    );
-    if (keyword !== void 0 && !isPlaceholder(keyword, line)) {
-      return { keyword, line };
-    }
-  }
-  const inline = inlineVerdicts(reply2, keywords);
-  const [first] = inline;
-  return inline.every(({ keyword }) => keyword === first?.keyword) ? first : void 0;
+  const verdicts = reply2.split("\n").flatMap(
+    (line) => [...line.matchAll(VERDICT)].flatMap((match) => {
+      const [matched, word, tier] = match;
+      const keyword = keywords.find((candidate2) => candidate2 === word);
+      const isRead = keyword !== void 0 && (word !== "DOWNGRADE" || tier !== void 0) && !PLACEHOLDER2.test(line.slice(match.index + matched.length));
+      return isRead ? [{ keyword, line: withoutClosingMarkup(line.slice(match.index)) }] : [];
+    })
+  );
+  const [first] = verdicts;
+  return verdicts.every(({ keyword }) => keyword === first?.keyword) ? first : void 0;
 };
-var verdictDetail = (keyword, line) => (
-  // Only a separator right after the keyword goes: a later colon belongs to
-  // a `file:line` the reply cites. A backtick goes only when it closes a
-  // keyword written as code (`REFUTED`:), so with no space before it, never
-  // when it opens a cited span. A dot or hyphen separates only when a space
-  // follows, since a cited path or flag can start with one.
-  line.slice(keyword.length).replace(/^\**(?:`+(?=[\s*:–—,;]|[-.]+(?:\s|$)|$))?/, "").replace(/^[\s*]*(?:[:–—,;]|[-.]+(?=\s|$))?\s*/, "").trim()
-);
 
 // src/audit/challenger-call.ts
 var isFailedCall = (result) => !result.isOk || result.result.trim() === "";
@@ -29126,12 +29091,12 @@ var requireCitation = (context, reply2) => {
   if (verdict?.keyword !== "REFUTED") return reply2;
   const kept = verdict.line.slice(0, VERDICT_TEXT_LIMIT);
   const isCutMidToken = verdict.line.length > VERDICT_TEXT_LIMIT && /\S/.test(verdict.line.charAt(VERDICT_TEXT_LIMIT));
-  const detail = verdictDetail(verdict.keyword, kept);
+  const detail = verdictDetail(kept);
   const shown2 = firstSentence(
     isCutMidToken ? detail.slice(0, detail.lastIndexOf(" ") + 1) : detail
   );
   if (citesResolvableFileLine(context, shown2, reply2)) return reply2;
-  return `STANDS: a refute with no file:line in its first sentence that resolves at HEAD: ${verdict.line}`;
+  return `STANDS: a refute with no file:line in its first sentence that resolves at HEAD: ${verdictDetail(verdict.line)}`;
 };
 
 // src/audit/finding-names.ts
@@ -30352,7 +30317,7 @@ var applyChallengerReply = (context, finding, reply2) => {
     finding.outcome = "refuted";
     finding.refutation = {
       by: "Challenger",
-      reason: verdictDetail(keyword, line)
+      reason: verdictDetail(line)
     };
   } else if (keyword === "DOWNGRADE") {
     const from = finding.severity;
@@ -30363,14 +30328,12 @@ var applyChallengerReply = (context, finding, reply2) => {
     );
   } else if (keyword === "REQUIREMENT-CONFLICT") {
     finding.challenger = "requirement-conflict";
-    const detail = verdictDetail(keyword, line);
+    const detail = verdictDetail(line);
     if (detail !== "") {
       finding.question = detail.slice(0, VERDICT_TEXT_LIMIT);
       delete finding.isQuestionCarried;
     }
-    const colon = line.indexOf(":");
-    const noteDetail = (colon === -1 ? line : line.slice(colon + 1)).trim().slice(0, VERDICT_TEXT_LIMIT);
-    const question = `${finding.id} (${findingLocation(finding)}): ${noteDetail}`;
+    const question = `${finding.id} (${findingLocation(finding)}): ${detail.slice(0, VERDICT_TEXT_LIMIT)}`;
     finding.notes.push(`challenger: requirement conflict: ${question}`);
     if (!isCriticalOrMajor(finding)) finding.outcome = "recorded";
   } else {
@@ -31482,12 +31445,11 @@ var settleAgainstBrief = async (context, finding, reason) => {
   finding.notes.push(
     `dispute: ${reason.slice(0, NOTE_TEXT_LIMIT)}; brief: ${line.slice(0, NOTE_TEXT_LIMIT)}`
   );
-  const detail = verdict === void 0 ? "" : verdictDetail(keyword, line);
+  const detail = verdict === void 0 ? "" : verdictDetail(line);
   dropUnrequired(finding, verdict?.keyword);
   if (keyword === "BRIEF-REQUIRES") {
     finding.outcome = "open";
-    const colon = line.indexOf(":");
-    finding.direction = (colon === -1 ? line : line.slice(colon + 1)).trim() || line;
+    finding.direction = detail || line;
     setFixFiles(finding, repliedFixFiles(reply2));
   } else if (keyword === "BRIEF-CONTRADICTS" && finding.challenger === "requirement-conflict" && finding.isJudgeRedirected === true) {
     finding.outcome = "open";
@@ -35231,15 +35193,18 @@ var GATE_DECLINE = "cannot_fix: gate:";
 var NO_FIXER_MAY_EDIT = "which no fixer may edit";
 var mayNotEdit = ({ notes, outcome }) => outcome === "protected" || notes.some((note) => note.endsWith(NO_FIXER_MAY_EDIT));
 var isFailedFixNote = (note) => isAbandonedFixNote(note) || /^fix \d+:/.test(note) || note.startsWith(GATE_DECLINE);
+var fixNotes = (finding) => {
+  const own2 = thisRunNotes(finding);
+  return own2.some((note) => isFailedFixNote(note) || isFixerNote(note)) ? own2 : finding.notes;
+};
+var hasFailedFix = (finding) => fixNotes(finding).some(isFailedFixNote);
 var brokenRequirementTag = (finding) => {
   if (finding.outcome === "scope-exceeded") {
     return REASON_TAGS.requirementTooLarge;
   }
   if (mayNotEdit(finding)) return REASON_TAGS.requirementOutOfReach;
-  const own2 = thisRunNotes(finding);
-  const notes = own2.some((note) => isFailedFixNote(note) || isFixerNote(note)) ? own2 : finding.notes;
-  if (notes.some(isFailedFixNote)) return REASON_TAGS.requirementFailed;
-  if (finding.outcome === "polish" || notes.some(isFixerNote)) {
+  if (hasFailedFix(finding)) return REASON_TAGS.requirementFailed;
+  if (finding.outcome === "polish" || fixNotes(finding).some(isFixerNote)) {
     return REASON_TAGS.requirementDeclined;
   }
   return finding.outcome === "open" ? REASON_TAGS.requirementNotTried : REASON_TAGS.requirementLate;
@@ -38864,8 +38829,7 @@ var forgetRemade = ({ targets, undoneIds }, entries) => {
     if (remade.has(findingClass(target))) undoneIds?.delete(target.id);
   }
 };
-var settleUndone = (session, { entries, tree }) => {
-  const { attempts, context, folder, hasSecurityWork, round, targets, writers } = session;
+var recordUndone = (session, entries) => {
   const now = readResult(session)?.entries ?? [];
   forgetRemade(session, now);
   const undoneClasses = new Set(
@@ -38875,9 +38839,14 @@ var settleUndone = (session, { entries, tree }) => {
       )
     )
   );
-  if (undoneClasses.size === 0) return;
-  const undoneIds = targets.filter((target) => undoneClasses.has(findingClass(target))).map(({ id }) => id);
+  const undoneIds = session.targets.filter((target) => undoneClasses.has(findingClass(target))).map(({ id }) => id);
   session.undoneIds = /* @__PURE__ */ new Set([...session.undoneIds ?? [], ...undoneIds]);
+  return { undoneClasses, undoneIds };
+};
+var settleUndone = (session, { entries, tree }) => {
+  const { attempts, context, folder, hasSecurityWork, round, targets, writers } = session;
+  const { undoneClasses, undoneIds } = recordUndone(session, entries);
+  if (undoneClasses.size === 0) return;
   const abandon = (shownReason, message = shownReason) => new FixAbandoned(`gate: ${message}`, shownReason, {
     findingIds: undoneIds,
     kind: "undone-fix"
@@ -38935,6 +38904,11 @@ var lostTestNotes = {
   "test-deleted": "it deleted a test",
   "weak-test-lost": "it deleted or stopped a weak test, or left its file unreadable"
 };
+var otherLostKinds = [
+  "assertion-removed",
+  "test-deleted",
+  "test-disabled"
+];
 var VERIFIER_TIMEOUT_SECONDS = 600;
 var verify = async (session, alsoDeclared) => {
   const raw = readJson(session, session.resultFile);
@@ -39017,9 +38991,18 @@ var verify = async (session, alsoDeclared) => {
   });
   return { errors, isPassing: check2.exitCode === 0 };
 };
-var lostWeakTests = ({ targets }, errors) => targets.filter(
-  ({ file: file2, source }) => source === TEST_VALUE_SOURCE && errors.some((error62) => error62.startsWith(`weak-test-lost: ${file2}: `))
-).map(({ id }) => id);
+var errorNames = (error62, kind, file2) => error62 === `${kind}: ${file2}` || error62.startsWith(`${kind}: ${file2}: `);
+var lostWeakTests = (session, errors) => {
+  const entries = readResult(session)?.entries ?? [];
+  return session.targets.filter((target) => {
+    const changed2 = entries.find((entry) => entry.findingClass === findingClass(target))?.changedPaths ?? [];
+    return target.source === TEST_VALUE_SOURCE && errors.some(
+      (error62) => errorNames(error62, "weak-test-lost", target.file) || otherLostKinds.some(
+        (kind) => changed2.some((file2) => errorNames(error62, kind, file2))
+      )
+    );
+  }).map(({ id }) => id);
+};
 var verifyWithRetry = async (session, extraDeclared, dropped = "") => {
   let verdict = await verify(session, extraDeclared);
   if (verdict.isPassing) return;
@@ -39036,7 +39019,7 @@ var verifyWithRetry = async (session, extraDeclared, dropped = "") => {
   const findingIds = lostWeakTests(session, verdict.errors);
   throw findingIds.length > 0 ? new FixAbandoned(
     message,
-    "a fix deleted or stopped a weak test, or left its file unreadable",
+    "a fix for a weak test deleted or stopped a test, removed an assertion or left the file unreadable",
     { findingIds, kind: "undone-fix" }
   ) : new FixAbandoned(message, "the fix verifier refused it");
 };
@@ -39045,6 +39028,15 @@ var verifyWithRetry = async (session, extraDeclared, dropped = "") => {
 var LINE_LIMIT_STEP_NAME = "line-limit";
 var UNDO_PROMPT = "fixer-gate-undo";
 var canAskUndo = (session) => session.isUndoAsked !== true && standingFixes(session).length > 1 && hasPrompt(session.context, UNDO_PROMPT);
+var refusalAfterUndo = (session, { entries }, error62) => {
+  if (!(error62 instanceof FixAbandoned)) return error62;
+  const { undoneIds } = recordUndone(session, entries);
+  const named = error62.guard?.kind === "undone-fix" ? error62.guard.findingIds : [];
+  return undoneIds.length === 0 ? error62 : new FixAbandoned(error62.message, error62.shownReason, {
+    findingIds: [.../* @__PURE__ */ new Set([...named, ...undoneIds])],
+    kind: "undone-fix"
+  });
+};
 var repairByFixer = async (session, {
   isUndoOnly = false,
   logFile,
@@ -39063,11 +39055,15 @@ var repairByFixer = async (session, {
     LOG: logFile,
     STEP: step
   });
-  await verifyWithRetry(
-    session,
-    [...session.securityPaths, ...undeclared],
-    dropped
-  );
+  try {
+    await verifyWithRetry(
+      session,
+      [...session.securityPaths, ...undeclared],
+      dropped
+    );
+  } catch (error62) {
+    throw refusalAfterUndo(session, before, error62);
+  }
   settleUndone(session, before);
 };
 
@@ -40776,13 +40772,17 @@ var withoutOverrun = ({ guard: guard2 }, targets) => {
 };
 var nextRerun = (session, error62, { targets, used }) => {
   const { hasOverrun, left } = withoutOverrun(error62, targets);
+  const named = error62.guard?.kind === "undone-fix" ? error62.guard.findingIds : [];
+  const undone = /* @__PURE__ */ new Set([...named, ...session.undoneIds ?? []]);
+  const spared = left.filter(({ id }) => !undone.has(id));
   if (hasOverrun && left.length > 0 && !used.has("over-budget") && !isParkedByGuard(session, error62)) {
-    return { reason: "over-budget", targets: left };
+    return {
+      reason: "over-budget",
+      targets: spared.length > 0 ? spared : left
+    };
   }
-  const undone = error62.guard?.kind === "undone-fix" ? error62.guard.findingIds : [];
-  const others = left.filter(({ id }) => !undone.includes(id));
-  const spared = others.filter(({ id }) => session.undoneIds?.has(id) !== true);
-  if (undone.length > 0 && others.length > 0 && !used.has("without-undone")) {
+  const others = left.filter(({ id }) => !named.includes(id));
+  if (named.length > 0 && others.length > 0 && !used.has("without-undone")) {
     return {
       reason: "without-undone",
       targets: spared.length > 0 ? spared : others
@@ -40792,7 +40792,7 @@ var nextRerun = (session, error62, { targets, used }) => {
     isCriticalOrMajor
   );
   const isNewAttempt = targets.some(
-    (target) => !major.includes(target) && (!isCriticalOrMajor(target) || undone.includes(target.id) || session.undoneIds?.has(target.id) === true)
+    (target) => !major.includes(target) && (!isCriticalOrMajor(target) || undone.has(target.id))
   );
   return major.length > 0 && !used.has("without-minors") && isNewAttempt ? { reason: "without-minors", targets: major } : void 0;
 };
@@ -40825,7 +40825,7 @@ var undoneFindingIds = ({ undoneIds = /* @__PURE__ */ new Set() }, { guard: guar
 var noteOfRerun = (undone, targets, rerun) => {
   if (rerun === void 0) return "";
   const reason = rerun.reason === "without-minors" && targets.every(isCriticalOrMajor) ? "without-undone" : rerun.reason;
-  const isUndoneLeftOut = reason === "without-minors" && undone.length > 0 && !rerun.targets.some(({ id }) => undone.includes(id));
+  const isUndoneLeftOut = reason !== "without-undone" && undone.length > 0 && !rerun.targets.some(({ id }) => undone.includes(id));
   const alsoLeftOut = isUndoneLeftOut ? ` and ${rerunText["without-undone"]}` : "";
   return `, and the round ran again without ${rerunText[reason]}${alsoLeftOut}`;
 };
@@ -46034,7 +46034,8 @@ var deferralTag = (finding) => {
   if (tag === REASON_TAGS.outOfScope) {
     return deferral?.unreachable ? REASON_TAGS.requirementOutOfReach : REASON_TAGS.requirementTooLarge;
   }
-  return tag === REASON_TAGS.anotherRun ? REASON_TAGS.requirementLate : REASON_TAGS.requirementDeclined;
+  if (tag === REASON_TAGS.anotherRun) return REASON_TAGS.requirementLate;
+  return hasFailedFix(finding) ? REASON_TAGS.requirementFailed : REASON_TAGS.requirementDeclined;
 };
 var carriedRow = (prior) => ({
   category: "defect",
@@ -46045,7 +46046,7 @@ var carriedRow = (prior) => ({
   id: prior.id ?? "",
   isSecurity: false,
   ...prior.line === void 0 ? {} : { line: prior.line },
-  notes: [],
+  notes: prior.notes ?? [],
   outcome: "deferred",
   ...prior.raised_at === void 0 ? {} : { raisedAt: prior.raised_at },
   severity: prior.severity,
@@ -55490,12 +55491,12 @@ var describeFile = (location2, relative) => {
 };
 var LINK_TARGET2 = /\]\(([^\s()]+)\)/g;
 var SCHEME_OR_ABSOLUTE = /^(?:[A-Z][\d+.A-Z-]*:|[/~#])/i;
-var PLACEHOLDER2 = /[$*<>{}]/;
+var PLACEHOLDER3 = /[$*<>{}]/;
 var FILE_EXTENSION = /\.[\dA-Z]{1,8}$/i;
 var toRepoPath = (token) => {
   const withoutAnchor = token.split("#", 1)[0] ?? "";
   const candidate2 = withoutAnchor.replace(LINE_SUFFIX, "").replace(/^\.\//, "");
-  if (candidate2 === "" || SCHEME_OR_ABSOLUTE.test(candidate2) || PLACEHOLDER2.test(candidate2) || !candidate2.includes("/") || !FILE_EXTENSION.test(candidate2) || candidate2.split("/").includes("..")) {
+  if (candidate2 === "" || SCHEME_OR_ABSOLUTE.test(candidate2) || PLACEHOLDER3.test(candidate2) || !candidate2.includes("/") || !FILE_EXTENSION.test(candidate2) || candidate2.split("/").includes("..")) {
     return void 0;
   }
   return candidate2;
@@ -57129,7 +57130,7 @@ var FUNDING_PATH = ".github/FUNDING.yml";
 var README_TEMPLATE = ".gaia/templates/README.md";
 var README_TARGET = "README.md";
 var MANAGER_FILE = ".storybook/manager.ts";
-var PLACEHOLDER3 = "{{PROJECT_TITLE}}";
+var PLACEHOLDER4 = "{{PROJECT_TITLE}}";
 var BRAND_DECLARATION = /const storybookBrandOptions = \{[\s\S]*?\};/u;
 var StorybookBrandMissingError = class extends Error {
 };
@@ -57145,7 +57146,7 @@ var writeReadme = (cwd, title) => {
     throw new Error(`${README_TEMPLATE} not found; cannot replace README`);
   }
   const template = readFileSync34(templatePath2, "utf8");
-  const rendered = template.split(PLACEHOLDER3).join(title);
+  const rendered = template.split(PLACEHOLDER4).join(title);
   const target = path137.join(cwd, README_TARGET);
   if (existsSync21(target)) {
     const current = readFileSync34(target, "utf8");

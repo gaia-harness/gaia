@@ -86,7 +86,7 @@ const noteOfRerun = (
       'without-undone'
     : rerun.reason;
   const isUndoneLeftOut =
-    reason === 'without-minors' &&
+    reason !== 'without-undone' &&
     undone.length > 0 &&
     !rerun.targets.some(({id}) => undone.includes(id));
   const alsoLeftOut =

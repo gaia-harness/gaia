@@ -1,10 +1,17 @@
 /** The fixer's repair of one failing gate step, checked by the fix verifier. */
+import {FixAbandoned} from './fix-abandoned.js';
 import {droppedNote} from './fix-drop.js';
 import {lengthNote} from './fix-exempt.js';
 import {continueFixer} from './fix-fixer.js';
 import type {FixSession} from './fix-session.js';
 import {declaredPaths, trackedChanges} from './fix-session.js';
-import {beforeRepair, settleUndone, standingFixes} from './fix-undo.js';
+import {
+  beforeRepair,
+  recordUndone,
+  settleUndone,
+  standingFixes,
+} from './fix-undo.js';
+import type {BeforeRepair} from './fix-undo.js';
 import {verifyWithRetry} from './fix-verify.js';
 import {hasPrompt} from './prompt-parts.js';
 
@@ -18,6 +25,27 @@ export const canAskUndo = (session: FixSession): boolean =>
   session.isUndoAsked !== true &&
   standingFixes(session).length > 1 &&
   hasPrompt(session.context, UNDO_PROMPT);
+
+// The verifier's refusal of a repair that also undid a fix names the undone
+// findings, so the round can run again without them.
+const refusalAfterUndo = (
+  session: FixSession,
+  {entries}: BeforeRepair,
+  error: unknown
+): unknown => {
+  if (!(error instanceof FixAbandoned)) return error;
+
+  const {undoneIds} = recordUndone(session, entries);
+  const named =
+    error.guard?.kind === 'undone-fix' ? error.guard.findingIds : [];
+
+  return undoneIds.length === 0 ?
+      error
+    : new FixAbandoned(error.message, error.shownReason, {
+        findingIds: [...new Set([...named, ...undoneIds])],
+        kind: 'undone-fix',
+      });
+};
 
 /**
  * Sends the fixer the failing `step`, its log and any `note`, then verifies its
@@ -48,10 +76,16 @@ export const repairByFixer = async (
     LOG: logFile,
     STEP: step,
   });
-  await verifyWithRetry(
-    session,
-    [...session.securityPaths, ...undeclared],
-    dropped
-  );
+
+  try {
+    await verifyWithRetry(
+      session,
+      [...session.securityPaths, ...undeclared],
+      dropped
+    );
+  } catch (error) {
+    throw refusalAfterUndo(session, before, error);
+  }
+
   settleUndone(session, before);
 };

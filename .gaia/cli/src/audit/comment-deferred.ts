@@ -8,7 +8,7 @@ import type {RowLabel, RowLinks} from '../residue/left-row.js';
 import {DEFERRED_END, DEFERRED_START} from '../residue/leftovers.js';
 import {listText} from './comment-format.js';
 import {carriedDeferral, carriedRequirement} from './re-report.js';
-import {criterionTag, REASON_TAGS} from './reason-tags.js';
+import {criterionTag, hasFailedFix, REASON_TAGS} from './reason-tags.js';
 import type {ReasonTag} from './reason-tags.js';
 import type {RecordFinding} from './record.js';
 import type {Finding} from './state.js';
@@ -33,9 +33,11 @@ export const deferralTag = (finding: Finding): ReasonTag => {
       : REASON_TAGS.requirementTooLarge;
   }
 
-  // Criteria 1 and 2 are the judge's, which rules only on a finding the fixer declined or disputed.
-  return tag === REASON_TAGS.anotherRun ?
-      REASON_TAGS.requirementLate
+  if (tag === REASON_TAGS.anotherRun) return REASON_TAGS.requirementLate;
+
+  // Criteria 1 and 2 are the judge's, which rules only on a finding the fixer gave back.
+  return hasFailedFix(finding) ?
+      REASON_TAGS.requirementFailed
     : REASON_TAGS.requirementDeclined;
 };
 
@@ -51,7 +53,7 @@ const carriedRow = (prior: RecordFinding): Finding => ({
   id: prior.id ?? '',
   isSecurity: false,
   ...(prior.line === undefined ? {} : {line: prior.line}),
-  notes: [],
+  notes: prior.notes ?? [],
   outcome: 'deferred',
   ...(prior.raised_at === undefined ? {} : {raisedAt: prior.raised_at}),
   severity: prior.severity,

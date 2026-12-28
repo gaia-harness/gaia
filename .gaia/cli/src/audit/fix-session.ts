@@ -107,7 +107,7 @@ export type FixSession = {
   splitTried?: Set<string>;
   /** The findings the round fixes. */
   targets: readonly Finding[];
-  /** The findings whose fix a gate repair undid, which the round's last resort leaves out. */
+  /** The findings whose fix a gate repair undid and no later one made again. */
   undoneIds?: Set<string>;
   verifierScript: string;
   /** Per written test file: its writer and the tree before it ran. */

@@ -16,7 +16,7 @@ export const isParkedByGuard = (
 
 export type Rerun = {reason: RerunReason; targets: readonly Finding[]};
 
-/** What a rerun leaves out: the findings past their scope budget, the ones an `undone-fix` guard names, or everything below Major. */
+/** What a rerun leaves out, besides any undone fix (`nextRerun`). */
 export type RerunReason = 'over-budget' | 'without-minors' | 'without-undone';
 
 // A target charged only with a path no finding claims is not known to have
@@ -45,8 +45,8 @@ const withoutOverrun = (
  * ones a drop already left `scope-exceeded` or the ones the budget's own
  * refusal proves; then without the findings an `undone-fix` guard names, whatever
  * the others' severity; then with its Criticals and Majors alone, so nothing
- * smaller costs them their fix, again less the named ones and those a repair
- * undid (`undoneIds`) unless no other is left. Undefined
+ * smaller costs them their fix. None takes back a finding whose fix was undone
+ * unless nothing else is left. Undefined
  * when none would leave anything new to try. What only a person may decide
  * (`isParkedByGuard`) takes the last alone: it parks when a Critical's or
  * Major's own fix does it again.
@@ -57,6 +57,10 @@ export const nextRerun = (
   {targets, used}: {targets: readonly Finding[]; used: ReadonlySet<RerunReason>}
 ): Rerun | undefined => {
   const {hasOverrun, left} = withoutOverrun(error, targets);
+  const named =
+    error.guard?.kind === 'undone-fix' ? error.guard.findingIds : [];
+  const undone = new Set([...named, ...(session.undoneIds ?? [])]);
+  const spared = left.filter(({id}) => !undone.has(id));
 
   if (
     hasOverrun &&
@@ -64,15 +68,15 @@ export const nextRerun = (
     !used.has('over-budget') &&
     !isParkedByGuard(session, error)
   ) {
-    return {reason: 'over-budget', targets: left};
+    return {
+      reason: 'over-budget',
+      targets: spared.length > 0 ? spared : left,
+    };
   }
 
-  const undone =
-    error.guard?.kind === 'undone-fix' ? error.guard.findingIds : [];
-  const others = left.filter(({id}) => !undone.includes(id));
-  const spared = others.filter(({id}) => session.undoneIds?.has(id) !== true);
+  const others = left.filter(({id}) => !named.includes(id));
 
-  if (undone.length > 0 && others.length > 0 && !used.has('without-undone')) {
+  if (named.length > 0 && others.length > 0 && !used.has('without-undone')) {
     return {
       reason: 'without-undone',
       targets: spared.length > 0 ? spared : others,
@@ -87,9 +91,7 @@ export const nextRerun = (
   const isNewAttempt = targets.some(
     (target) =>
       !major.includes(target) &&
-      (!isCriticalOrMajor(target) ||
-        undone.includes(target.id) ||
-        session.undoneIds?.has(target.id) === true)
+      (!isCriticalOrMajor(target) || undone.has(target.id))
   );
 
   return major.length > 0 && !used.has('without-minors') && isNewAttempt ?

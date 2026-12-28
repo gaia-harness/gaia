@@ -89,18 +89,13 @@ const forgetRemade = (
 };
 
 /**
- * After a gate repair: puts back to HEAD each file only an undone entry
- * claimed. A round without security tests goes on when the undo changed no file
- * that another fix claimed or its finding cites. Otherwise, or when that cannot be told, it
- * abandons the fix with an `undone-fix` guard naming the undone findings, so
- * the round can run again without them.
+ * Adds the findings whose fix a gate repair undid since `entries` stood to the
+ * session's `undoneIds`, and returns them with their classes.
  */
-export const settleUndone = (
+export const recordUndone = (
   session: FixSession,
-  {entries, tree}: BeforeRepair
-): void => {
-  const {attempts, context, folder, hasSecurityWork, round, targets, writers} =
-    session;
+  entries: readonly FixerEntry[]
+): {undoneClasses: Set<string>; undoneIds: string[]} => {
   const now = readResult(session)?.entries ?? [];
   forgetRemade(session, now);
 
@@ -114,15 +109,31 @@ export const settleUndone = (
         )
       )
   );
-
-  if (undoneClasses.size === 0) return;
-
-  const undoneIds = targets
+  const undoneIds = session.targets
     .filter((target) => undoneClasses.has(findingClass(target)))
     .map(({id}) => id);
 
-  // A later step can abandon the round with no guard to name them.
   session.undoneIds = new Set([...(session.undoneIds ?? []), ...undoneIds]);
+
+  return {undoneClasses, undoneIds};
+};
+
+/**
+ * After a gate repair: puts back to HEAD each file only an undone entry
+ * claimed. A round without security tests goes on when the undo changed no file
+ * that another fix claimed or its finding cites. Otherwise, or when that cannot be told, it
+ * abandons the fix with an `undone-fix` guard naming the undone findings, so
+ * the round can run again without them.
+ */
+export const settleUndone = (
+  session: FixSession,
+  {entries, tree}: BeforeRepair
+): void => {
+  const {attempts, context, folder, hasSecurityWork, round, targets, writers} =
+    session;
+  const {undoneClasses, undoneIds} = recordUndone(session, entries);
+
+  if (undoneClasses.size === 0) return;
 
   const abandon = (shownReason: string, message = shownReason): FixAbandoned =>
     new FixAbandoned(`gate: ${message}`, shownReason, {

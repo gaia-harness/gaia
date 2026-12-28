@@ -29,11 +29,14 @@ ASSERTION_PATTERN="($DECLARATION_PATTERN|"'(^|[^A-Za-z0-9_])(expect(\.[A-Za-z]+)
 SCRIPT_DISABLE_PATTERN='(^|[^A-Za-z0-9_])(it|test|describe)(\.[A-Za-z]+)*\.(skip|skipIf|runIf|only|todo|fixme)([^A-Za-z0-9_]|$)'
 SHELL_DISABLE_PATTERN='(^|[;&|{)]|(^|[[:space:]])(then|else|do)[[:space:]])[[:space:]]*skip([[:space:];&|}]|$)'
 
-# What else stops a test from running, for a weak test's own file: a skip, only
-# or todo option, and a skip called on or destructured from the test context. A
-# number after either, or an array after the option, is a query's paging or a
-# filter, not a test's.
-WEAK_TEST_DISABLE_PATTERN="($SCRIPT_DISABLE_PATTERN|"'(^|[^A-Za-z0-9_])(skip|only|todo)[[:space:]]*:[[:space:]]*[^[:space:]0-9[]|(^|[^A-Za-z0-9_])skip[[:space:]]*\(([^0-9]|$))'
+# The further forms refused in a weak test's own file: a skip, only or todo
+# option, a skip called on or destructured from the test context, a return with
+# no value, and Storybook's `!test` tag. A number after a skip, or an array after
+# the option, is a query's paging or a filter, not a test's. The list is closed
+# on purpose: it catches an honest fixer's mistake, and the test judge's last
+# look records what passes it.
+WEAK_TEST_DISABLE_PATTERN="($SCRIPT_DISABLE_PATTERN|"'(^|[^A-Za-z0-9_])(skip|only|todo)[[:space:]]*:[[:space:]]*[^[:space:]0-9[]|(^|[^A-Za-z0-9_])skip[[:space:]]*\(([^0-9]|$)|(^|[^A-Za-z0-9_$.])return[[:space:]]*([;}]|$)|["`'"'"']!test["`'"'"'])'
+WEAK_BATS_DISABLE_PATTERN="($SHELL_DISABLE_PATTERN|"'(^|[;&|{)]|(^|[[:space:]])(then|else|do)[[:space:]])[[:space:]]*return([[:space:]]+0)?[[:space:]]*([;&|}]|$))'
 
 # Trims each line and masks string and number literals, so a changed expected
 # value reads as the same assertion. A double-quoted or backquoted string that
@@ -195,12 +198,13 @@ write_changed_lines() {
 }
 
 # list_added_markers <pattern>: the lines of $TEMPORARY_DIRECTORY/added-lines that
-# match it and make up for no removed one, each masked.
+# match it and make up for no removed line that matches it, each masked.
 list_added_markers() {
   LC_ALL=C grep -E -- "$1" "$TEMPORARY_DIRECTORY/added-lines" |
     mask_literals | LC_ALL=C sort >"$TEMPORARY_DIRECTORY/markers-added"
-  mask_literals <"$TEMPORARY_DIRECTORY/removed-lines" | LC_ALL=C sort >"$TEMPORARY_DIRECTORY/all-removed"
-  LC_ALL=C comm -23 "$TEMPORARY_DIRECTORY/markers-added" "$TEMPORARY_DIRECTORY/all-removed"
+  LC_ALL=C grep -E -- "$1" "$TEMPORARY_DIRECTORY/removed-lines" |
+    mask_literals | LC_ALL=C sort >"$TEMPORARY_DIRECTORY/markers-removed"
+  LC_ALL=C comm -23 "$TEMPORARY_DIRECTORY/markers-added" "$TEMPORARY_DIRECTORY/markers-removed"
 }
 
 # refuse_lost_tests <from> <to> <named-text-file> <exempt-paths-file>: compares
@@ -208,7 +212,7 @@ list_added_markers() {
 # each test file that earned one. A test file <named-text-file> names (see
 # names_test_file), or whose path is a line of <exempt-paths-file>, is not judged.
 # A removed line counts when its masked text is not added back in the same file,
-# and an added marker line when its masked text was not removed from it, each
+# and an added marker line when no removed marker line has its masked text, each
 # compared as a multiset: one line makes up for one line, never more. With
 # MAY_REPLACE_IN_STORIES set, find_story_losses finds a changed story's removed
 # assertions instead.
@@ -269,7 +273,7 @@ count_tests() {
 
 # refuse_lost_weak_tests <from> <to>: a weak-test-lost error for each file of a
 # test-value entry that is gone, holds fewer tests, cannot be read or gained a
-# marker that stops a test from running. Such an entry names its own test file,
+# line of its disable pattern. Such an entry names its own test file,
 # which refuse_lost_tests reads as a license to remove the test, and only a
 # person may allow that.
 refuse_lost_weak_tests() {
@@ -292,7 +296,7 @@ refuse_lost_weak_tests() {
       continue
     }
     disable_pattern="$WEAK_TEST_DISABLE_PATTERN"
-    case "$file_path" in *.bats) disable_pattern="$SHELL_DISABLE_PATTERN" ;; esac
+    case "$file_path" in *.bats) disable_pattern="$WEAK_BATS_DISABLE_PATTERN" ;; esac
     list_added_markers "$disable_pattern" >"$TEMPORARY_DIRECTORY/markers-new"
     add_line_errors weak-test-lost "$file_path" "$TEMPORARY_DIRECTORY/markers-new"
   done < <(jq -r '[.entries[] | select(.disposition == "fix" and .reason == "test-value") | .path] | unique[]' "$DISPOSITIONS_FILE")
@@ -302,7 +306,10 @@ refuse_lost_weak_tests() {
 # $TEMPORARY_DIRECTORY/extra, which command_check writes first.
 check_test_deletions() {
   local working_tree
+  # A weak test's texts are the test judge's, which can cite a test to fold it
+  # into, so such an entry licenses its own file alone.
   jq -r '.entries[] | select(.disposition == "fix")
+    | if .reason == "test-value" then {path} else . end
     | .path, .title, .failure_mode, .suggested_fix, .direction, (.repair_paths // [])[]
     | select(type == "string")' "$DISPOSITIONS_FILE" >"$TEMPORARY_DIRECTORY/named" || {
     add_error bad-input "cannot read the fix entries of $DISPOSITIONS_FILE"

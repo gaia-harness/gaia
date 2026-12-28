@@ -93,7 +93,7 @@ export const applyChallengerReply = (
     finding.outcome = 'refuted';
     finding.refutation = {
       by: 'Challenger',
-      reason: verdictDetail(keyword, line),
+      reason: verdictDetail(line),
     };
   } else if (keyword === 'DOWNGRADE') {
     const from = finding.severity;
@@ -106,19 +106,14 @@ export const applyChallengerReply = (
   } else if (keyword === 'REQUIREMENT-CONFLICT') {
     finding.challenger = 'requirement-conflict';
 
-    const detail = verdictDetail(keyword, line);
+    const detail = verdictDetail(line);
 
     if (detail !== '') {
       finding.question = detail.slice(0, VERDICT_TEXT_LIMIT);
       delete finding.isQuestionCarried;
     }
 
-    // Unlike `detail`, the judge's note keeps everything after the first colon.
-    const colon = line.indexOf(':');
-    const noteDetail = (colon === -1 ? line : line.slice(colon + 1))
-      .trim()
-      .slice(0, VERDICT_TEXT_LIMIT);
-    const question = `${finding.id} (${findingLocation(finding)}): ${noteDetail}`;
+    const question = `${finding.id} (${findingLocation(finding)}): ${detail.slice(0, VERDICT_TEXT_LIMIT)}`;
 
     finding.notes.push(`challenger: requirement conflict: ${question}`);
 

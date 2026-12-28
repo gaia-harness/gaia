@@ -200,7 +200,7 @@ bash .gaia/scripts/pr-wait-merge.sh --pr <N>
 
 ### Conflict found mid-wait
 
-1. Merge the default branch in again, resolve, review the hunks you resolved (`git show --remerge-diff <merge commit>`), run the checks that cover the change, and push. On a pull request that takes no audit, do the review and the checks before committing the merge; with no merge commit yet, review the resolved files against each side (`git diff HEAD -- <files>` and `git diff MERGE_HEAD -- <files>`).
+1. Merge the default branch in again, resolve, check that each hunk you resolved keeps both sides' changes (`git show --remerge-diff <merge commit>`), which is no code review, run the checks that cover the change, and push. On a pull request that takes no audit, do all of these before committing the merge; with no merge commit yet, compare the resolved files with each side (`git diff HEAD -- <files>` and `git diff MERGE_HEAD -- <files>`).
 2. Run the audit on the new head, unless the pull request takes none.
 3. When `gh pr view <N> --json autoMergeRequest` shows no queued merge, run `gh pr merge` again, with the new head's sha when it takes `--auto`. Then wait again.
 

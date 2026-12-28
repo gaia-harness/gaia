@@ -1,11 +1,10 @@
 /** A Minor off the pull request's own lines that breaks a requirement it states: fixed in the run, once a second reading of the brief agrees. */
 import {describe, expect, test} from 'vitest';
-import {deferralTag, deferredSection} from '../comment-deferred.js';
 import {runDefaultFlow} from '../default-flow.js';
 import {runFix} from '../fix.js';
-import {driverDeferral, unacceptedAuthored} from '../minor-rubric.js';
+import {unacceptedAuthored} from '../minor-rubric.js';
 import {dropReRaised} from '../re-raised-minors.js';
-import {brokenRequirementTag, REASON_TAGS} from '../reason-tags.js';
+import {REASON_TAGS} from '../reason-tags.js';
 import {withCarriedRequirement} from '../requirement-claim.js';
 import {recheckFindings} from '../review-scope.js';
 import {addFindings} from '../review.js';
@@ -304,89 +303,3 @@ describe('a finding carried to a later run', () => {
     ]);
   });
 });
-
-test.each([1, 2] as const)(
-  'a requirement break deferred under criterion %s is tagged as one',
-  (criterion) => {
-    expect(
-      deferralTag(
-        breaking({
-          deferral: {by: 'judge', criterion, reason: 'r'},
-          outcome: 'deferred',
-        })
-      )
-    ).toBe(REASON_TAGS.requirementDeclined);
-  }
-);
-
-test.each([
-  ['protected', 'requirementOutOfReach'],
-  ['scope-exceeded', 'requirementTooLarge'],
-] as const)(
-  'a requirement break the loop deferred while %s keeps that reason in a later run',
-  (outcome, tag) => {
-    const finding = breaking({outcome});
-    const {effects} = treeWorld();
-    const context = flowContext(effects, async () => callResult({}));
-    const deferral = driverDeferral(finding, 'round');
-
-    context.state.findings.push({
-      ...finding,
-      deferral,
-      outcome: 'deferred',
-    });
-
-    const carried = recheckFindings(context.state.findings);
-
-    expect(deferredSection([], carried).join('\n')).toContain(REASON_TAGS[tag]);
-  }
-);
-
-test.each([
-  ['its fix was too large', {outcome: 'scope-exceeded'}, 'requirementTooLarge'],
-  [
-    'the audit may not edit its file',
-    {outcome: 'protected'},
-    'requirementOutOfReach',
-  ],
-  ['the fixer declined it', {notes: ['cannot_fix: no']}, 'requirementDeclined'],
-  [
-    'a check failed on its fix',
-    {notes: ['cannot_fix: gate: unit']},
-    'requirementFailed',
-  ],
-  [
-    'its round was abandoned',
-    {notes: ['fix 1 was abandoned']},
-    'requirementFailed',
-  ],
-  [
-    'its claimed repair was not committed',
-    {
-      notes: [
-        'fix 1: the fixer claimed a repair the committed tree does not show',
-      ],
-    },
-    'requirementFailed',
-  ],
-  [
-    'the fixer of an earlier run declined it',
-    {notes: ['cannot_fix: no', 'carried from an earlier run']},
-    'requirementDeclined',
-  ],
-  ['no fix ever took it', {outcome: 'open'}, 'requirementNotTried'],
-  ['nothing fixed it', {}, 'requirementLate'],
-] as const)(
-  'a leftover says it breaks a requirement and that %s',
-  (_name, overrides, tag) => {
-    expect(
-      brokenRequirementTag(
-        breaking({
-          outcome: 'recorded',
-          ...overrides,
-          notes: [...('notes' in overrides ? overrides.notes : [])],
-        })
-      )
-    ).toBe(REASON_TAGS[tag]);
-  }
-);

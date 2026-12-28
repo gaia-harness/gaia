@@ -65,6 +65,19 @@ const isFailedFixNote = (note: string): boolean =>
   /^fix \d+:/.test(note) ||
   note.startsWith(GATE_DECLINE);
 
+// The notes that say how a finding's last fix went: this run's answer stands
+// over one carried from an earlier run.
+const fixNotes = (finding: Pick<Finding, 'notes'>): readonly string[] => {
+  const own = thisRunNotes(finding);
+
+  return own.some((note) => isFailedFixNote(note) || isFixerNote(note)) ? own
+    : finding.notes;
+};
+
+/** Whether a fix of `finding` was tried and taken back. */
+export const hasFailedFix = (finding: Pick<Finding, 'notes'>): boolean =>
+  fixNotes(finding).some(isFailedFixNote);
+
 /** The tag of a finding left standing that breaks a stated requirement: why its fix did not land. */
 export const brokenRequirementTag = (
   finding: Pick<Finding, 'notes' | 'outcome'>
@@ -75,16 +88,9 @@ export const brokenRequirementTag = (
 
   if (mayNotEdit(finding)) return REASON_TAGS.requirementOutOfReach;
 
-  // This run's answer stands over one carried from an earlier run.
-  const own = thisRunNotes(finding);
-  const notes =
-    own.some((note) => isFailedFixNote(note) || isFixerNote(note)) ? own : (
-      finding.notes
-    );
+  if (hasFailedFix(finding)) return REASON_TAGS.requirementFailed;
 
-  if (notes.some(isFailedFixNote)) return REASON_TAGS.requirementFailed;
-
-  if (finding.outcome === 'polish' || notes.some(isFixerNote)) {
+  if (finding.outcome === 'polish' || fixNotes(finding).some(isFixerNote)) {
     return REASON_TAGS.requirementDeclined;
   }
 
