@@ -36,7 +36,8 @@ export const markerKey = (body: string): string | undefined =>
 
 /**
  * A thread's opening comment, less its marker: what is wrong, on the line that
- * shows the code. The rest of the finding stands in the summary's row.
+ * shows the code. The summary's row holds the finding's impact, requirement and
+ * suggested fix.
  */
 export const findingText = ({
   severity,

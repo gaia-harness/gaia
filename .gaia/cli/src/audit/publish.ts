@@ -269,15 +269,14 @@ export const publishVerdict = (
   // The steps go in the summary only for an unattended park whose own
   // comment was withheld: a person's session asks them otherwise.
   const postSummary = (isWithSteps: boolean): void => {
-    // Read after the write, which calls `render`. The first answer is the
-    // posted body's: a later one only adds links, and is dropped when withheld.
-    let isWithheld = undefined as boolean | undefined;
-
-    threads.postSummary(effects, {
+    // A render after the first only adds links.
+    let isLinkRender = false;
+    const isWithheld = threads.postSummary(effects, {
       isInterrupted: published.verdict === 'interrupted',
       render: (commentOf) => {
         const body = summaryBody(context, published, {
           commentOf,
+          isLinkRender,
           steps:
             isWithSteps ?
               parkSteps(pr, stopping, {
@@ -287,7 +286,7 @@ export const publishVerdict = (
             : [],
         });
 
-        isWithheld ??= body.isWithheld;
+        isLinkRender = true;
 
         return body;
       },
@@ -296,7 +295,7 @@ export const publishVerdict = (
     // A withheld summary has lost its recorded findings, so a clean verdict
     // stops here as a failed publish: the head's record stays parked, and no
     // status or ready step runs.
-    if (isWithheld === true && isClean) {
+    if (isWithheld && isClean) {
       throw new Error(
         'the audit summary could not be checked for machine-local references, so it was withheld and the clean verdict was not recorded; run the audit again'
       );

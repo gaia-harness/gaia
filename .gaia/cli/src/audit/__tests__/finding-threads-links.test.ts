@@ -85,6 +85,35 @@ describe('a row', () => {
     }
   );
 
+  test.each([
+    ['lands', 'the verdict', false],
+    ['is withheld too', undefined, true],
+  ])(
+    'reports whether the pull request holds a withheld summary when the link edit after a withheld post %s',
+    (_kind, relinked, isWithheld) => {
+      let renders = 0;
+      const run = threadsWorld().nextRun({findings: [raise()]});
+
+      expect(
+        run.end(() => {
+          renders += 1;
+
+          return renders === 1 ? undefined : relinked;
+        })
+      ).toBe(isWithheld);
+    }
+  );
+
+  test('keeps its link when the thread no finding holds has moved off its line', async () => {
+    const world = threadsWorld();
+
+    await world.nextRun({findings: [raise()]}).sync();
+    await world.nextRun({findings: [raise({line: 9})]}).sync();
+    world.nextRun({findings: []}).end(linkOf(raise()));
+
+    expect(bodies(world).at(-1)).toContain(`comment ${commentId(world)}`);
+  });
+
   test('gets no link to the comment of the same words on another line', async () => {
     const world = threadsWorld();
     const outside = raise({line: 51});

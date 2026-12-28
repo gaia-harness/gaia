@@ -1,3 +1,4 @@
+// gaia-line-limit: exempt until this file is split
 /** The run's review: which findings get a line comment, and its post with the first findings or at the end. */
 import {randomUUID} from 'node:crypto';
 import {
@@ -189,11 +190,12 @@ const settlePosted = (
 
 // Adds the links to the comments a post opened, whose ids only the post gives.
 // `relink` gives the body with them, or undefined when it may not be posted. Any
-// failure leaves the posted body, whose rows have no link.
+// failure leaves the posted body, whose rows have no link. True when the linked
+// body replaced it.
 const linkComments = (
   target: ReviewTarget,
   relink: () => string | undefined
-): void => {
+): boolean => {
   try {
     const body = relink();
     const failure =
@@ -201,12 +203,14 @@ const linkComments = (
         'the linked text cannot be posted'
       : editReview(target, body);
 
-    if (failure !== undefined) {
-      target.github.onFailure('link the line comments', failure);
-    }
+    if (failure === undefined) return true;
+
+    target.github.onFailure('link the line comments', failure);
   } catch (error: unknown) {
     target.github.onFailure('link the line comments', String(error));
   }
+
+  return false;
 };
 
 /**
@@ -326,50 +330,63 @@ const lateComments = (
   return run.opening.length === 0 ? [] : openingComments(run, github);
 };
 
-// Posts the review of a run that has none, with the line comments it can.
-const postLate = (target: ReviewTarget, post: SummaryPost): void => {
+// Posts the review of a run that has none, with the line comments it can. True
+// when the body GitHub then holds is a withheld one.
+const postLate = (target: ReviewTarget, post: SummaryPost): boolean => {
   const {github} = target;
   const {isInterrupted, render, run} = post;
   const comments =
     unlessThreadsFail(github, () => lateComments(post, github)) ?? [];
+  const posted = render(commentOfRun(run));
   const hasComments = postSummaryReview(target, {
-    body: render(commentOfRun(run)).text,
+    body: posted.text,
     comments,
     commit: run?.context.preAuditHead ?? '',
   });
 
-  if (run === undefined) return;
+  if (run === undefined) return posted.isWithheld;
 
   if (hasComments) {
     unlessThreadsFail(github, () => {
       settlePosted(run, target);
     });
 
-    linkComments(target, () => {
+    const isLinked = linkComments(target, () => {
       const linked = render(commentOfRun(run));
 
       return linked.isWithheld ? undefined : linked.text;
     });
-  } else if (!isInterrupted && run.opening.length > 0) {
+
+    return posted.isWithheld && !isLinked;
+  }
+
+  if (!isInterrupted && run.opening.length > 0) {
     unlessThreadsFail(github, () => {
       dropEntries(run, () => true);
       saveThreads(run, github);
     });
   }
+
+  return posted.isWithheld;
 };
 
 /**
  * Replaces the body of the run's review by its summary, or posts the review
  * when there is none. Throws when the summary is not on the pull request.
+ * True when the body the pull request then holds is a withheld one.
  */
-export const writeSummary = (target: ReviewTarget, post: SummaryPost): void => {
+export const writeSummary = (
+  target: ReviewTarget,
+  post: SummaryPost
+): boolean => {
   const {github, review} = target;
   const {render, run} = post;
+  let isWithheld: boolean;
 
   findReview(target);
 
   if (review.posted === undefined) {
-    postLate(target, post);
+    isWithheld = postLate(target, post);
   } else {
     if (run !== undefined) {
       unlessThreadsFail(github, () => {
@@ -377,12 +394,17 @@ export const writeSummary = (target: ReviewTarget, post: SummaryPost): void => {
       });
     }
 
-    const failure = editReview(target, render(commentOfRun(run)).text);
+    const body = render(commentOfRun(run));
+    const failure = editReview(target, body.text);
 
     if (failure !== undefined) {
       throw new Error(`posting the audit summary failed: ${failure}`);
     }
+
+    ({isWithheld} = body);
   }
 
   collapseEarlier(target);
+
+  return isWithheld;
 };

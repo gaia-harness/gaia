@@ -55,7 +55,7 @@ export type ThreadsWorld = {
     end: (
       text?: ((commentOf: CommentOf) => string | undefined) | string,
       isInterrupted?: boolean
-    ) => void;
+    ) => boolean;
     state: AuditState;
     sync: () => Promise<void>;
   };
@@ -101,7 +101,7 @@ export const threadsWorld = (): ThreadsWorld => {
             effects,
             summary({...state, reviewedHead: RAISED_AT, ...published})
           ),
-        end: (text = 'the verdict', isInterrupted = false) => {
+        end: (text = 'the verdict', isInterrupted = false) =>
           threads.postSummary(effects, {
             isInterrupted,
             render: (commentOf) => {
@@ -112,8 +112,7 @@ export const threadsWorld = (): ThreadsWorld => {
                 text: `${SUMMARY_MARKER}\n${shown ?? '[withheld]'}`,
               };
             },
-          });
-        },
+          }),
         state,
         sync: async () => threads.sync(effects),
       };

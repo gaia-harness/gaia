@@ -48470,6 +48470,7 @@ var descriptionSection = (summary, carried) => {
         file: finding.file,
         id: finding.id ?? "",
         ...finding.line === void 0 ? {} : { line: finding.line },
+        ...finding.requirement === void 0 ? {} : { requirement: finding.requirement },
         severity: finding.severity,
         summary: finding.summary
       },
@@ -49575,9 +49576,10 @@ var commentOfRun = (run84) => ({ file: file2, lines: lines2, summary, testName }
     (thread) => isAbout(thread, { file: file2, summary })
   );
   const onLine = threads.find(({ line }) => lines2.includes(line));
-  return (onLine ?? threads.findLast(
-    (thread) => lines2.every((line) => line <= 0) || holdersOf(run84, thread).some(({ line = 0 }) => lines2.includes(line))
-  ))?.commentId;
+  return (onLine ?? threads.findLast((thread) => {
+    const holders = holdersOf(run84, thread);
+    return lines2.every((line) => line <= 0) || threads.length === 1 && holders.length === 0 || holders.some(({ line = 0 }) => lines2.includes(line));
+  }))?.commentId;
 };
 var earlyLinks = (run84, github) => {
   const context = { effects: github.effects, root: run84.context.root };
@@ -49695,12 +49697,12 @@ var linkComments = (target, relink) => {
   try {
     const body = relink();
     const failure2 = body === void 0 ? "the linked text cannot be posted" : editReview(target, body);
-    if (failure2 !== void 0) {
-      target.github.onFailure("link the line comments", failure2);
-    }
+    if (failure2 === void 0) return true;
+    target.github.onFailure("link the line comments", failure2);
   } catch (error62) {
     target.github.onFailure("link the line comments", String(error62));
   }
+  return false;
 };
 var openReview = (run84, target) => {
   const { context } = run84;
@@ -49770,45 +49772,53 @@ var postLate = (target, post) => {
   const { github } = target;
   const { isInterrupted, render, run: run84 } = post;
   const comments = unlessThreadsFail(github, () => lateComments(post, github)) ?? [];
+  const posted = render(commentOfRun(run84));
   const hasComments = postSummaryReview(target, {
-    body: render(commentOfRun(run84)).text,
+    body: posted.text,
     comments,
     commit: run84?.context.preAuditHead ?? ""
   });
-  if (run84 === void 0) return;
+  if (run84 === void 0) return posted.isWithheld;
   if (hasComments) {
     unlessThreadsFail(github, () => {
       settlePosted(run84, target);
     });
-    linkComments(target, () => {
+    const isLinked = linkComments(target, () => {
       const linked = render(commentOfRun(run84));
       return linked.isWithheld ? void 0 : linked.text;
     });
-  } else if (!isInterrupted && run84.opening.length > 0) {
+    return posted.isWithheld && !isLinked;
+  }
+  if (!isInterrupted && run84.opening.length > 0) {
     unlessThreadsFail(github, () => {
       dropEntries(run84, () => true);
       saveThreads(run84, github);
     });
   }
+  return posted.isWithheld;
 };
 var writeSummary = (target, post) => {
   const { github, review } = target;
   const { render, run: run84 } = post;
+  let isWithheld2;
   findReview(target);
   if (review.posted === void 0) {
-    postLate(target, post);
+    isWithheld2 = postLate(target, post);
   } else {
     if (run84 !== void 0) {
       unlessThreadsFail(github, () => {
         settlePosted(run84, target);
       });
     }
-    const failure2 = editReview(target, render(commentOfRun(run84)).text);
+    const body = render(commentOfRun(run84));
+    const failure2 = editReview(target, body.text);
     if (failure2 !== void 0) {
       throw new Error(`posting the audit summary failed: ${failure2}`);
     }
+    ({ isWithheld: isWithheld2 } = body);
   }
   collapseEarlier(target);
+  return isWithheld2;
 };
 
 // src/audit/finding-threads.ts
@@ -49885,7 +49895,7 @@ var createFindingThreads = (context) => {
     },
     postSummary: (effects, post) => {
       const target = targetWith(effects);
-      writeSummary(target, { ...post, run: refreshedRun(target) });
+      return writeSummary(target, { ...post, run: refreshedRun(target) });
     },
     sync: async (effects) => {
       const target = targetWith(effects);
@@ -50273,7 +50283,11 @@ var postStatusAndHandOff = (context, target, summary) => {
 
 // src/audit/summary-body.ts
 import path101 from "node:path";
-var summaryBody = (context, summary, { commentOf, steps }) => {
+var summaryBody = (context, summary, {
+  commentOf,
+  isLinkRender = false,
+  steps
+}) => {
   const { auditFolder, effects, pr } = context;
   let whole = "";
   const fitted = fittedBody((cut) => {
@@ -50298,7 +50312,12 @@ var summaryBody = (context, summary, { commentOf, steps }) => {
   if (fitted === void 0) {
     throw new Error("the audit summary is over the size limit of GitHub");
   }
-  effects.writeFile(path101.join(auditFolder, "pr-comment.md"), fitted.body.text);
+  if (!(isLinkRender && fitted.body.isWithheld)) {
+    effects.writeFile(
+      path101.join(auditFolder, "pr-comment.md"),
+      fitted.body.text
+    );
+  }
   return fitted.body;
 };
 
@@ -50437,22 +50456,23 @@ var publishVerdict = (context, summary) => {
     [...published.findings, ...withheldPriors(published)]
   );
   const postSummary = (isWithSteps) => {
-    let isWithheld2 = void 0;
-    threads.postSummary(effects, {
+    let isLinkRender = false;
+    const isWithheld2 = threads.postSummary(effects, {
       isInterrupted: published.verdict === "interrupted",
       render: (commentOf) => {
         const body = summaryBody(context, published, {
           commentOf,
+          isLinkRender,
           steps: isWithSteps ? parkSteps(pr, stopping, {
             isAcceptUnavailable: published.isAcceptUnavailable,
             rerunFlag: rerunFlag(published)
           }) : []
         });
-        isWithheld2 ??= body.isWithheld;
+        isLinkRender = true;
         return body;
       }
     });
-    if (isWithheld2 === true && isClean) {
+    if (isWithheld2 && isClean) {
       throw new Error(
         "the audit summary could not be checked for machine-local references, so it was withheld and the clean verdict was not recorded; run the audit again"
       );

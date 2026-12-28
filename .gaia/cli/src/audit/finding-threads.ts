@@ -29,9 +29,10 @@ export type FindingThreads = {
   answer: (effects: Effects, published?: AuditSummary) => Promise<void>;
   /**
    * Makes the run's summary the body of its review, posting it when there is
-   * none. Throws when the summary did not land.
+   * none. Throws when the summary did not land. True when the body the pull
+   * request then holds is a withheld one.
    */
-  postSummary: (effects: Effects, post: Omit<SummaryPost, 'run'>) => void;
+  postSummary: (effects: Effects, post: Omit<SummaryPost, 'run'>) => boolean;
   /** Posts the review with the first findings, before any fix, and answers each finding settled since. */
   sync: (effects: Effects) => Promise<void>;
 };
@@ -148,7 +149,7 @@ export const createFindingThreads = (
     postSummary: (effects, post) => {
       const target = targetWith(effects);
 
-      writeSummary(target, {...post, run: refreshedRun(target)});
+      return writeSummary(target, {...post, run: refreshedRun(target)});
     },
     sync: async (effects) => {
       const target = targetWith(effects);

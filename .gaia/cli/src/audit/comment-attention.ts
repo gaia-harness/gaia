@@ -247,6 +247,9 @@ export const descriptionSection = (
         file: finding.file,
         id: finding.id ?? '',
         ...(finding.line === undefined ? {} : {line: finding.line}),
+        ...(finding.requirement === undefined ?
+          {}
+        : {requirement: finding.requirement}),
         severity: finding.severity,
         summary: finding.summary,
       },

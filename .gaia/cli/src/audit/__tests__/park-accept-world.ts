@@ -29,9 +29,7 @@ export const BASE = 'b'.repeat(40);
 /** The threads of a session whose test is not about them. */
 export const quietThreads: FindingThreads = {
   answer: async () => {},
-  postSummary: (_effects, {render}) => {
-    render(() => undefined);
-  },
+  postSummary: (_effects, {render}) => render(() => undefined).isWithheld,
   sync: async () => {},
 };
 

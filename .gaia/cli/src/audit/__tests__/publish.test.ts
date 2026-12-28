@@ -212,6 +212,46 @@ describe('publishVerdict', () => {
     expect(effects.runs.some((run) => isGh(run, 'pr', 'ready'))).toBe(false);
   });
 
+  test('clean when only the link render is withheld: it publishes, and the folder keeps the posted summary', () => {
+    const answers = githubAt(HEAD);
+    let scans = 0;
+    const effects = fakeEffects({
+      onRun: (call) => {
+        if (
+          !call.args.some((arg) => arg.endsWith('machine-local-ref-lib.sh'))
+        ) {
+          return answers(call);
+        }
+
+        scans += 1;
+
+        return scans === 1 ? ok('') : {exitCode: 2, stderr: 'boom', stdout: ''};
+      },
+    });
+    const context = contextFor(effects);
+
+    publishVerdict(
+      {
+        ...context,
+        threads: {
+          postSummary: (_effects, {render}) => {
+            const posted = render(() => undefined);
+
+            render(() => undefined);
+
+            return posted.isWithheld;
+          },
+        },
+      },
+      summary()
+    );
+
+    const kept = effects.files.get(`${FOLDER}/pr-comment.md`);
+
+    expect(kept).toContain(SUMMARY_MARKER);
+    expect(kept).not.toContain(UNCHECKED_TEXT_PLACEHOLDER);
+  });
+
   test('clean with a withheld summary: the earlier park comment is still deleted', () => {
     const answers = githubAt(HEAD);
     const effects = fakeEffects({

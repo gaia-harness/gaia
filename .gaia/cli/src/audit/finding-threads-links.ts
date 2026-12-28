@@ -21,7 +21,9 @@ const holdersOf = (
 /**
  * Finds a row's line comment among the run's threads. The same words can stand
  * on several lines of a file, so a thread on another line is a row's only when a
- * finding of that row holds it, or when the row names no line. A test-value row
+ * finding of that row holds it, when the row names no line, or when it is the one
+ * thread with those words and no finding of the run holds it: an accept's row
+ * keeps the line it parked on, while the thread's line moves. A test-value row
  * words its test otherwise than the thread does, so the test's name pairs them.
  */
 export const commentOfRun =
@@ -48,11 +50,15 @@ export const commentOfRun =
 
     return (
       onLine ??
-      threads.findLast(
-        (thread) =>
+      threads.findLast((thread) => {
+        const holders = holdersOf(run, thread);
+
+        return (
           lines.every((line) => line <= 0) ||
-          holdersOf(run, thread).some(({line = 0}) => lines.includes(line))
-      )
+          (threads.length === 1 && holders.length === 0) ||
+          holders.some(({line = 0}) => lines.includes(line))
+        );
+      })
     )?.commentId;
   };
 

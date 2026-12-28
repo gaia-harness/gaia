@@ -333,11 +333,20 @@ describe('an interrupted run', () => {
 describe('a clean run', () => {
   test('does not say nothing is left when the description holds a finding', () => {
     const text = renderComment(
-      summary({findings: [finding({file: 'PR body', outcome: 'recorded'})]})
+      summary({
+        findings: [
+          finding({
+            file: 'PR body',
+            outcome: 'recorded',
+            requirement: {id: 'Q1', text: 'The body says what was seen.'},
+          }),
+        ],
+      })
     );
 
     expect(opening(text)).toBe('The audit fixed no problem.');
     expect(text).toContain('### In the pull request description');
+    expect(text).toContain('**Requirement:** "The body says what was seen."');
   });
 });
 

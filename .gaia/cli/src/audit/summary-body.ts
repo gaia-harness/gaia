@@ -9,13 +9,22 @@ import type {CommentOf} from './row-links.js';
 
 /**
  * The summary, checked for machine-local references and held to GitHub's size
- * limit. The folder keeps what is posted, and the whole text beside it when
- * details were left out. Throws when no cut makes it fit.
+ * limit. The folder keeps the text, and the whole one beside it when details
+ * were left out. A withheld `isLinkRender` text is never posted, so the folder
+ * keeps the one before it. Throws when no cut makes it fit.
  */
 export const summaryBody = (
   context: PublishContext,
   summary: AuditSummary,
-  {commentOf, steps}: {commentOf: CommentOf; steps: readonly string[]}
+  {
+    commentOf,
+    isLinkRender = false,
+    steps,
+  }: {
+    commentOf: CommentOf;
+    isLinkRender?: boolean;
+    steps: readonly string[];
+  }
 ): {isWithheld: boolean; text: string} => {
   const {auditFolder, effects, pr} = context;
   let whole = '';
@@ -46,7 +55,12 @@ export const summaryBody = (
     throw new Error('the audit summary is over the size limit of GitHub');
   }
 
-  effects.writeFile(path.join(auditFolder, 'pr-comment.md'), fitted.body.text);
+  if (!(isLinkRender && fitted.body.isWithheld)) {
+    effects.writeFile(
+      path.join(auditFolder, 'pr-comment.md'),
+      fitted.body.text
+    );
+  }
 
   return fitted.body;
 };
