@@ -231,15 +231,16 @@ const AFTER_OPENING_KEYWORD = /^[*`]*\s*(?:$|[:–—]|-+(?=\s|$)|\.+(?=[\s*`]|$
 // A downgrade names its tier before the separator.
 const DOWNGRADE_TIER = /^[*`]*\s+[*`]*(?:critical|major|minor)\b/i;
 
-const isOpeningVerdict = (keyword: string, line: string): boolean => {
-  if (!line.startsWith(keyword)) return false;
-
+// What follows `keyword` on its line, past the tier a downgrade names.
+const afterKeyword = (keyword: string, line: string): string => {
   const rest = line.slice(keyword.length);
 
-  return AFTER_OPENING_KEYWORD.test(
-    keyword === 'DOWNGRADE' ? rest.replace(DOWNGRADE_TIER, '') : rest
-  );
+  return keyword === 'DOWNGRADE' ? rest.replace(DOWNGRADE_TIER, '') : rest;
 };
+
+const isOpeningVerdict = (keyword: string, line: string): boolean =>
+  line.startsWith(keyword) &&
+  AFTER_OPENING_KEYWORD.test(afterKeyword(keyword, line));
 
 // Verdicts written straight after a sentence, with no line break. Unlike one
 // that opens its line, such a keyword needs its colon to be more than a mention.
@@ -256,7 +257,7 @@ const inlineVerdicts = <Keyword extends string>(
       const keyword = keywords.find(
         (candidate) =>
           line.startsWith(candidate) &&
-          /^[*`]*:/.test(line.slice(candidate.length))
+          /^[*`]*:/.test(afterKeyword(candidate, line))
       );
 
       return keyword === undefined || isPlaceholder(keyword, line) ?

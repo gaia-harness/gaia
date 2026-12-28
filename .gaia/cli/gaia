@@ -28600,13 +28600,11 @@ var isPlaceholder = (keyword, line) => PLACEHOLDER_DETAIL.test(
 var AFTER_SENTENCE = /(?<!\b(?:e\.g|i\.e))[.!?]["'”’)]*\s*([*`]*)/g;
 var AFTER_OPENING_KEYWORD = /^[*`]*\s*(?:$|[:–—]|-+(?=\s|$)|\.+(?=[\s*`]|$))/;
 var DOWNGRADE_TIER = /^[*`]*\s+[*`]*(?:critical|major|minor)\b/i;
-var isOpeningVerdict = (keyword, line) => {
-  if (!line.startsWith(keyword)) return false;
+var afterKeyword = (keyword, line) => {
   const rest = line.slice(keyword.length);
-  return AFTER_OPENING_KEYWORD.test(
-    keyword === "DOWNGRADE" ? rest.replace(DOWNGRADE_TIER, "") : rest
-  );
+  return keyword === "DOWNGRADE" ? rest.replace(DOWNGRADE_TIER, "") : rest;
 };
+var isOpeningVerdict = (keyword, line) => line.startsWith(keyword) && AFTER_OPENING_KEYWORD.test(afterKeyword(keyword, line));
 var inlineVerdicts = (reply2, keywords) => reply2.split("\n").flatMap(
   (whole) => [...whole.matchAll(AFTER_SENTENCE)].flatMap((match) => {
     const [matched, markup = ""] = match;
@@ -28614,7 +28612,7 @@ var inlineVerdicts = (reply2, keywords) => reply2.split("\n").flatMap(
       whole.slice(match.index + matched.length - markup.length)
     );
     const keyword = keywords.find(
-      (candidate2) => line.startsWith(candidate2) && /^[*`]*:/.test(line.slice(candidate2.length))
+      (candidate2) => line.startsWith(candidate2) && /^[*`]*:/.test(afterKeyword(candidate2, line))
     );
     return keyword === void 0 || isPlaceholder(keyword, line) ? [] : [{ keyword, line }];
   })

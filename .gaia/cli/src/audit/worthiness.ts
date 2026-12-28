@@ -169,7 +169,8 @@ export const routeOnce = (context: FlowContext): RouteElement[] | undefined => {
   return elements;
 };
 
-// Routes a test can take when its stored verdict is not a keep.
+// Routes whose stored complaint can be asked about again. A `settled` test has
+// one too, but its recorded row already tracks it.
 const STORED_COMPLAINTS = new Set(['delete', 'file', 'fix']);
 
 // The first parent only, so a change that a merge brought in counts from the merge.
@@ -195,7 +196,7 @@ const isFileCommittedSince = (
 
 /**
  * The run's first route. A run that parked after its fixes left verdicts from
- * before them, so a stored complaint older than the last commit to its test's
+ * before them, so an unsettled complaint older than the last commit to its test's
  * file is asked about again.
  */
 export const routeFirst = (context: FlowContext): RouteElement[] | undefined =>

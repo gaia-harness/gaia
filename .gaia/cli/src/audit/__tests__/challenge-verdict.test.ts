@@ -70,6 +70,12 @@ describe('findVerdict', () => {
     });
   });
 
+  test('reads a downgrade and its tier straight after a sentence', () => {
+    expect(
+      findVerdict('Checked it.DOWNGRADE Minor: rare', ['DOWNGRADE', 'STANDS'])
+    ).toEqual({keyword: 'DOWNGRADE', line: 'DOWNGRADE Minor: rare'});
+  });
+
   test.each([
     'I weighed BRIEF-REQUIRES: it does not fit',
     'BRIEF-REQUIRES would be wrong here',
