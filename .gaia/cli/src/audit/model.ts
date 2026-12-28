@@ -5,6 +5,7 @@
  * Never set that variable for an in-process subagent, which shares the
  * driver's environment.
  */
+import {randomUUID} from 'node:crypto';
 import path from 'node:path';
 import {unfinishedPark} from './audit-stop.js';
 import {judgeExit, outputOf, parseChildOutput} from './child-output.js';
@@ -278,11 +279,15 @@ export const callModel = async (
   effects.writeFile(`${base}.prompt.txt`, spec.prompt);
 
   const printing = outputOf(spec.kind);
+  // A call stopped before it prints names no session, yet its transcript still
+  // reaches the usage ledger. The CLI takes no chosen id on a resume.
+  const newSessionId = spec.resume === undefined ? randomUUID() : undefined;
   const argv = [
     '-p',
     spec.prompt,
     ...printing.argv,
     '--strict-mcp-config',
+    ...(newSessionId === undefined ? [] : ['--session-id', newSessionId]),
     ...shapeArguments(spec, context),
     ...(spec.agent === undefined ?
       []
@@ -348,6 +353,8 @@ export const callModel = async (
     label: spec.label,
     model: recordedModel(spec),
     sessionId,
+    ...(output.session_id === undefined &&
+      newSessionId !== undefined && {unreportedSessionId: newSessionId}),
     step: spec.step,
     wallSeconds: Math.round((effects.now().getTime() - started) / 1000),
   };

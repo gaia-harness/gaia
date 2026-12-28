@@ -1,5 +1,6 @@
 import {authoredLines} from './authored-lines.js';
 import {autonomyFacts} from './autonomy.js';
+import {resetCostTotal} from './build-cost.js';
 import {closingLines} from './closing-lines.js';
 import {emptyBriefLine} from './comment-sources.js';
 import type {AuditSummary} from './comment.js';
@@ -95,6 +96,8 @@ export const auditInRoot = async (
       `gaia audit: the run history was not written: ${String(error)}\n`
     );
   }
+
+  resetCostTotal(effects, options, preflight);
 
   const calls: ModelCallRecord[] = [];
   const model: ModelContext = {
@@ -314,6 +317,8 @@ export const auditInRoot = async (
       message,
     });
     process.stderr.write(`gaia audit: publishing failed: ${message}\n`);
+    // The total may be written by now, and this run did not end clean.
+    resetCostTotal(effects, options, preflight);
     exitCode = EXIT.driverFailure;
     // The publish may have stopped after the status (a failed `gh pr ready`
     // leaves a clean status on a draft), so the line never claims the verdict

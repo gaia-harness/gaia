@@ -47,6 +47,11 @@ const runEntrySchema = z.object({
   ended_at: time.optional(),
   /** A model call could not be fully priced, so `cost_usd` is a minimum. */
   has_unpriced: z.literal(true).optional(),
+  /**
+   * A model call reported neither usage nor a cost, as one that was killed, so
+   * `cost_usd` may leave out what it spent.
+   */
+  has_unreported_call: z.literal(true).optional(),
   head: z.string(),
   /** `AuditState.isEveryStageRun`; absent when the run ended before it could publish. */
   is_every_stage_run: z.boolean().optional(),
@@ -242,6 +247,15 @@ const ciWaitSeconds = ({
   return waits.reduce((sum, wait) => sum + idleSeconds(wait, calls), 0);
 };
 
+/**
+ * The id a call's spend stands under in the usage ledger. '' means a resumed
+ * call that printed no id, whose session an earlier call of the run names.
+ */
+export const spendSessionId = ({
+  sessionId,
+  unreportedSessionId = '',
+}: AuditSummary['calls'][number]): string => sessionId || unreportedSessionId;
+
 /** Completes the run's entry as it publishes. */
 export const recordRunEnd = (
   context: RunContext,
@@ -253,7 +267,7 @@ export const recordRunEnd = (
     audit: auditLabel(summary),
     audit_folder: context.auditFolder,
     child_sessions: summary.calls
-      .map((call) => call.sessionId)
+      .map((call) => spendSessionId(call))
       .filter((id) => id !== ''),
     ci_wait_seconds: ciWaitSeconds(context),
     cost_usd: Number(totalCost(summary).toFixed(2)),
@@ -261,6 +275,13 @@ export const recordRunEnd = (
     ...(summary.pricedCalls.some((call) => call.isMinimum === true) && {
       has_unpriced: true,
     }),
+    ...(summary.calls.some(
+      (call) =>
+        call.cliCostUsd === 0 &&
+        Object.values(call.usageByModel).every((buckets) =>
+          Object.values(buckets).every((count) => count === 0)
+        )
+    ) && {has_unreported_call: true}),
     head: summary.head,
     is_every_stage_run: summary.isEveryStageRun,
     pr: context.pr,

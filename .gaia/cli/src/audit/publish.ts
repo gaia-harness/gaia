@@ -94,7 +94,7 @@ const writeParkStopping = (
 };
 
 /**
- * Publishes a verdict. Parked: the record, the comment, the build cost, the
+ * Publishes a verdict. Parked: the record, the comment, the cost table, the
  * status, then the park. Clean: the same steps then ready, with the clean
  * record written last over a parked one. When the PR's head is no longer the
  * audited head, the verdict is published as a park. Interrupted: the record
@@ -314,7 +314,7 @@ export const publishVerdict = (
     removeParkComment(context, repository);
   }
 
-  replaceBuildCost(context, published.calls);
+  replaceBuildCost(context, published);
   postStatusAndHandOff(
     context,
     {

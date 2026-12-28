@@ -34,7 +34,7 @@ export const verdictHeading = (summary: AuditSummary): string =>
 const costText = (summary: AuditSummary): string =>
   `${summary.pricedCalls.some((call) => call.isMinimum) ? 'at least ' : ''}${money(totalCost(summary))}`;
 
-/** The line that closes the comment, as `## Build cost` closes a pull request body. */
+/** The line that closes the comment, as `## Cost` closes a pull request body. */
 export const costLines = (summary: AuditSummary): string[] => [
   '---',
   '',

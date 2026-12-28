@@ -1,147 +1,160 @@
 /**
- * The build-cost block the audit writes into the PR body: the build's own
- * cost from `usage.sh pr --line` on the branch the pull request is linked to,
- * or else its head branch, with the audit's child sessions excluded.
+ * The cost block the audit writes into the pull request body: the build's own
+ * cost from `usage.sh pr --json` on the branch the pull request is linked to,
+ * or else its head branch, with the sessions the run history holds left out,
+ * then a row for each run.
  */
+import {z} from 'zod';
 import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
-import {scrubForGitHub} from './comment.js';
+import {auditLabel} from './comment-format.js';
+import type {AuditSummary} from './comment.js';
+import type {BuildReadout, TableRun} from './cost-table.js';
+import {costTable, withoutTotal} from './cost-table.js';
 import {runBounded} from './gate.js';
 import type {PublishContext} from './publish.js';
-import type {ModelCallRecord} from './state.js';
+import {readRunEntries, spendSessionId} from './run-record.js';
 import {appendEvent} from './state.js';
-import {GH_TIMEOUT_SECONDS, succeeded} from './step-helpers.js';
+import {GH_TIMEOUT_SECONDS, parseJson, succeeded} from './step-helpers.js';
 
 export const BUILD_COST_START = '<!-- gaia-build-cost:start -->';
 
 export const BUILD_COST_END = '<!-- gaia-build-cost:end -->';
 
-// `--line` flushes nothing, so it takes no lock; a stalled jq would still hang publish
-// with no verdict posted. Two minutes is well past a normal readout.
+// The readout flushes nothing, so it takes no lock; a stalled jq would still hang
+// publish with no verdict posted. Two minutes is well past a normal readout.
 const USAGE_TIMEOUT_SECONDS = 120;
 
 // Tail of the marker lines kept in the run log beside the matched error line.
 const MARKER_TAIL_CHARACTERS = 1000;
 
-/** The PR body with the build-cost block replaced, or appended once. */
-export const withBuildCost = (body: string, block: string): string => {
+type BodyContext = Pick<
+  PublishContext,
+  'auditFolder' | 'effects' | 'pr' | 'root'
+>;
+
+const blockSpan = (body: string): undefined | {end: number; start: number} => {
   const start = body.indexOf(BUILD_COST_START);
   const end = body.indexOf(BUILD_COST_END, start);
 
-  if (start === -1 || end === -1) return `${body.trimEnd()}\n\n${block}\n`;
+  return start === -1 || end === -1 ?
+      undefined
+    : {end: end + BUILD_COST_END.length, start};
+};
 
-  return `${body.slice(0, start)}${block}${body.slice(end + BUILD_COST_END.length)}`;
+/** The PR body with the cost block replaced, or appended once. */
+export const withBuildCost = (body: string, block: string): string => {
+  const span = blockSpan(body);
+
+  if (span === undefined) return `${body.trimEnd()}\n\n${block}\n`;
+
+  return `${body.slice(0, span.start)}${block}${body.slice(span.end)}`;
+};
+
+const readBody = (context: BodyContext): string =>
+  succeeded(
+    'gh pr view',
+    runBounded(context, GH_TIMEOUT_SECONDS, [
+      'gh',
+      'pr',
+      'view',
+      String(context.pr),
+      '--json',
+      'body',
+      '--jq',
+      '.body',
+    ])
+  ).stdout.replace(/\n$/, '');
+
+const writeBody = (context: BodyContext, body: string): void => {
+  const bodyFile = path.join(context.auditFolder, 'pr-body.md');
+
+  context.effects.writeFile(bodyFile, body);
+  succeeded(
+    'gh pr edit',
+    runBounded(context, GH_TIMEOUT_SECONDS, [
+      'gh',
+      'pr',
+      'edit',
+      String(context.pr),
+      '--body-file',
+      bodyFile,
+    ])
+  );
 };
 
 // `usage.sh` prints a refused flag or argument as `usage <subcommand>: ...` on
 // stderr and still exits 0.
 const USAGE_ERROR_LINE = /^usage(?: [a-z-]+)?: .*$/m;
 
-const USAGE_INACTIVE_PREFIX = 'usage tracking inactive';
-
-// `usage.sh pr --line` prints this instead of a zero figure it knows is low.
-const NOT_RECORDED_PREFIX = 'Not yet recorded:';
-
-// A small real total rounds to this too, so only the JSON view settles it. The
-// view is a second full readout, so no other figure asks for it.
-const MAY_BE_ZERO = /^(?:At least )?0\.0M tokens/;
-
-const READOUT_FAILED =
-  "Unavailable: the usage readout failed; its error is in the audit's run log.";
-
-const NOT_ONE_SENTENCE =
-  'usage readout printed something other than one sentence';
-
-// `--line` prints one sentence ending in a period. A merge-base copy older
-// than `pr --line` accepts the flag as a global one, ignores it for `pr`, and
-// prints the multi-line cost box with exit 0 and no error line.
-const isOneSentence = (stdout: string): boolean =>
-  !stdout.includes('\n') && stdout.endsWith('.');
-
-const isUnexpectedFigure = (stdout: string): boolean =>
-  stdout !== '' &&
-  !stdout.startsWith(USAGE_INACTIVE_PREFIX) &&
-  !isOneSentence(stdout);
-
-const isReadoutFailed = (usage: ProcessResult): boolean =>
-  usage.exitCode !== 0 ||
-  USAGE_ERROR_LINE.test(usage.stderr) ||
-  isUnexpectedFigure(usage.stdout.trim());
-
 const BRANCH_REFUSED_LINE = /^usage pr: --branch names no feature branch$/m;
 
-// Empty with nothing wrong: no edge or merge row resolved a branch, or the one
-// they named holds no spend (an older usage.sh prints a zero figure instead).
-const isNoRecord = (usage: ProcessResult): boolean =>
-  usage.stdout.trim() === '' && !isReadoutFailed(usage);
+const NOT_THE_VIEW = 'usage readout printed something other than its JSON view';
 
-const isNotYetRecorded = (usage: ProcessResult): boolean =>
-  usage.exitCode === 0 && usage.stdout.startsWith(NOT_RECORDED_PREFIX);
+// `key` is null when no edge or merge row resolves a branch, and `sum` is then
+// absent. `first_spend_at` is absent from a merge-base copy older than it.
+const usageViewSchema = z.object({
+  active_seconds: z.number().int().nonnegative().nullish(),
+  first_spend_at: z.iso.datetime().nullish(),
+  key: z.string().nullable(),
+  sum: z
+    .object({
+      total: z.number(),
+      unpriced: z.array(z.string()),
+      // Null when no rate table loads.
+      usd: z.number().nullable(),
+    })
+    .optional(),
+});
 
-const isFigure = (usage: ProcessResult): boolean => {
-  const stdout = usage.stdout.trim();
-
-  return (
-    usage.exitCode === 0 &&
-    isOneSentence(stdout) &&
-    !stdout.startsWith(USAGE_INACTIVE_PREFIX) &&
-    !isNotYetRecorded(usage)
-  );
-};
-
-// Undefined when the view could not be read, which proves nothing about spend.
-const spendTotal = (view: ProcessResult): number | undefined => {
-  if (view.exitCode !== 0) return undefined;
-
-  try {
-    const parsed = JSON.parse(view.stdout) as {sum?: {total?: number}};
-
-    return parsed.sum?.total;
-  } catch {
-    return undefined;
-  }
-};
-
-const buildCostFigure = (usage: ProcessResult): string => {
+const buildReadoutOf = (usage: ProcessResult): BuildReadout => {
   // A readout exits 0 whatever it found, so any other exit is a failure, and
-  // one cut off at the deadline (exit 124) or failing after its printf may
-  // already have printed a figure that must not be published.
-  if (usage.exitCode !== 0) return READOUT_FAILED;
+  // one cut off at the deadline may already have printed its view.
+  if (usage.exitCode !== 0) return {missing: 'unavailable'};
 
-  const stdout = usage.stdout.trim();
+  const view = usageViewSchema.safeParse(parseJson(usage.stdout));
 
-  if (stdout.startsWith(USAGE_INACTIVE_PREFIX)) {
-    return 'Unavailable: usage tracking is inactive on the auditing machine.';
-  }
+  if (!view.success) return {missing: 'unavailable'};
 
-  if (stdout !== '') return isOneSentence(stdout) ? stdout : READOUT_FAILED;
+  const {active_seconds: active, first_spend_at: first, sum} = view.data;
 
-  if (isReadoutFailed(usage)) return READOUT_FAILED;
+  // A branch the ledger never saw still answers, with a total of zero.
+  if (sum === undefined || sum.total === 0) return {missing: 'not recorded'};
 
-  return 'Unavailable: the usage ledger holds no record for this pull request.';
+  return {
+    activeSeconds: active ?? undefined,
+    dollars: sum.unpriced.length > 0 ? undefined : (sum.usd ?? undefined),
+    firstSpendAt: first ?? undefined,
+  };
 };
+
+const isMissing = (
+  build: BuildReadout,
+  why: 'not recorded' | 'unavailable'
+): boolean => 'missing' in build && build.missing === why;
 
 // Which branch a readout asked for: the one the ledger links to the pull
 // request, or the pull request's head branch.
 type Readout = 'head' | 'linked';
 
 // Why a figure is low or missing stays in the run log; the body carries the
-// figure. A failed readout is always logged, so the body's pointer at the run
-// log is never empty, and its error line survives a long marker tail.
+// figure. A failed readout is always logged, and its error line survives a long
+// marker tail.
 const logUsageMarkers = (
-  context: PublishContext,
+  {auditFolder, effects}: BodyContext,
   readout: Readout,
   usage: ProcessResult
 ): void => {
   const markers = usage.stderr.trim();
+  const isFailed = isMissing(buildReadoutOf(usage), 'unavailable');
 
-  if (markers === '' && !isReadoutFailed(usage)) return;
+  if (markers === '' && !isFailed) return;
 
   const errorLine =
     USAGE_ERROR_LINE.exec(usage.stderr)?.[0] ??
-    (isUnexpectedFigure(usage.stdout.trim()) ? NOT_ONE_SENTENCE : undefined);
+    (isFailed && usage.exitCode === 0 ? NOT_THE_VIEW : undefined);
 
-  appendEvent(context.effects, context.auditFolder, {
+  appendEvent(effects, auditFolder, {
     ...(errorLine === undefined ? {} : {error: errorLine}),
     exit_code: usage.exitCode,
     kind: 'build-cost-markers',
@@ -150,48 +163,7 @@ const logUsageMarkers = (
   });
 };
 
-type ReadUsage = (
-  branchArguments: readonly string[],
-  format?: '--json' | '--line'
-) => ProcessResult;
-
-// One readout, its markers logged. A merge-base usage.sh can print a figure for
-// a branch with no spend, so a figure whose view totals zero becomes no record.
-const readBuildCost = (
-  context: PublishContext,
-  readUsage: ReadUsage,
-  branchArguments: readonly string[]
-): ProcessResult => {
-  const {auditFolder, effects} = context;
-  const readout: Readout = branchArguments.length === 0 ? 'linked' : 'head';
-  const usage = readUsage(branchArguments);
-
-  logUsageMarkers(context, readout, usage);
-
-  if (!isFigure(usage) || !MAY_BE_ZERO.test(usage.stdout.trim())) return usage;
-
-  const view = readUsage(branchArguments, '--json');
-  const total = spendTotal(view);
-
-  if (total === undefined) {
-    appendEvent(effects, auditFolder, {
-      error: view.stderr.trim(),
-      exit_code: view.exitCode,
-      kind: 'build-cost-view-failed',
-      readout,
-    });
-  }
-
-  if (total !== 0) return usage;
-
-  appendEvent(effects, auditFolder, {
-    figure: usage.stdout.trim(),
-    kind: 'build-cost-zero-dropped',
-    readout,
-  });
-
-  return {...usage, stdout: ''};
-};
+type ReadUsage = (branchArguments: readonly string[]) => ProcessResult;
 
 // The head branch's readout, or undefined when it adds nothing. Never for a
 // fork, whose branch name can match an unrelated local one. It is a second
@@ -200,7 +172,7 @@ const readBuildCost = (
 const headBranchUsage = (
   context: PublishContext,
   readUsage: ReadUsage
-): ProcessResult | undefined => {
+): BuildReadout | undefined => {
   const {auditFolder, effects, pr} = context;
   const lookup = runBounded(context, GH_TIMEOUT_SECONDS, [
     'gh',
@@ -228,33 +200,61 @@ const headBranchUsage = (
 
   if (headBranch === '') return undefined;
 
-  const usage = readBuildCost(context, readUsage, ['--branch', headBranch]);
+  const usage = readUsage(['--branch', headBranch]);
+
+  logUsageMarkers(context, 'head', usage);
 
   // A head branch named like the default branch is refused, not failed.
-  return BRANCH_REFUSED_LINE.test(usage.stderr) ? undefined : usage;
+  return BRANCH_REFUSED_LINE.test(usage.stderr) ? undefined : (
+      buildReadoutOf(usage)
+    );
 };
 
-/** Writes the build-cost block into the PR body. */
+type PublishedRun = Pick<
+  AuditSummary,
+  | 'calls'
+  | 'isLoopRequested'
+  | 'isSpecialistRequested'
+  | 'route'
+  | 'verdict'
+  | 'wallSeconds'
+>;
+
+/**
+ * Writes the cost block into the PR body. Each run's row is read from the run
+ * history; the publishing run still gets one, its cost not recorded, when the
+ * history could not be written.
+ */
 export const replaceBuildCost = (
   context: PublishContext,
-  calls: readonly ModelCallRecord[]
+  published: PublishedRun
 ): void => {
   const {auditFolder, effects, machineryRoot, pr} = context;
+  const {calls, verdict, wallSeconds} = published;
   const excluded = path.join(auditFolder, 'child-sessions.txt');
+  const history = readRunEntries(context);
+  const runs: TableRun[] = history
+    .filter((run) => run.pr === pr)
+    .toSorted((first, second) =>
+      first.started_at.localeCompare(second.started_at)
+    );
 
-  effects.writeFile(
-    excluded,
-    calls
-      .map((call) => call.sessionId)
-      .filter((id) => id !== '')
-      .map((id) => `${id}\n`)
-      .join('')
-  );
+  if (!history.some((run) => run.audit_folder === auditFolder)) {
+    runs.push({audit: auditLabel(published), wall_seconds: wallSeconds});
+  }
 
-  const readUsage = (
-    branchArguments: readonly string[],
-    format: '--json' | '--line' = '--line'
-  ): ProcessResult =>
+  // Every pull request's runs: the readout is keyed by branch, which an earlier
+  // pull request may share. This run's own calls too: its history entry may
+  // have failed to write.
+  const sessions = new Set([
+    ...history.flatMap((run) => run.child_sessions ?? []),
+    ...calls.map((call) => spendSessionId(call)),
+  ]);
+
+  sessions.delete('');
+  effects.writeFile(excluded, [...sessions].map((id) => `${id}\n`).join(''));
+
+  const readUsage: ReadUsage = (branchArguments) =>
     runBounded(context, USAGE_TIMEOUT_SECONDS, {
       argv: [
         'bash',
@@ -264,7 +264,7 @@ export const replaceBuildCost = (
         ...branchArguments,
         '--exclude-sessions',
         excluded,
-        format,
+        '--json',
       ],
       // The driver inherits the session id of the session that started it,
       // which may still be writing its transcript. The readout names no
@@ -272,52 +272,61 @@ export const replaceBuildCost = (
       env: {...process.env, CLAUDE_CODE_SESSION_ID: undefined},
     });
 
-  let usage = readBuildCost(context, readUsage, []);
+  const linkedUsage = readUsage([]);
+
+  logUsageMarkers(context, 'linked', linkedUsage);
+
+  let build = buildReadoutOf(linkedUsage);
 
   // The recorded link is read first: a branch pushed under another name has its
-  // spend under the local one. The head name fills in only when that yields no
-  // figure, and a not-yet-recorded sentence yields to nothing but a figure.
-  if (isNoRecord(usage) || isNotYetRecorded(usage)) {
-    const headUsage = headBranchUsage(context, readUsage);
-
-    if (headUsage && (isNoRecord(usage) || isFigure(headUsage))) {
-      usage = headUsage;
-    }
+  // spend under the local one.
+  if (isMissing(build, 'not recorded')) {
+    build = headBranchUsage(context, readUsage) ?? build;
   }
 
-  const figure = buildCostFigure(usage);
-  const block = `${BUILD_COST_START}\n## Build cost\n\n${scrubForGitHub(context, figure)} The audit's own cost is in its comment.\n${BUILD_COST_END}`;
-  // Read after the usage readout, so a body edit made during it survives.
-  const view = succeeded(
-    'gh pr view',
-    runBounded(context, GH_TIMEOUT_SECONDS, [
-      'gh',
-      'pr',
-      'view',
-      String(pr),
-      '--json',
-      'body',
-      '--jq',
-      '.body',
-    ])
-  );
+  const table = costTable({
+    build,
+    isDone: verdict === 'clean',
+    now: effects.now(),
+    runs,
+  });
 
-  const bodyFile = path.join(auditFolder, 'pr-body.md');
-
-  effects.writeFile(
-    bodyFile,
-    withBuildCost(view.stdout.replace(/\n$/, ''), block)
+  // The body is read after the usage readout, so an edit made during it survives.
+  writeBody(
+    context,
+    withBuildCost(
+      readBody(context),
+      `${BUILD_COST_START}\n## Cost\n\n${table}\n${BUILD_COST_END}`
+    )
   );
+};
 
-  succeeded(
-    'gh pr edit',
-    runBounded(context, GH_TIMEOUT_SECONDS, [
-      'gh',
-      'pr',
-      'edit',
-      String(pr),
-      '--body-file',
-      bodyFile,
-    ])
-  );
+/**
+ * Takes the total out of the cost block as another run starts, or as a publish
+ * fails, so only a run that ended clean leaves a total. A failure is logged and
+ * stops nothing.
+ */
+export const resetCostTotal = (
+  effects: BodyContext['effects'],
+  {pr, root}: Pick<BodyContext, 'pr' | 'root'>,
+  {auditFolder}: Pick<BodyContext, 'auditFolder'>
+): void => {
+  const context = {auditFolder, effects, pr, root};
+
+  try {
+    const body = readBody(context);
+    const span = blockSpan(body);
+
+    if (span === undefined) return;
+
+    const block = body.slice(span.start, span.end);
+    const reset = withoutTotal(block);
+
+    if (reset !== block) writeBody(context, withBuildCost(body, reset));
+  } catch (error: unknown) {
+    appendEvent(effects, auditFolder, {
+      error: String(error),
+      kind: 'cost-total-reset-failed',
+    });
+  }
 };

@@ -539,7 +539,7 @@ active_pairs() { jq -c '[.. | objects | select(has("elapsed_seconds")) | [.activ
 
 @test "the per-PR JSON carries the active figure at its top level" {
   build_per_pr
-  run usage pr 101 --json
+  run --separate-stderr usage pr 101 --json
   [ "$status" -eq 0 ]
   [ "$(jq -c '[.active_seconds, .active_lower_bound, has("audit")]' <<<"$output")" = '[900,false,false]' ]
 }
@@ -669,6 +669,8 @@ split_flush_session() {
   grep -qx '  ! lower bound: some spend predates active-time tracking' <<<"$output" || { echo "case minimum: marker" >&2; return 1; }
   grep -qx 'Cost: 0.5M tokens, $0.50, 1h5m0s (5m0s+ active)' <<<"$output" || { echo "case minimum: Total" >&2; return 1; }
   grep -q '^Note: Some of this spend predates' <<<"$output" && { echo "case minimum: unexpected Note" >&2; return 1; }
+  run --separate-stderr usage pr 102 --json
+  grep -qF 'some spend predates active-time tracking' <<<"$stderr" || { echo "case minimum: json marker" >&2; return 1; }
 
   reset_run
   build_per_pr_mixed
