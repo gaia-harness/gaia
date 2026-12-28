@@ -16,6 +16,7 @@ import {
   totalCost,
 } from './comment-format.js';
 import type {AuditSummary} from './comment.js';
+import {unrepairedBreaks} from './leftover-settle.js';
 import {isStandingSecurity} from './security-record.js';
 import type {Finding} from './state.js';
 import {isCriticalOrMajor, severities} from './state.js';
@@ -138,7 +139,8 @@ const asSentence = (text: string): string =>
 const reasonSentence = ({reason}: AuditSummary): string => asSentence(reason);
 
 // Whether the comment may say nothing it found blocks the merge: the park's
-// own reason does not, the review ran, and no Critical, Major or security finding is left, a residual included.
+// own reason does not, the review ran, and no Critical, Major, security finding or
+// break of the audit's own fix is left, a residual included.
 const isNothingSeriousLeft = (
   summary: AuditSummary,
   {hasSecurityLeft, severities: rowSeverities}: ResidualCounts
@@ -146,6 +148,7 @@ const isNothingSeriousLeft = (
   summary.isUnfinishedOnly === true &&
   summary.reviewedHead !== undefined &&
   !hasSecurityLeft &&
+  unrepairedBreaks(summary.findings, summary).length === 0 &&
   rowSeverities.every((severity) => severityOf(severity) === 'Minor') &&
   ![...summary.findings, ...standingUnfixed(summary)].some(
     (finding) =>

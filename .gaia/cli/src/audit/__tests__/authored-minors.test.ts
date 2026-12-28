@@ -84,6 +84,27 @@ describe.each([
     expect(settledTags(context)).toEqual([REASON_TAGS.outOfScope]);
   });
 
+  test("is fixed when an audit's own fix broke it, though a security mark holds an ordinary one back", async () => {
+    const {context} = authoredWorld(
+      {isUnattendedAutonomy},
+      (theWorld, effects) => [
+        fixer(theWorld, effects, {
+          changes: ['src/c.ts'],
+          entries: [{...ENTRY, changed_paths: ['src/c.ts']}],
+        }),
+      ]
+    );
+    const broken = minorAt('src/c.ts', {
+      admittedAs: 'fix-break',
+      isSecurity: true,
+    });
+
+    context.state.findings.push(broken);
+    await runFix(context, 'fix-review', [broken]);
+
+    expect(broken.outcome).toBe('fixed');
+  });
+
   test('whose fix exceeds its scope budget commits nothing, never parks and needs its own issue', async () => {
     const {context, world} = authoredWorld(
       {isUnattendedAutonomy},

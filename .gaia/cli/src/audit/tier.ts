@@ -154,7 +154,7 @@ const isAncestor = (context: FlowContext, head: string): boolean =>
  * The audit records of this pull request, and the files that cannot be read
  * and could be one of them (`isUnreadableRecordOf`).
  */
-const readRecords = (
+export const readRecords = (
   context: RecordsContext,
   names: readonly string[]
 ): {records: AuditRecord[]; unreadable: string[]} => {

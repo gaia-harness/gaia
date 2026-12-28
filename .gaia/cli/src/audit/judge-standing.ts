@@ -12,6 +12,7 @@ import type {JudgeRuling} from './judge.js';
 import {isProtectedCritical, parkProtectedCritical} from './leftover-settle.js';
 import {authoredOpenMinors, deferByDriver} from './minor-rubric.js';
 import type {RaisedIn} from './minor-rubric.js';
+import {isRedirectLeft} from './own-fix-review.js';
 import {confirmedForRepair, fixAndHold, park, reviewFix} from './run-repair.js';
 import type {Flow} from './run-repair.js';
 import {isRecordedPreexisting} from './security-record.js';
@@ -93,6 +94,8 @@ const followRedirect = async (
 
   const found = await reviewFix(flow, `${label}-fix-review`, fix);
 
+  if (flow.ownFixReviews !== undefined) flow.ownFixReviews.spent += 1;
+
   deferByDriver(
     flow.context,
     authoredOpenMinors(flow.context, found),
@@ -114,34 +117,67 @@ const followRedirect = async (
   }
 };
 
+// `secured` is published in place of the reason for a security finding, whose
+// reasoning describes the open hole.
 const parkOnRuling = async (
   {context, steps}: Flow,
   finding: Finding,
-  reasoning: string
+  {
+    reason,
+    secured = 'the judge parked a security finding (reasoning recorded locally)',
+  }: {reason: string; secured?: string}
 ): Promise<void> => {
   const unproven = await steps.recordPreexisting(context, [finding]);
 
   if (unproven.length === 0) return;
 
-  // Published; a security finding's reasoning describes the open hole.
   throw explainedPark(
-    finding.isSecurity ?
-      'the judge parked a security finding (reasoning recorded locally)'
-    : `the judge parked ${finding.id}: ${reasoning}`.slice(0, 300),
+    finding.isSecurity ? secured : reason.slice(0, 300),
     unproven
   );
 };
 
+// A redirect is a repair: on the light route it takes the one there is.
+const redirectIfLeft = async (
+  flow: Flow,
+  redirected: {finding: Finding; ruling: JudgeRuling},
+  raisedIn: RaisedIn
+): Promise<void> => {
+  const {ownFixReviews} = flow;
+
+  if (ownFixReviews !== undefined) {
+    if (!isRedirectLeft(ownFixReviews)) {
+      await parkOnRuling(flow, redirected.finding, {
+        reason: `the judge asked for another fix of ${redirected.finding.id} and the run has none left`,
+        secured:
+          'the judge asked for another fix of a security finding and the run has none left',
+      });
+
+      return;
+    }
+
+    ownFixReviews.isRepairSpent = true;
+  }
+
+  await followRedirect(flow, redirected, raisedIn);
+};
+
 // Every confirmed Critical or Major left at the cap goes to the judge, who
 // can refute it with evidence, redirect the repair once, or park; never
-// accept it. `raisedIn` places a redirect's fix review in the loop.
+// accept it. `raisedIn` places a redirect's fix review in the loop. A flow with
+// `isSecurityTestsOnly` has it rule on failing security tests alone and leaves
+// any other finding to park.
 export const judgeStanding = async (
   flow: Flow,
   why: string,
   raisedIn: RaisedIn
 ): Promise<void> => {
-  const {context, heldOut, isParkHeld, steps} = flow;
-  const candidates = [...new Set([...context.state.findings, ...heldOut])];
+  const {context, heldOut, isParkHeld, isSecurityTestsOnly, steps} = flow;
+  const inScope =
+    isSecurityTestsOnly === true ?
+      standingSecurityTests(context)
+    : context.state.findings;
+  const candidates = [...new Set([...inScope, ...heldOut])];
 
   heldOut.length = 0;
   parkProtectedCritical(
@@ -165,7 +201,9 @@ export const judgeStanding = async (
 
       if (ruling.decision === 'park') {
         // eslint-disable-next-line no-await-in-loop -- the first ruling that parks ends the run, so no later check is paid for
-        await parkOnRuling(flow, finding, ruling.reasoning);
+        await parkOnRuling(flow, finding, {
+          reason: `the judge parked ${finding.id}: ${ruling.reasoning}`,
+        });
       } else if (ruling.decision === 'refute') {
         finding.outcome = 'refuted';
         const reason = firstSentence(ruling.reasoning);
@@ -173,7 +211,7 @@ export const judgeStanding = async (
         finding.refutation = {by: 'Judge', reason};
       } else {
         // eslint-disable-next-line no-await-in-loop -- a redirect's fix and review must finish before the next ruling
-        await followRedirect(flow, {finding, ruling}, raisedIn);
+        await redirectIfLeft(flow, {finding, ruling}, raisedIn);
       }
     }
   }

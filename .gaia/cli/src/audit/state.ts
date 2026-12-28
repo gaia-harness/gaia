@@ -14,6 +14,8 @@ import type {Deferral} from './minor-rubric.js';
 import type {Beside, CallResult, CallSpec} from './model.js';
 import type {PreexistingProof} from './preexisting-check.js';
 import type {ProseBudget} from './prose-check.js';
+import type {ReasonTag} from './reason-tags.js';
+import type {RecordFinding} from './record.js';
 import type {SpecialistAuditSignal} from './signal.js';
 import type {SuiteState} from './suite.js';
 import type {TierPlan} from './tier.js';
@@ -84,8 +86,8 @@ export const recordRoutes = [...auditRoutes, 'none'] as const;
 export type CaptureKind = (typeof captureKinds)[number];
 
 export type Finding = {
-  /** Why a fix round takes it whatever its line says (`requirement-admit.ts`, `test-judge.ts`). */
-  admittedAs?: 'requirement' | 'weak-test';
+  /** Why a fix round takes it whatever its line says (`requirement-admit.ts`, `test-judge.ts`, `own-fix-review.ts`). */
+  admittedAs?: 'fix-break' | 'requirement' | 'weak-test';
   category: string;
   challenger?: ChallengerVerdict;
   /** The challenger's verdict line, as it wrote it. */
@@ -132,6 +134,8 @@ export type Finding = {
    * as findings are added, when the leftovers settle, and again before publishing.
    */
   isFlaggedSecurity?: boolean;
+  /** The review of an audit's fix says that fix wrote the faulty thing and broke nothing with it. */
+  isFromFix?: boolean;
   /** Set when the judge directed a different repair of it. */
   isJudgeDirected?: boolean;
   /** Set when the judge redirected a requirement conflict's repair by the brief's quoted precedence. */
@@ -140,6 +144,8 @@ export type Finding = {
   isPrecedenceSettled?: boolean;
   /** Its `question` came from an earlier run's record, not from this run. */
   isQuestionCarried?: boolean;
+  /** The review of an audit's fix calls it both rare and harmless. */
+  isRareAndHarmless?: boolean;
   /** A check of the brief did not confirm the requirement it claimed (a failed call included), so a later raise cannot give it one back. */
   isRequirementRejected?: boolean;
   /** A diverted security finding: its detail stays in the local record. */
@@ -148,6 +154,8 @@ export type Finding = {
   isSecurityByWords?: boolean;
   /** A review, a re-report or an earlier run's record says it repeats another finding's defect in unchanged code. */
   isSibling?: boolean;
+  /** A test check recorded this weak test after its fix, so the fix review's re-report still reopens it. */
+  isStillWeak?: boolean;
   /** Set when a tracked-file listing fails, on every finding present then and every one `addFindings` adds in that call, so its file may not match the one another spelling names. */
   isUnlisted?: boolean;
   line?: number;
@@ -160,6 +168,8 @@ export type Finding = {
   question?: string;
   /** HEAD when it was raised: the commit `line` counts in. */
   raisedAt?: string;
+  /** Why the review of an audit's fix recorded it, as its row's reason tag. */
+  recordedTag?: ReasonTag;
   /** Who refuted it and why, set with a `refuted` or `disputed` outcome. */
   refutation?: {by: 'Challenger' | 'Judge' | 'Requirements'; reason: string};
   /** The stated requirement it breaks, in the brief's own words (`requirement-claim.ts`). */
@@ -174,6 +184,8 @@ export type Finding = {
   trackedFile?: string;
   /** The `unsettled` line a carried finding's record kept. */
   unsettled?: string;
+  /** What the review of an audit's fix says: whether this worked before that fix. */
+  workedBefore?: boolean;
 };
 
 /** One leftover the audit recorded and did not fix, for `/gaia-residue`. */
@@ -235,6 +247,8 @@ export const appendEvent = (
 export type AuditState = {
   /** A person's accepts that cleared this head's park, when they did. */
   accepted: Acceptance[];
+  /** What an audit's own fix broke and an earlier run left unrepaired (`carryFixBreaks`). */
+  carriedBreaks?: readonly RecordFinding[];
   /** The GitHub Actions runs the CI wait cancelled and has not started again. */
   ciLeftCancelled?: string[];
   /** The required checks that fail for a reason the pull request did not cause, each with it. */
@@ -279,8 +293,10 @@ export type AuditState = {
    * The run cut no stage short but at most the CI wait, or one that a wording
    * check of the whole branch never runs, so a person's accepts
    * may clear the head with nothing run again. Set at the flow's end
-   * (`settleLeftovers`), and by a park on leftovers or false wording
-   * (`parkOnLeftovers`, `parkOnFalseWording`), which can come before that wait.
+   * (`settleLeftovers`), by a park on leftovers or false wording
+   * (`parkOnLeftovers`, `parkOnFalseWording`), which can come before that wait,
+   * and by the default audit's park on what its own fix broke (`parkOnFixBreaks`)
+   * once no review of a fix is left.
    * Unset when HEAD moved during the run (`withMovedHead`).
    */
   isEveryStageRun: boolean;
@@ -290,9 +306,9 @@ export type AuditState = {
    * the comments on the PR carry the next steps.
    */
   isUnattended: boolean;
+
   /** See `FlowContext`. */
   isUnattendedAutonomy: boolean;
-
   /** The tests in scope, as the run last routed them. */
   judgedTests?: readonly {
     /** The stored complaint of a test asked about again with no new verdict recorded. */

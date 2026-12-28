@@ -1,17 +1,14 @@
 /**
- * The range and scope each review takes: the run's first review covers the
- * planned tier, and a fix review covers only the fix's commits unless the fix
- * touched a protected or enforcement path, which re-reviews the whole branch. A
- * CLI bundle proven to be a rebuild of its source is the exception: that review
- * reads the fix, and in full every file this run's fixes edited.
- * A run that holds a security finding does not scope its fix commits, and no fix
- * review is handed a finding from a security finding's file.
+ * The range and scope each review takes: `firstReviewRange`, `fixReviewRange`
+ * and `ownFixRange`. A run that holds a security finding does not scope its fix
+ * commits, and no fix review is handed a finding from a security finding's file.
  */
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {CLI_BUNDLES} from './bundle-check.js';
 import {changedByFixes} from './fix-siblings.js';
 import {changedPaths} from './path-classes.js';
 import {
+  fixedWeakTests,
   heldRunFindings,
   recheckRunFindings,
   writeReviewScope,
@@ -47,13 +44,22 @@ const withPriorFindings = (
       scope: writeWholeRangeScope(context, {label, priorFindings}),
     };
 
+// The whole branch for a first review, which also re-checks what an audit's own
+// fix broke and an earlier run left: nothing else in a full run would.
+const wholeFirstReview = (context: FlowContext): ScopedRange =>
+  withPriorFindings(context, wholeBranch(context), {
+    label: 'review',
+    priorFindings:
+      hasDeltaPrompt(context) ? (context.state.carriedBreaks ?? []) : [],
+  });
+
 const widen = (context: FlowContext, reason: string): ScopedRange => {
   // The whole branch is reviewed, so the record must not say delta, nor the
   // comment label rows against an earlier run.
   context.state.tier = widenedPlan(reason);
   logEvent(context, {kind: 'tier-widened', reason});
 
-  return wholeBranch(context);
+  return wholeFirstReview(context);
 };
 
 /**
@@ -67,7 +73,9 @@ export const firstReviewRange = (
 ): ScopedRange => {
   const plan = context.state.tier;
 
-  if (plan === undefined || plan.tier === 'full') return wholeBranch(context);
+  if (plan === undefined || plan.tier === 'full') {
+    return wholeFirstReview(context);
+  }
 
   if (isSpecialist && !plan.isSpecialistSeed) {
     return widen(context, 'the earlier record was not a specialist audit');
@@ -134,8 +142,8 @@ const fixRecheckFindings = (context: FlowContext): PriorFinding[] => {
 
 /**
  * The findings the run holds that are clear of its security set, settled ones
- * included, for a review that reads their code again: none of a failing test
- * suite's (`heldRunFindings`), and none carried from an accepted park.
+ * included, for a review that reads their code again: only those
+ * `heldRunFindings` keeps, and none carried from an accepted park.
  */
 const heldFindings = (
   context: FlowContext,
@@ -223,7 +231,8 @@ const planFixReview = (context: FlowContext, fix: FixSpan): FixReviewPlan => {
  * scoped, and only the findings held in `fullFiles` that are clear of its
  * security set are handed on. With no delta review prompt at the merge base they
  * are not scoped and none are. A scope that cannot be written keeps its
- * findings, and a narrow run also widens to the whole branch.
+ * findings, and a narrow run also widens to the whole branch, unless the caller
+ * never wants it widened.
  */
 const narrowFixRange = (
   context: FlowContext,
@@ -231,8 +240,15 @@ const narrowFixRange = (
   {
     fix,
     fullFiles,
+    isOwnFix = false,
     paths,
-  }: {fix: FixSpan; fullFiles: readonly string[]; paths: readonly string[]}
+  }: {
+    fix: FixSpan;
+    fullFiles: readonly string[];
+    /** A review of the audit's own fix, which is never widened. */
+    isOwnFix?: boolean;
+    paths: readonly string[] | undefined;
+  }
 ): ScopedRange => {
   const range = `${fix.before}...${fix.after}`;
 
@@ -250,19 +266,25 @@ const narrowFixRange = (
     );
   }
 
-  const recheck = fixRecheckFindings(context);
+  const recheck = [
+    ...fixRecheckFindings(context),
+    ...(isOwnFix ? fixedWeakTests(context.state.findings) : []),
+  ];
   const recheckIds = new Set(recheck.map(({id}) => id));
   const priorFindings = [
     ...recheck,
     ...heldInFullFiles.filter(({id}) => !recheckIds.has(id)),
   ];
-  const scope = writeReviewScope(context, {
-    from: fix.before,
-    label: step,
-    paths,
-    priorFindings,
-    to: fix.after,
-  });
+  const scope =
+    paths === undefined ? undefined : (
+      writeReviewScope(context, {
+        from: fix.before,
+        label: step,
+        paths,
+        priorFindings,
+        to: fix.after,
+      })
+    );
 
   if (scope !== undefined) return {range, scope};
 
@@ -270,14 +292,14 @@ const narrowFixRange = (
 
   const plan = context.state.tier;
 
-  if (plan !== undefined && plan.tier !== 'full') {
+  if (!isOwnFix && plan !== undefined && plan.tier !== 'full') {
     return withPriorFindings(context, wholeBranch(context), {
       label: step,
       priorFindings,
     });
   }
 
-  // A full run keeps the fix range, so the review is told to read the
+  // Any other keeps the fix range, so the review is told to read the
   // enclosing functions the scope would have carried.
   return {
     range,
@@ -326,3 +348,20 @@ export const fixReviewRange = (
 
   return {...narrowed, scope: {...narrowed.scope, fullFiles}};
 };
+
+/**
+ * The range and scope of a review that reads only what the audit's own fix
+ * committed: never the whole branch, also when the fix touched a protected path
+ * or its scope cannot be written.
+ */
+export const ownFixRange = (
+  context: FlowContext,
+  step: string,
+  fix: FixSpan
+): ScopedRange =>
+  narrowFixRange(context, step, {
+    fix,
+    fullFiles: [],
+    isOwnFix: true,
+    paths: changedPaths(context, `${fix.before}..${fix.after}`),
+  });

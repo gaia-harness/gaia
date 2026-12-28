@@ -210,7 +210,8 @@ const settledOutcomes: readonly Finding['outcome'][] = [
   'refuted',
 ];
 
-const isSettled = ({outcome}: Finding): boolean =>
+/** Whether nothing of a finding is left to repair. */
+export const isSettled = ({outcome}: Finding): boolean =>
   settledOutcomes.includes(outcome);
 
 // While a holder is open, the same words on another line are a second defect.

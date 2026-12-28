@@ -4,7 +4,8 @@
  */
 import {settlingAccepts} from './accept-settle.js';
 import {matchingAccept} from './accept.js';
-import {carriedNotes} from './finding-notes.js';
+import {carriedNotes, RE_REPORTED_NOTE} from './finding-notes.js';
+import {carriedFindings} from './finding-numbers.js';
 import {addFixFiles} from './fix-files.js';
 import {
   deferralCriterionText,
@@ -42,6 +43,20 @@ const takeFile = (
 
   if (trackedFile !== undefined) finding.trackedFile = trackedFile;
 };
+
+/** What a review of an audit's own fix adds to a finding (`review-own-fix.md`). */
+export const ownFixFields = ({
+  from_fix: fromFix,
+  rare_and_harmless: rareAndHarmless,
+  worked_before: workedBefore,
+}: Record<string, unknown>): Pick<
+  Finding,
+  'isFromFix' | 'isRareAndHarmless' | 'workedBefore'
+> => ({
+  ...(fromFix === true ? {isFromFix: true} : {}),
+  ...(rareAndHarmless === true ? {isRareAndHarmless: true} : {}),
+  ...(typeof workedBefore === 'boolean' ? {workedBefore} : {}),
+});
 
 // A re-report's marks carry over, and neither is ever taken back.
 const takeFlags = (
@@ -83,15 +98,11 @@ const addOnce = ({state}: FlowContext, finding: Finding): void => {
   if (!state.findings.includes(finding)) state.findings.push(finding);
 };
 
-// The findings the narrow plan carries from the earlier run.
-const carriedFindings = ({state: {tier: plan}}: Pick<FlowContext, 'state'>) =>
-  plan === undefined || plan.tier === 'full' ? [] : plan.priorFindings;
-
 /** Whether an earlier run carried a finding under `id`, so it is not new. */
 export const isCarried = (
   context: Pick<FlowContext, 'state'>,
   {id}: Finding
-): boolean => carriedFindings(context).some((prior) => prior.id === id);
+): boolean => carriedFindings(context.state).some((prior) => prior.id === id);
 
 /**
  * Whether an earlier run deferred the carried finding under `id`: only the full
@@ -101,7 +112,7 @@ export const isCarriedDeferred = (
   context: Pick<FlowContext, 'state'>,
   {id}: Finding
 ): boolean =>
-  carriedFindings(context).some(
+  carriedFindings(context.state).some(
     (prior) => prior.id === id && prior.outcome === 'deferred'
   );
 
@@ -110,7 +121,7 @@ export const isCarriedDeferred = (
  * sent to a fix, so its re-report is not challenged a second time.
  */
 export const isCarriedJudged = (context: FlowContext, {id}: Finding): boolean =>
-  carriedFindings(context).some(
+  carriedFindings(context.state).some(
     (prior) =>
       prior.id === id &&
       prior.challenged === true &&
@@ -180,6 +191,10 @@ export const carriedFields = (
 ): Omit<Finding, 'category' | 'failureScenario' | 'notes' | 'outcome'> => ({
   ...carriedDeferral(prior),
   ...carriedRequirement(prior),
+  ...(prior.fix_break === true ? {admittedAs: 'fix-break'} : {}),
+  ...(prior.recorded_tag === undefined ?
+    {}
+  : {recordedTag: prior.recorded_tag}),
   file: prior.file,
   id: prior.id,
   ...(prior.challenged === true ? {isCarriedChallenged: true} : {}),
@@ -214,8 +229,8 @@ const isRetriedMinor = (context: FlowContext, finding: Finding): boolean =>
     isFixableMinor(context, finding)
   : !isCriticalOrMajor(finding) && context.loop.isUnacceptedAuthored(finding);
 
-// The finding an earlier run left under the id `entry` echoes, which the narrow
-// plan carries, rebuilt as this run's; the caller adds it once it accepts the
+// The finding an earlier run left under the id `entry` echoes
+// (`carriedFindings`), rebuilt as this run's; the caller adds it once it accepts the
 // re-report. `entry` gives the scenario and category, as the re-report states
 // them; a category it leaves out stays the record's.
 const adoptCarried = (
@@ -223,7 +238,7 @@ const adoptCarried = (
   entry: Record<string, unknown>,
   tracked: TrackedIndex | undefined
 ): Finding | undefined => {
-  const prior = carriedFindings(context).find(
+  const prior = carriedFindings(context.state).find(
     (finding): finding is RecordFinding & {id: string} =>
       finding.id !== undefined && finding.id === entry.id
   );
@@ -280,6 +295,16 @@ const adoptCarried = (
     }
   }
 
+  // One a person accepted takes no repair; any other takes this run's, whatever
+  // the earlier run left it as.
+  if (finding.admittedAs === 'fix-break') {
+    if (matchingAccept(settlingAccepts(context.state), finding) !== undefined) {
+      delete finding.admittedAs;
+    } else if (finding.outcome !== 'fixed') {
+      finding.outcome = 'open';
+    }
+  }
+
   return {...finding, ...keptQuestion(prior, finding)};
 };
 
@@ -318,8 +343,8 @@ type ReReport = {
  * carried, under the id a scoped review echoes from its prior findings;
  * undefined when there is none, or when
  * the entry names another file without flagging security, since that is a new
- * finding under a reused id. It reopens a re-reported fixed finding, since its
- * fix did not hold, and a settled one `isReopenable` allows that it raises to
+ * finding under a reused id. It reopens one whose fix did not hold,
+ * and a settled one `isReopenable` allows that it raises to
  * Critical or Major, which would otherwise stand with nothing left to act on
  * it, dropping its earlier question and challenge; a carried recorded Minor
  * reopens only when raised to Critical (an unaccepted authored one is already reopened on adoption, except a prose-check one outside the full loop).
@@ -355,9 +380,10 @@ export const absorbReReport = (
   if (!isElsewhere) takeStatement(context, original, entry);
 
   // One note per reopening: the judge counts the fixes that did not hold.
-  if (original.outcome === 'fixed') {
+  if (original.outcome === 'fixed' || original.isStillWeak === true) {
     original.outcome = 'open';
-    original.notes.push('re-reported after its fix');
+    original.notes.push(RE_REPORTED_NOTE);
+    delete original.isStillWeak;
   }
 
   // A fileless security finding covers every file; naming one would narrow it.
@@ -397,6 +423,13 @@ export const absorbReReport = (
   }
 
   takeFlags(original, entry);
+  // Each answer stands alone: a field this one leaves out does not hold.
+  delete original.isFromFix;
+  delete original.isRareAndHarmless;
+  delete original.workedBefore;
+  Object.assign(original, ownFixFields(entry));
+
+  if (original.outcome === 'open') delete original.recordedTag;
 
   return {isAdopted, isElsewhere, original};
 };

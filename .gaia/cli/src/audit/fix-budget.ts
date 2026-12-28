@@ -3,8 +3,8 @@
  * give a change (`## 2. Surgical Changes` in
  * `.claude/rules/coding-guidelines.md`), less its judgment call on older
  * defects, with the pull request as the change.
- * What it adds to the guideline: a Minor from outside the
- * prose check that no fix takes (`isFixableMinor`) is recorded, not fixed, and so is a sibling left alone
+ * What it adds to the guideline: a Minor no fix takes
+ * (`recordMinors`) is recorded, not fixed, and so is a sibling left alone
  * (`unchangedSiblings`), even inside a budget. A Critical or Major entry, or an authored
  * Minor's, may change only its finding's file, the files that already named
  * that file (its tests and direct callers), the modules, stylesheets and JSON

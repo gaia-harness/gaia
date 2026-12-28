@@ -1,0 +1,248 @@
+import {describe, expect, test} from 'vitest';
+import {startOwnFixReviews, takeLaterReview} from '../own-fix-review.js';
+import {write} from './gate-manifest-repo.js';
+import type {OwnFixRun, Route} from './own-fix-world.js';
+import {
+  broken,
+  fixesOf,
+  ownFixRun,
+  parkedOn,
+  RED,
+  reported,
+  SOURCE,
+} from './own-fix-world.js';
+
+describe.each<Route>(['default', 'light'])(
+  "the review of the audit's own fix, %s route",
+  (route) => {
+    // The first review's step, which names its findings.
+    const first = route === 'default' ? 'first-review' : 'review';
+
+    test('repairs a Minor break once, reviews the repair, and each review is a new read-only session', async () => {
+      const run = ownFixRun({reviews: [[broken()], []], route});
+
+      await run.run();
+
+      expect(fixesOf(run)).toEqual([
+        `fix review ${first}#1`,
+        'fix fix-review own-fix-review-1#1',
+      ]);
+
+      const [before, repaired, after] = run.context.state.fixes.flatMap(
+        (fix, index) => (index === 0 ? [fix.before, fix.after] : [fix.after])
+      );
+
+      expect(run.specs).toMatchObject([
+        {model: 'opus', shape: 'readOnly', step: 'own-fix-review-1'},
+        {model: 'opus', shape: 'readOnly', step: 'own-fix-review-2'},
+      ]);
+      expect(run.specs[0]?.prompt).toContain(`${before}...${repaired}`);
+      expect(run.specs[1]?.prompt).toContain(`${repaired}...${after}`);
+
+      for (const spec of run.specs) expect(spec.resume).toBeUndefined();
+    });
+
+    test('parks and names what the second review finds broken, with no third round', async () => {
+      const run = ownFixRun({
+        reviews: [[broken()], [broken({summary: 'the first row is gone'})]],
+        route,
+      });
+
+      await expect(run.run()).rejects.toMatchObject(
+        parkedOn(/still broken: .*own-fix-review-2#1/)
+      );
+      expect(run.specs).toHaveLength(2);
+      expect(fixesOf(run)).toHaveLength(2);
+      // Only the default audit has run every stage by its second review.
+      expect(run.context.state.isEveryStageRun).toBe(route === 'default');
+    });
+
+    test('parks on a Major break its one repair leaves open, with no judge', async () => {
+      const run = ownFixRun({
+        leaves: {'fix-review': {outcome: 'open'}},
+        reviews: [[broken({severity: 'Major'})], []],
+        route,
+      });
+
+      await expect(run.run()).rejects.toMatchObject(
+        parkedOn(/still broken: .*own-fix-review-1#1/)
+      );
+      expect(fixesOf(run)).toHaveLength(2);
+      expect(run.specs).toHaveLength(1);
+    });
+
+    test.each(['recorded', 'polish', 'open'] as const)(
+      'parks on a break whose repair leaves it %s',
+      async (outcome) => {
+        const run = ownFixRun({
+          leaves: {'fix-review': {outcome}},
+          reviews: [[broken()], []],
+          route,
+        });
+
+        await expect(run.run()).rejects.toMatchObject(
+          parkedOn(/still broken: .*own-fix-review-1#1/)
+        );
+      }
+    );
+
+    const missedAs = (severity: string) => {
+      const missed = reported({
+        id: `${first}#1`,
+        severity,
+        summary: 'still wrong',
+        worked_before: false,
+      });
+
+      return ownFixRun({reviews: [[missed], [missed]], route});
+    };
+
+    test('a Major two fixes missed is open again, and parks', async () => {
+      const run = missedAs('Major');
+
+      await expect(run.run()).rejects.toMatchObject(
+        parkedOn(/confirmed Major was left open/)
+      );
+      expect(fixesOf(run)).toEqual([
+        `fix review ${first}#1`,
+        `fix fix-review ${first}#1`,
+      ]);
+      expect(run.specs).toHaveLength(2);
+    });
+
+    test('a Minor two fixes missed is recorded, and the run ends clean', async () => {
+      const run = missedAs('Minor');
+
+      await run.run();
+
+      expect(run.context.state.findings[0]).toMatchObject({
+        id: `${first}#1`,
+        outcome: 'recorded',
+      });
+      expect(fixesOf(run)).toHaveLength(2);
+      expect(run.specs).toHaveLength(2);
+    });
+
+    test.each([
+      ['commits nothing', undefined],
+      [
+        'changes only comments and docs',
+        (world: OwnFixRun['world']) => {
+          write(world.root, SOURCE, '// Why it is one.\nconst a = 1;\n');
+          write(world.root, 'wiki/a.md', 'A page.\n');
+        },
+      ],
+    ])('makes no review call when the fix %s', async (_, edit) => {
+      const run = ownFixRun({edits: [edit], route});
+
+      await run.run();
+
+      expect(run.specs).toEqual([]);
+    });
+  }
+);
+
+test.each([
+  [
+    false,
+    /asked for another fix of fix-review-held#1 and the run has none left/,
+  ],
+  [true, /asked for another fix of a security finding/],
+])(
+  'the light route gets no redirect for a security test still failing after its one repair (security: %s)',
+  async (isSecurity, reason) => {
+    const run = ownFixRun({
+      heldOut: {
+        'fix-review': [
+          {isSecurity, severity: 'Major', source: 'security-test-access'},
+        ],
+      },
+      judge: {'fix-review-held#1': {decision: 'redirect'}},
+      reviews: [[broken()], []],
+      route: 'light',
+    });
+
+    await expect(run.run()).rejects.toMatchObject(parkedOn(reason));
+    expect(fixesOf(run)).toHaveLength(2);
+  }
+);
+
+test('the light route makes no third fix for a red CI after a repair that commits nothing', async () => {
+  const run = ownFixRun({
+    ci: [RED],
+    edits: [
+      (world) => {
+        write(world.root, SOURCE, 'const a = 2;\n');
+      },
+      undefined,
+    ],
+    findings: [{severity: 'Minor'}],
+    reviews: [[reported({id: 'review#1', worked_before: false})]],
+    route: 'light',
+  });
+
+  await expect(run.run()).rejects.toMatchObject(parkedOn(/CI red/));
+  expect(fixesOf(run)).toHaveLength(2);
+  expect(run.gateLimits).toEqual([0]);
+});
+
+test('the light route gives the final gate one repair after a first fix whose review found nothing', async () => {
+  const run = ownFixRun({reviews: [[]], route: 'light'});
+
+  await run.run();
+
+  expect(run.specs).toHaveLength(1);
+  expect(run.gateLimits).toEqual([1]);
+});
+
+test('the light route reviews no commit of comments and docs a later stage makes', () => {
+  const run = ownFixRun({route: 'light'});
+  const reviews = startOwnFixReviews(run.context.preAuditHead);
+  const fix = run.world.fix(() => {
+    write(run.world.root, 'wiki/a.md', 'A page.\n');
+  });
+
+  expect(takeLaterReview(run.context, reviews, {fix, label: 'prose'})).toBe(
+    false
+  );
+  expect(reviews.spent).toBe(0);
+});
+
+test('the light route parks on a final-gate repair that lands after both reviews', async () => {
+  const run = ownFixRun({
+    gateRepair: (world) => {
+      write(world.root, SOURCE, 'const a = 9;\n');
+    },
+    reviews: [[broken()], []],
+    route: 'light',
+  });
+
+  await expect(run.run()).rejects.toMatchObject(
+    parkedOn(/changed code after both fix reviews were spent/)
+  );
+  expect(run.gateLimits).toEqual([0]);
+  expect(run.specs).toHaveLength(2);
+});
+
+test('the light route parks on a Major its one repair missed, before the final gate can buy a third fix', async () => {
+  const missed = reported({
+    id: 'review#1',
+    severity: 'Major',
+    worked_before: false,
+  });
+  let isGateReached = false;
+  const run = ownFixRun({
+    gateRepair: (world) => {
+      isGateReached = true;
+      write(world.root, SOURCE, 'const a = 9;\n');
+    },
+    reviews: [[missed], [missed]],
+    route: 'light',
+  });
+
+  await expect(run.run()).rejects.toMatchObject(
+    parkedOn(/confirmed Major was left open/)
+  );
+  expect(isGateReached).toBe(false);
+  expect(fixesOf(run)).toHaveLength(2);
+});

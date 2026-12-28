@@ -204,7 +204,8 @@ const isInBudget = (
 /**
  * Whether `finding` has a scope budget. A CI finding's `file` is a check's name
  * and a held-out security test's is the reverted test, so neither says where its
- * repair belongs: no budget. A Minor has one only when a fix takes it. Read
+ * repair belongs: no budget. A Minor has one only when a fix takes it, as one
+ * always does for what an audit's own fix broke. Read
  * once, as the fix opens (`FixSession.budgeted`): a test the fix writes can mark
  * its own Minor as security.
  */
@@ -212,7 +213,9 @@ export const hasBudget = (
   context: Pick<FlowContext, 'isUnacceptedAuthored' | 'loop' | 'state'>,
   finding: Finding
 ): boolean =>
-  (isCriticalOrMajor(finding) || isFixableMinor(context, finding)) &&
+  (isCriticalOrMajor(finding) ||
+    finding.admittedAs === 'fix-break' ||
+    isFixableMinor(context, finding)) &&
   finding.file !== PR_BODY_FILE &&
   finding.source !== 'ci' &&
   !finding.source.startsWith('security-test-');

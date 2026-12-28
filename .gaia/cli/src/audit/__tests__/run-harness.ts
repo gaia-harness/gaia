@@ -134,8 +134,8 @@ export const harness = (script: Script): Harness => {
 
       return raise(context, step, script.reviews?.[step] ?? []);
     },
-    runWorthiness: async (_context, {isAfterCiFix = false} = {}) => {
-      log.push(isAfterCiFix ? 'worthiness after ci' : 'worthiness');
+    runWorthiness: async (_context, {isAfterLaterFix = false} = {}) => {
+      log.push(isAfterLaterFix ? 'worthiness after ci' : 'worthiness');
     },
     waitForCi: async () => {
       log.push('ci');

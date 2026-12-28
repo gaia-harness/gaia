@@ -1,4 +1,5 @@
 import {describe, expect, test, vi} from 'vitest';
+import {absorbReReport} from '../re-report.js';
 import type {AuditFlow} from '../session.js';
 import {TEST_VALUE_SOURCE} from '../state.js';
 import {runWorthiness} from '../worthiness-pass.js';
@@ -40,6 +41,29 @@ const tightened = (
 };
 
 describe('runWorthiness', () => {
+  test("a fix review's re-report reopens a weak test this pass recorded first", async () => {
+    const {context} = tightened({routes: [[OLD], [OLD]]});
+
+    await runWorthiness(context);
+    const [weak] = context.state.findings;
+
+    expect(weak?.outcome).toBe('recorded');
+
+    absorbReReport(context, {file: 'a.test.ts', id: weak?.id}, undefined);
+
+    expect(weak?.outcome).toBe('open');
+  });
+
+  test('leaves a weak test the fix review reopened first open, though its verdict keeps it', async () => {
+    const {context} = tightened({routes: [[element('keep')]]});
+    const [weak] = context.state.findings;
+
+    absorbReReport(context, {file: 'a.test.ts', id: weak?.id}, undefined);
+    await runWorthiness(context);
+
+    expect(weak?.outcome).toBe('open');
+  });
+
   test('evaluates, records, routes again, and leaves a keep alone', async () => {
     const {calls, context, effects, verbs} = setup({
       routes: [[element('evaluate')], [element('keep')]],
@@ -59,7 +83,7 @@ describe('runWorthiness', () => {
     expect(context.state.leftovers).toEqual([]);
   });
 
-  test('the pass after a CI fix asks only about a test with no verdict, in files of its own', async () => {
+  test('the pass after a later fix asks only about a test with no verdict, in files of its own', async () => {
     const other = {fullName: 'another'};
     const {calls, context, effects} = tightened({
       routes: [
@@ -69,13 +93,32 @@ describe('runWorthiness', () => {
     });
 
     context.state.testValue = {checked: 1, recorded: 1};
-    await runWorthiness(context, {isAfterCiFix: true});
+    await runWorthiness(context, {isAfterLaterFix: true});
 
     expect(calls).toHaveLength(1);
     expect(calls[0]?.prompt).toContain('Test: a.test.ts › another');
     expect(calls[0]?.prompt).not.toContain('does a thing');
     expect(effects.files.has('/audit/worthiness/route.json')).toBe(false);
     expect(context.state.testValue).toEqual({checked: 2, recorded: 2});
+  });
+
+  test('each pass after a later fix has files of its own', async () => {
+    const later = element('evaluate', {fullName: 'another'});
+    const {calls, context, effects} = setup({
+      routes: [[later], [later], [later], [later]],
+    });
+
+    await runWorthiness(context, {isAfterLaterFix: true});
+    // What the driver's own call leaves behind.
+    effects.files.set(`/audit/calls/${calls[0]?.step}.prompt.txt`, '');
+    await runWorthiness(context, {isAfterLaterFix: true});
+
+    const files = calls.map(
+      ({prompt}) => /Verdict file: (\S+)/.exec(prompt)?.[1]
+    );
+
+    expect(files).toHaveLength(2);
+    expect(new Set(files).size).toBe(2);
   });
 
   test("a second try starts without the first one's verdict file", async () => {
@@ -205,14 +248,14 @@ describe('runWorthiness', () => {
     });
   });
 
-  test('the pass after a CI fix asks again about a complaint the pass before it got no verdict on', async () => {
+  test('the pass after a later fix asks again about a complaint the pass before it got no verdict on', async () => {
     const {calls, context, verbs} = tightened({
       recordExit: 1,
       routes: [[OLD], [OLD], [OLD], [OLD]],
     });
 
     await runWorthiness(context);
-    await runWorthiness(context, {isAfterCiFix: true});
+    await runWorthiness(context, {isAfterLaterFix: true});
 
     expect(calls).toHaveLength(2);
     expect(context.state.leftovers).toEqual([]);

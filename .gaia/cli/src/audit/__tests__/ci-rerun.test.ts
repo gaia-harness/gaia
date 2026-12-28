@@ -1,4 +1,4 @@
-/** One rerun of a CI check: one still unfinished when the wait gives up, and one that failed. */
+/** Reruns of CI checks: one still unfinished when the wait gives up, and one that failed. */
 import {describe, expect, test, vi} from 'vitest';
 import {waitForCi} from '../ci.js';
 import {NEW_HEAD} from './ci-fixture.js';

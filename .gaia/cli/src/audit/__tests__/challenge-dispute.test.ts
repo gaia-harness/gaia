@@ -213,6 +213,15 @@ describe('settleDispute', () => {
     expect(target.requirement).toEqual(requirement);
   });
 
+  test("a break an audit's own fix made stays marked when the brief is silent on it", async () => {
+    const target = finding('r#1', 'Minor', {admittedAs: 'fix-break'});
+
+    await dispute('BRIEF-SILENT', target);
+
+    expect(target.outcome).toBe('recorded');
+    expect(target.admittedAs).toBe('fix-break');
+  });
+
   test('a rate limit interrupts', async () => {
     const running = settleDispute(
       flowContext(rateLimitedCall),

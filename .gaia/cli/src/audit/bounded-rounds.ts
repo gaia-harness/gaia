@@ -3,6 +3,7 @@
  * rounds with their fix reviews, and the one last round.
  */
 import {settleAcceptedConflicts} from './accept-settle.js';
+import {openFixBreaks} from './carried-breaks.js';
 import {confirmedFindings} from './challenge.js';
 import {isRetryPending, parkOnDiscardedTest} from './discarded-test.js';
 import {excludeUntracked} from './fix-exclude.js';
@@ -15,6 +16,7 @@ import {
   deferByDriver,
   sharedAbandonMinors,
 } from './minor-rubric.js';
+import {takeLaterReview} from './own-fix-review.js';
 import {isWordingChecked, recordLeftAfterReview} from './prose-check.js';
 import {dropReRaised} from './re-raised-minors.js';
 import {
@@ -164,8 +166,14 @@ export const reviewOnce = async (
   label: string,
   fix: FixOutcome
 ): Promise<void> => {
-  if (!fix.isCommitted) {
-    parkOnDiscardedTest(flow.context);
+  const {context, ownFixReviews, steps} = flow;
+
+  if (
+    !fix.isCommitted ||
+    (ownFixReviews !== undefined &&
+      !takeLaterReview(context, ownFixReviews, {fix, label}))
+  ) {
+    parkOnDiscardedTest(context);
 
     return;
   }
@@ -177,17 +185,17 @@ export const reviewOnce = async (
     'after-last-round'
   );
 
-  const gatedHead = gitText(flow.context, 'rev-parse', 'HEAD');
+  const gatedHead = gitText(context, 'rev-parse', 'HEAD');
 
   await settleSuite(flow);
 
   // A repair of the suite lands after the final tier passed, so that tier runs
   // again on it. It ends: the run has one such repair.
-  if (gitText(flow.context, 'rev-parse', 'HEAD') !== gatedHead) {
+  if (gitText(context, 'rev-parse', 'HEAD') !== gatedHead) {
     await reviewOnce(
       flow,
       `${label}-suite`,
-      await flow.steps.repairFinalGate(flow.context)
+      await steps.repairFinalGate(context)
     );
   }
 };
@@ -367,7 +375,13 @@ export const firstReviews = async (flow: Flow): Promise<FirstFindings> => {
       })
   );
 
-  return {...answer, found: [...answer.found, ...weakTests], prReview};
+  return {
+    ...answer,
+    found: [
+      ...new Set([...answer.found, ...weakTests, ...openFixBreaks(context)]),
+    ],
+    prReview,
+  };
 };
 
 /**

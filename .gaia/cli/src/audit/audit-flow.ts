@@ -15,6 +15,7 @@ import type {Acceptance} from './accept.js';
 import {runStagesAfterAcceptedPark} from './accepted-park-stages.js';
 import {authoredLines} from './authored-lines.js';
 import {buildBrief} from './brief.js';
+import {carryFixBreaks} from './carried-breaks.js';
 import {runDefaultFlow} from './default-flow.js';
 import {releaseExcluded} from './fix-exclude.js';
 import {settleCarriedLeftovers} from './leftover-settle.js';
@@ -282,6 +283,7 @@ export const auditFlow: AuditFlow = async (session) => {
       driver: options.recordedDriver ?? options.driver,
       route: runRoute(options),
     });
+    carryFixBreaks(context);
   }
 
   // The tier is on a stage event: the start event is written before the brief

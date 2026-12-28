@@ -272,8 +272,8 @@ type FixHooks = {
 
 /**
  * Fixes the open findings in `findings` and commits the repair. A Minor
- * from outside the prose check that no fix takes (`isFixableMinor`), a sibling left alone (`unchangedSiblings`)
- * and a finding about the PR body are recorded, never fixed, and one on a path
+ * no fix takes, a sibling left alone (`unchangedSiblings`) and a finding about
+ * the PR body are recorded, never fixed. One on a path
  * the fixer may not edit is settled without a fixer call (`routeUnfixable`). Before it commits, the tree must pass
  * `fixTreeChecks`, `changelogScopeCheck` and the scope budget; a failure
  * abandons the fix, except that a failed tree check first undoes a line-limit
@@ -301,8 +301,14 @@ const fixFindings = async (
 ): Promise<FixOutcome> => {
   const before = gitText(context, 'rev-parse', 'HEAD');
 
-  // The fixer fixes, declines or disputes an authored Minor.
-  recordMinors(findings.filter((finding) => !isFixableMinor(context, finding)));
+  // The fixer fixes, declines or disputes an authored Minor, and what an audit's
+  // own fix broke is repaired whatever holds an ordinary Minor back.
+  recordMinors(
+    findings.filter(
+      (finding) =>
+        finding.admittedAs !== 'fix-break' && !isFixableMinor(context, finding)
+    )
+  );
   recordUnchangedSiblings(context, findings);
   settleAcceptedOverBudget(settlingAccepts(context.state), findings);
 

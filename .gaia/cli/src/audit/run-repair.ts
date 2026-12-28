@@ -14,6 +14,7 @@ import type {FixOutcome} from './fix.js';
 import type {FlowSteps} from './flow-steps.js';
 import {settleConflicts} from './judge.js';
 import {isLoopAuthoredMinor, PAST_REACH_NOTE} from './minor-rubric.js';
+import type {OwnFixReviews} from './own-fix-review.js';
 import {changedPaths} from './path-classes.js';
 import {dropRecordedReRaised} from './preexisting-settle.js';
 import {recordLeft} from './prose-check.js';
@@ -49,6 +50,10 @@ export type Flow = {
   heldOut: Finding[];
   /** Set for a bound whose discarded security test a later fix round retries. */
   isParkHeld?: boolean;
+  /** Set for a bound whose judge rules on failing security tests alone. */
+  isSecurityTestsOnly?: boolean;
+  /** Set on the light route, whose bound on reviews and repairs holds to the end of the run. */
+  ownFixReviews?: OwnFixReviews;
   steps: FlowSteps;
 };
 

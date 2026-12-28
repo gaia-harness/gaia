@@ -4,12 +4,14 @@
  * at most two fix reviews, then an independent judge for any confirmed Critical
  * or Major still standing; the Minors a fix takes that are
  * still open take one last fix round and one fix review. Light route: review,
- * one fix, no challengers, unless the review raises a Critical or Major
+ * one fix with its review and at most one repair (`own-fix-review.ts`), no
+ * challengers, unless the review raises a Critical or Major
  * other than an accepted one or a recorded sibling, which switches to the
  * specialist route. Both then run the final gate, the last worthiness pass and the
- * CI wait. When the run checks wording (`isWordingChecked`), a prose fix's
- * commit takes one fix review, whose own commits are prose-checked in turn out
- * of the same prose checks, a pass left one check getting a second so its fix is
+ * CI wait; the light route's bound holds through them (`Flow.ownFixReviews`).
+ * When the run checks wording (`isWordingChecked`), a prose fix's commit goes to
+ * `reviewOnce`, and what its review commits is prose-checked in turn out of the
+ * same prose checks, a pass left one check getting a second so its fix is
  * reread. In the specialist route a full test
  * suite still failing after those rounds gets one repair with one fix review
  * (`settleSuite`); when that repair lands after the final gate, the gate runs
@@ -24,14 +26,25 @@ import {
 import {unfinishedPark} from './audit-stop.js';
 import {firstReviews, reviewOnce, specialistRounds} from './bounded-rounds.js';
 import type {FirstFindings} from './bounded-rounds.js';
+import {openFixBreaks} from './carried-breaks.js';
 import {checkingWording} from './false-wording.js';
 import {excludeUntracked} from './fix-exclude.js';
 import {recordUnchangedSiblings} from './fix-siblings.js';
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
 import {judgeStanding} from './judge-standing.js';
-import {parkOnLeftovers, settleLeftovers} from './leftover-settle.js';
+import {
+  parkOnFixBreaks,
+  parkOnLeftovers,
+  parkOnStanding,
+  settleLeftovers,
+} from './leftover-settle.js';
 import {authoredOpenMinors} from './minor-rubric.js';
+import {
+  isRedirectLeft,
+  reviewOwnFixes,
+  startOwnFixReviews,
+} from './own-fix-review.js';
 import {proseBudget} from './prose-check.js';
 import {foldTriedMinors} from './re-raised-minors.js';
 import {admitRequirementBreaks} from './requirement-admit.js';
@@ -52,6 +65,48 @@ import {reviewWithTestJudge} from './test-judge.js';
 
 /** Prose loops whose commits get a fix review, per prose check. */
 const MAXIMUM_PROSE_PASSES = 2;
+
+// The light route's first fix, and one repair of what its review found.
+const lightFixes = async (
+  flow: Flow,
+  findings: readonly Finding[]
+): Promise<void> => {
+  const {context, steps} = flow;
+  const reviews = startOwnFixReviews(context.preAuditHead);
+
+  flow.ownFixReviews = reviews;
+
+  const fix = async (
+    label: string,
+    targets: readonly Finding[]
+  ): Promise<Finding[]> => {
+    await fixAndHold(flow, label, openFindings(targets));
+    // Before the judge, whose redirect would buy a second repair.
+    parkOnFixBreaks(context);
+    await judgeStanding(
+      {...flow, isSecurityTestsOnly: label === 'fix-review'},
+      'a security test still failing after its fix',
+      'last-fix-review'
+    );
+
+    return reviewOwnFixes(flow, reviews);
+  };
+  const toRepair = await fix('review', findings);
+
+  if (toRepair.length === 0) return;
+
+  // A redirect of the first fix was the one repair.
+  if (reviews.isRepairSpent !== true) {
+    reviews.isRepairSpent = true;
+    await fix('fix-review', toRepair);
+  }
+
+  parkOnFixBreaks(context);
+  // When something still stands, the run's end is decided: it parks here, since
+  // the final gate and the later stages would gain nothing.
+  await steps.recordPreexisting(context, context.state.findings);
+  parkOnStanding(context);
+};
 
 // A light review that raises a Critical or Major, other than an accepted one
 // (a requirement conflict's accept counts only on its own head) or a recorded
@@ -84,20 +139,15 @@ const lightRoute = async (
     return false;
   }
 
-  await fixAndHold(flow, 'review', openFindings(findings));
-  await judgeStanding(
-    flow,
-    'a security test still failing after its fix',
-    'last-fix-review'
-  );
+  await lightFixes(flow, findings);
 
   return true;
 };
 
 /**
  * The prose check from `since`. A prose fixer is a full write-shaped fixer,
- * so in this flow what it commits gets a fix review like any other fix. That
- * review's redirects commit too, so the check runs again from the head it
+ * so what it commits goes to a fix review as any other fix does (`reviewOnce`).
+ * That review's redirects commit too, so the check runs again from the head it
  * last read until it commits nothing, every pass spending the same checks.
  */
 export const proseCheck = async (
@@ -131,6 +181,11 @@ export const proseCheck = async (
   }
 };
 
+// Whether the light route's one repair is taken or its reviews are spent, so it
+// makes no further fix.
+const isBoundSpent = ({ownFixReviews}: Flow): boolean =>
+  ownFixReviews !== undefined && !isRedirectLeft(ownFixReviews);
+
 /** The CI wait, with one reviewed fix of new failures; a run that will park parks before it. */
 export const ciPath = async (flow: Flow): Promise<void> => {
   const {context, steps} = flow;
@@ -142,6 +197,10 @@ export const ciPath = async (flow: Flow): Promise<void> => {
 
   if (first.kind === 'green') return;
 
+  if (isBoundSpent(flow)) {
+    throw park(`CI red: ${first.findings[0]?.summary ?? 'a required check'}`);
+  }
+
   const fix = await fixAndHold(flow, 'ci', first.findings);
 
   await reviewOnce(flow, 'ci', fix);
@@ -149,7 +208,7 @@ export const ciPath = async (flow: Flow): Promise<void> => {
 
   // The pass before the wait has not read a test that fix changed.
   if (fix.isCommitted) {
-    await steps.runWorthiness(context, {isAfterCiFix: true});
+    await steps.runWorthiness(context, {isAfterLaterFix: true});
   }
 
   const second = await steps.waitForCi(context);
@@ -161,14 +220,23 @@ export const ciPath = async (flow: Flow): Promise<void> => {
 
 /** The final gate, the prose check, the oracles, worthiness and CI. */
 export const finishFlow = async (flow: Flow): Promise<void> => {
-  const {context, steps} = flow;
+  const {context, ownFixReviews, steps} = flow;
   const plan = context.state.tier;
   // Only the rerun after an accepted park that came before the wording check
   // gets here with a prose plan.
   const isWordingOwed = plan?.tier === 'prose';
   const since = isWordingOwed ? plan.ancestor : context.preAuditHead;
 
-  await reviewOnce(flow, 'final-gate', await steps.repairFinalGate(context));
+  // The light route has one repair to give the gate, and none once its bound is
+  // spent, when a failing gate parks.
+  const lightRepairs = ownFixReviews === undefined ? undefined : 1;
+  const gateRepairs = isBoundSpent(flow) ? 0 : lightRepairs;
+
+  await reviewOnce(
+    flow,
+    'final-gate',
+    await steps.repairFinalGate(context, gateRepairs)
+  );
   await checkingWording(context, async () => proseCheck(flow, 'prose', since));
   if (isWordingOwed) context.state.reviewedHead = context.preAuditHead;
   await steps.runOracles(context);
@@ -188,7 +256,13 @@ const lightReview = async (flow: Flow): Promise<FirstFindings | undefined> => {
     async (reading) =>
       steps.runReview(reading, {label: 'Review', scope, step: 'review'}, range)
   );
-  const findings = [...foldTriedMinors(context, answer), ...weakTests];
+  const findings = [
+    ...new Set([
+      ...foldTriedMinors(context, answer),
+      ...weakTests,
+      ...openFixBreaks(context),
+    ]),
+  ];
 
   context.state.reviewedHead = context.preAuditHead;
 

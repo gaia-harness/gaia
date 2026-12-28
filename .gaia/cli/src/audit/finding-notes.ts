@@ -4,6 +4,9 @@ import type {Finding} from './state.js';
 
 const CARRIED_NOTE = 'carried from ';
 
+/** The note a review's re-report leaves on a finding a fix had marked done. */
+export const RE_REPORTED_NOTE = 're-reported after its fix';
+
 /** A carried finding's notes: the fixer notes its record kept, then where it was carried from, which closes them off from this run's. */
 export const carriedNotes = (
   prior: Pick<RecordFinding, 'notes'>,

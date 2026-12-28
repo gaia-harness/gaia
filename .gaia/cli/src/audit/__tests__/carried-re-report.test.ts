@@ -10,10 +10,11 @@ import {
 import {deferredSection} from '../comment-deferred.js';
 import {unsettledQuestion} from '../finding-notes.js';
 import type {FlowSteps} from '../flow-steps.js';
-import {settleLeftovers} from '../leftover-settle.js';
+import {settleCarriedLeftovers, settleLeftovers} from '../leftover-settle.js';
 import {authoredOpenMinors, unacceptedAuthored} from '../minor-rubric.js';
+import {asPriorFinding} from '../parked-minors.js';
 import {settleDeferredAgain} from '../re-report.js';
-import {leftStandingTag} from '../reason-tags.js';
+import {leftStandingTag, REASON_TAGS} from '../reason-tags.js';
 import type {RecordFinding} from '../record.js';
 import {heldRunFindings, recheckFindings} from '../review-scope.js';
 import {addFindings} from '../review.js';
@@ -80,6 +81,49 @@ const carrying = (
 
   return context;
 };
+
+test("a carried break of an audit's fix, in a caller the pull request never changed, parks the run", () => {
+  const [record] = heldRunFindings([
+    newFinding({
+      admittedAs: 'fix-break',
+      file: 'src/b.ts',
+      id: 'review#4',
+      line: 40,
+      severity: 'Minor',
+    }),
+  ]);
+  const context = carrying('open', {prior: record});
+
+  context.isUnacceptedAuthored = () => false;
+  addFindings(context, 'review', [{...RE_REPORT, severity: 'Minor'}]);
+
+  expect(context.state.findings).toEqual([
+    expect.objectContaining({admittedAs: 'fix-break'}),
+  ]);
+  expect(() => {
+    settleLeftovers(context);
+  }).toThrow('still broken');
+});
+
+test('a run an accept ends tags a finding with the reason its record kept', () => {
+  const [record] = heldRunFindings([
+    newFinding({
+      outcome: 'recorded',
+      recordedTag: REASON_TAGS.olderThanFix,
+    }),
+  ]);
+  const state = {findings: [], leftovers: []} as Pick<
+    FlowContext['state'],
+    'findings' | 'leftovers'
+  >;
+
+  settleCarriedLeftovers(state, [asPriorFinding(record as RecordFinding)], {
+    accepts: [],
+    isAuthored: () => true,
+  });
+
+  expect(state.leftovers).toMatchObject([{tag: "Older than the audit's fix"}]);
+});
 
 test.each([
   ['its record marks it', {sibling: true}, RE_REPORT],

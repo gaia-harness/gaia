@@ -27,6 +27,7 @@ import {
   judgeFailures,
   readRedOnBase,
   rerunnableFailures,
+  unnamedFailure,
   unreadable,
 } from './ci-verdict.js';
 import type {CiVerdict, FinishedChecks} from './ci-verdict.js';
@@ -303,24 +304,27 @@ const settleFailure = async (
     // Reasons judged for an earlier commit say nothing of this one.
     context.state.ciNotOurs = [];
 
-    if (stateOf(checks.rows, AUDIT_STATUS) !== 'fail') {
-      // A person can rerun a flaky check while its siblings are still running.
-      if (!spent.unnamed && isNoneFailingNow(context)) {
-        spent.unnamed = true;
+    const isNoneFailing = isNoneFailingNow(context);
 
-        return 'rerun';
-      }
+    if (
+      isNoneFailing === true &&
+      stateOf(checks.rows, AUDIT_STATUS) === 'fail'
+    ) {
+      // The wait can fail on that status before GitHub has judged the merge.
+      await requireMergeable(context);
 
-      throw new AuditStop(
-        'parked',
-        'a required check failed that the audit could not name. Find it with gh pr checks --required, fix the cause or rerun it, then run the audit again'
-      );
+      return {kind: 'green'};
     }
 
-    // The wait can fail on that status before GitHub has judged the merge.
-    await requireMergeable(context);
+    // A person can rerun a flaky check while its siblings are still running,
+    // and a read that does not tell is worth a second try.
+    if (isNoneFailing !== false && !spent.unnamed) {
+      spent.unnamed = true;
 
-    return {kind: 'green'};
+      return 'rerun';
+    }
+
+    throw unnamedFailure(isNoneFailing);
   }
 
   const redOnBase = readRedOnBase(context, checks.required);
@@ -350,7 +354,7 @@ const readCi = async (
   const spent = {failed: false, stuck: false, unnamed: false};
 
   for (;;) {
-    // eslint-disable-next-line no-await-in-loop -- each wait follows the rerun before it
+    // eslint-disable-next-line no-await-in-loop -- each wait follows the one before it
     const first = await waitOnce(context);
     let waited:
       | Awaited<ReturnType<typeof settleFailure>>

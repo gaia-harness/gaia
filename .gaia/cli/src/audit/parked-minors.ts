@@ -10,11 +10,14 @@ import {isProseSummary} from './prose-summary.js';
 import {carriedFields, keptQuestion} from './re-report.js';
 import {
   auditRecordSchema,
+  isAbsent,
+  isChecked,
   isCodeReviewed,
   isLeftUnknown,
   isUnreadableRecordOf,
   isUntiered,
   isWholeWordingRecord,
+  mayHoldBreak,
   recordDirectory,
 } from './record.js';
 import type {AuditRecord, RecordFinding, ReplacedFields} from './record.js';
@@ -51,13 +54,14 @@ type ParkedContext = Pick<
   'effects' | 'mainRoot' | 'pr' | 'preAuditHead'
 >;
 
-const textAtHead = (context: ParkedContext): string | undefined =>
-  context.effects.readFile(
-    path.join(
-      recordDirectory(context.mainRoot),
-      `record-${context.preAuditHead}.json`
-    )
+const fileAtHead = (context: ParkedContext): string =>
+  path.join(
+    recordDirectory(context.mainRoot),
+    `record-${context.preAuditHead}.json`
   );
+
+const textAtHead = (context: ParkedContext): string | undefined =>
+  context.effects.readFile(fileAtHead(context));
 
 // The record at this head, when it is this pull request's.
 const recordAtHead = (context: ParkedContext): AuditRecord | undefined => {
@@ -98,26 +102,33 @@ export const isParkWordingUnread = (context: ParkedContext): boolean => {
     : record.park.is_wording_unread === true;
 };
 
-// A file at this head that does not parse and could be this pull request's.
-const isUnreadableAtHead = (context: ParkedContext): boolean => {
+// What a record keeps of a file at this head that does not parse, or cannot be
+// opened, and could be this pull request's.
+const unreadableAtHead = (context: ParkedContext): ReplacedFields => {
   const text = textAtHead(context);
+  const isUnreadable =
+    text === undefined ?
+      !isAbsent(context.effects, fileAtHead(context))
+    : isUnreadableRecordOf(parseJson(text), context.pr);
 
-  return (
-    text !== undefined && isUnreadableRecordOf(parseJson(text), context.pr)
-  );
+  if (!isUnreadable) return {};
+
+  return {
+    replaced_unreadable: true,
+    ...(mayHoldBreak(text) ? {replaced_break_unread: true} : {}),
+  };
 };
 
-/** What a record keeps of the one it replaces: `replaced_untiered` for every narrow plan, the rest for the wiki wording route. */
+/** What a record keeps of the one it replaces: `replaced_untiered` for every narrow plan, the rest for the wiki wording route, and `replaced_findings` for the carried breaks too. */
 export const replacedFindings = (context: ParkedContext): ReplacedFields => {
   const record = recordAtHead(context);
 
-  if (record === undefined) {
-    return isUnreadableAtHead(context) ? {replaced_unreadable: true} : {};
-  }
+  if (record === undefined) return unreadableAtHead(context);
 
   const {
     findings = [],
     park,
+    replaced_break_unread: isBreakUnread,
     replaced_findings: replaced,
     replaced_review_at: replacedReviewAt,
     verdict,
@@ -136,6 +147,10 @@ export const replacedFindings = (context: ParkedContext): ReplacedFields => {
   const reviewedAt = isCleanReview ? writtenAt : replacedReviewAt;
 
   return {
+    // A run that reviewed the code got past the unread record, so it is done.
+    ...(isBreakUnread === true && !isChecked(record) ?
+      {replaced_break_unread: true}
+    : {}),
     ...(kept.length === 0 ? {} : {replaced_findings: kept}),
     ...(reviewedAt === undefined ? {} : {replaced_review_at: reviewedAt}),
     ...(!isCleanReview && isLeftUnknown(record) ?
@@ -284,10 +299,9 @@ export const parkedMinors = (
     .map((prior) => asFinding(prior, isOutcomeKept));
 
 /**
- * The Critical and Major findings the parked run recorded or called polish,
- * such as a sibling in a file the pull request did not change. Its park offered
- * none for accept, so one no accept settles is carried under its recorded
- * outcome.
+ * The Critical and Major code findings the parked run recorded or called polish,
+ * such as a sibling in a file the pull request did not change, that no accept
+ * settles, each under its recorded outcome.
  */
 export const parkedRecordedMajors = (
   context: ParkedContext,

@@ -7,5 +7,8 @@ export default defineConfig({
     // run spawns. Its own docblock carries the rationale, and
     // `src/util/git-maintenance-env.test.ts` proves it reaches git.
     setupFiles: ['./src/util/git-maintenance-env.ts'],
+    // Many tests run real git, and one that takes a second alone can take over
+    // five on a loaded machine.
+    testTimeout: 30_000,
   },
 });
