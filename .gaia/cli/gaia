@@ -34216,21 +34216,16 @@ var quotedIn = (text, requirements) => {
     )
   );
 };
-var statedRequirement = (context, stated) => {
-  if (stated === null || typeof stated !== "object") return void 0;
+var claimRequirement = (context, finding, stated) => {
+  if (finding.requirement !== void 0 || finding.isRequirementRejected === true || stated === null || typeof stated !== "object") {
+    return;
+  }
   const { id, text } = stated;
-  if (typeof id !== "string" || typeof text !== "string") return void 0;
+  if (typeof id !== "string" || typeof text !== "string") return;
   const [requirement] = quotedIn(
     oneLine2(text),
     briefRequirements(context).filter((candidate2) => candidate2.id === id)
   );
-  return requirement;
-};
-var claimRequirement = (context, finding, stated) => {
-  if (finding.requirement !== void 0 || finding.isRequirementRejected === true) {
-    return;
-  }
-  const requirement = statedRequirement(context, stated);
   if (requirement !== void 0) finding.requirement = requirement;
 };
 var withCarriedRequirement = (context, { admittedAs, requirement: claimed, ...finding }) => {
@@ -34458,6 +34453,7 @@ var isHarmlessMinor = ({
   rare_and_harmless: rareAndHarmless,
   severity
 }) => rareAndHarmless === true && typeof severity === "string" && severity.toLowerCase() === "minor";
+var withSecurityMark = (entry) => (isGradedNote(entry) || isHarmlessMinor(entry)) && stringOrEmpty(entry.category).trim().toLowerCase() === "security" ? { ...entry, security: true } : entry;
 var readNote = (entry, place) => {
   const rareCase = stringOrEmpty(entry.rare_case).trim();
   const worstOutcome = stringOrEmpty(entry.worst_outcome).trim();
@@ -36392,7 +36388,7 @@ var addFindings = (context, source, raw) => {
   const keyed = /* @__PURE__ */ new Set();
   const added = raw.filter(
     (entry) => entry !== null && typeof entry === "object" && !Array.isArray(entry)
-  ).filter((entry) => {
+  ).map(withSecurityMark).filter((entry) => {
     const reReport = absorbReReport(context, entry, tracked2);
     if (reReport === void 0) return true;
     if (entry.security === true) reFlagged.push(reReport.original);
@@ -36402,7 +36398,7 @@ var addFindings = (context, source, raw) => {
     const file2 = repoRelative(context, stringOrEmpty(entry.file));
     const trackedFile = trackedPath(file2, tracked2);
     const key = isAcceptKey(everyAccept, entry.id, file2) && !keyed.has(entry.id) ? entry.id : void 0;
-    const note = key === void 0 && statedRequirement(context, entry.requirement) === void 0 ? readNote(entry, {
+    const note = key === void 0 ? readNote(entry, {
       file: file2,
       source,
       ...trackedFile === void 0 ? {} : { trackedFile },
@@ -46616,7 +46612,7 @@ var keptRowSecuritySet = (summary) => {
     ...set2.files,
     ...recordedAccepts(summary).filter(
       ({ finding }) => finding.isSecurity && finding.isSecurityByWords !== true
-    ).flatMap(({ finding }) => [finding.file, comparableFile(finding.file)])
+    ).map(({ finding }) => comparableFile(finding.file))
   ]);
   return { ...set2, files, isEveryFile: set2.isEveryFile || files.has("") };
 };
@@ -48129,13 +48125,14 @@ var severityClause = (rowSeverities) => {
     ({ count, word }, index) => index === 0 ? `${count} of them ${word}` : `${count} ${word}`
   ).join(" and ");
 };
-var residualsClause = ({
+var residualsClause = ({ noteFindings = [] }, {
   hasDescriptionLeft,
   hasSecurityLeft,
   severities: rowSeverities
 }) => {
   if (rowSeverities.length === 0) {
-    return hasDescriptionLeft || hasSecurityLeft ? "" : NO_RESIDUALS;
+    if (hasDescriptionLeft || hasSecurityLeft) return "";
+    return noteFindings.length === 0 ? NO_RESIDUALS : "No residuals.";
   }
   const remain = rowSeverities.length === 1 ? "remains" : "remain";
   return `${plural2(rowSeverities.length, "residual")} ${remain}, ${severityClause(rowSeverities)}.`;
@@ -48187,7 +48184,7 @@ var openingSentence = (summary, counts) => {
   }
   const fixed = fixedCount(summary);
   if (summary.verdict === "clean") {
-    return [fixedSentence(fixed), residualsClause(counts)].filter((part2) => part2 !== "").join(" ");
+    return [fixedSentence(fixed), residualsClause(summary, counts)].filter((part2) => part2 !== "").join(" ");
   }
   const blocking = summary.stoppingFindings;
   const isAttended = !summary.isUnattended;

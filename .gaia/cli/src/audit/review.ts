@@ -13,7 +13,12 @@ import {lastFindingNumber} from './finding-numbers.js';
 import {setFixFiles} from './fix-files.js';
 import {threatModelFile} from './machinery.js';
 import {readPrompt} from './model.js';
-import {addNote, isGradedNote, readNote} from './note-finding.js';
+import {
+  addNote,
+  isGradedNote,
+  readNote,
+  withSecurityMark,
+} from './note-finding.js';
 import {
   minorLimits,
   notePart,
@@ -34,7 +39,7 @@ import {
   trackedPath,
 } from './repo-relative.js';
 import type {TrackedIndex} from './repo-relative.js';
-import {claimRequirement, statedRequirement} from './requirement-claim.js';
+import {claimRequirement} from './requirement-claim.js';
 import type {ReviewScope} from './review-scope.js';
 import {markRunSecurity, runSecuritySet} from './run-security.js';
 import {scopePrompt} from './scope-prompt.js';
@@ -306,6 +311,7 @@ export const addFindings = (
       (entry): entry is Record<string, unknown> =>
         entry !== null && typeof entry === 'object' && !Array.isArray(entry)
     )
+    .map(withSecurityMark)
     .filter((entry) => {
       const reReport = absorbReReport(context, entry, tracked);
 
@@ -325,13 +331,8 @@ export const addFindings = (
           entry.id
         : undefined;
 
-      // A break of a stated requirement is never a note: it takes the
-      // requirement check a Minor does.
       const note =
-        (
-          key === undefined &&
-          statedRequirement(context, entry.requirement) === undefined
-        ) ?
+        key === undefined ?
           readNote(entry, {
             file,
             source,

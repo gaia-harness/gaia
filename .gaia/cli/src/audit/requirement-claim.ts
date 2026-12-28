@@ -45,30 +45,9 @@ export const quotedIn = (
 };
 
 /**
- * The brief's requirement `stated` names. Text from a model: an unknown id, or
- * a text that is not that requirement's, is no claim.
- */
-export const statedRequirement = (
-  context: RequirementContext,
-  stated: unknown
-): BriefRequirement | undefined => {
-  if (stated === null || typeof stated !== 'object') return undefined;
-
-  const {id, text} = stated as {id?: unknown; text?: unknown};
-
-  if (typeof id !== 'string' || typeof text !== 'string') return undefined;
-
-  const [requirement] = quotedIn(
-    oneLine(text),
-    briefRequirements(context).filter((candidate) => candidate.id === id)
-  );
-
-  return requirement;
-};
-
-/**
  * Gives `finding` the requirement `stated` names, in the brief's own words,
- * unless it has one or a check rejected its claim.
+ * unless it has one or a check rejected its claim. Text from a model: an
+ * unknown id, or a text that is not that requirement's, is no claim.
  */
 export const claimRequirement = (
   context: RequirementContext,
@@ -77,12 +56,21 @@ export const claimRequirement = (
 ): void => {
   if (
     finding.requirement !== undefined ||
-    finding.isRequirementRejected === true
+    finding.isRequirementRejected === true ||
+    stated === null ||
+    typeof stated !== 'object'
   ) {
     return;
   }
 
-  const requirement = statedRequirement(context, stated);
+  const {id, text} = stated as {id?: unknown; text?: unknown};
+
+  if (typeof id !== 'string' || typeof text !== 'string') return;
+
+  const [requirement] = quotedIn(
+    oneLine(text),
+    briefRequirements(context).filter((candidate) => candidate.id === id)
+  );
 
   if (requirement !== undefined) finding.requirement = requirement;
 };

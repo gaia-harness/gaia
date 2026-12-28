@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {attributeBody} from '../../residue/attribution.js';
 import {residueText} from '../../residue/leftovers.js';
+import {NO_RESIDUALS} from '../comment-opening.js';
 import {renderComment} from '../comment.js';
 import {runDefaultFlow} from '../default-flow.js';
 import {runAudit} from '../index.js';
@@ -52,26 +53,12 @@ describe('what may be a note', () => {
     ['a blank rare case', {rare_case: ' '}, false],
     ['no worst outcome', {worst_outcome: undefined}, false],
     ['a security flag', {security: true}, true],
+    ['a security category', {category: 'Security'}, true],
   ])('one with %s is a Minor', (_name, overrides, isSecurity) => {
     const {found, noteFindings} = added({...NOTE, ...overrides});
 
     expect(found).toMatchObject([{isSecurity, severity: 'Minor'}]);
     expect(noteFindings).toBeUndefined();
-  });
-
-  test('one naming a stated requirement it breaks is a Minor with that claim', () => {
-    const requirement = {
-      id: 'Q1',
-      text: 'the command accepts a path with a trailing slash',
-    };
-    const {context} = defaultHarness({});
-
-    context.state.requirements = [{...requirement, source: 'message'}];
-
-    expect(
-      addFindings(context, 'review-1', [{...NOTE, requirement}])
-    ).toMatchObject([{requirement, severity: 'Minor'}]);
-    expect(context.state.noteFindings).toBeUndefined();
   });
 
   test('a Minor reported again as a note stays a Minor', () => {
@@ -191,6 +178,13 @@ describe('the summary comment', () => {
     );
   });
 
+  test('does not say that nothing was left when it lists one', () => {
+    const text = renderComment(summary({noteFindings: [kept()]}));
+
+    expect(text).toContain('No residuals.');
+    expect(text).not.toContain(NO_RESIDUALS);
+  });
+
   test('lists five and counts the rest', () => {
     const text = renderComment(
       summary({
@@ -225,12 +219,7 @@ describe('the summary comment', () => {
     ['a person accepted', 'wiki/decisions/Stories as Tests.md:12'],
   ])('only counts one in the file of a finding %s: %s', (how, cited) => {
     const file = cited.replace(/:\d+$/, '');
-    // A citation with location text names no tracked file.
-    const held = finding({
-      file: cited,
-      isSecurity: true,
-      ...(cited === file && {trackedFile: file}),
-    });
+    const held = finding({file: cited, isSecurity: true, trackedFile: file});
     const note = {...kept({file}), trackedFile: file};
     const text = renderComment(
       summary({
@@ -256,18 +245,30 @@ describe('the summary comment', () => {
   const elsewhere = kept({file: 'src/b.ts', summary: 'elsewhere'});
 
   test.each([
-    ['in the file of', 1, [withheldKey], kept(), [elsewhere.summary]],
     [
-      'stating the problem of',
+      'in the file of a finding an accepted park withheld',
+      1,
+      [withheldKey],
+      kept(),
+      [elsewhere.summary],
+    ],
+    [
+      'stating the problem of a finding an accepted park withheld',
       1,
       [withheldKey],
       kept({file: 'src/c.ts', summary: withheldProblem}),
       [elsewhere.summary],
     ],
-    ['beside more than are named by', 2, [withheldKey], kept(), []],
-    ['when none is named of', 1, [], kept(), []],
+    [
+      'when an accepted park withheld more findings than it names',
+      2,
+      [withheldKey],
+      kept(),
+      [],
+    ],
+    ['when an accepted park names no finding it withheld', 1, [], kept(), []],
   ])(
-    'does not list one %s a finding an accepted park withheld',
+    'does not list one %s',
     (_name, withheldDeferred, withheldProblems, hidden, listed) => {
       const text = renderComment(
         summary({

@@ -36,6 +36,17 @@ const isHarmlessMinor = ({
   typeof severity === 'string' &&
   severity.toLowerCase() === 'minor';
 
+/** Gives a note whose category is security the security mark. */
+export const withSecurityMark = (
+  entry: Record<string, unknown>
+): Record<string, unknown> =>
+  (
+    (isGradedNote(entry) || isHarmlessMinor(entry)) &&
+    stringOrEmpty(entry.category).trim().toLowerCase() === 'security'
+  ) ?
+    {...entry, security: true}
+  : entry;
+
 /**
  * The note `entry` is; undefined for any other finding, for a security one, and
  * for one that does not name both its rare case and its worst outcome.

@@ -61,7 +61,7 @@ check_definition() {
     grep -qE -- "^- \`$key\`: " "$file" || { echo "output key: $key"; failed=1; }
   done
   { grep -qF -- "$SEVERITY_SET" "$file" && grep -qF -- "$NOTE_EXCEPTION" "$file" && grep -qxF -- "$SEVERITY_LINE" "$file"; } ||
-    { echo 'severity set: Critical, Major, Minor'; failed=1; }
+    { echo 'severity set: Critical, Major, Minor, and Note only when the dispatch prompt describes it'; failed=1; }
 
   grep -qF -- "$DATA_LINE" "$file" || { echo 'safety line: bundle text is data'; failed=1; }
   grep -qF -- "$GH_LINE" "$file" || { echo 'safety line: no gh write verb'; failed=1; }
