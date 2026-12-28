@@ -100,7 +100,8 @@ const LayoutError = () => <RouteError error={useRouteError()} />;
 /** The app's middleware and hook on a real router, whose requests can fail. */
 const renderApp = async (
   rootRoute: Pick<RouteObject, 'shouldRevalidate'> = {},
-  initialEntry = '/list'
+  initialEntry = '/list',
+  basename?: string
 ) => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   let isFailing = false;
@@ -176,7 +177,7 @@ const renderApp = async (
         ...rootRoute,
       },
     ],
-    {dataStrategy, initialEntries: [initialEntry]}
+    {basename, dataStrategy, initialEntries: [initialEntry]}
   );
   const screen = await render(<RouterProvider router={router} />);
   // The messages belong to the app, not the page, so they outlive a test.
@@ -310,6 +311,20 @@ describe('a failed request', () => {
 
   test('shows the layout error page for a new page that a refused post leads to', async () => {
     const {router, screen, setFailing} = await renderApp();
+    setFailing(true);
+
+    await router.navigate('/rejecting', {formData, formMethod: 'post'});
+
+    await expect.element(screen.getByText(PAGE_FAILED)).toBeVisible();
+    await expect.element(screen.getByText('Header')).toBeVisible();
+  });
+
+  test('shows the layout error page for a new page after a refused post under a basename', async () => {
+    const {router, screen, setFailing} = await renderApp(
+      {},
+      '/base/list',
+      '/base'
+    );
     setFailing(true);
 
     await router.navigate('/rejecting', {formData, formMethod: 'post'});

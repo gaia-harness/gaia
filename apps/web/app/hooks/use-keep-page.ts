@@ -22,8 +22,9 @@ export const useKeepPage = (): void => {
   const {revalidate} = useRevalidator();
   const pathnameHref = useHref(pathname);
   const {location: pending} = useNavigation();
-  const pendingPathnameHref = useHref(pending?.pathname ?? pathname);
-  const pendingHref = pending && `${pendingPathnameHref}${pending.search}`;
+  // Unlike `useLocation`'s, this path keeps the `basename`, so `useHref` would
+  // add it twice.
+  const pendingHref = pending && `${pending.pathname}${pending.search}`;
 
   useEffect(() => {
     setKeptPage({
