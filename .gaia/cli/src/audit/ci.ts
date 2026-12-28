@@ -15,7 +15,11 @@ import {
   stateOf,
 } from './ci-checks.js';
 import type {CiReadContext} from './ci-required.js';
-import {readDeclaredNames, readRequiredNames} from './ci-required.js';
+import {
+  AUDIT_STATUS,
+  readDeclaredNames,
+  readRequiredNames,
+} from './ci-required.js';
 import {isStopped, rerunFailedChecks, rerunStuckChecks} from './ci-rerun.js';
 import {
   failingOf,
@@ -281,11 +285,12 @@ const requireMergeable = async (context: FlowContext): Promise<void> => {
 
 // One failed read: `rerun` when the failed checks finished again, so CI is read
 // once more, `unfinished` when some check has not ended, else the verdict.
-// `spent.failed` is set once the failed checks were asked to run again.
+// `spent.failed` is set once the failed checks were asked to run again, and
+// `spent.rerunNames` holds which they were.
 const settleFailure = async (
   context: FlowContext,
   head: string,
-  spent: {failed: boolean}
+  spent: {failed: boolean; rerunNames: Set<string>}
 ): Promise<'rerun' | 'unfinished' | CiVerdict | {kind: 'green'}> => {
   const checks = await finishedChecks(context, head);
 
@@ -294,6 +299,15 @@ const settleFailure = async (
   // The wait also fails on the GAIA-Audit status an earlier run left on the
   // commit, which is no CI check.
   if (failingOf(checks).length === 0) {
+    // The script also counts a check GitHub requires by a rule the declared
+    // names do not come from, such as a ruleset's required workflow.
+    if (stateOf(checks.rows, AUDIT_STATUS) !== 'fail') {
+      throw new AuditStop(
+        'parked',
+        'a required check failed that the audit could not name. Find it with gh pr checks --required, fix the cause or rerun it, then run the audit again'
+      );
+    }
+
     // The wait can fail on that status before GitHub has judged the merge.
     await requireMergeable(context);
     context.state.ciNotOurs = [];
@@ -302,11 +316,16 @@ const settleFailure = async (
   }
 
   const redOnBase = readRedOnBase(context, checks.required);
-  const failed = rerunnableFailures(checks, redOnBase);
+  const failed = rerunnableFailures(checks, redOnBase).filter(
+    ({name}) => !spent.rerunNames.has(name)
+  );
 
   // A person's push to the branch makes a rerun of the commit before it pointless.
   if (!spent.failed && failed.length > 0 && !isHeadMoved(context)) {
     spent.failed = true;
+
+    for (const {name} of failed) spent.rerunNames.add(name);
+
     const rerun = await rerunFailedChecks(context, failed);
 
     if (rerun !== 'none') return rerun === 'finished' ? 'rerun' : rerun;
@@ -317,13 +336,14 @@ const settleFailure = async (
 
 /**
  * Reads the required checks of `head` to their end, with at most one rerun of
- * those that failed and one of those that never finished.
+ * those that never finished. Those that failed are rerun once, and once more
+ * after that restart for any that had not been rerun.
  */
 const readCi = async (
   context: FlowContext,
   head: string
 ): Promise<'nothing-required' | CiVerdict | {kind: 'green'}> => {
-  const spent = {failed: false, stuck: false};
+  const spent = {failed: false, rerunNames: new Set<string>(), stuck: false};
 
   for (;;) {
     // eslint-disable-next-line no-await-in-loop -- each wait follows the rerun before it
@@ -349,6 +369,9 @@ const readCi = async (
       spent.stuck = true;
       // eslint-disable-next-line no-await-in-loop -- as above
       await rerunStuck(context, head);
+      // The restart ran the checks anew, so one that now fails for the first
+      // time still gets its rerun.
+      spent.failed = false;
     } else if (waited !== 'rerun') {
       return waited;
     }
@@ -393,9 +416,9 @@ export const collectCi = async (context: FlowContext): Promise<Finding[]> => {
 
 /**
  * Waits for CI on the commit the run leaves. Parks when a check does not finish
- * after one rerun or fails for a reason the pull request did not cause, and on
- * a conflict, a closed pull request, a refusal or a base branch that requires
- * no check.
+ * after one rerun, fails for a reason the pull request did not cause or fails
+ * without the audit being able to name it, and on a conflict, a closed pull
+ * request, a refusal or a base branch that requires no check.
  */
 export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
   const result = await settledCi(context);

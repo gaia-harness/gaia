@@ -6,7 +6,7 @@ import {GH_TIMEOUT_SECONDS} from './step-helpers.js';
 
 // The audit's own status is not a CI check: the driver's publish step posts
 // it after the flow ends.
-const AUDIT_STATUS = 'GAIA-Audit';
+export const AUDIT_STATUS = 'GAIA-Audit';
 
 /** What the CI reads need, which the preflight has before any flow starts. */
 export type CiReadContext = Pick<

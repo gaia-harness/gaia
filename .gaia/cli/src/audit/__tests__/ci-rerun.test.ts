@@ -278,6 +278,51 @@ describe('waitForCi on a check that failed', () => {
     expect(context.state.findings).toEqual([]);
   });
 
+  test('gets its rerun when it first fails after its run was restarted for a hung check', async () => {
+    const passed = {state: 'success', status: 'completed'};
+    const failedNow = {state: 'failure', status: 'completed'};
+    const build = {...running('build', '99'), ...passed, id: 20};
+    const {context, effects, ghRuns} = stuckOn([failed, build], [4, 4, 0], {
+      required: ['test', 'build'],
+    });
+    const {run, runs} = effects;
+    let isRestarted = false;
+
+    effects.run = (command, args, options) => {
+      const answer = run(command, args, options);
+      const asked = runs.filter((entry) => entry.args[1] === 'rerun').length;
+
+      if (args[1] === 'cancel') isRestarted = true;
+
+      // The first rerun of the failed jobs hangs on `test`.
+      const isHung = asked === 1 && !isRestarted;
+
+      if (args[1] === 'view') {
+        return ok(`${asked + 1} ${isHung ? 'in_progress' : 'completed'}\n`);
+      }
+
+      if (!args[2]?.endsWith(`${NEW_HEAD}/check-runs`) || asked === 0) {
+        return answer;
+      }
+
+      const rows = [
+        isHung ? running('test', '99') : {...failed, ...passed},
+        {...build, ...(asked === 2 ? failedNow : passed), id: 20 + asked},
+      ];
+
+      return ok(rows.map((row) => JSON.stringify(row)).join('\n'));
+    };
+
+    await expect(waitForCi(context)).resolves.toEqual({kind: 'green'});
+    expect(ghRuns()).toEqual([
+      'rerun 99 --failed',
+      'cancel 99',
+      'rerun 99',
+      'rerun 99 --failed',
+    ]);
+    expect(context.state.findings).toEqual([]);
+  });
+
   test('is a Critical finding when it fails again, with no second rerun', async () => {
     const {context, ghRuns} = stuckOn([failed], [4, 4, 0], {
       isEnded: true,

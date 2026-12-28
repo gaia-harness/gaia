@@ -8,19 +8,35 @@ const checkRun = (conclusion: null | string, name = 'test'): object => ({
   url: 'https://github.com/o/r/actions/runs/99/job/1',
 });
 
+const staleAuditStatus = {name: 'GAIA-Audit', state: 'failure', url: ''};
+
 describe('waitForCi, after the wait script reports a failure', () => {
   test('is green when only the GAIA-Audit status an earlier run left failed the wait', async () => {
     const {context} = setup({
       heads: {
         [NEW_HEAD]: {
           runs: [checkRun('success')],
-          statuses: [{name: 'GAIA-Audit', state: 'failure', url: ''}],
+          statuses: [staleAuditStatus],
         },
       },
       wait: {exitCode: 4},
     });
 
     await expect(waitForCi(context)).resolves.toEqual({kind: 'green'});
+  });
+
+  test('parks when the failed required check is one the audit cannot name', async () => {
+    const {context} = setup({
+      heads: {[NEW_HEAD]: {runs: [checkRun('success')]}},
+      wait: {exitCode: 4},
+    });
+
+    await expect(waitForCi(context)).rejects.toMatchObject({
+      message: expect.stringContaining(
+        'a required check failed that the audit could not name'
+      ) as string,
+      verdict: 'parked',
+    });
   });
 
   test.each([
@@ -38,7 +54,12 @@ describe('waitForCi, after the wait script reports a failure', () => {
     'parks, not green, on an old failed GAIA-Audit status when %s',
     async (_, mergeable, message) => {
       const {context, effects} = setup({
-        heads: {[NEW_HEAD]: {runs: [checkRun('success')]}},
+        heads: {
+          [NEW_HEAD]: {
+            runs: [checkRun('success')],
+            statuses: [staleAuditStatus],
+          },
+        },
         mergeable,
         wait: {exitCode: 4},
       });
@@ -57,7 +78,12 @@ describe('waitForCi, after the wait script reports a failure', () => {
     ['GitHub to judge the merge', checkRun('success', 'build')],
   ])('ends the wait for %s once the audit is stopped', async (_, second) => {
     const {context, effects} = setup({
-      heads: {[NEW_HEAD]: {runs: [checkRun('success'), second]}},
+      heads: {
+        [NEW_HEAD]: {
+          runs: [checkRun('success'), second],
+          statuses: [staleAuditStatus],
+        },
+      },
       mergeable: ['UNKNOWN'],
       required: ['test', 'build'],
       wait: {exitCode: 4},
