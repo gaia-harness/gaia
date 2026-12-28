@@ -24,7 +24,7 @@ The hook decides which package a staged path belongs to from the registry and de
 
 ## What the audit already checked
 
-`gaia audit run` commits its fixes through this hook, right after it ran the typecheck and the whole test suite itself. For such a commit the hook skips a package's typecheck or its `test:lint-staged`, and prints a line saying so. Everything else always runs.
+`gaia audit run` commits its fixes through this hook. For such a commit the hook skips a package's typecheck or its `test:lint-staged` when the audit just passed that check itself, and prints a line saying so. Everything else always runs. A specialist audit runs the test suite only after the commit, so there the hook still runs the tests.
 
 - **The skip rests on proof, never on a flag or an environment variable.** Just before its commit, the audit writes the git tree it is about to commit and the checks that passed on it to a file in its protected folder, which Claude's own tools cannot write, and removes it after. The hook works out the tree being committed and skips a check only when the file names both. One changed byte is another tree, so every check runs.
 - **A comment-only or docs-only change since the checks passed keeps the proof**, because it cannot change their answer.

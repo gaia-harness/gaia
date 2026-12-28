@@ -37503,6 +37503,7 @@ var stateOf = (rows, name) => {
   }
   return own2.some((row) => row.state === "pass") ? "pass" : "pending";
 };
+var isAnyRowPending = (rows, name) => stateOf(rows, name) === "pending" || rows.some((row) => row.name === name && row.state === "pending");
 var isUnfinished = (rows, name) => stateOf(rows, name) === "pending" && rows.some((row) => row.name === name || row.isRunningAction === true);
 var ciSpansOf = (rows, required2, now) => {
   if (rows.length === 0) return [];
@@ -37682,9 +37683,7 @@ var rerunStuckChecks = async (context, { head, required: required2 }) => {
   if (required2.length === 0 || isStopped(context)) return notRerun;
   const rows = readRows(context, head);
   if (rows === void 0) return notRerun;
-  const stuck = required2.filter(
-    (name) => stateOf(rows, name) === "pending" || rows.some((row) => row.name === name && row.state === "pending")
-  );
+  const stuck = required2.filter((name) => isAnyRowPending(rows, name));
   if (stuck.length === 0) return { isFinished: true, leftCancelled: [] };
   const runs = stuckRuns(rows, stuck);
   const restarts = await Promise.all(
@@ -37947,9 +37946,7 @@ var finishedChecks = async (context, head) => {
   for (let attempt = 1; ; attempt += 1) {
     const rows = readRows(context, head);
     if (rows === void 0) throw unreadable();
-    const isAnyPending = required2.some(
-      (name) => stateOf(rows, name) === "pending"
-    );
+    const isAnyPending = required2.some((name) => isAnyRowPending(rows, name));
     if (!isAnyPending) return { required: required2, rows };
     if (attempt >= WAIT_ATTEMPTS) return void 0;
     await sleep(context, WAIT_INTERVAL_SECONDS * 1e3);
@@ -48757,8 +48754,8 @@ var runEntrySchema = external_exports.object({
   /** Each model call's session, whose spend is the audit's and not the build's. */
   child_sessions: external_exports.array(external_exports.string()).optional(),
   /**
-   * The spans in which CI ran on the head the run started from; absent when no
-   * required check ran there, or GitHub gave no times for one that did.
+   * The spans in which CI ran on the head the run started from (`ciSpansOf` in
+   * `ci-checks.ts`).
    */
   ci_before: external_exports.array(external_exports.object({ completed_at: time3, started_at: time3 })).optional(),
   /**

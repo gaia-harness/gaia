@@ -31,8 +31,8 @@ const runEntrySchema = z.object({
   /** Each model call's session, whose spend is the audit's and not the build's. */
   child_sessions: z.array(z.string()).optional(),
   /**
-   * The spans in which CI ran on the head the run started from; absent when no
-   * required check ran there, or GitHub gave no times for one that did.
+   * The spans in which CI ran on the head the run started from (`ciSpansOf` in
+   * `ci-checks.ts`).
    */
   ci_before: z
     .array(z.object({completed_at: time, started_at: time}))

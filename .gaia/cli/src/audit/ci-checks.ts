@@ -263,6 +263,14 @@ export const stateOf = (
   return own.some((row) => row.state === 'pass') ? 'pass' : 'pending';
 };
 
+/** Whether a check has a row still to finish, or none yet: one passed row does not finish a name. */
+export const isAnyRowPending = (
+  rows: readonly CheckRow[],
+  name: string
+): boolean =>
+  stateOf(rows, name) === 'pending' ||
+  rows.some((row) => row.name === name && row.state === 'pending');
+
 /**
  * Whether a check has not finished at a head and still can. GitHub reports no
  * run for a job that waits on others until those end, so a check with no run

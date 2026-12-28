@@ -467,7 +467,7 @@ export type FlowContext = {
   /** A prose fix's neighbours list, for the fixer to read; absent otherwise. */
   neighboursFile?: string;
   pr: number;
-  /** The head when the audit started, for telling new CI failures apart. */
+  /** The head when the audit started. */
   preAuditHead: string;
   /** The prose checks left to the loops sharing it; absent gives each its own. */
   proseBudget?: ProseBudget;

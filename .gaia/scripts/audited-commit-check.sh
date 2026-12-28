@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Whether the audit already passed a check of .githooks/pre-commit on exactly
-# the files being committed, so the hook need not repeat it.
+# Whether the audit holds a pass of a .githooks/pre-commit check for the files
+# being committed, so the hook need not repeat it. A pass holds across later
+# changes proven to be only comments or docs.
 #
 # Usage: bash .gaia/scripts/audited-commit-check.sh <repo_root> <check> <package_path>
 #

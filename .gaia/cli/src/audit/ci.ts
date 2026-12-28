@@ -1,14 +1,15 @@
 /**
  * The audit's reads of CI: whether a run may start, what CI found on the head
  * it reviews, collected before its first fix, and the wait after its last push.
- * A failed check is rerun once, then judged against the base branch
- * (`ci-verdict.ts`).
+ * A failed check that does not also fail on the base branch is rerun once before
+ * it is judged (`ci-verdict.ts`).
  */
 import path from 'node:path';
 import {AuditStop, unfinishedPark} from './audit-stop.js';
 import type {CiSpan} from './ci-checks.js';
 import {
   ciSpansOf,
+  isAnyRowPending,
   isUnfinished,
   readRows,
   readSettledRows,
@@ -128,9 +129,7 @@ const finishedChecks = async (
 
     if (rows === undefined) throw unreadable();
 
-    const isAnyPending = required.some(
-      (name) => stateOf(rows, name) === 'pending'
-    );
+    const isAnyPending = required.some((name) => isAnyRowPending(rows, name));
 
     if (!isAnyPending) return {required, rows};
 
@@ -260,8 +259,8 @@ const settleFailure = async (
 };
 
 /**
- * Reads the required checks of `head` to their end. A check that failed is
- * rerun once, and so is one that never finished.
+ * Reads the required checks of `head` to their end, with at most one rerun of
+ * those that failed and one of those that never finished.
  */
 const readCi = async (
   context: FlowContext,

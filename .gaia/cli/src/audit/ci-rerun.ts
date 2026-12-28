@@ -4,7 +4,7 @@
  * flaky.
  */
 import type {CheckRow} from './ci-checks.js';
-import {readRows, runIdOf, stateOf} from './ci-checks.js';
+import {isAnyRowPending, readRows, runIdOf} from './ci-checks.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {GH_TIMEOUT_SECONDS, sleep} from './step-helpers.js';
@@ -254,12 +254,7 @@ export const rerunStuckChecks = async (
 
   if (rows === undefined) return notRerun;
 
-  // One passed row does not finish a name: the wait needs every row of it.
-  const stuck = required.filter(
-    (name) =>
-      stateOf(rows, name) === 'pending' ||
-      rows.some((row) => row.name === name && row.state === 'pending')
-  );
+  const stuck = required.filter((name) => isAnyRowPending(rows, name));
 
   // The last one finished as the wait gave up.
   if (stuck.length === 0) return {isFinished: true, leftCancelled: []};

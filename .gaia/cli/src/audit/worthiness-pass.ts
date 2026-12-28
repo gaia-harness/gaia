@@ -248,7 +248,7 @@ const judgeTests = async (
 /**
  * Runs the last worthiness pass; a script that cannot answer is recorded, never
  * parked. `isAfterCiFix` is the pass after the fix of a CI failure, which asks
- * only about the tests that fix changed.
+ * only about tests with no verdict on their current content.
  */
 export const runWorthiness = async (
   context: FlowContext,

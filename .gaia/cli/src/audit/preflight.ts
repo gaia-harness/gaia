@@ -61,7 +61,7 @@ export type Preflight = {
   ciBefore?: CiSpan[];
   /**
    * An accepted park ends this run, so every required check was held to have
-   * a run. The flow ends on an accept only then: one recorded after this read
+   * passed. The flow ends on an accept only then: one recorded after this read
    * has had no such check.
    */
   isEndedByAccept: boolean;

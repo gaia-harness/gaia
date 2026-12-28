@@ -198,8 +198,8 @@ export const parkOnStanding = (context: FlowContext): void => {
  * it before its CI wait, since a run that parks gains nothing from waiting,
  * and again from `settleLeftovers`. A park from here cut at most the CI wait
  * short; a call that does not park records nothing, since the CI path still has
- * stages. The next run's preflight refuses a red or pending required check, and
- * a missing one on an accepted park, so an accepted park never skips CI.
+ * stages. A run that only ends an accepted park is refused until every required
+ * check has passed, so an accepted park never skips CI.
  */
 export const parkOnLeftovers = (context: FlowContext): void => {
   try {
