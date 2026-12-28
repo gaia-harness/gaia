@@ -9,6 +9,7 @@
  * independent second gate.
  */
 import {freshStep} from './finding-names.js';
+import {RE_REPORTED_NOTE} from './finding-notes.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, TEST_VALUE_SOURCE} from './state.js';
 import {git} from './step-helpers.js';
@@ -80,9 +81,16 @@ const reopenStillWeak = (
   for (const finding of state.findings) {
     if (pending.some((element) => isTightened(finding, element))) {
       finding.outcome = 'recorded';
+      finding.isStillWeak = true;
     }
   }
 };
+
+// What the review of the audit's own fix found still wrong, which this pass's
+// verdict does not overrule: it runs beside that review.
+const isHeldByFixReview = ({admittedAs, notes, outcome}: Finding): boolean =>
+  admittedAs === 'fix-break' ||
+  (outcome === 'open' && notes.includes(RE_REPORTED_NOTE));
 
 // subset of .gaia/cli/src/audit/state.ts#findingOutcomes
 const NOT_FIXED: readonly Finding['outcome'][] = [
@@ -102,6 +110,7 @@ const closeNowKept = (
     const named = elements.filter((element) => isWeakTestOf(finding, element));
 
     if (
+      !isHeldByFixReview(finding) &&
       NOT_FIXED.includes(finding.outcome) &&
       named.length > 0 &&
       named.every(({route}) => route === 'keep')

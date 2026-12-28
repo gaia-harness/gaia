@@ -26,6 +26,7 @@ import {runFix} from './fix.js';
 import {flowSteps} from './flow-steps.js';
 import {settleConflicts} from './judge.js';
 import {
+  parkOnFixBreaks,
   parkOnLeftovers,
   parkOnStanding,
   settleLeftovers,
@@ -33,7 +34,6 @@ import {
 import type {OwnFixReviews} from './own-fix-review.js';
 import {
   areReviewsSpent,
-  parkOnFixBreaks,
   reviewOwnFixes,
   startOwnFixReviews,
 } from './own-fix-review.js';
@@ -172,9 +172,27 @@ const parkOnOpenCi = ({state}: FlowContext): void => {
   }
 };
 
+const parkOnUnfixableCi = (
+  failures: readonly Finding[],
+  {
+    isCiFixSpent,
+    isLast,
+    toRepair,
+  }: {isCiFixSpent: boolean; isLast: boolean; toRepair: readonly Finding[]}
+): void => {
+  const [first] = failures;
+
+  if (first === undefined) return;
+
+  if (isLast || (isCiFixSpent && toRepair.length === 0)) {
+    throw new AuditStop('parked', `CI red: ${first.summary}`);
+  }
+};
+
 // Checks the head until nothing is left to fix. What the first review of the
-// audit's own commits and CI found takes one fix; CI gets one in all, and none
-// that no review is left to read.
+// audit's own commits and CI found takes one fix. A CI failure gets one of its
+// own, and goes again only with what a review found, never once no review is
+// left to read the fix.
 const settleHead = async (
   context: FlowContext,
   steps: DefaultFlowSteps
@@ -195,12 +213,7 @@ const settleHead = async (
     // The gate, the test check and the CI wait have all ended by here.
     if (isLast) parkOnFixBreaks(context, {isEveryStageRun: true});
 
-    if (failures.length > 0 && (isCiFixSpent || isLast)) {
-      throw new AuditStop(
-        'parked',
-        `CI red: ${failures[0]?.summary ?? 'a required check'}`
-      );
-    }
+    parkOnUnfixableCi(failures, {isCiFixSpent, isLast, toRepair});
 
     const targets = [...(isLast ? [] : toRepair), ...failures];
 

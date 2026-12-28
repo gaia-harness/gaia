@@ -153,6 +153,8 @@ export type Finding = {
   isSecurityByWords?: boolean;
   /** A review, a re-report or an earlier run's record says it repeats another finding's defect in unchanged code. */
   isSibling?: boolean;
+  /** A test check recorded this weak test after its fix, so the fix review's re-report still reopens it. */
+  isStillWeak?: boolean;
   /** Set when a tracked-file listing fails, on every finding present then and every one `addFindings` adds in that call, so its file may not match the one another spelling names. */
   isUnlisted?: boolean;
   line?: number;

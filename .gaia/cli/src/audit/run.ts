@@ -31,13 +31,13 @@ import {recordUnchangedSiblings} from './fix-siblings.js';
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
 import {judgeStanding} from './judge-standing.js';
-import {parkOnLeftovers, settleLeftovers} from './leftover-settle.js';
-import {authoredOpenMinors} from './minor-rubric.js';
 import {
   parkOnFixBreaks,
-  reviewOwnFixes,
-  startOwnFixReviews,
-} from './own-fix-review.js';
+  parkOnLeftovers,
+  settleLeftovers,
+} from './leftover-settle.js';
+import {authoredOpenMinors} from './minor-rubric.js';
+import {reviewOwnFixes, startOwnFixReviews} from './own-fix-review.js';
 import {proseBudget} from './prose-check.js';
 import {foldTriedMinors} from './re-raised-minors.js';
 import {admitRequirementBreaks} from './requirement-admit.js';

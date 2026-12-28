@@ -88,13 +88,16 @@ export const withCarriedRequirement = (
     ({text}) => text === claimed?.text
   );
 
-  return requirement === undefined ? finding : (
-      {
-        ...finding,
-        ...(admittedAs === undefined ? {} : {admittedAs}),
-        requirement,
-      }
-    );
+  // A break stays one whatever the brief now states.
+  if (requirement === undefined) {
+    return admittedAs === 'fix-break' ? {...finding, admittedAs} : finding;
+  }
+
+  return {
+    ...finding,
+    ...(admittedAs === undefined ? {} : {admittedAs}),
+    requirement,
+  };
 };
 
 /** `withCarriedRequirement` for a finding still in its record. */

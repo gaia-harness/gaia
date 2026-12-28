@@ -2,6 +2,8 @@
 import {z} from 'zod';
 import path from 'node:path';
 import type {Deferral, DeferralCriterion} from './minor-rubric.js';
+import {REASON_TAGS} from './reason-tags.js';
+import type {ReasonTag} from './reason-tags.js';
 import {
   findingOutcomes,
   recordRoutes,
@@ -9,7 +11,7 @@ import {
   severities,
   tiers,
 } from './state.js';
-import type {FlowContext, Leftover} from './state.js';
+import type {Finding, FlowContext, Leftover} from './state.js';
 
 // Typed against the rubric, which cannot be imported here (it imports this
 // module), so a criterion added or dropped there fails the type check.
@@ -44,6 +46,8 @@ const recordFindingSchema = z.strictObject({
     .optional(),
   failure_scenario: z.string().optional(),
   file: z.string(),
+  /** A review says an audit's fix broke it, so a later run repairs it or parks. */
+  fix_break: z.literal(true).optional(),
   id: z.string().optional(),
   line: z.number().int().optional(),
   /** The fixer's `cannot_fix:`, `dispute:` and polish notes, which a reopened authored Minor's next fix reads, as does, outside a `--loop` run, that of a raise that replaces a carried one, and in a `--loop` run any carried finding's next fix and the judge. */
@@ -55,6 +59,12 @@ const recordFindingSchema = z.strictObject({
   raised_at: z
     .string()
     .regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)
+    .optional(),
+  /** Why the review of an audit's fix recorded it, as its row's reason tag. */
+  recorded_tag: z
+    .custom<ReasonTag>((value) =>
+      Object.values(REASON_TAGS).includes(value as ReasonTag)
+    )
     .optional(),
   /** The stated requirement it breaks; `admitted` when a check of the brief agreed, so a fix takes it wherever its line sits. */
   requirement: z
@@ -73,6 +83,15 @@ const recordFindingSchema = z.strictObject({
 });
 
 export type RecordFinding = z.infer<typeof recordFindingSchema>;
+
+/** What a record keeps of what the review of an audit's own fix left on a finding. */
+export const ownFixRecordFields = ({
+  admittedAs,
+  recordedTag,
+}: Finding): Pick<RecordFinding, 'fix_break' | 'recorded_tag'> => ({
+  ...(admittedAs === 'fix-break' ? {fix_break: true} : {}),
+  ...(recordedTag === undefined ? {} : {recorded_tag: recordedTag}),
+});
 
 /**
  * A leftover no finding raised, such as a check that could not run. A rerun

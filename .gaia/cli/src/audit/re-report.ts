@@ -4,7 +4,7 @@
  */
 import {settlingAccepts} from './accept-settle.js';
 import {matchingAccept} from './accept.js';
-import {carriedNotes} from './finding-notes.js';
+import {carriedNotes, RE_REPORTED_NOTE} from './finding-notes.js';
 import {addFixFiles} from './fix-files.js';
 import {
   deferralCriterionText,
@@ -194,6 +194,10 @@ export const carriedFields = (
 ): Omit<Finding, 'category' | 'failureScenario' | 'notes' | 'outcome'> => ({
   ...carriedDeferral(prior),
   ...carriedRequirement(prior),
+  ...(prior.fix_break === true ? {admittedAs: 'fix-break'} : {}),
+  ...(prior.recorded_tag === undefined ?
+    {}
+  : {recordedTag: prior.recorded_tag}),
   file: prior.file,
   id: prior.id,
   ...(prior.challenged === true ? {isCarriedChallenged: true} : {}),
@@ -294,6 +298,14 @@ const adoptCarried = (
     }
   }
 
+  // One a person accepted takes no repair.
+  if (
+    finding.admittedAs === 'fix-break' &&
+    matchingAccept(settlingAccepts(context.state), finding) !== undefined
+  ) {
+    delete finding.admittedAs;
+  }
+
   return {...finding, ...keptQuestion(prior, finding)};
 };
 
@@ -369,9 +381,10 @@ export const absorbReReport = (
   if (!isElsewhere) takeStatement(context, original, entry);
 
   // One note per reopening: the judge counts the fixes that did not hold.
-  if (original.outcome === 'fixed') {
+  if (original.outcome === 'fixed' || original.isStillWeak === true) {
     original.outcome = 'open';
-    original.notes.push('re-reported after its fix');
+    original.notes.push(RE_REPORTED_NOTE);
+    delete original.isStillWeak;
   }
 
   // A fileless security finding covers every file; naming one would narrow it.

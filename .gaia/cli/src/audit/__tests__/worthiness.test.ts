@@ -1,4 +1,5 @@
 import {describe, expect, test, vi} from 'vitest';
+import {absorbReReport} from '../re-report.js';
 import type {AuditFlow} from '../session.js';
 import {TEST_VALUE_SOURCE} from '../state.js';
 import {runWorthiness} from '../worthiness-pass.js';
@@ -40,6 +41,29 @@ const tightened = (
 };
 
 describe('runWorthiness', () => {
+  test("a fix review's re-report reopens a weak test this pass recorded first", async () => {
+    const {context} = tightened({routes: [[OLD], [OLD]]});
+
+    await runWorthiness(context);
+    const [weak] = context.state.findings;
+
+    expect(weak?.outcome).toBe('recorded');
+
+    absorbReReport(context, {file: 'a.test.ts', id: weak?.id}, undefined);
+
+    expect(weak?.outcome).toBe('open');
+  });
+
+  test('leaves a weak test the fix review reopened first open, though its verdict keeps it', async () => {
+    const {context} = tightened({routes: [[element('keep')]]});
+    const [weak] = context.state.findings;
+
+    absorbReReport(context, {file: 'a.test.ts', id: weak?.id}, undefined);
+    await runWorthiness(context);
+
+    expect(weak?.outcome).toBe('open');
+  });
+
   test('evaluates, records, routes again, and leaves a keep alone', async () => {
     const {calls, context, effects, verbs} = setup({
       routes: [[element('evaluate')], [element('keep')]],

@@ -1,6 +1,7 @@
 /** What a scoped review reads, and the findings a run leaves for the next. */
 import path from 'node:path';
 import {isFixerNote, unsettledQuestion} from './finding-notes.js';
+import {ownFixRecordFields} from './record.js';
 import type {RecordFinding} from './record.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, SUITE_SOURCE, TEST_VALUE_SOURCE} from './state.js';
@@ -158,9 +159,8 @@ const writeScopeFiles = (
   );
 
   context.effects.writeFile(contextFile, content);
-  // The raise head (for reading authorship), category, scenario, fixer notes and
-  // unsettled question are the driver's, kept in the record for a later run: a
-  // reviewer is handed the findings without them.
+  // What is left out here is the driver's own, kept in the record for a later
+  // run: a reviewer is handed the findings without it.
   context.effects.writeFile(
     priorFindingsFile,
     `${JSON.stringify(
@@ -168,9 +168,11 @@ const writeScopeFiles = (
         ({
           category: _category,
           failure_scenario: _failureScenario,
+          fix_break: _fixBreak,
           notes: _notes,
           question: _question,
           raised_at: _raisedAt,
+          recorded_tag: _recordedTag,
           unsettled: _unsettled,
           ...finding
         }) => finding
@@ -273,28 +275,29 @@ export const writeWholeRangeScope = (
   isWholeRange: true,
 });
 
-const toRecordFinding = ({
-  admittedAs,
-  category,
-  challenger,
-  deferral,
-  failureScenario,
-  file,
-  id,
-  isCarriedChallenged,
-  isChallenged,
-  isSibling,
-  line,
-  notes,
-  outcome,
-  question,
-  raisedAt,
-  requirement,
-  severity,
-  source,
-  summary,
-  unsettled,
-}: Finding): RecordFinding => {
+const toRecordFinding = (held: Finding): RecordFinding => {
+  const {
+    admittedAs,
+    category,
+    challenger,
+    deferral,
+    failureScenario,
+    file,
+    id,
+    isCarriedChallenged,
+    isChallenged,
+    isSibling,
+    line,
+    notes,
+    outcome,
+    question,
+    raisedAt,
+    requirement,
+    severity,
+    source,
+    summary,
+    unsettled,
+  } = held;
   const fixerNotes = notes.filter(isFixerNote);
   // Once carried, a dispute a later reopening replaced reads the same as one
   // still unsettled, so the record says which it is. Only a `recorded`
@@ -320,6 +323,7 @@ const toRecordFinding = ({
       }),
     ...(failureScenario === '' ? {} : {failure_scenario: failureScenario}),
     file,
+    ...ownFixRecordFields(held),
     id,
     ...(line === undefined ? {} : {line}),
     ...(fixerNotes.length === 0 ? {} : {notes: fixerNotes}),

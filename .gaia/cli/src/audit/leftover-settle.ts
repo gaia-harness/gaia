@@ -9,6 +9,7 @@ import {NOT_CHALLENGED_TEXT, publicName} from './challenge.js';
 import {isTestRowOf} from './comment-format.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
 import {unsettledQuestion} from './finding-notes.js';
+import {isSettled} from './finding-threads-store.js';
 import {
   authoredStandingMinors,
   deferByDriver,
@@ -71,6 +72,35 @@ export const parkOnScopeExceeded = (
     'parked',
     reason ?? `a fix needs more than its scope budget: ${publicName(first)}`,
     exceeded
+  );
+};
+
+/**
+ * Parks on whatever an audit's fix broke and nothing repaired, a Minor too. Call
+ * it after the repair, and again once no review is left. `isEveryStageRun` says
+ * that this park cuts no stage short, so accepting it needs no further audit.
+ */
+export const parkOnFixBreaks = (
+  {state}: FlowContext,
+  {isEveryStageRun = false}: {isEveryStageRun?: boolean} = {}
+): void => {
+  const accepts = settlingAccepts(state);
+  const broken = state.findings.filter(
+    (finding) =>
+      finding.admittedAs === 'fix-break' &&
+      !isSettled(finding) &&
+      !isAcceptedFinding(accepts, finding)
+  );
+  const [first] = broken;
+
+  if (first === undefined) return;
+
+  if (isEveryStageRun) state.isEveryStageRun = true;
+
+  throw new AuditStop(
+    'parked',
+    `the audit's own fix broke something that is still broken: ${publicName(first)}`,
+    broken
   );
 };
 
@@ -281,6 +311,8 @@ export const settleLeftovers = (context: FlowContext): void => {
 
   context.state.isEveryStageRun = true;
   parkOnLeftovers(context);
+  // A break an earlier run left, which no fix of this run took.
+  parkOnFixBreaks(context);
 
   if (context.loop !== undefined) settleAuthored(context, context.loop);
 

@@ -353,6 +353,45 @@ describe('the default audit', () => {
     expect(fixesOf(run)).toHaveLength(2);
   });
 
+  test('repairs a half-closed security hole the review cites in another file', async () => {
+    const run = ownFixRun({
+      findings: [{isSecurity: true, severity: 'Minor'}],
+      reviews: [
+        [
+          reported({
+            file: '.gaia/cli/src/b.ts',
+            security: true,
+            severity: 'Critical',
+            worked_before: false,
+          }),
+        ],
+        [],
+      ],
+    });
+
+    await run.run();
+
+    expect(fixesOf(run)).toEqual([
+      'fix review first-review#1',
+      'fix fix-review own-fix-review-1#1',
+    ]);
+  });
+
+  test("repairs a break in the CI fix that is the audit's first commit while CI is still red", async () => {
+    const run = ownFixRun({
+      ci: [RED, RED],
+      findings: [],
+      reviews: [[broken()], []],
+    });
+
+    await run.run();
+
+    expect(fixesOf(run)).toEqual([
+      'fix ci ci#1',
+      'fix fix-review own-fix-review-1#1,ci#1',
+    ]);
+  });
+
   test('repairs again a security fix that missed, which such a run cannot name', async () => {
     const run = ownFixRun({
       findings: [{isSecurity: true, severity: 'Minor'}],

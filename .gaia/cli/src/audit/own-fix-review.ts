@@ -3,10 +3,7 @@
  * the first fix of the specialist audit's light route. Each is a new read-only
  * call that never sees what the fixer said.
  */
-import {AuditStop} from './audit-stop.js';
-import {publicName} from './challenge.js';
 import {selectCodeChanges} from './comment-only.js';
-import {isSettled} from './finding-threads-store.js';
 import {changedPaths} from './path-classes.js';
 import {hasOwnFixPrompt} from './prompt-parts.js';
 import {REASON_TAGS} from './reason-tags.js';
@@ -134,14 +131,19 @@ export const reviewOwnFixes = async (
   const {range, scope} = ownFixRange(context, step, {after, before});
   const earlier = new Set(context.state.findings);
   // Such a run hands its reviews no earlier finding, so a repair that did not
-  // hold comes back as a new one, in the file it was to repair.
+  // hold comes back as a new one: in the file it was to repair, or, for a hole
+  // only half closed, a security finding in any file.
+  const isSecurityRun = holdsSecurity(context.state.findings);
   const unnamedRepairs = new Set(
-    holdsSecurity(context.state.findings) ?
+    isSecurityRun ?
       context.state.findings
         .filter(({outcome}) => outcome === 'fixed')
         .map(findingFile)
     : []
   );
+  const mayBeMissedRepair = (finding: Finding): boolean =>
+    unnamedRepairs.has(findingFile(finding)) ||
+    (isSecurityRun && isFlagged(finding));
   const {found} = await withReopened(context, async () =>
     steps.runReview(
       reading,
@@ -169,7 +171,7 @@ export const reviewOwnFixes = async (
       }
     } else if (
       isNew &&
-      (finding.isFromFix === true || !unnamedRepairs.has(findingFile(finding)))
+      (finding.isFromFix === true || !mayBeMissedRepair(finding))
     ) {
       record(finding, unrepairedReason(finding));
     } else {
@@ -187,29 +189,4 @@ export const reviewOwnFixes = async (
   });
 
   return toRepair;
-};
-
-/**
- * Parks on whatever an audit's fix broke and nothing repaired, a Minor too. Call
- * it after the repair, and again once no review is left. `isEveryStageRun` says
- * that this park cuts no stage short, so accepting it needs no further audit.
- */
-export const parkOnFixBreaks = (
-  {state}: FlowContext,
-  {isEveryStageRun = false}: {isEveryStageRun?: boolean} = {}
-): void => {
-  const broken = state.findings.filter(
-    (finding) => finding.admittedAs === 'fix-break' && !isSettled(finding)
-  );
-  const [first] = broken;
-
-  if (first === undefined) return;
-
-  if (isEveryStageRun) state.isEveryStageRun = true;
-
-  throw new AuditStop(
-    'parked',
-    `the audit's own fix broke something that is still broken: ${publicName(first)}`,
-    broken
-  );
 };
