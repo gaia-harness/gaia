@@ -9,7 +9,14 @@ import {emptyAuditState} from '../state.js';
 import type {AuditState, Finding} from '../state.js';
 import {argvOf, fail, fakeEffects, ok} from './fake-effects.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
-import {contextFor, FOLDER, HEAD, isGh, summary} from './publish-world.js';
+import {
+  contextFor,
+  FOLDER,
+  HEAD,
+  isGh,
+  isSummaryWrite,
+  summary,
+} from './publish-world.js';
 
 export const RECORDS = '/main/.gaia/local/protected/audit';
 
@@ -21,8 +28,10 @@ export const BASE = 'b'.repeat(40);
 
 /** The threads of a session whose test is not about them. */
 export const quietThreads: FindingThreads = {
-  close: async () => {},
-  recordIds: async () => {},
+  answer: async () => {},
+  postSummary: (_effects, {render}) => {
+    render();
+  },
   sync: async () => {},
 };
 
@@ -115,7 +124,7 @@ export const failingSummaryPost = (
         return ok('4242\n');
       }
 
-      if (argvOf(call).some((argument) => argument.startsWith('body=@'))) {
+      if (isSummaryWrite(call)) {
         posts += 1;
 
         if (posts === failingPost) return fail('offline');

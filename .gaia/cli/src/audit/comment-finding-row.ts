@@ -13,7 +13,7 @@ import type {Finding} from './state.js';
 
 /** One finding's row in the comment's lists, with its link and its label on a rerun. */
 export const findingRow = (
-  summary: AuditSummary,
+  summary: Pick<AuditSummary, 'links' | 'tier'>,
   finding: Pick<
     Finding,
     | 'failureScenario'

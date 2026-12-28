@@ -1,5 +1,4 @@
 import {describe, expect, test} from 'vitest';
-import {execFileSync} from 'node:child_process';
 import {
   BUILD_COST_END,
   BUILD_COST_START,
@@ -10,10 +9,7 @@ import {
   SUMMARY_MARKER,
   UNCHECKED_TEXT_PLACEHOLDER,
 } from '../comment.js';
-import {
-  PARK_COMMENT_MARKER,
-  upsertSummaryComment,
-} from '../publish-comments.js';
+import {PARK_COMMENT_MARKER} from '../publish-comments.js';
 import {statusDescription} from '../publish-status.js';
 import {publishVerdict, writeRecord} from '../publish.js';
 import {recordDirectory} from '../record.js';
@@ -150,154 +146,6 @@ describe('withBuildCost', () => {
     expect(withBuildCost(withBuildCost(body, block), block)).toBe(
       `Top.\n\n${block}\n\nBottom.`
     );
-  });
-});
-
-describe('upsertSummaryComment', () => {
-  type Comment = {body: string; id: number; user: {login: string}};
-
-  const marked = (id: number, login: string): Comment => ({
-    body: `${SUMMARY_MARKER}\nsummary`,
-    id,
-    user: {login},
-  });
-  const created = ['POST', 'repos/o/r/issues/12/comments'];
-  const editedOwn = ['PATCH', 'repos/o/r/issues/comments/555'];
-
-  test.each<[string, string | undefined, Comment[], string[]]>([
-    [
-      'only another author wrote one',
-      'someone',
-      [marked(111, 'mallory')],
-      created,
-    ],
-    [
-      'the other author login contains this one',
-      'someone',
-      [marked(111, 'someone-else')],
-      created,
-    ],
-    [
-      'another author wrote one listed before this account wrote its own',
-      'someone',
-      [marked(111, 'mallory'), marked(555, 'someone')],
-      editedOwn,
-    ],
-    [
-      'this account wrote two',
-      'someone',
-      [marked(555, 'someone'), marked(666, 'someone')],
-      editedOwn,
-    ],
-    [
-      'gh api user names no account',
-      undefined,
-      [marked(111, 'mallory'), marked(555, 'someone')],
-      created,
-    ],
-  ])(
-    'edits only a summary comment the `gh api user` account wrote: %s',
-    (_title, login, comments, [method, target]) => {
-      const effects = fakeEffects({
-        onRun: (call) => {
-          if (isGh(call, 'api', 'user')) {
-            return login === undefined ? fail('HTTP 403') : ok(`${login}\n`);
-          }
-
-          const argv = argvOf(call);
-
-          if (!argv.includes('--paginate')) return undefined;
-
-          // The lookup's own filter runs over the PR's comments, as gh would.
-          return ok(
-            execFileSync('jq', ['-r', argv[argv.indexOf('--jq') + 1] ?? '.'], {
-              encoding: 'utf8',
-              input: JSON.stringify(comments),
-            })
-          );
-        },
-      });
-
-      upsertSummaryComment(contextFor(effects), 'o/r', 'body');
-
-      expect(
-        effects.runs
-          .filter((run) => run.args.includes('--method'))
-          .map((run) => run.args)
-      ).toEqual([
-        [
-          'api',
-          '--method',
-          method,
-          target,
-          '-F',
-          `body=@${FOLDER}/pr-comment.md`,
-        ],
-      ]);
-      expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toBe('body');
-    }
-  );
-
-  test('edits the existing summary comment in place with PATCH', () => {
-    const effects = fakeEffects({
-      onRun: (call) => {
-        if (isGh(call, 'api', 'user')) return ok('someone\n');
-
-        return isGh(call, 'api') && call.args.includes('--paginate') ?
-            ok('555\n666\n')
-          : undefined;
-      },
-    });
-
-    upsertSummaryComment(contextFor(effects), 'o/r', 'body');
-
-    const write = effects.runs.at(-1);
-
-    // Another account's comment under the marker is never picked.
-    expect(
-      effects.runs.find((run) => run.args.includes('--paginate'))?.args.at(-1)
-    ).toContain('.user.login == "someone"');
-
-    expect(write?.args).toEqual([
-      'api',
-      '--method',
-      'PATCH',
-      'repos/o/r/issues/comments/555',
-      '-F',
-      `body=@${FOLDER}/pr-comment.md`,
-    ]);
-    expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toBe('body');
-  });
-
-  test('a failed lookup throws rather than posting a duplicate comment', () => {
-    const effects = fakeEffects({
-      onRun: (call) => {
-        if (isGh(call, 'api', 'user')) return ok('someone\n');
-
-        return isGh(call, 'api') && call.args.includes('--paginate') ?
-            fail('offline')
-          : undefined;
-      },
-    });
-
-    expect(() =>
-      upsertSummaryComment(contextFor(effects), 'o/r', 'body')
-    ).toThrow('looking up the summary comment failed: offline');
-    expect(effects.runs.some((run) => run.args.includes('POST'))).toBe(false);
-  });
-
-  test('creates the comment with POST on the first run', () => {
-    const effects = fakeEffects();
-
-    upsertSummaryComment(contextFor(effects), 'o/r', 'body');
-
-    expect(effects.runs.at(-1)?.args.slice(0, 4)).toEqual([
-      'api',
-      '--method',
-      'POST',
-      'repos/o/r/issues/12/comments',
-    ]);
-    expect(effects.runs.at(-1)?.options?.timeoutSeconds).toBeGreaterThan(0);
   });
 });
 

@@ -7,13 +7,7 @@ import {rowSeverity, splitFix} from '../residue/left-row.js';
 import type {Acceptance} from './accept.js';
 import {deferralTag} from './comment-deferred.js';
 import {refutationNote} from './comment-finding-row.js';
-import {
-  asSentenceEnd,
-  isLeftoverOf,
-  listAnd,
-  listText,
-  plural,
-} from './comment-format.js';
+import {asSentenceEnd, isLeftoverOf, listText} from './comment-format.js';
 import {unsettledQuestion} from './finding-notes.js';
 import type {Finding, Leftover} from './state.js';
 
@@ -23,7 +17,7 @@ import type {Finding, Leftover} from './state.js';
  */
 export const THREAD_MARKER = '<!-- gaia-audit-thread';
 
-/** The marker as a reply or a review body carries it. */
+/** The marker as a reply and the review that holds it carry it. */
 export const PLAIN_MARKER = `${THREAD_MARKER} -->`;
 
 const KEYED_MARKER = /^<!-- gaia-audit-thread key=(\w+) -->/;
@@ -31,48 +25,24 @@ const KEYED_MARKER = /^<!-- gaia-audit-thread key=(\w+) -->/;
 export const keyedMarker = (key: string): string =>
   `${THREAD_MARKER} key=${key} -->`;
 
+/** How the body of a run's review opens until its summary replaces it. */
+export const RUN_MARKER = `${THREAD_MARKER} run=`;
+
+export const runMarker = (run: string): string => `${RUN_MARKER}${run} -->`;
+
 /** The key a thread's opening comment hides; undefined on any other comment. */
 export const markerKey = (body: string): string | undefined =>
   KEYED_MARKER.exec(body)?.[1];
 
-const statedText = ({
+/**
+ * A thread's opening comment, less its marker: what is wrong, on the line that
+ * shows the code. The rest of the finding stands in the summary's row.
+ */
+export const findingText = ({
   severity,
   summary,
 }: Pick<Finding, 'severity' | 'summary'>): string =>
   `${rowSeverity(severity)} · ${listText(splitFix(summary).problem)}`;
-
-/** A thread's opening comment, less its marker. */
-export const findingText = (finding: Finding): string => {
-  const {fix} = splitFix(finding.summary);
-  const impact = listText(finding.failureScenario);
-
-  return [
-    statedText(finding),
-    ...(impact === '' ? [] : [`**Impact:** ${impact}`]),
-    ...(fix === undefined ? [] : [`**Suggested fix:** ${listText(fix)}`]),
-  ].join('\n\n');
-};
-
-/** The body of the review that opens `count` threads, less its marker, naming any `models` that found them. `isEnded`: the verdict is already published. */
-export const reviewText = ({
-  count,
-  isEnded = false,
-  isFirst,
-  models,
-}: {
-  count: number;
-  isEnded?: boolean;
-  isFirst: boolean;
-  models: readonly string[];
-}): string => {
-  const found = plural(count, isFirst ? 'finding' : 'more finding');
-  const by = models.length > 0 ? ` with ${listAnd(models)}` : '';
-  const onLines = `It found ${found} on lines of this pull request${by}`;
-
-  return isEnded ?
-      `**The GAIA audit has ended.** ${onLines}. The verdict is in its summary comment.`
-    : `**The GAIA audit is still running.** ${onLines} and fixes what it can. It answers each thread as it settles the finding. The verdict comes in its summary comment.`;
-};
 
 export const fixedText = (commit: string): string => `Fixed in ${commit}.`;
 
@@ -91,14 +61,14 @@ export const raisedAgainText = (
 ): string =>
   [
     'The audit raised this again.',
-    ...(isReworded ? [statedText(finding)] : []),
+    ...(isReworded ? [findingText(finding)] : []),
   ].join('\n\n');
 
-export const GONE_TEXT = 'The audit no longer finds this.';
+export const GONE_TEXT = 'The audit no longer raises this as a finding to fix.';
 
 /**
- * Why a finding is still in the code, by the tag and the question the summary
- * comment's row gives it: `leftovers` are the ones the summary published.
+ * Why a finding is still in the code, by the tag and the question the summary's
+ * row gives it: `leftovers` are the ones the summary published.
  */
 export const leftText = (
   finding: Finding,

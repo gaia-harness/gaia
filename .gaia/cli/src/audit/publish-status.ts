@@ -46,7 +46,7 @@ export const postStatusAndHandOff = (
   target: {
     /** Set when the PR head is not the audited head. */
     moved?: MovedHead;
-    /** Reposts the summary with the steps a withheld park comment would have carried. */
+    /** Writes the summary again with the steps a withheld park comment would have carried. */
     postSummary: (isWithSteps: boolean) => void;
     repository: string;
     statusHead: string;
@@ -101,9 +101,9 @@ export const postStatusAndHandOff = (
     : {flags: [], isParkCommentRendered: false};
 
   // Without the rendered park comment the person would have no way on, so the
-  // summary comment is posted again with the steps. An earlier run's park
+  // summary is written again with the steps. An earlier run's park
   // comment, with its old reason and accept lines, is stale, so it goes first,
-  // before a summary post that can fail.
+  // before a summary write that can fail.
   if (summary.isUnattended && comment?.isParkCommentRendered === false) {
     removeParkComment(context, repository);
     postSummary(true);

@@ -15,7 +15,7 @@ import {PR_BODY_FILE, SUITE_SOURCE, TEST_VALUE_SOURCE} from './state.js';
 // under several spellings.
 const seenAs = (file: string): string => comparableFile(file) || '-';
 
-export const narrowPlan = (summary: AuditSummary) =>
+export const narrowPlan = (summary: Pick<AuditSummary, 'tier'>) =>
   (
     summary.tier === undefined ||
     summary.tier.tier === 'full' ||
@@ -30,7 +30,7 @@ export const narrowPlan = (summary: AuditSummary) =>
  * different one sits in that file), `New` otherwise.
  */
 export const findingLabel = (
-  summary: AuditSummary,
+  summary: Pick<AuditSummary, 'tier'>,
   finding: Partial<Pick<Finding, 'source'>> &
     Pick<Finding, 'file' | 'id' | 'trackedFile'>
 ): RowLabel | undefined => {

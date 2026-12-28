@@ -26,6 +26,7 @@ import {
   worldEffects,
 } from './fix-world.js';
 import {withFilesAtHead} from './head-files.js';
+import {quietThreads} from './park-accept-world.js';
 import {sideBySideSteps} from './side-by-side-steps.js';
 
 const HEAD = 'a'.repeat(40);
@@ -215,6 +216,7 @@ const publishedSurfaces = ({
         requested_audit: 'default',
         started_at: '2026-12-06T00:00:00.000Z',
       },
+      threads: quietThreads,
     },
     summary
   );

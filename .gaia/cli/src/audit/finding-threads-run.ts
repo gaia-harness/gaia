@@ -13,6 +13,14 @@ import {
 } from './run-security.js';
 import type {Finding, FlowContext, ModelCallRecord} from './state.js';
 
+/** A finding whose line comment is still to be posted, on its line at the commit the run started from. */
+export type Opening = {
+  file: string;
+  finding: Finding;
+  line: number;
+  thread: FindingThread;
+};
+
 export type ThreadsContext = Pick<
   FlowContext,
   | 'auditFolder'
@@ -20,6 +28,7 @@ export type ThreadsContext = Pick<
   | 'machineryRoot'
   | 'mainRoot'
   | 'pr'
+  | 'preAuditHead'
   | 'root'
   | 'state'
 > & {
@@ -33,11 +42,12 @@ export type ThreadsRun = {
   context: ThreadsContext;
   /** The keys of the posts found not to be on the pull request, so a save does not bring them back. */
   dropped: Set<string>;
-  hasPosted: boolean;
   /** The thread of each finding that has one. */
   known: Map<Finding, FindingThread>;
-  /** The lines of the pull request's diff at each commit read so far. */
-  linesAt: Map<string, DiffLines | undefined>;
+  /** The lines of the pull request's diff at the commit the run started from, once read. */
+  lines?: DiffLines;
+  /** Emptied once the review holding them is on the pull request. */
+  opening: Opening[];
   threads: FindingThread[];
 };
 

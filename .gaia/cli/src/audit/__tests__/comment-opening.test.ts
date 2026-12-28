@@ -123,7 +123,7 @@ const commentAt = (
       if (isGh(call, 'repo', 'view'))
         return ok('o/r\thttps://github.com/o/r\n');
 
-      return ok(isGh(call, 'pr', 'view') ? `${prHead}\n` : '');
+      return isGh(call, 'pr', 'view') ? ok(`${prHead}\n`) : undefined;
     },
   });
 

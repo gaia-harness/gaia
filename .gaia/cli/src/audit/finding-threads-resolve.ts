@@ -1,4 +1,4 @@
-import {callGraphql} from './finding-threads-api.js';
+import {callGraphqlAsync} from './finding-threads-api.js';
 import type {ThreadsGitHub} from './finding-threads-api.js';
 
 // The thread ids of the items whose own field, `item<index>`, came back: one
@@ -25,7 +25,7 @@ export const setResolved = async (
     ({isResolved}, index) =>
       `item${index}:${isResolved ? 'resolveReviewThread' : 'unresolveReviewThread'}(input:{threadId:$thread${index}}){thread{id}}`
   );
-  const {data, reason} = await callGraphql(
+  const {data, reason} = await callGraphqlAsync(
     github,
     `mutation(${declared.join(',')}){${fields.join(' ')}}`,
     Object.fromEntries(

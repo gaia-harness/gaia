@@ -1,6 +1,4 @@
-/** The audit's summary comment, edited in place under its marker. */
-import path from 'node:path';
-import {SUMMARY_MARKER} from './comment.js';
+/** The pull request's repository, and the removal of a stale park comment. */
 import {runBounded} from './gate.js';
 import type {PublishContext} from './publish.js';
 import {GH_TIMEOUT_SECONDS, succeeded} from './step-helpers.js';
@@ -9,8 +7,8 @@ import {GH_TIMEOUT_SECONDS, succeeded} from './step-helpers.js';
 const COMMENT_LOOKUP_TIMEOUT_SECONDS = 180;
 
 /**
- * The PR's repository: its `owner/name`, and the web address the summary
- * comment's rows link into. A host that names no address falls back to
+ * The PR's repository: its `owner/name`, and the web address the summary's
+ * rows link into. A host that names no address falls back to
  * github.com.
  */
 export const repositoryView = (
@@ -50,7 +48,7 @@ export const EARLIER_QUESTION_HEADLINE =
 
 // The login `gh` posts as, or undefined when it cannot be named (a GitHub App
 // token). Anyone can post a comment opening with a marker, so only this
-// account's own is ever edited or deleted.
+// account's own is ever deleted.
 const accountLogin = (context: PublishContext): string | undefined => {
   const account = context.effects.run('gh', ['api', 'user', '--jq', '.login'], {
     cwd: context.root,
@@ -119,55 +117,4 @@ export const removeParkComment = (
       bounded
     );
   }
-};
-
-/**
- * Edits this account's summary comment in place, or creates one when there is
- * none, or when the account cannot be named.
- */
-export const upsertSummaryComment = (
-  context: PublishContext,
-  repository: string,
-  body: string
-): void => {
-  const {auditFolder, effects, pr, root} = context;
-  const bodyFile = path.join(auditFolder, 'pr-comment.md');
-
-  const login = accountLogin(context);
-  const found =
-    login === undefined ? undefined : (
-      succeeded(
-        'looking up the summary comment',
-        runBounded(context, COMMENT_LOOKUP_TIMEOUT_SECONDS, [
-          'gh',
-          'api',
-          `repos/${repository}/issues/${pr}/comments`,
-          '--paginate',
-          '--jq',
-          ownMarkerFilter(login, SUMMARY_MARKER),
-        ])
-      )
-    );
-  const existing = found?.stdout.trim().split('\n', 1)[0] ?? '';
-
-  effects.writeFile(bodyFile, body);
-
-  // -F reads the body from the file behind @; -f would post the path itself.
-  const write =
-    existing === '' ?
-      ['api', '--method', 'POST', `repos/${repository}/issues/${pr}/comments`]
-    : [
-        'api',
-        '--method',
-        'PATCH',
-        `repos/${repository}/issues/comments/${existing}`,
-      ];
-  succeeded(
-    'posting the summary comment',
-    // One gh call with no grandchild, so the spawn's own deadline bounds it.
-    effects.run('gh', [...write, '-F', `body=@${bodyFile}`], {
-      cwd: root,
-      timeoutSeconds: GH_TIMEOUT_SECONDS,
-    })
-  );
 };

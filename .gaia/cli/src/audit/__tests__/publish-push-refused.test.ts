@@ -1,7 +1,13 @@
 import {expect, test} from 'vitest';
 import {publishVerdict} from '../publish.js';
 import {fail, fakeEffects} from './fake-effects.js';
-import {contextFor, FOLDER, githubAt, summary} from './publish-world.js';
+import {
+  contextFor,
+  FOLDER,
+  githubAt,
+  isSummaryWrite,
+  summary,
+} from './publish-world.js';
 
 // The head on GitHub: a refused push leaves it behind the fix commit.
 const PUSHED_HEAD = 'c'.repeat(40);
@@ -12,7 +18,7 @@ test.each([true, false])(
     let posted: string | undefined;
     const effects = fakeEffects({
       onRun: (call) => {
-        if (call.args.some((argument) => argument.startsWith('body=@'))) {
+        if (isSummaryWrite(call)) {
           posted = effects.files.get(`${FOLDER}/pr-comment.md`);
         }
 

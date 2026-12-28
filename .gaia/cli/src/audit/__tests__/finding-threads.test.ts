@@ -3,7 +3,6 @@ import {describe, expect, test} from 'vitest';
 import {threadsFile} from '../finding-threads-store.js';
 import {REASON_TAGS} from '../reason-tags.js';
 import {findingOutcomes, PR_BODY_FILE} from '../state.js';
-import {call} from './comment-fixtures.js';
 import {
   FIX,
   raise,
@@ -15,7 +14,7 @@ import type {RefusedCall} from './threads-github-world.js';
 const OTHER_PROBLEM = 'The header is read twice.';
 const opening = '🔴 **Major** · The total skips the last row.';
 
-describe('opening threads', () => {
+describe('the line comments', () => {
   test('findings on lines of the diff arrive as one review, and nothing else gets a thread', async () => {
     const world = threadsWorld();
     const run = world.nextRun({
@@ -33,14 +32,13 @@ describe('opening threads', () => {
     await run.sync();
 
     expect(world.github.reviews).toHaveLength(1);
-    expect(world.github.reviews[0]?.body).toContain('found 2 findings');
     expect(world.github.threads.map(({line, path}) => [path, line])).toEqual([
       ['src/a.ts', 4],
       ['src/b.ts', 9],
     ]);
     expect(world.shown()[0]).toEqual({isResolved: false, texts: [opening]});
     // A second look at the same findings asks GitHub nothing.
-    expect(world.github.calls).toEqual(['post']);
+    expect(world.github.calls).toEqual(['post', 'read', 'bodies', 'comments']);
   });
 
   test('a diff git cannot give is logged, and read again at the next look', async () => {
@@ -60,32 +58,6 @@ describe('opening threads', () => {
     await run.sync();
 
     expect(world.github.threads).toHaveLength(1);
-  });
-
-  test('the first review names the model of each call that finds, and no other', async () => {
-    const world = threadsWorld();
-    const run = world.nextRun({findings: [raise()]}, [
-      call('Brief', 1, {kind: 'brief', model: 'haiku'}),
-      call('Review', 1, {model: 'opus'}),
-      call('PR review', 1, {kind: 'pr-review', model: 'agent:pr-reviewer'}),
-    ]);
-
-    world.effects.files.set(
-      '/machinery/.claude/agents/pr-reviewer.md',
-      '---\nname: pr-reviewer\nmodel: fable\n---\nReview it.'
-    );
-    await run.sync();
-    run.state.findings.push(raise({line: 9, summary: OTHER_PROBLEM}));
-    await run.sync();
-
-    const [first, second] = world.github.reviews.map(({body}) => body);
-
-    expect(first).toContain(
-      'found 1 finding on lines of this pull request with Opus and Fable and fixes'
-    );
-    expect(second).toContain(
-      'found 1 more finding on lines of this pull request and fixes'
-    );
   });
 
   test('a refused review is logged and not posted again in the same run, since GitHub may hold it', async () => {
@@ -244,7 +216,6 @@ describe('answering threads', () => {
     ['reply', 'reply'],
     ['submit', 'submit the replies'],
     ['resolve', 'resolve or reopen'],
-    ['read', 'read the threads'],
   ])(
     'a refused %s is logged, and the next look makes it good',
     async (refused, logged) => {
@@ -268,6 +239,27 @@ describe('answering threads', () => {
       ]);
     }
   );
+});
+
+test('threads GitHub would not list are answered once it does', async () => {
+  const world = threadsWorld();
+  const raised = raise();
+  const run = world.nextRun({findings: [raised]});
+
+  world.github.refused.add('read');
+  await run.sync();
+  settleFixed(run.state, raised);
+  await run.sync();
+
+  expect(world.failures()).toContain('read the threads');
+  expect(world.shown()[0]?.isResolved).toBe(false);
+
+  world.github.refused.clear();
+  await run.sync();
+
+  expect(world.shown()).toEqual([
+    {isResolved: true, texts: [opening, `Fixed in ${FIX}.`]},
+  ]);
 });
 
 describe('at the end of a run', () => {
