@@ -22,7 +22,12 @@ const checklistNames = readdirSync(path.join(REPOSITORY_ROOT, CHECKLISTS));
 
 /** The shipped prompts and checklists, served from the fake machinery copy. */
 const withMachinery = (effects: FakeEffects): FakeEffects => {
-  for (const name of ['minor-limits', 'review', 'review-brief']) {
+  for (const name of [
+    'minor-limits',
+    'review',
+    'review-brief',
+    'wording-repair',
+  ]) {
     const relative = `.gaia/audit/prompts/${name}.md`;
 
     effects.files.set(
@@ -166,6 +171,7 @@ test('the review is one read-only Opus call over the range with the brief and se
   expect(prompt).toContain(`requirements in ${BRIEF}`);
   expect(prompt).toContain('"severity"');
   expect(prompt).toContain('"security": true');
+  expect(prompt).toContain('How to repair a false');
   expect(prompt).not.toContain('{{');
   expect(effects.runs).toContainEqual({
     args: [

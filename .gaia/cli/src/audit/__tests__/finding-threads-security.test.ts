@@ -86,6 +86,54 @@ describe('security findings', () => {
     expect(world.shown()).toEqual([{isResolved: true, texts: [opening]}]);
   });
 
+  test.each<[string, string]>([
+    ['in its new words', OTHER_PROBLEM],
+    ['in its first words again', raise().summary],
+  ])(
+    'one reworded, then raised again %s, gets no word more once a later security finding states any problem it showed',
+    async (_name, summary) => {
+      const world = threadsWorld();
+      const first = raise({line: 3});
+      const run = world.nextRun({findings: [first]});
+
+      await run.sync();
+      settleFixed(run.state, first);
+      await run.sync();
+
+      const reworded = raise({line: 3, summary: OTHER_PROBLEM});
+      const second = world.nextRun({findings: [reworded]});
+
+      await second.sync();
+      settleFixed(second.state, reworded);
+      await second.sync();
+      await world.nextRun({findings: [raise({line: 3, summary})]}).sync();
+
+      const before = world.shown().flatMap(({texts}) => texts);
+
+      expect(before.at(-1)).toContain('again');
+
+      for (const stated of [raise().summary, OTHER_PROBLEM]) {
+        const threads = structuredClone(world.effects.files);
+        const third = world.nextRun({
+          findings: [
+            raise({line: 3, outcome: 'refuted', summary: 'Third wording.'}),
+            {
+              ...hole,
+              file: 'src/b.ts',
+              summary: stated,
+              trackedFile: 'src/b.ts',
+            },
+          ],
+        });
+
+        await third.sync();
+
+        expect(world.shown().flatMap(({texts}) => texts)).toEqual(before);
+        world.effects.files = threads;
+      }
+    }
+  );
+
   test('one in the file of a later security finding gets no word more, in a top-level `a/` folder too', async () => {
     const world = threadsWorld();
     const file = 'a/server.ts';

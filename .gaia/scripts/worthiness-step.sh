@@ -1,41 +1,31 @@
 #!/usr/bin/env bash
-# The deterministic half of the worthiness step: what each test in
-# scope's stored state means (route), recording verdicts (record), settling a
-# test the step finished with (settle), deferring a verdict on the branch's own
-# test under a rubric criterion (defer), building the filer's finding (finding)
-# and dropping stale recorded residuals (prune). Dispatching the evaluator and
-# asking the human stay in the step's instructions.
+# The deterministic half of the worthiness step: what each test in scope's stored
+# state means (route), recording verdicts (record), settling a test whose verdict
+# is a recorded residual (settle) and dropping stale recorded residuals (prune).
+# Dispatching the evaluator stays with the caller.
 #
 # Usage:
 #   worthiness-step.sh route  --root <tree> --run-folder <dir>
 #   worthiness-step.sh record --root <tree> --verdicts <file> [--expect <route-json-file>]
 #   worthiness-step.sh settle --run-folder <dir> --file <f> --full-name <n> --signal <s>
-#                             --as residual|refused|filed|fixed [--first-line <n> --reason <text>]
-#   worthiness-step.sh defer  --run-folder <dir> --file <f> --full-name <n> --signal <s>
-#                             --first-line <n> --reason <text> --criterion <1-5>
-#   worthiness-step.sh finding --entry <file holding one route element>
+#                             --as residual --first-line <n> --reason <text>
 #   worthiness-step.sh prune  --root <tree> --run-folder <dir>
-#
-# A residual settled with `settle --as residual` names no criterion, so it
-# records a leftover (the audit driver's); every deferral the step itself makes
-# goes through `defer`, which requires one. defer records a residual whose
-# reason opens `criterion <n>: `. Both verbs give their reason to the test's
-# existing row when that row names no criterion.
 #
 # A recorded row belongs to the test its path and name identify; its line and
 # signal tell apart two tests in one file that share a name. A test judged again
 # at a new signal replaces the row at its line, reason included. A residual
 # settlement counts only while its test's row stands, so a test whose row was
-# dropped routes again when it is reverted. prune drops a row only when its test
+# dropped routes again when it is reverted, and a keep at the current signal
+# routes keep whatever was settled. prune drops a row only when its test
 # is gone or rewritten, moves each row it keeps to its test's current line, and
 # keeps every row of a file it cannot read signals for. A finished prune prints
 # {"unread": [<those files>]}; the audit driver takes a prune without that line
 # as proving nothing.
 #
 # route prints a JSON array, one element per test the selection library emits:
-# {file, fullName, signal, firstLine, authored, route, artifact}. Exit 3 on an
-# extractor refusal, a package error, a missing node, classifier or extractor, or
-# a tool that cannot run, with the reason on stderr: a silent empty list would
+# {file, fullName, signal, firstLine, authored, route, artifact, judgedAt}. Exit 3 on
+# an extractor refusal, a package error, a missing node, classifier or extractor,
+# or a tool that cannot run, with the reason on stderr: a silent empty list would
 # read as nothing to do. A base that does not resolve prints [] and exits 0, as
 # the merge hook allows.
 #
@@ -107,8 +97,8 @@ resolve_ledger() {
 ROUTE_JQ='
 def verdict_for($file; $name; $signal):
   [$ledger[] | select((.schema // 0) == 1 and .file == $file and .fullName == $name and .signal == $signal)] | last;
-def settled_as($file; $name; $signal; $kind):
-  any($settlements[]; .file == $file and .fullName == $name and .signal == $signal and .settlement == $kind);
+def is_settled($file; $name; $signal):
+  any($settlements[]; .file == $file and .fullName == $name and .signal == $signal and .settlement == "residual");
 def is_listed($file; $name; $signal):
   any($residuals[]; .path == $file and (.fullName // $name) == $name and .signal == $signal);
 def authored_in($ranges; $path):
@@ -123,18 +113,16 @@ split("\n") | map(select(length > 0) | index("\t") as $tab | {path: .[:$tab], te
      elif $state == "computed" then authored_in($ranges; $record.path)
      else true end) as $authored
   | verdict_for($record.path; $test.fullName; $test.signal) as $stored
-  | (if (settled_as($record.path; $test.fullName; $test.signal; "residual")
-           and is_listed($record.path; $test.fullName; $test.signal)
-         or settled_as($record.path; $test.fullName; $test.signal; "refused")
-         or settled_as($record.path; $test.fullName; $test.signal; "filed")) then "settled"
+  | (if $stored.verdict == "keep" then "keep"
+     elif is_settled($record.path; $test.fullName; $test.signal)
+         and is_listed($record.path; $test.fullName; $test.signal) then "settled"
      elif $stored == null then "evaluate"
-     elif $stored.verdict == "keep" then "keep"
      elif $stored.verdict == "delete" then "delete"
-     elif settled_as($record.path; $test.fullName; $test.signal; "fixed") then "residual"
      elif $authored then "fix"
      else "file" end) as $route
   | {file: $record.path, fullName: $test.fullName, signal: $test.signal, firstLine: $first,
-     authored: $authored, route: $route, artifact: ($stored.artifact // null)})
+     authored: $authored, route: $route, artifact: ($stored.artifact // null),
+     judgedAt: ($stored.auditedAt // null)})
 '
 
 cmd_route() {
@@ -238,34 +226,24 @@ cmd_record() {
   done
 }
 
-# cmd_settle <settle|defer> <argument>...
 cmd_settle() {
-  local verb="$1" run_folder='' file='' name='' signal='' kind='' first_line='' reason='' criterion='' now
-  shift
-  [ "$verb" = defer ] && kind=residual
+  local run_folder='' file='' name='' signal='' kind='' first_line='' reason='' now
   while [ "$#" -gt 0 ]; do
-    case "$verb $1" in
-      *' --run-folder') require_value "$1" "$#"; run_folder="$(absolute "$2")"; shift 2 ;;
-      *' --file') require_value "$1" "$#"; file="$2"; shift 2 ;;
-      *' --full-name') require_value "$1" "$#"; name="$2"; shift 2 ;;
-      *' --signal') require_value "$1" "$#"; signal="$2"; shift 2 ;;
-      *' --first-line') require_value "$1" "$#"; first_line="$2"; shift 2 ;;
-      *' --reason') require_value "$1" "$#"; reason="$2"; shift 2 ;;
-      'settle --as') require_value "$1" "$#"; kind="$2"; shift 2 ;;
-      'defer --criterion') require_value "$1" "$#"; criterion="$2"; shift 2 ;;
+    case "$1" in
+      --run-folder) require_value "$1" "$#"; run_folder="$(absolute "$2")"; shift 2 ;;
+      --file) require_value "$1" "$#"; file="$2"; shift 2 ;;
+      --full-name) require_value "$1" "$#"; name="$2"; shift 2 ;;
+      --signal) require_value "$1" "$#"; signal="$2"; shift 2 ;;
+      --first-line) require_value "$1" "$#"; first_line="$2"; shift 2 ;;
+      --reason) require_value "$1" "$#"; reason="$2"; shift 2 ;;
+      --as) require_value "$1" "$#"; kind="$2"; shift 2 ;;
       *) die_usage "unknown argument $1" ;;
     esac
   done
-  [ -n "$run_folder" ] && [ -n "$file" ] && [ -n "$name" ] && [ -n "$signal" ] || die_usage "$verb needs --run-folder, --file, --full-name and --signal"
-  case "$kind" in residual | refused | filed | fixed) ;; *) die_usage '--as must be residual, refused, filed or fixed' ;; esac
-  if [ "$kind" = residual ]; then
-    case "$first_line" in '' | *[!0-9]* | 0) die_usage "$verb needs --first-line, an integer of at least 1" ;; esac
-    [ -n "$reason" ] || die_usage "$verb needs --reason"
-  fi
-  if [ "$verb" = defer ]; then
-    case "$criterion" in [1-5]) ;; *) die_usage 'defer needs --criterion, one of 1 to 5' ;; esac
-    reason="criterion $criterion: $reason"
-  fi
+  [ -n "$run_folder" ] && [ -n "$file" ] && [ -n "$name" ] && [ -n "$signal" ] || die_usage 'settle needs --run-folder, --file, --full-name and --signal'
+  [ "$kind" = residual ] || die_usage '--as must be residual'
+  case "$first_line" in '' | *[!0-9]* | 0) die_usage 'settle needs --first-line, an integer of at least 1' ;; esac
+  [ -n "$reason" ] || die_usage 'settle needs --reason'
   command -v jq >/dev/null 2>&1 || die_input 'jq is not on PATH'
   mkdir -p "$run_folder" || die_input "cannot create $run_folder"
   local settlements="$run_folder/worthiness-settlements.jsonl" residuals="$run_folder/recorded-residuals.jsonl"
@@ -275,7 +253,6 @@ cmd_settle() {
     jq -nc --arg f "$file" --arg n "$name" --arg s "$signal" --arg k "$kind" --arg t "$now" \
       '{file: $f, fullName: $n, signal: $s, settlement: $k, decidedAt: $t}' >>"$settlements" || die_input "cannot append to $settlements"
   fi
-  [ "$kind" = residual ] || return 0
   # shellcheck disable=SC2016
   local own_row='def own_row: type == "object" and .finding_class == "holistic/unclassified" and .path == $p and .line == $l and (.fullName // $n) == $n;'
   # Read line by line, as route and prune do: a line that does not parse hides no
@@ -285,47 +262,16 @@ cmd_settle() {
     local rewritten_file
     [ -n "$scratch_directory" ] || scratch_directory="$(mktemp -d "${TMPDIR:-/tmp}/worthiness-step-XXXXXX")" || die_input 'cannot create a scratch directory'
     rewritten_file="$scratch_directory/recorded-residuals.jsonl"
-    # At the signal the row already holds, a reason that names a criterion stays;
-    # any other takes this verdict's.
     jq -R -r --arg p "$file" --argjson l "$first_line" --arg r "$reason" --arg n "$name" --arg s "$signal" \
       "$own_row"' . as $raw | [fromjson?] as $parsed
        | if ($parsed | length) == 0 or ($parsed[0] | own_row | not) then $raw
-         else $parsed[0]
-           | if .signal == $s and ((.reason // "") | test("^criterion [1-5]: ")) then $raw
-             else .reason = $r | .file = $p | .fullName = $n | .signal = $s | tojson end
-         end' "$residuals" >"$rewritten_file" || die_input "cannot read $residuals"
+         else $parsed[0] | .reason = $r | .file = $p | .fullName = $n | .signal = $s | tojson end' "$residuals" >"$rewritten_file" || die_input "cannot read $residuals"
     replace_file "$rewritten_file" "$residuals"
     return 0
   fi
   jq -nc --arg f "$file" --arg n "$name" --arg s "$signal" --arg r "$reason" --argjson l "$first_line" \
     '{source: "worthiness", member: "worthiness-evaluator", finding_class: "holistic/unclassified",
       path: $f, line: $l, reason: $r, file: $f, fullName: $n, signal: $s}' >>"$residuals" || die_input "cannot append to $residuals"
-}
-
-cmd_finding() {
-  local entry='' audience=''
-  while [ "$#" -gt 0 ]; do
-    case "$1" in
-      --entry) require_value "$1" "$#"; entry="$(absolute "$2")"; shift 2 ;;
-      *) die_usage "unknown argument $1" ;;
-    esac
-  done
-  [ -n "$entry" ] || die_usage 'finding needs --entry'
-  command -v jq >/dev/null 2>&1 || die_input 'jq is not on PATH'
-  jq -e 'type == "object" and (.file | type == "string") and (.fullName | type == "string")' "$entry" >/dev/null 2>&1 ||
-    die_input "cannot read $entry as a route element"
-  # gaia:maintainer-only:start
-  case "$(jq -r '.file' "$entry")" in
-    .gaia/tests/* | .gaia/scripts/tests/* | .github/* | .claude/maintainers/* | studio/*) audience=maintainer ;;
-    *) audience=adopter ;;
-  esac
-  # gaia:maintainer-only:end
-  jq -c --arg audience "$audience" '{
-      member: "worthiness-evaluator", finding_class: "holistic/unclassified", security: false,
-      issue_severity: "Minor", path: .file, line: .firstLine,
-      title: ("Test needs a fix: " + .fullName),
-      failure_mode: (.artifact // ""), suggested_fix: (.artifact // "")}
-    + (if $audience == "" then {} else {audience: $audience} end)' "$entry"
 }
 
 # Reads the recorded file as raw lines and prints the ones kept. $current holds
@@ -390,14 +336,13 @@ EOF
   jq -R -s -c '{unread: (split("\n") | map(select(length > 0)))}' "$unread_file" || die_input 'cannot report the prune'
 }
 
-[ "$#" -ge 1 ] || die_usage 'usage: worthiness-step.sh route|record|settle|defer|finding|prune ...'
+[ "$#" -ge 1 ] || die_usage 'usage: worthiness-step.sh route|record|settle|prune ...'
 subcommand="$1"
 shift
 case "$subcommand" in
   route) cmd_route "$@" ;;
   record) cmd_record "$@" ;;
-  settle | defer) cmd_settle "$subcommand" "$@" ;;
-  finding) cmd_finding "$@" ;;
+  settle) cmd_settle "$@" ;;
   prune) cmd_prune "$@" ;;
   *) die_usage "unknown subcommand $subcommand" ;;
 esac

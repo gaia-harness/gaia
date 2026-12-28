@@ -2,14 +2,15 @@
  * The specialist audit's order and its bound. Specialist route: the first
  * review and the PR review side by side, challengers, a fix of what both found,
  * at most two fix reviews, then an independent judge for any confirmed Critical
- * or Major still standing; the Minors on the pull request's own lines that are
+ * or Major still standing; the Minors a fix takes that are
  * still open take one last fix round and one fix review. Light route: review,
  * one fix, no challengers, unless the review raises a Critical or Major
  * other than an accepted one or a recorded sibling, which switches to the
- * specialist route. Both then run the final gate, one worthiness pass and the
- * CI wait, and a prose fix's commit takes one fix review, whose own commits are
- * prose-checked in turn out of the same prose checks, a pass left one check
- * getting a second so its fix is reread. In the specialist route a full test
+ * specialist route. Both then run the final gate, the last worthiness pass and the
+ * CI wait. When the run checks wording (`isWordingChecked`), a prose fix's
+ * commit takes one fix review, whose own commits are prose-checked in turn out
+ * of the same prose checks, a pass left one check getting a second so its fix is
+ * reread. In the specialist route a full test
  * suite still failing after those rounds gets one repair with one fix review
  * (`settleSuite`); when that repair lands after the final gate, the gate runs
  * again, with one fix review of what it repairs (`reviewOnce`). The flow returns
@@ -33,6 +34,7 @@ import {parkOnLeftovers, settleLeftovers} from './leftover-settle.js';
 import {authoredOpenMinors} from './minor-rubric.js';
 import {proseBudget} from './prose-check.js';
 import {foldTriedMinors} from './re-raised-minors.js';
+import {admitRequirementBreaks} from './requirement-admit.js';
 import {
   fixAndHold,
   openFindings,
@@ -46,6 +48,7 @@ import {isSettledOutsideRun} from './signal.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, logEvent} from './state.js';
 import {newSuiteState} from './suite.js';
+import {reviewWithTestJudge} from './test-judge.js';
 
 /** Prose loops whose commits get a fix review, per prose check. */
 const MAXIMUM_PROSE_PASSES = 2;
@@ -59,6 +62,8 @@ const lightRoute = async (
 ): Promise<boolean> => {
   const {context} = flow;
   const accepts = settlingAccepts(context.state);
+
+  await admitRequirementBreaks(context, findings);
 
   // Settled here, so none forces the switch and the unchallenged fix leaves
   // alone what a person accepted.
@@ -173,14 +178,12 @@ export const finishFlow = async (flow: Flow): Promise<void> => {
 const lightReview = async (flow: Flow): Promise<FirstFindings | undefined> => {
   const {context, steps} = flow;
   const {range, scope} = firstReviewRange(context, {isSpecialist: true});
-  const findings = foldTriedMinors(
+  const {answer, weakTests} = await reviewWithTestJudge(
     context,
-    await steps.runReview(
-      context,
-      {label: 'Review', scope, step: 'review'},
-      range
-    )
+    async (reading) =>
+      steps.runReview(reading, {label: 'Review', scope, step: 'review'}, range)
   );
+  const findings = [...foldTriedMinors(context, answer), ...weakTests];
 
   context.state.reviewedHead = context.preAuditHead;
 

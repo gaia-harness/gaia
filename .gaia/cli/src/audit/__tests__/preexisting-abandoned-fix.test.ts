@@ -170,8 +170,7 @@ test('a round that goes past a proven abandon still fixes its other findings', a
   );
 
   expect(calls).toEqual([
-    ['review', 'review#1', 'review#2'],
-    ['review-retry', 'review#2'],
-    ['review-minors', 'review#3'],
+    ['review', 'review#1', 'review#2', 'review#3'],
+    ['review-retry', 'review#2', 'review#3'],
   ]);
 });

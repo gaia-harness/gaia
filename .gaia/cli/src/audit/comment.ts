@@ -104,6 +104,8 @@ export type AuditSummary = {
   isUnattended: boolean;
   /** The park's reason does not itself block the merge; see `AuditStop`. */
   isUnfinishedOnly?: boolean;
+  /** `--wording` was given, so a rerun takes it too. */
+  isWordingAsked?: boolean;
   leftovers: readonly Leftover[];
   /** Where the rows' titles link; absent, they are plain text. */
   links?: RowLinks;

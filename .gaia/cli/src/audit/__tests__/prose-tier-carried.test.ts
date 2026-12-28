@@ -108,6 +108,35 @@ describe('the prose tier’s carried findings', () => {
     expect(comment).toMatch(/a recorded nit\.<br>Carried · /);
   });
 
+  test.each(['recorded', 'deferred'] as const)(
+    'one left %s quotes the requirement it breaks only while the brief states it',
+    async (outcome) => {
+      const text = 'A failed save keeps the page.';
+      const runWith = async (texts: readonly string[]) =>
+        proseRun(({state}) => {
+          state.requirements = texts.map((one, index) => ({
+            id: `Q${index + 1}`,
+            source: 'issue',
+            text: one,
+          }));
+          state.tier = plan([
+            {
+              ...carried,
+              outcome,
+              requirement: {admitted: true, id: 'Q5', text},
+            },
+          ]);
+        });
+      const stated = await runWith([text]);
+      const dropped = await runWith(['Another requirement of it.']);
+
+      expect(stated.comment).toContain(`**Requirement:** "${text}"`);
+      expect(dropped.comment).toContain('a recorded nit');
+      expect(dropped.comment).not.toContain(text);
+      expect(dropped.comment).not.toContain('Breaks a stated requirement');
+    }
+  );
+
   test('one a person accepted is listed once, as kept', async () => {
     const {comment, context} = await proseRun((flow) => {
       flow.state.everyAccept = [

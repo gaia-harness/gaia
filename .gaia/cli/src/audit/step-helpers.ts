@@ -131,6 +131,17 @@ export const parseArray = (candidate: string): undefined | unknown[] => {
   }
 };
 
+/** The files each call of `steps` leaves in the audit folder. */
+export const callFiles = (
+  auditFolder: string,
+  steps: readonly string[]
+): string[] =>
+  steps.flatMap((name) =>
+    ['prompt.txt', 'out.json', 'stderr.txt'].map((suffix) =>
+      path.join(auditFolder, 'calls', `${name}.${suffix}`)
+    )
+  );
+
 /**
  * One model call, told what runs beside it (`FlowContext.beside`); one still
  * refused by a rate limit stops the audit as interrupted.

@@ -17,7 +17,8 @@ import {callFixer, continueFixer, restartFixer} from './fix-fixer.js';
 import {gateWithRepairs} from './fix-gate-repairs.js';
 import {openSession} from './fix-open.js';
 import {saveDroppedFix} from './fix-patch.js';
-import {rerunTargets} from './fix-rerun.js';
+import {nextRerun} from './fix-rerun.js';
+import type {Rerun, RerunReason} from './fix-rerun.js';
 import {resetAfterFix} from './fix-reset.js';
 import {
   enforcementPromptList,
@@ -37,6 +38,7 @@ import {parkOnMovedHead} from './head-check.js';
 import {isFixableMinor} from './minor-rubric.js';
 import {readPrompt} from './model.js';
 import {fixerNeighbours, listedFiles} from './neighbours.js';
+import {wordingRepair} from './prompt-parts.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
 import {logEvent, PR_BODY_FILE} from './state.js';
 import {gitText} from './step-helpers.js';
@@ -46,7 +48,7 @@ export type FixOutcome = {
   abandoned?: FixAbandoned;
   after: string;
   before: string;
-  /** Targets of the last attempt whose fix a drop took out, whether or not the rest then committed. */
+  /** Targets whose fix the last attempt does not hold, whether or not it committed: a drop took it out, or a rerun left the finding out. */
   dropped?: readonly Finding[];
   /** Majors raised for security tests still red after one code fix. */
   heldOut: Finding[];
@@ -104,7 +106,8 @@ const fixAndCommit = async (
       TREE: gitText(session.context, 'rev-parse', 'HEAD^{tree}'),
     }) +
     protectedPrompt +
-    maintainerFixerPrompts(session.context);
+    maintainerFixerPrompts(session.context) +
+    ['', ...wordingRepair(session.context)].join('\n');
 
   const first = await callFixer(session, session.fixerPrompt);
 
@@ -163,8 +166,8 @@ const fixAndCommit = async (
 
 type Attempt = {
   outcome: FixOutcome;
-  /** The findings to fix again without the one that overran its budget; empty when the round is over. */
-  rerun: readonly Finding[];
+  /** The round's next attempt; absent when it is over. */
+  rerun?: Rerun;
 };
 
 /** One round of the fixer on `targets`: committed, or its tree reset. */
@@ -173,15 +176,15 @@ const attemptFix = async (
   {
     earlierPathsOf,
     enforcementPaths,
-    isRerunAllowed,
     label,
     targets,
+    used,
   }: {
     earlierPathsOf?: EarlierPathsOf;
     enforcementPaths: readonly string[];
-    isRerunAllowed: boolean;
     label: string;
     targets: readonly Finding[];
+    used: ReadonlySet<RerunReason>;
   }
 ): Promise<Attempt> => {
   parkOnMovedHead(context, 'no further fix could start');
@@ -205,7 +208,7 @@ const attemptFix = async (
     round: record.round,
   });
   let abandoned: FixAbandoned | undefined;
-  let rerun: readonly Finding[] = [];
+  let rerun: Rerun | undefined;
 
   try {
     const committed = await fixAndCommit(session, {
@@ -240,11 +243,11 @@ const attemptFix = async (
     parkOnMovedHead(context, `a fix was abandoned (${ending.shownReason})`);
 
     abandoned = ending;
-    rerun = isRerunAllowed ? rerunTargets(session, ending, targets) : [];
+    rerun = nextRerun(session, ending, {targets, used});
     await settleAbandonedFix(session, {
       error: ending,
-      isRerunning: rerun.length > 0,
       record,
+      rerun,
       targets,
     });
   }
@@ -271,19 +274,17 @@ type FixHooks = {
 
 /**
  * Fixes the open findings in `findings` and commits the repair. A Minor
- * outside the prose check that is not on the pull request's own lines, a
- * sibling in code the pull request did not change and a finding about the PR
- * body are recorded, never fixed, and one on a path
+ * from outside the prose check that no fix takes (`isFixableMinor`), a sibling left alone (`unchangedSiblings`)
+ * and a finding about the PR body are recorded, never fixed, and one on a path
  * the fixer may not edit is settled without a fixer call (`routeUnfixable`). Before it commits, the tree must pass
  * `fixTreeChecks`, `changelogScopeCheck` and the scope budget; a failure
  * abandons the fix, except that a failed tree check first undoes a line-limit
  * split that stands and checks again. A fix past one finding's budget drops
  * that finding's fix alone when it separates cleanly (`dropOverBudget`), which leaves it
  * `scope-exceeded`: a Critical or Major then parks at the leftover park. One
- * that does not separate abandons the round, and the round runs again once
- * without that finding (`rerunTargets`). So does a round that fails in any
- * other way after a drop, unless that failure parks. When it has no other finding to run
- * for, or the second round overruns too, it parks when a Critical or Major is
+ * that does not separate abandons the round, and the round runs again without
+ * that finding, as an abandoned round also runs again without an undone fix or
+ * without its Minors (`nextRerun`). When no rerun is left, it parks when a Critical or Major is
  * past its budget. Neither parks on a security finding the merge base is
  * proven to have already (`recordPreexisting`). `beforeFixer` sees the findings a fixer will get, before
  * any is paid for; what it throws stops the fix with nothing started.
@@ -327,25 +328,33 @@ const fixFindings = async (
 
   await beforeFixer?.(targets);
 
-  const first = await attemptFix(context, {
-    earlierPathsOf,
-    enforcementPaths,
-    isRerunAllowed: true,
-    label,
-    targets,
-  });
+  const used = new Set<RerunReason>();
 
-  if (first.rerun.length === 0) return first.outcome;
+  const attempt = async (trying: readonly Finding[]): Promise<FixOutcome> => {
+    const {outcome, rerun} = await attemptFix(context, {
+      earlierPathsOf,
+      enforcementPaths,
+      label,
+      targets: trying,
+      used,
+    });
 
-  const second = await attemptFix(context, {
-    earlierPathsOf,
-    enforcementPaths,
-    isRerunAllowed: false,
-    label,
-    targets: first.rerun,
-  });
+    if (rerun === undefined) return outcome;
 
-  return second.outcome;
+    used.add(rerun.reason);
+
+    const last = await attempt(rerun.targets);
+
+    return {
+      ...last,
+      dropped: [
+        ...(last.dropped ?? []),
+        ...trying.filter((target) => !rerun.targets.includes(target)),
+      ],
+    };
+  };
+
+  return attempt(targets);
 };
 
 /** `fixFindings`, with the findings' review threads brought up to date before and after it. */

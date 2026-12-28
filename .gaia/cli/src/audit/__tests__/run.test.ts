@@ -431,7 +431,7 @@ describe('the specialist route', () => {
     expect(run.log).not.toContain('judge sibling#1');
   });
 
-  test('authored Minors take their own fix after the Major one, and those a fix review raises the next one, within the two fix reviews', async () => {
+  test('authored Minors share the fix of the Major one, and those a fix review raises the next one, within the two fix reviews', async () => {
     const run = harness({
       reviews: {
         'fix-review-1': [MINOR],
@@ -447,14 +447,13 @@ describe('the specialist route', () => {
       run.log.filter((line) => /^(?:fix|review fix-review) ?/.test(line))
     ).toEqual([
       'fix review',
-      'fix review-minors',
-      'review fix-review-1 c0...c2',
+      'review fix-review-1 c0...c1',
       'fix fix-review-1',
-      'review fix-review-2 c2...c3',
+      'review fix-review-2 c1...c2',
       // The last fix review's own waits for the last round.
       'fix last-round',
     ]);
-    expect(run.log).toContain('review last-round-fix-review c3...c4');
+    expect(run.log).toContain('review last-round-fix-review c2...c3');
   });
 
   test('an authored Minor the default audit left untried is fixed with the review that raises it again, and one whose fix was abandoned is not', async () => {
@@ -548,11 +547,20 @@ describe('the specialist route', () => {
       run.context.isUnacceptedAuthored = () => true;
 
       run.steps.runFix = async (context, label, findings) => {
-        if (label !== 'review-minors') return runFix(context, label, findings);
+        const minors = findings.filter(({severity}) => severity === 'Minor');
 
-        for (const entry of findings) entry.notes.push(...notes);
+        // As a round that ran again without its Minors leaves them.
+        if (label === 'review') {
+          for (const entry of minors) entry.notes.push(...notes);
+        }
 
-        return {after: 'c1', before: 'c1', heldOut: [], isCommitted: false};
+        return runFix(
+          context,
+          label,
+          findings.filter(
+            (entry) => label !== 'review' || !minors.includes(entry)
+          )
+        );
       };
       await runFlow(run.context, run.steps);
 

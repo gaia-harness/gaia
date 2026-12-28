@@ -227,7 +227,7 @@ When no member is left, close the pull request unmerged if one is open, and end 
 
 ## Drive the PR to merge
 
-Read `wiki/concepts/PR Merge Workflow.md` and follow it from its first step to the verified merge, with `RESOLVED_ROOT` as the worktree. After a clean audit, run the late pass (`.claude/skills/gaia/references/worthiness-step.md`, `## The late pass`). Then merge without asking: never put that page's interactive merge question to the user.
+Read `wiki/concepts/PR Merge Workflow.md` and follow it from its first step to the verified merge, with `RESOLVED_ROOT` as the worktree. Merge without asking: never put that page's interactive merge question to the user.
 
 Ask that page's other questions as it says. One of them comes before the merge: its `audit clean` step asks the user about a leftover with no usable file or line, because nothing offers it again later. When they say to hold, or nobody is there to answer, do not merge. With nobody there, park the pull request as that `audit clean` step says before you end.
 

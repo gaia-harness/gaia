@@ -1,8 +1,7 @@
 /**
  * The default audit: one review against the brief, one fix round on what it
- * raised (the authored Minors in their own fix after a Critical or Major one),
- * then the final gate with at most one repair, one worthiness pass and the CI
- * wait. No fix reviews or PR review. After the fix, a challenger takes one look
+ * and the test judge beside it raised, then the final gate with at most one
+ * repair, the last worthiness pass and the CI wait. No fix reviews or PR review. After the fix, a challenger takes one look
  * at each non-security Major still open on a protected path; a refute or
  * downgrade removes only that finding's reason to escalate, and the judge rules
  * only on a requirement conflict it raises. Then the specialist-audit signal
@@ -25,6 +24,7 @@ import {settleConflicts} from './judge.js';
 import {parkOnLeftovers, settleLeftovers} from './leftover-settle.js';
 import {recordPreexisting} from './preexisting-settle.js';
 import {runProseCheck} from './prose-check.js';
+import {admitRequirementBreaks} from './requirement-admit.js';
 import {fixRound} from './run-repair.js';
 import {runReview} from './run-review.js';
 import {isHeldAsSecurity} from './run-security.js';
@@ -34,7 +34,8 @@ import {specialistAuditSignal} from './signal.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {gitText} from './step-helpers.js';
-import {runWorthiness} from './worthiness.js';
+import {reviewWithTestJudge} from './test-judge.js';
+import {runWorthiness} from './worthiness-pass.js';
 
 /** The steps the default flow orders; vitest swaps in fakes. */
 export type DefaultFlowSteps = {
@@ -172,16 +173,23 @@ export const runDefaultFlow = async (
   // Its own step name: an escalated specialist flow runs its own `review`
   // step, whose call files would otherwise overwrite these.
   const {range, scope} = firstReviewRange(context, {isSpecialist: false});
-  const findings = await steps.runReview(
+  const {answer, weakTests} = await reviewWithTestJudge(
     context,
-    {label: 'Review', scope, step: 'first-review'},
-    range
+    async (reading) =>
+      steps.runReview(
+        reading,
+        {label: 'Review', scope, step: 'first-review'},
+        range
+      )
   );
+  const findings = [...answer, ...weakTests];
 
   context.state.reviewedHead = context.preAuditHead;
   // The fix runs before the challenger here, so an accepted conflict is
   // settled first or the fix would try to repair it.
   settleAcceptedConflicts(context.state.headAccepts ?? [], findings);
+  await admitRequirementBreaks(context, findings);
+
   const open = findings.filter((finding) => finding.outcome === 'open');
 
   if (open.length > 0) {

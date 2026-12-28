@@ -23,6 +23,6 @@ has() {
   local never
   never="$(grep -F -- '- **Never recommend widening your own authority**' "$REPO_ROOT/$RULE_REL")"
   [ -n "$never" ] || { printf 'region not found: never-Recommended bullet\n' >&2; return 1; }
-  has "$never" 'merging over residuals `.claude/skills/gaia/references/worthiness-step.md` asks about that no human has answered'
+  has "$never" "merging over a residual that waits on a person's decision"
   has "$(cat "$REPO_ROOT/$RULE_REL")" 'Recommend merging when the merge is ready, and holding only for a reason named in that option'"'"'s description'
 }

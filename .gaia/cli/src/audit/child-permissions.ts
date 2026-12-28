@@ -28,6 +28,7 @@ const DRIVER_OWNED_FILES = [
   'pr-body.md',
   'pr-comment.md',
   'read-only-settings.json',
+  'test-judge/route.json',
   'worthiness/route.json',
   'write-settings.json',
 ];

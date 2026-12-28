@@ -30,6 +30,9 @@ export const PROSE_SOURCE = 'prose-check';
 /** The source of the finding a failing full test suite raises: only a passing suite settles it. */
 export const SUITE_SOURCE = 'test-suite';
 
+/** The source of a weak test the test judge found (`test-judge.ts`). */
+export const TEST_VALUE_SOURCE = 'test-value';
+
 /** How the reason of a park on a failing test suite starts; the comment says each blocks the merge. */
 export const suiteFailureReasons = {
   changedTree: 'the test suite failed and changed the tree it ran in',
@@ -80,6 +83,8 @@ export const recordRoutes = [...auditRoutes, 'none'] as const;
 export type CaptureKind = (typeof captureKinds)[number];
 
 export type Finding = {
+  /** Why a fix round takes it whatever its line says (`requirement-admit.ts`, `test-judge.ts`). */
+  admittedAs?: 'requirement' | 'weak-test';
   category: string;
   challenger?: ChallengerVerdict;
   /** The challenger's verdict line, as it wrote it. */
@@ -134,6 +139,8 @@ export type Finding = {
   isPrecedenceSettled?: boolean;
   /** Its `question` came from an earlier run's record, not from this run. */
   isQuestionCarried?: boolean;
+  /** A check of the brief did not confirm the requirement it claimed (a failed call included), so a later raise cannot give it one back. */
+  isRequirementRejected?: boolean;
   /** A diverted security finding: its detail stays in the local record. */
   isSecurity: boolean;
   /** Only another finding's words mark it security, not its own flag or its file; set with the mark. */
@@ -148,16 +155,20 @@ export type Finding = {
   outcome: FindingOutcome;
   /** The proof that the merge base already has it, when the run recorded it for that instead of parking. */
   preexisting?: PreexistingProof;
-  /** What a requirement would have to say to settle it, when none does. */
+  /** The question left open about it. */
   question?: string;
   /** HEAD when it was raised: the commit `line` counts in. */
   raisedAt?: string;
   /** Who refuted it and why, set with a `refuted` or `disputed` outcome. */
   refutation?: {by: 'Challenger' | 'Judge' | 'Requirements'; reason: string};
+  /** The stated requirement it breaks, in the brief's own words (`requirement-claim.ts`). */
+  requirement?: Pick<Requirement, 'id' | 'text'>;
   severity: Severity;
   /** The step that raised it: a review, the PR review, CI. */
   source: string;
   summary: string;
+  /** The full name of the weak test it is about, on a finding of the test judge. */
+  testName?: string;
   /** The tracked file `file` names, when one matches (`trackedPath`). */
   trackedFile?: string;
   /** The `unsettled` line a carried finding's record kept. */
@@ -276,11 +287,13 @@ export type AuditState = {
   /** See `FlowContext`. */
   isUnattendedAutonomy: boolean;
 
-  /** The tests this run's worthiness pass routed, as they stood then. */
+  /** The tests in scope, as the run last routed them. */
   judgedTests?: readonly {
+    /** The stored complaint of a test asked about again with no new verdict recorded. */
+    complaint?: string;
     file: string;
     fullName: string;
-    /** The ledger held no verdict for the test until this run sent it to the evaluator, which may have given none. */
+    /** This run sent the test to the evaluator, which may have given no verdict. */
     isNewVerdict?: boolean;
     route: string;
     signal: string;
@@ -301,8 +314,8 @@ export type AuditState = {
   prReviewedHead?: string;
   requirements: Requirement[];
   /**
-   * The head the run's first review read, set once it finished, unless the
-   * PR reviewer changed the tree beside it (in the prose tier, once the prose
+   * The head the run's first review read, set once it finished, unless a
+   * call beside it changed the tree (in the prose tier, once the prose
    * check that stands in for it passed): a later run may review only what
    * changed since. A default run that escalates unsets it
    * until the specialist review finishes, and a HEAD that moved during the run
@@ -378,6 +391,8 @@ export type StepCall = (
 export type TestValueRecord =
   | {
       checked: number;
+      /** Tests asked about again whose only verdict is still the earlier one; absent when there are none. */
+      notJudgedAgain?: number;
       recorded: number;
       /** Tests the evaluator gave no verdict for; absent when there are none. */
       unjudged?: number;
@@ -426,13 +441,14 @@ export type FlowContext = {
   /** GAIA's own maintainer repo: maintainer checklists and gate steps apply. */
   isMaintainerRepo: boolean;
   /**
-   * Whether a finding sits on lines the pull request wrote and no person's
-   * accept settles it: a Minor there is fixed in the run. Absent fixes none;
+   * See `unacceptedAuthored`: a Minor it holds for is fixed in the run. Absent fixes none;
    * the full loop reads its own (`LoopContext`).
    */
   isUnacceptedAuthored?: (finding: Finding) => boolean;
   /** A headless session with the autonomy switch on: protected paths are recorded, not fixed. */
   isUnattendedAutonomy: boolean;
+  /** `--wording` was given; `isWordingChecked` decides. */
+  isWordingAsked?: boolean;
   /** The full review-and-fix loop's own facts; absent in every other flow. */
   loop?: LoopContext;
   /**
@@ -480,10 +496,7 @@ export type FlowContext = {
 export type LoopContext = {
   /** Whether a finding sits on lines the pull request wrote. */
   isAuthored: (finding: Finding) => boolean;
-  /**
-   * `isAuthored`, less the findings a person's accept settles at this head
-   * (`settlingAccepts`): the ones the loop still settles.
-   */
+  /** See `unacceptedAuthored`: the ones the loop still settles. */
   isUnacceptedAuthored: (finding: Finding) => boolean;
   /** The findings held when the last fix round ended; set then. */
   lastRoundFindings?: ReadonlySet<Finding>;

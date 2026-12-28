@@ -5,7 +5,7 @@ import {AuditStop} from '../audit-stop.js';
 import type {AuditFlow} from '../session.js';
 import type {Leftover} from '../state.js';
 import type {NarrowPlan} from '../tier.js';
-import {runWorthiness} from '../worthiness.js';
+import {runWorthiness} from '../worthiness-pass.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
 import {flowContext} from './fix-world.js';

@@ -25,6 +25,8 @@ import {setAsideStrayFiles, snapshotTree} from './tree-check.js';
  * wait on the call.
  */
 export type Beside = {
+  /** The files it writes in the audit folder, which the PR review's guard must not take for the reviewer's. */
+  files?: readonly string[];
   /**
    * Whether its failure says it changed the tree itself, so the call keeps its
    * own answer instead of parking for that change.

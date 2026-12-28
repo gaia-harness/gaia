@@ -220,7 +220,7 @@ describe('challengeFindings', () => {
     ]);
   });
 
-  test('DOWNGRADE with no tier, or an upward one, reads as Minor', async () => {
+  test('DOWNGRADE with no tier changes nothing, and an upward one reads as Minor', async () => {
     const {call} = replyingCall({
       'challenge-r-1': 'DOWNGRADE: smaller than claimed',
       'challenge-r-2': 'DOWNGRADE Critical: worse, really',
@@ -230,7 +230,7 @@ describe('challengeFindings', () => {
 
     await challengeFindings(flowContext(call), [first, second], unruled);
 
-    expect(first.severity).toBe('Minor');
+    expect(first.severity).toBe('Critical');
     expect(second.severity).toBe('Minor');
   });
 

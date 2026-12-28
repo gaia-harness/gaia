@@ -7,8 +7,8 @@ import {leftRowLines} from '../residue/left-row.js';
 import type {RowLabel, RowLinks} from '../residue/left-row.js';
 import {DEFERRED_END, DEFERRED_START} from '../residue/leftovers.js';
 import {listText} from './comment-format.js';
-import {carriedDeferral} from './re-report.js';
-import {criterionTag, REASON_TAGS} from './reason-tags.js';
+import {carriedDeferral, carriedRequirement} from './re-report.js';
+import {criterionTag, hasFailedFix, REASON_TAGS} from './reason-tags.js';
 import type {ReasonTag} from './reason-tags.js';
 import type {RecordFinding} from './record.js';
 import type {Finding} from './state.js';
@@ -17,10 +17,29 @@ import type {Finding} from './state.js';
 // earlier run deferred and this run re-reported has none; still deferred, so
 // only another run settles it. Its row keeps the key either way, or it would
 // show nowhere.
-export const deferralTag = ({deferral}: Finding): ReasonTag =>
-  deferral === undefined ?
-    REASON_TAGS.anotherRun
-  : criterionTag[deferral.criterion];
+export const deferralTag = (finding: Finding): ReasonTag => {
+  const {deferral, requirement} = finding;
+  const tag =
+    deferral === undefined ?
+      REASON_TAGS.anotherRun
+    : criterionTag[deferral.criterion];
+
+  if (requirement === undefined) return tag;
+
+  // Criterion 3 is a fix past its budget or in a file no fixer may edit.
+  if (tag === REASON_TAGS.outOfScope) {
+    return deferral?.unreachable ?
+        REASON_TAGS.requirementOutOfReach
+      : REASON_TAGS.requirementTooLarge;
+  }
+
+  if (tag === REASON_TAGS.anotherRun) return REASON_TAGS.requirementLate;
+
+  // Criteria 1 and 2 are the judge's, which rules only on a finding the fixer gave back.
+  return hasFailedFix(finding) ?
+      REASON_TAGS.requirementFailed
+    : REASON_TAGS.requirementDeclined;
+};
 
 // A narrow run can carry an earlier run's deferred findings in its record
 // without re-reporting them; the row is rebuilt from the record so the comment,
@@ -28,12 +47,13 @@ export const deferralTag = ({deferral}: Finding): ReasonTag =>
 const carriedRow = (prior: RecordFinding): Finding => ({
   category: 'defect',
   ...carriedDeferral(prior),
+  ...carriedRequirement(prior),
   failureScenario: prior.failure_scenario ?? '',
   file: prior.file,
   id: prior.id ?? '',
   isSecurity: false,
   ...(prior.line === undefined ? {} : {line: prior.line}),
-  notes: [],
+  notes: prior.notes ?? [],
   outcome: 'deferred',
   ...(prior.raised_at === undefined ? {} : {raisedAt: prior.raised_at}),
   severity: prior.severity,
@@ -101,6 +121,9 @@ export const deferredSection = (
           ...(finding.raisedAt === undefined ?
             {}
           : {raisedAt: finding.raisedAt}),
+          ...(finding.requirement === undefined ?
+            {}
+          : {requirement: finding.requirement.text}),
           severity: finding.severity,
           summary: finding.summary,
           tag: deferralTag(finding),

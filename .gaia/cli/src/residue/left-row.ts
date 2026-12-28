@@ -49,6 +49,8 @@ export type LeftRow = {
   question?: string;
   /** The commit the first line counts in; unknown, the title never links. */
   raisedAt?: string;
+  /** The stated requirement it breaks, quoted. */
+  requirement?: string;
   severity?: string;
   summary: string;
   /** Why the finding is still in the code; none when its list gives no reason or it is on the pull request's description. */
@@ -76,7 +78,7 @@ type Severity = keyof typeof SEVERITY_DOTS;
 export const oneLine = (text: string): string =>
   defuseMarkup(text.replaceAll(/\s+/g, ' ')).trim();
 
-const LOOK_FIELD_LABELS = ['Impact', 'Suggested fix'] as const;
+const LOOK_FIELD_LABELS = ['Requirement', 'Impact', 'Suggested fix'] as const;
 
 // The label each field opens with, which ends the one before it.
 const LOOK_FIELD_SPLIT = new RegExp(
@@ -240,7 +242,7 @@ const hasLine = (row: LeftRow): boolean =>
 /**
  * A row: the dot and severity word, the finding's first sentence linked to its
  * line, then the number, label, reason tag, note and question when given, and
- * the key. Below it the impact, the suggested fix and the location: in plain
+ * the key. Below it the requirement it breaks, the impact, the suggested fix and the location: in plain
  * view for a Critical or Major, folded for a Minor. A long impact is shortened.
  * With no impact given, the summary between its first sentence and its fix
  * stands in.
@@ -275,6 +277,9 @@ export const leftRowLines = (given: LeftRow, links?: RowLinks): string[] => {
     : hasFile ? `${codeSpan(oneLine(row.file))}${FILE_WITHOUT_LINE}`
     : NO_LINE;
   const detail = [
+    ...(row.requirement === undefined ?
+      []
+    : [`  **Requirement:** "${rowText(row.requirement)}"`, '']),
     `  **Impact:** ${impact}`,
     '',
     `  **Suggested fix:** ${fix === undefined ? NOT_GIVEN_BY_REVIEW : rowText(fix)}`,
@@ -340,7 +345,7 @@ const withoutEscapes = (text: string): string =>
 // scrub can open a plain title with a bare `[`, and a later field can hold a
 // link.
 const lookTitle = (rest: string): {after: string; title: string} => {
-  const end = [rest.indexOf('<br>'), rest.indexOf('**Impact:**')]
+  const end = [rest.indexOf('<br>'), rest.search(LOOK_FIELD_SPLIT)]
     .filter((index) => index !== -1)
     .reduce((first, index) => Math.min(first, index), rest.length);
   const close =

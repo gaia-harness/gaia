@@ -6,7 +6,7 @@ import path from 'node:path';
 import type {Finding, FlowContext} from './state.js';
 
 /** A finding id as a file stem under `calls/`. */
-export const pathSafe = (id: string): string => id.replaceAll(/[^\w.-]+/g, '-');
+const pathSafe = (id: string): string => id.replaceAll(/[^\w.-]+/g, '-');
 
 /**
  * `base`, or `base-<n>` for the first n whose prompt file is absent: a

@@ -264,6 +264,7 @@ export const auditFlow: AuditFlow = async (session) => {
       authoredLines({...roots, state})
     ),
     isUnattendedAutonomy: state.isUnattendedAutonomy,
+    isWordingAsked: options.isWordingAsked === true,
     mainRoot: options.mainRoot,
     pr: options.pr,
     preAuditHead: preflight.preAuditHead,

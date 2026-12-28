@@ -43,7 +43,7 @@ describe('the tree checks', () => {
     ]);
   });
 
-  test.each(['', '-minors'])(
+  test.each(['', '-retry'])(
     'no commit message of a judge redirect%s fix names the finding id',
     async (suffix) => {
       const redirected = finding({id: 'zebra#7'});

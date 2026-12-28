@@ -31,7 +31,7 @@ describe('runDefaultFlow', () => {
     expect(context.state.signalHead).toBe('head-1');
   });
 
-  test('authored Minors take their own fix after the Major one', async () => {
+  test('authored Minors share the one fix with the Major one', async () => {
     const {context, log, steps} = harness({
       review: [{severity: 'Minor'}, {severity: 'Major'}],
     });
@@ -39,10 +39,9 @@ describe('runDefaultFlow', () => {
     context.isUnacceptedAuthored = () => true;
     await runDefaultFlow(context, steps);
 
-    expect(log.slice(0, 4)).toEqual([
+    expect(log.slice(0, 3)).toEqual([
       'review first-review',
-      'fix review first-review#2',
-      'fix review-minors first-review#1',
+      'fix review first-review#1,first-review#2',
       'final-gate repairs<=1',
     ]);
   });

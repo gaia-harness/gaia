@@ -34,6 +34,7 @@ const wordingHarness = (
   reported: Record<string, Reported> = {}
 ): Harness & {fixed: [string, string[]][]} => {
   const run = harness(script);
+  run.context.isWordingAsked = true;
   const {runFix} = run.steps;
   const fixed: [string, string[]][] = [];
 
@@ -192,7 +193,7 @@ describe('the wording check beside a fix review', () => {
     expect(run.context.state.findings[1]?.direction).toBeUndefined();
   });
 
-  test('a Minor that shares the last round with the check’s finding is fixed even when the fix of that finding is abandoned', async () => {
+  test('a Minor whose last-round fix, shared with the check’s finding, is abandoned is fixed alone', async () => {
     const run = wordingHarness(
       {
         reviews: {
@@ -212,7 +213,10 @@ describe('the wording check beside a fix review', () => {
 
       if (args[1] !== 'last-round') return outcome;
 
-      for (const finding of args[2]) finding.outcome = 'open';
+      for (const finding of args[2]) {
+        finding.outcome = 'open';
+        finding.notes.push('fix 4 failed: the gate failed');
+      }
 
       return {
         ...outcome,
@@ -224,8 +228,8 @@ describe('the wording check beside a fix review', () => {
     await runFlow(run.context, run.steps);
 
     expect(run.fixed.slice(-2)).toEqual([
-      ['last-round', ['prose-check#1']],
-      ['last-round-minors', ['fix-review-2#1']],
+      ['last-round', ['fix-review-2#1', 'prose-check#1']],
+      ['last-round-retry-1', ['fix-review-2#1']],
     ]);
     expect(outcomes(run)).toContainEqual(['fix-review-2#1', 'fixed']);
   });
@@ -281,6 +285,16 @@ describe('the wording check beside a fix review', () => {
       ['review#1', 'fixed'],
       ['fix-review-1#1', 'open'],
     ]);
+  });
+
+  test('a run nobody asked to check wording starts none', async () => {
+    const run = wordingHarness({reviews: {review: [MAJOR]}});
+
+    run.context.isWordingAsked = false;
+    await runFlow(run.context, run.steps);
+
+    expect(run.log.some((line) => line.includes('fix-review-1'))).toBe(true);
+    expect(checksOf(run)).toEqual([]);
   });
 
   test('a review that fails keeps what the check found', async () => {

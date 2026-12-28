@@ -1,5 +1,9 @@
 import {describe, expect, test} from 'vitest';
-import {citesFileLine} from '../challenge-verdict.js';
+import {
+  citesFileLine,
+  findVerdict,
+  verdictDetail,
+} from '../challenge-verdict.js';
 
 describe('citesFileLine', () => {
   test.each([
@@ -49,5 +53,74 @@ describe('citesFileLine', () => {
     'at 10:30:45',
   ])('does not count %s as a citation', (text) => {
     expect(citesFileLine(text)).toBe(false);
+  });
+});
+
+const read = (reply: string) =>
+  findVerdict(reply, ['DOWNGRADE', 'STANDS'])?.line;
+
+describe('findVerdict', () => {
+  const keywords = ['BRIEF-REQUIRES', 'BRIEF-SILENT'] as const;
+
+  test.each([
+    'The code refuses it, so I have to pick the verdict line.BRIEF-SILENT: no rule on length',
+    'Nothing asks for it. **BRIEF-SILENT**: no rule on length',
+    'Nothing asks for it (Q5). `BRIEF-SILENT: no rule on length`',
+    'My verdict is BRIEF-SILENT: no rule on length',
+    '- **BRIEF-SILENT:** no rule on length',
+    '`BRIEF-REQUIRES: <quote the requirement>`\n`BRIEF-SILENT: no rule on length`',
+    '- `BRIEF-REQUIRES`: <quote the requirement>\nBRIEF-SILENT: no rule on length',
+    '- `BRIEF-REQUIRES: <quote the requirement>`: it asks\nBRIEF-SILENT: no rule on length',
+    'BRIEF-REQUIRES. My first thought, but nothing asks.\nBRIEF-SILENT: no rule on length',
+    'It could be\nBRIEF-REQUIRES\nBRIEF-SILENT: no rule on length',
+    'BRIEF-SILENT: no rule on length\nSo it stays BRIEF-SILENT: nothing asks',
+  ])('reads the verdict in %j', (reply) => {
+    const verdict = findVerdict(reply, keywords);
+
+    expect(verdict?.keyword).toBe('BRIEF-SILENT');
+    expect(verdictDetail(verdict?.line ?? '')).toBe('no rule on length');
+  });
+
+  test.each([
+    'BRIEF-REQUIRES would be wrong here',
+    'BRIEF-REQUIRES',
+    'BRIEF-REQUIRES. Q5 asks for it',
+    'BRIEF-REQUIRES - "Q5: reject empty names"',
+    'BRIEF-REQUIRES: <quote the requirement>',
+    'NOT-BRIEF-REQUIRES: x',
+    '- BRIEF-REQUIRES: no, Q5 only covers names\n- BRIEF-SILENT: no rule on length',
+    'Unsure. BRIEF-REQUIRES: a quote. BRIEF-SILENT: no rule',
+  ])('takes no verdict from %j', (reply) => {
+    expect(findVerdict(reply, keywords)).toBeUndefined();
+  });
+
+  test('reads a downgrade only with its tier', () => {
+    expect(read('Checked it.DOWNGRADE Minor: rare')).toBe(
+      'DOWNGRADE Minor: rare'
+    );
+    expect(read('**DOWNGRADE** `major`: rare')).toBe(
+      'DOWNGRADE** `major`: rare'
+    );
+    expect(read('DOWNGRADE: rare')).toBeUndefined();
+    expect(read('STANDS Minor: rare')).toBeUndefined();
+  });
+});
+
+describe('verdictDetail', () => {
+  test.each([
+    ['REFUTED: guard at src/a.ts:9', 'guard at src/a.ts:9'],
+    ['**REFUTED**: guarded', 'guarded'],
+    ['**REFUTED:** guarded', 'guarded'],
+    ['`REFUTED:` guarded', 'guarded'],
+    ['`REFUTED`: see `src/a.ts`', 'see `src/a.ts`'],
+    ['REFUTED: `.gaia/x.sh:3` is wrong', '`.gaia/x.sh:3` is wrong'],
+    ['REFUTED: **Guarded** at a.ts:9', '**Guarded** at a.ts:9'],
+    ['`REFUTED:` see `src/a.ts`', 'see `src/a.ts`'],
+    ['`REFUTED: see src/a.ts`', 'see src/a.ts'],
+    ['REFUTED:', ''],
+  ])('%j says %j', (reply, detail) => {
+    const verdict = findVerdict(reply, ['REFUTED']);
+
+    expect(verdictDetail(verdict?.line ?? 'none')).toBe(detail);
   });
 });

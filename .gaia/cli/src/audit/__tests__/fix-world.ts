@@ -155,8 +155,6 @@ const exit = (code: number, stdout = ''): ProcessResult => ({
 });
 
 const answerAdd = (world: World, args: readonly string[]): ProcessResult => {
-  const file = args[3] ?? '';
-
   if (world.addExit !== 0) return exit(world.addExit);
 
   // Real git stages none of the list when one pathspec matches nothing.
@@ -167,9 +165,13 @@ const answerAdd = (world: World, args: readonly string[]): ProcessResult => {
 
   if (args.slice(3).some(isMissing)) return exit(128);
 
-  if (world.changed.includes(file) || world.untracked.includes(file)) {
-    world.staged.push(file);
-  }
+  world.staged.push(
+    ...args
+      .slice(3)
+      .filter(
+        (file) => world.changed.includes(file) || world.untracked.includes(file)
+      )
+  );
 
   return ok();
 };

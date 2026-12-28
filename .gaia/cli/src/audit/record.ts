@@ -39,6 +39,7 @@ const recordFindingSchema = z.strictObject({
         (value) =>
           typeof value === 'number' && Object.hasOwn(recordedCriteria, value)
       ),
+      unreachable: z.literal(true).optional(),
     })
     .optional(),
   failure_scenario: z.string().optional(),
@@ -48,12 +49,20 @@ const recordFindingSchema = z.strictObject({
   /** The fixer's `cannot_fix:`, `dispute:` and polish notes, which a reopened authored Minor's next fix reads, as does, outside a `--loop` run, that of a raise that replaces a carried one, and in a `--loop` run any carried finding's next fix and the judge. */
   notes: z.array(z.string()).optional(),
   outcome: z.literal(findingOutcomes).optional(),
-  /** What a requirement would have to say to settle it, when none does. */
+  /** The question left open about it. */
   question: z.string().optional(),
   /** The head `line` counts in; older records carry none. */
   raised_at: z
     .string()
     .regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)
+    .optional(),
+  /** The stated requirement it breaks; `admitted` when a check of the brief agreed, so a fix takes it wherever its line sits. */
+  requirement: z
+    .strictObject({
+      admitted: z.boolean().optional(),
+      id: z.string(),
+      text: z.string(),
+    })
     .optional(),
   severity: z.literal(severities),
   /** It repeats another finding's defect, so an unchanged file is left alone. */

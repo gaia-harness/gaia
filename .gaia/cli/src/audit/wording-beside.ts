@@ -1,6 +1,6 @@
 /**
  * The check of the audit's own new wording that runs beside each fix review of
- * the specialist rounds, so what it finds joins the next fix round. The final
+ * the specialist rounds of a run that checks wording (`isWordingChecked`), so what it finds joins the next fix round. The final
  * check still reads all of that wording, on a limit of its own.
  */
 import type {FixOutcome} from './fix.js';

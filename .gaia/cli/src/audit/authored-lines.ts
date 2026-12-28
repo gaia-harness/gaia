@@ -89,7 +89,7 @@ export const authoredLines = (
       return finding.source !== 'final-gate' && finding.source !== SUITE_SOURCE;
     }
 
-    // Deferred only because it was authored. An older record keeps no head
+    // An older record keeps no head
     // for its line, which may count after that run's fix commits where the
     // ancestor read below cannot place it, and a misread there would leave it
     // untracked.

@@ -38,6 +38,8 @@ export type AuditOptions = {
   isProgress: boolean;
   /** `--specialist`: the specialist audit, not the default one. */
   isSpecialist: boolean;
+  /** `--wording`: also run the separate wording check, off by default. */
+  isWordingAsked?: boolean;
   /** The real path of the main checkout's own bundle; empty when it has none. */
   mainDriver: string;
   mainRoot: string;

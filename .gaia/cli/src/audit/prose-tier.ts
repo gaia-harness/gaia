@@ -17,6 +17,7 @@ import type {FlowSteps} from './flow-steps.js';
 import {settleCarriedLeftovers, settleLeftovers} from './leftover-settle.js';
 import {standingPriorFindings} from './parked-minors.js';
 import type {RecordFinding} from './record.js';
+import {withCurrentRequirement} from './requirement-claim.js';
 import type {Flow} from './run-repair.js';
 import {markRunSecurity, runSecuritySet} from './run-security.js';
 import {ciPath, proseCheck} from './run.js';
@@ -64,6 +65,12 @@ export const runProseTier = async (
   if (plan?.tier !== 'prose') throw new Error('the plan is not the prose tier');
 
   const flow: Flow = {context, heldOut: [], steps};
+  // In the plan, since the comment and the record read the carried findings there.
+  const priorFindings = plan.priorFindings.map((prior) =>
+    withCurrentRequirement(context, prior)
+  );
+
+  context.state.tier = {...plan, priorFindings};
 
   context.state.route = 'default';
   context.state.routeReason = plan.reason;
@@ -85,5 +92,5 @@ export const runProseTier = async (
 
   await steps.recordPreexisting(context, context.state.findings);
   settleLeftovers(context);
-  settleStandingPriors(context, plan.priorFindings);
+  settleStandingPriors(context, priorFindings);
 };

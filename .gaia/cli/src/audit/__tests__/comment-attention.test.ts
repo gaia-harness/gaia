@@ -1,5 +1,4 @@
 import {describe, expect, test} from 'vitest';
-import {findVerdict, verdictDetail} from '../challenge-verdict.js';
 import {defuseMarkup} from '../comment-format.js';
 import {NO_RESIDUALS} from '../comment-opening.js';
 import {renderComment} from '../comment.js';
@@ -172,34 +171,6 @@ describe('a failed distillation', () => {
       'The distiller returned no requirement list twice. The session that ran the audit'
     );
     expect(text).not.toContain('stopped before reading its sources');
-  });
-});
-
-describe('verdictDetail', () => {
-  test.each([
-    ['REFUTED', 'REFUTED: guard at src/a.ts:9', 'guard at src/a.ts:9'],
-    ['REFUTED', 'REFUTED — `src/a.ts:42` guards it', '`src/a.ts:42` guards it'],
-    [
-      'REFUTED',
-      'REFUTED (guard at src/a.ts:42) already handles null',
-      '(guard at src/a.ts:42) already handles null',
-    ],
-    ['REFUTED', 'REFUTED**: guarded', 'guarded'],
-    ['REFUTED', 'REFUTED `src/a.ts:42` guards it', '`src/a.ts:42` guards it'],
-    ['REFUTED', 'REFUTED`: guarded', 'guarded'],
-    ['REFUTED', 'REFUTED`. Guarded', 'Guarded'],
-    ['REFUTED', 'REFUTED`**: guarded', 'guarded'],
-    ['REFUTED', 'REFUTED**`: guarded', 'guarded'],
-    ['REFUTED', 'REFUTED - guarded', 'guarded'],
-    ['REFUTED', 'REFUTED -guard', '-guard'],
-    ['REFUTED', 'REFUTED `.gaia/x.sh:3` is wrong', '`.gaia/x.sh:3` is wrong'],
-    ['REFUTED', 'REFUTED: `.gaia/x.sh:3` is wrong', '`.gaia/x.sh:3` is wrong'],
-    ['REFUTED', 'REFUTED .gaia/x.sh:3 is wrong', '.gaia/x.sh:3 is wrong'],
-    ['REFUTED', 'REFUTED `--out` is checked', '`--out` is checked'],
-    ['REFUTED', 'REFUTED `*.ts` is covered', '`*.ts` is covered'],
-    ['REFUTED', 'REFUTED', ''],
-  ])('%s line %j reads %j', (keyword, line, detail) => {
-    expect(verdictDetail(keyword, line)).toBe(detail);
   });
 });
 
@@ -503,24 +474,5 @@ describe('the refuted and unfixed lists', () => {
     );
 
     expect(text).toContain('- 🔴 **Major** · <br>Challenger: guarded.');
-  });
-});
-
-describe('a verdict line with punctuation after its keyword', () => {
-  test.each([
-    [
-      'REFUTED. The guard at a.ts:9 handles it',
-      'The guard at a.ts:9 handles it',
-    ],
-    ['REFUTED, see a.ts', 'see a.ts'],
-  ])('%j reads %j', (line, detail) => {
-    expect(verdictDetail('REFUTED', line)).toBe(detail);
-  });
-
-  test('a keyword written as code keeps the closing backtick of a trailing span', () => {
-    const found = findVerdict('`REFUTED`: see `src/a.ts`', ['REFUTED']);
-
-    expect(found?.line).toBe('REFUTED`: see `src/a.ts`');
-    expect(verdictDetail('REFUTED', found?.line ?? '')).toBe('see `src/a.ts`');
   });
 });

@@ -53,7 +53,13 @@ const markSaid = (thread: Due['thread'], said: Due['said']): void => {
   thread.said = said;
 
   // The one reply that states the problem again.
-  if (said === 'raised-again') thread.shownProblem = thread.problem;
+  if (said === 'raised-again' && thread.problem !== thread.shownProblem) {
+    thread.earlierProblems = [
+      ...(thread.earlierProblems ?? []),
+      thread.shownProblem,
+    ];
+    thread.shownProblem = thread.problem;
+  }
 };
 
 // Takes what `review` holds off hold: said when GitHub took it, else owed again.

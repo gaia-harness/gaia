@@ -143,7 +143,7 @@ const summaryOf = ({fullName, reason}: RecordedRow): string =>
 
 type RowSources = {
   earlier: readonly TestRow[];
-  /** The tests this run got a verdict for that the ledger did not hold. */
+  /** The tests this run sent to the evaluator. */
   newVerdictKeys: ReadonlySet<string>;
   own: readonly TestRow[];
 };

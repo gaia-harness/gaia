@@ -2,7 +2,7 @@
 
 How committed work goes from its first edit to a cleaned-up checkout. A session outside any GAIA skill follows all of it. A skill that sends you here takes the parts it names, and its own text wins where the two differ.
 
-Contents: When this applies; 1. Claim; 2. Name; 3. Isolate; 4. Enter the worktree; 5. Commit and open the draft PR; 5b. Worthiness step; 6. Audit; 7. Merge (when asked); 8. Cleanup; Releasing the claim on an unmerged ending; Releasing an empty worktree; The git worktree add backstop.
+Contents: When this applies; 1. Claim; 2. Name; 3. Isolate; 4. Enter the worktree; 5. Commit and open the draft PR; 6. Audit; 7. Merge (when asked); 8. Cleanup; Releasing the claim on an unmerged ending; Releasing an empty worktree; The git worktree add backstop.
 
 ## When this applies
 
@@ -79,16 +79,11 @@ In feature-branch mode, skip this step.
 
 End the body's `## Summary` with one `Closes #<n>` for each issue the work closes, and `Refs #<n>` or `Part of #<n>` for one it only touches. Never put a closing keyword in a commit message: the squash merge carries it to `main`, where it closes the issue whatever the body says.
 
-## 5b. Worthiness step
-
-With the draft open and before the audit, read `.claude/skills/gaia/references/worthiness-step.md` and run it.
-
 ## 6. Audit
 
 1. Read `wiki/concepts/PR Merge Workflow.md` and run its `## Run the audit` to a `clean` verdict, never from memory. A clean audit marks the draft ready for review; run no `gh pr ready`.
-2. After the clean verdict, run the late pass (`.claude/skills/gaia/references/worthiness-step.md`, `## The late pass`), whether or not a merge was asked for.
-3. In an interactive session whose summary comment has a `Fix these first` row, ask the merge question in that page's `### 4. Merge` and follow the answer, whether or not a merge was asked for. An unattended session never asks it.
-4. Otherwise merge only when the user asked for it; a later message counts. Until then, report the pull request as ready to merge, in an interactive session only once no residual waits on a person's decision (`### 4. Merge` again), and stop. Leave the branch, the worktree and the pull request in place.
+2. In an interactive session whose summary comment has a `Fix these first` row, ask the merge question in that page's `### 4. Merge` and follow the answer, whether or not a merge was asked for. An unattended session never asks it.
+3. Otherwise merge only when the user asked for it; a later message counts. Until then, report the pull request as ready to merge, in an interactive session only once no residual waits on a person's decision (`### 4. Merge` again), and stop. Leave the branch, the worktree and the pull request in place.
 
 ## 7. Merge (when asked)
 

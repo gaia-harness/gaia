@@ -1,5 +1,6 @@
 import {describe, expect, test} from 'vitest';
-import {applyChallengerReply, settleDispute} from '../challenge.js';
+import {settleDispute} from '../brief-dispute.js';
+import {applyChallengerReply} from '../challenge.js';
 import type {Finding, FlowContext} from '../state.js';
 import type {Spec} from './challenge-fixtures.js';
 import {
@@ -32,7 +33,9 @@ describe('settleDispute', () => {
       shape: 'agentRead',
       step: 'dispute-r-1',
     });
-    expect(specs[0]?.prompt).toContain("The fixer's reason: out of scope");
+    expect(specs[0]?.prompt).toContain(
+      'Why it is asked: the fixer declined to repair it: out of scope'
+    );
     expect(specs[0]?.prompt).toContain('/run/audit/t/brief.md');
   });
 
@@ -90,8 +93,8 @@ describe('settleDispute', () => {
     const refuted = finding('r#3', 'Major');
     const {context} = await dispute('no idea', silent);
 
-    applyChallengerReply(context, conflicted, 'REQUIREMENT-CONFLICT');
-    applyChallengerReply(context, refuted, 'REFUTED');
+    applyChallengerReply(context, conflicted, 'REQUIREMENT-CONFLICT:');
+    applyChallengerReply(context, refuted, 'REFUTED:');
 
     expect(silent.question).toBeUndefined();
     expect(conflicted.question).toBeUndefined();
@@ -178,6 +181,36 @@ describe('settleDispute', () => {
     await dispute('no idea', unchallenged);
 
     expect(unchallenged.outcome).toBe('recorded');
+  });
+
+  test.each([
+    ['says so', 'I have to pick the verdict line.BRIEF-SILENT: no rule'],
+    ['gives no verdict', 'no idea'],
+    ['fails', ''],
+  ])(
+    'a claimed requirement is taken back when the dispute %s',
+    async (_name, reply) => {
+      const target = finding('r#1', 'Minor', {
+        requirement: {id: 'Q2', text: 'Reject empty names.'},
+      });
+
+      await dispute(reply, target);
+
+      expect(target.outcome).toBe('recorded');
+      expect(target.requirement).toBeUndefined();
+    }
+  );
+
+  test('a requirement an earlier check admitted survives a dispute with no verdict', async () => {
+    const requirement = {id: 'Q2', text: 'Reject empty names.'};
+    const target = finding('r#1', 'Minor', {
+      admittedAs: 'requirement',
+      requirement,
+    });
+
+    await dispute('no idea', target);
+
+    expect(target.requirement).toEqual(requirement);
   });
 
   test('a rate limit interrupts', async () => {

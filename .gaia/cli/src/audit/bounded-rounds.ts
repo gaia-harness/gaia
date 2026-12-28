@@ -15,7 +15,7 @@ import {
   deferByDriver,
   sharedAbandonMinors,
 } from './minor-rubric.js';
-import {recordLeftAfterReview} from './prose-check.js';
+import {isWordingChecked, recordLeftAfterReview} from './prose-check.js';
 import {dropReRaised} from './re-raised-minors.js';
 import {
   challenge,
@@ -33,6 +33,7 @@ import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
 import {gitText} from './step-helpers.js';
 import {failingSuite, parkOnFailingSuite, runDueSuite} from './suite.js';
+import {reviewWithTestJudge} from './test-judge.js';
 import {newWordingState, openWording} from './wording-beside.js';
 import type {WordingState} from './wording-beside.js';
 
@@ -97,7 +98,7 @@ const fixReview = async (
 };
 
 // One review's findings through a fix and at most `maximumFixReviews`
-// fix reviews. Only a Minor on the pull request's own lines is fixed (`runFix`).
+// fix reviews. `runFix` says which Minors are fixed.
 const boundedFix = async (
   flow: Flow,
   findings: readonly Finding[],
@@ -197,9 +198,12 @@ export const reviewOnce = async (
  * fix others shared gets a fix of its own: before the shared fix when
  * `authoredOpenMinors` leaves it out, after it when the shared fix took it and
  * left it open, so one bad repair cannot cost the rest theirs. With none left
- * it does not run. The final wording check reads what it writes.
+ * it does not run.
  */
-const lastRound = async (flow: Flow, wording: WordingState): Promise<void> => {
+const lastRound = async (
+  flow: Flow,
+  wording: undefined | WordingState
+): Promise<void> => {
   const {context} = flow;
   const left = [
     ...failingSuite(context),
@@ -213,7 +217,6 @@ const lastRound = async (flow: Flow, wording: WordingState): Promise<void> => {
 
   if (left.length === 0 && alone.length === 0) return;
 
-  const last: Flow = {...flow, isLastRound: true};
   const retried: Finding[] = [];
   let earlier: FixOutcome | undefined;
 
@@ -226,7 +229,7 @@ const lastRound = async (flow: Flow, wording: WordingState): Promise<void> => {
     findings: readonly Finding[]
   ): Promise<void> => {
     const flowOfFix = {
-      ...last,
+      ...flow,
       earlierPathsOf: (target: Finding) => [
         ...new Set(repairs.flatMap((pathsOf) => pathsOf(target))),
       ],
@@ -264,7 +267,7 @@ const lastRound = async (flow: Flow, wording: WordingState): Promise<void> => {
   }
 
   // Every fix is made, so this is the round's one fix review and its judge.
-  await boundedFix(last, [], {earlier, label: 'last-round'});
+  await boundedFix(flow, [], {earlier, label: 'last-round'});
   recordLeftAfterReview(context, openWording(context, wording));
 };
 
@@ -275,8 +278,6 @@ const recordPrBody = (found: readonly Finding[]): void => {
   }
 };
 
-// The PR review's Minors no fix takes: those off the pull request's own lines
-// or past a fix's reach.
 const recordUnfixedPrReview = (
   context: FlowContext,
   found: readonly Finding[]
@@ -293,7 +294,7 @@ const recordUnfixedPrReview = (
 /**
  * The PR review alone, for a rerun that has no first review to run beside:
  * PR-review Critical and Major take the fix path with one fix review; its
- * polish, PR-body findings and Minors off the pull request's own lines are
+ * polish, PR-body findings and the Minors no fix takes (`isFixableMinor`) are
  * recorded, never fixed. Its authored Minors are fixed too, with any an earlier
  * fix left open (`authoredOpenMinors`) and the `carried` ones a parked run at
  * this head left unfixed.
@@ -345,24 +346,28 @@ export type FirstFindings = {
   unchallenged: readonly Finding[];
 };
 
-/** The first review and the PR review, side by side on the same head. */
+/** The first review, the PR review and the test judge, side by side on the same head. */
 export const firstReviews = async (flow: Flow): Promise<FirstFindings> => {
   const {context, steps} = flow;
   const {range, scope} = firstReviewRange(context, {isSpecialist: true});
   let prReview: readonly Finding[] = [];
-  const reviewed = await withReopened(context, async () => {
-    const pair = await steps.runReviewPair(
-      context,
-      {label: 'Review', scope, step: 'review'},
-      range
-    );
+  const {answer, weakTests} = await reviewWithTestJudge(
+    context,
+    async (reading) =>
+      withReopened(context, async () => {
+        const pair = await steps.runReviewPair(
+          reading,
+          {label: 'Review', scope, step: 'review'},
+          range
+        );
 
-    ({prReview} = pair);
+        ({prReview} = pair);
 
-    return [...new Set([...pair.review, ...pair.prReview])];
-  });
+        return [...new Set([...pair.review, ...pair.prReview])];
+      })
+  );
 
-  return {...reviewed, prReview};
+  return {...answer, found: [...answer.found, ...weakTests], prReview};
 };
 
 /**
@@ -383,7 +388,10 @@ export const specialistRounds = async (
 
   recordUnfixedPrReview(context, prReview);
 
-  const wording = newWordingState(context.preAuditHead);
+  const wording =
+    isWordingChecked(context) ?
+      newWordingState(context.preAuditHead)
+    : undefined;
 
   await boundedFix({...flow, context: {...context, wording}}, found, {
     isFollowedByLastRound: true,

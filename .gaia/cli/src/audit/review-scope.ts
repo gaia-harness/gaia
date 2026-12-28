@@ -3,7 +3,7 @@ import path from 'node:path';
 import {isFixerNote, unsettledQuestion} from './finding-notes.js';
 import type {RecordFinding} from './record.js';
 import type {Finding, FlowContext} from './state.js';
-import {logEvent, SUITE_SOURCE} from './state.js';
+import {logEvent, SUITE_SOURCE, TEST_VALUE_SOURCE} from './state.js';
 import {git} from './step-helpers.js';
 
 export type ReviewScope = FullFilesScope | WrittenScope;
@@ -274,6 +274,7 @@ export const writeWholeRangeScope = (
 });
 
 const toRecordFinding = ({
+  admittedAs,
   category,
   challenger,
   deferral,
@@ -288,6 +289,7 @@ const toRecordFinding = ({
   outcome,
   question,
   raisedAt,
+  requirement,
   severity,
   source,
   summary,
@@ -309,7 +311,13 @@ const toRecordFinding = ({
     : {challenged: true}),
     ...(deferral === undefined ?
       {}
-    : {deferral: {by: deferral.by, criterion: deferral.criterion}}),
+    : {
+        deferral: {
+          by: deferral.by,
+          criterion: deferral.criterion,
+          unreachable: deferral.unreachable,
+        },
+      }),
     ...(failureScenario === '' ? {} : {failure_scenario: failureScenario}),
     file,
     id,
@@ -318,6 +326,14 @@ const toRecordFinding = ({
     outcome,
     ...(question === undefined ? {} : {question}),
     ...(raisedAt === undefined ? {} : {raised_at: raisedAt}),
+    ...(requirement === undefined ?
+      {}
+    : {
+        requirement: {
+          ...(admittedAs === 'requirement' ? {admitted: true} : {}),
+          ...requirement,
+        },
+      }),
     severity,
     ...(isSibling === true || source === 'sibling' ? {sibling: true} : {}),
     summary,
@@ -333,9 +349,11 @@ const toRecordFinding = ({
 export type PriorFinding = RecordFinding;
 
 // A security finding is never handed on, nor is a failing test suite, which no
-// review can settle.
+// review can settle, nor a weak test, whose verdict the ledger keeps.
 const isHandedOn = (finding: Finding): boolean =>
-  !finding.isSecurity && finding.source !== SUITE_SOURCE;
+  !finding.isSecurity &&
+  finding.source !== SUITE_SOURCE &&
+  finding.source !== TEST_VALUE_SOURCE;
 
 // Open findings, and fixed ones: a `fixed` outcome is only the fixer's claim,
 // which a review is there to test.

@@ -14,9 +14,11 @@ import {redirectFinding} from './direction-check.js';
 import {fixFilesField} from './fix-files.js';
 import {threatModelFile} from './machinery.js';
 import {readPrompt} from './model.js';
-import {oneLine} from './requirement-quotes.js';
+import {withWordingRepair} from './prompt-parts.js';
+import {briefRequirements, quotedIn} from './requirement-claim.js';
+import type {BriefRequirement} from './requirement-claim.js';
 import {isHeldAsSecurity} from './run-security.js';
-import type {Finding, FlowContext, Requirement} from './state.js';
+import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {callStep, readStructuredReply} from './step-helpers.js';
 
@@ -66,40 +68,6 @@ const readReply = (
   text: string
 ): z.infer<typeof judgeReplySchema> =>
   readStructuredReply(judgeReplySchema, structured, text) ?? {};
-
-// Shorter text is too likely to sit inside any evidence by chance.
-const MINIMUM_QUOTED_LENGTH = 12;
-
-type BriefRequirement = Pick<Requirement, 'id' | 'text'>;
-
-// The distilled requirements the brief was rendered from, not the rendered
-// lines: a source can hold any character, a newline included. Each text is
-// matched as the brief prints it, collapsed to one line.
-const briefRequirements = (context: FlowContext): BriefRequirement[] =>
-  context.state.requirements.map(({id, text}) => ({id, text: oneLine(text)}));
-
-// The requirements `text` quotes, verbatim. A requirement whose text sits
-// inside a longer requirement `text` also quotes is part of that quote, not
-// quoted on its own.
-const quotedIn = (
-  text: string,
-  requirements: readonly BriefRequirement[]
-): BriefRequirement[] => {
-  const quoted = requirements.filter(
-    (requirement) =>
-      requirement.text.length >= MINIMUM_QUOTED_LENGTH &&
-      text.includes(requirement.text)
-  );
-
-  return quoted.filter(
-    (requirement) =>
-      !quoted.some(
-        (other) =>
-          other.text.length > requirement.text.length &&
-          other.text.includes(requirement.text)
-      )
-  );
-};
 
 // `-` counts as part of an id, so `R1` is not found inside `R1-a`.
 const isNamedById = (verdict: string, {id}: BriefRequirement): boolean => {
@@ -219,26 +187,29 @@ const rule = async (
     kind: 'judge',
     label: `Judge: ${publicName(finding)}`,
     model: 'opus',
-    prompt: readPrompt(context, 'judge', {
-      BRIEF_FILE: context.briefFile,
-      CHALLENGER: finding.challengerText ?? 'none',
-      FINDING: JSON.stringify(
-        {
-          failure_scenario: finding.failureScenario,
-          file: finding.file,
-          line: finding.line,
-          notes: finding.notes,
-          severity: finding.severity,
-          summary: finding.summary,
-        },
-        undefined,
-        2
-      ),
-      FIXES: fixes,
-      REVIEWS: JSON.stringify(reviews, undefined, 2),
-      THREAT_MODEL_FILE: threatModelFile(context.machineryRoot),
-      WHY: why,
-    }),
+    prompt: withWordingRepair(
+      context,
+      readPrompt(context, 'judge', {
+        BRIEF_FILE: context.briefFile,
+        CHALLENGER: finding.challengerText ?? 'none',
+        FINDING: JSON.stringify(
+          {
+            failure_scenario: finding.failureScenario,
+            file: finding.file,
+            line: finding.line,
+            notes: finding.notes,
+            severity: finding.severity,
+            summary: finding.summary,
+          },
+          undefined,
+          2
+        ),
+        FIXES: fixes,
+        REVIEWS: JSON.stringify(reviews, undefined, 2),
+        THREAT_MODEL_FILE: threatModelFile(context.machineryRoot),
+        WHY: why,
+      })
+    ),
     shape: 'readOnly',
     step,
   });

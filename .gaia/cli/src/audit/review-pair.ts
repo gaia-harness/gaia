@@ -44,13 +44,23 @@ export const runReviewPair = async (
   const prReviewing = readPrReview(context, {
     stepsBeside: reviewCallSteps(call.step),
   });
+  // The test judge may run beside both.
+  const judging = context.beside;
+  const othersSettled = Promise.all([prReviewing, judging?.settled]);
+
+  // Read only by a call that found the tree changed; a rejection nobody reads
+  // would end the process.
+  othersSettled.catch(() => {});
+
   const [review, prReview] = await Promise.allSettled([
     readReview(
       {
         ...context,
         beside: {
-          isOwnTreeChange: isPrReviewerTreeChange,
-          settled: prReviewing,
+          isOwnTreeChange: (failure) =>
+            isPrReviewerTreeChange(failure) ||
+            judging?.isOwnTreeChange?.(failure) === true,
+          settled: othersSettled,
           treeBefore,
         },
       },

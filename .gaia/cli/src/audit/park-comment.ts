@@ -98,13 +98,18 @@ const acceptBullet = (
   ];
 };
 
-/** The flag that reruns the audit a run was asked for: ` --loop`, ` --specialist`, or none. */
+/** The flags that rerun the audit a run was asked for, each with a space before it; empty for a plain default run. */
 export const rerunFlag = (
-  summary: Pick<AuditSummary, 'isLoopRequested' | 'isSpecialistRequested'>
+  summary: Pick<
+    AuditSummary,
+    'isLoopRequested' | 'isSpecialistRequested' | 'isWordingAsked'
+  >
 ): string => {
-  if (summary.isLoopRequested === true) return ' --loop';
+  const wording = summary.isWordingAsked === true ? ' --wording' : '';
 
-  return summary.isSpecialistRequested ? ' --specialist' : '';
+  if (summary.isLoopRequested === true) return ` --loop${wording}`;
+
+  return `${summary.isSpecialistRequested ? ' --specialist' : ''}${wording}`;
 };
 
 type StepOptions = {

@@ -1,7 +1,5 @@
 import {describe, expect, test} from 'vitest';
 import {AuditStop} from '../audit-stop.js';
-import {FixAbandoned} from '../fix-abandoned.js';
-import {rerunTargets} from '../fix-rerun.js';
 import {runFix} from '../fix.js';
 import type {Finding} from '../state.js';
 import {namingE, second, third, treeWorld} from './fix-drop-world.js';
@@ -340,26 +338,4 @@ describe('one fix past its budget beside another fix', () => {
     expect(specs).toHaveLength(2);
     expect(commits(world)).toHaveLength(0);
   });
-});
-
-describe('a failure only a person may decide', () => {
-  test.each([
-    {kind: 'approved-wording' as const, lines: ['a line']},
-    {kind: 'unoffered-machinery' as const, publicDetail: 'a path'},
-  ])(
-    'of kind $kind gets no second round after a drop, unless the fix is of Minors alone',
-    (guard) => {
-      const kept = finding();
-      const targets = [
-        kept,
-        finding({id: 'review#2', outcome: 'scope-exceeded'}),
-      ];
-      const error = new FixAbandoned('why', 'why', guard);
-
-      expect(rerunTargets({isMinorsOnly: false}, error, targets)).toEqual([]);
-      expect(rerunTargets({isMinorsOnly: true}, error, targets)).toEqual([
-        kept,
-      ]);
-    }
-  );
 });

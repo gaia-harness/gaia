@@ -226,12 +226,12 @@ export const requireCitation = (
   const isCutMidToken =
     verdict.line.length > VERDICT_TEXT_LIMIT &&
     /\S/.test(verdict.line.charAt(VERDICT_TEXT_LIMIT));
-  const detail = verdictDetail(verdict.keyword, kept);
+  const detail = verdictDetail(kept);
   const shown = firstSentence(
     isCutMidToken ? detail.slice(0, detail.lastIndexOf(' ') + 1) : detail
   );
 
   if (citesResolvableFileLine(context, shown, reply)) return reply;
 
-  return `STANDS: a refute with no file:line in its first sentence that resolves at HEAD: ${verdict.line}`;
+  return `STANDS: a refute with no file:line in its first sentence that resolves at HEAD: ${verdictDetail(verdict.line)}`;
 };

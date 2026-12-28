@@ -72,7 +72,7 @@ export type FixSession = {
   folder: string;
   /** Whether the driver exempted a file from a length limit (`fix-exempt.ts`). */
   hasExemptedLength?: boolean;
-  /** Whether the fixer's first result declared security behaviors: a drop then resets the round. */
+  /** Whether the fixer's first result declared security behaviors: a drop or an undone fix then resets the round. */
   hasSecurityWork?: boolean;
   hasUsedVerifierRetry: boolean;
   heldOut: Finding[];
@@ -80,6 +80,8 @@ export type FixSession = {
   isMinorsOnly: boolean;
   /** Whether a line-limit split was undone. */
   isSplitUndone?: boolean;
+  /** Whether the fixer was asked for the one undo after the repairs were spent. */
+  isUndoAsked?: boolean;
   /** The files the fixer's neighbours listing holds a line in, each with the literals those lines name. */
   listedFiles?: ReadonlyMap<string, readonly string[]>;
   /** The release manifest drift the round opened with; undefined when the check gave no report or did not run. */
@@ -103,6 +105,10 @@ export type FixSession = {
   };
   /** Every file a split was tried on, an undone one's included: none is split twice. */
   splitTried?: Set<string>;
+  /** The findings the round fixes. */
+  targets: readonly Finding[];
+  /** The findings whose fix a gate repair undid and no later one made again. */
+  undoneIds?: Set<string>;
   verifierScript: string;
   /** Per written test file: its writer and the tree before it ran. */
   writers: Map<string, {sibling: string; snapshot: string; writer: Writer}>;
@@ -121,6 +127,7 @@ export type SplitRestorePoint = {
   /** The text of the fixer's result file. */
   result: string;
   tree: string;
+  undoneIds: readonly string[];
 };
 
 /** The tracked files that differ from HEAD; undefined when git cannot list them. */

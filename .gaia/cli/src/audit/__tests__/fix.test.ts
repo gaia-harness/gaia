@@ -245,6 +245,7 @@ describe('runFix', () => {
     expect(specs[0]?.prompt).toContain(
       'returns cannot_fix): .gaia/scripts/x-lib.sh, .claude/hooks/y.sh'
     );
+    expect(specs[0]?.prompt).toContain('How to repair a false');
   });
 
   test('a finding on a file outside the repository costs no fixer call and stays out of the dispositions', async () => {

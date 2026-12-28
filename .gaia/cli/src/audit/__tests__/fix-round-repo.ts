@@ -59,6 +59,8 @@ export type RoundAnswers = {
   harness?: (root: string) => ProcessResult;
   /** Whether a run given `protectedPaths` stays attended. */
   isAttended?: boolean;
+  /** Whether the round takes the Minors the pull request wrote; by default it records each. */
+  isAuthoredMinorTaken?: boolean;
   /** Whether the protected set cannot be read. */
   isProtectedSetUnread?: boolean;
   /** Whether the machinery copy predates the line-limit split prompt. */
@@ -266,6 +268,9 @@ export const fixRound = async (
     briefFile: path.join(auditFolder, 'brief.md'),
     effects: partlyRealEffects(root, answers),
     isMaintainerRepo: true,
+    ...(answers.isAuthoredMinorTaken === true && {
+      isUnacceptedAuthored: () => true,
+    }),
     isUnattendedAutonomy:
       answers.protectedPaths !== undefined && answers.isAttended !== true,
     machineryRoot: MACHINERY,
