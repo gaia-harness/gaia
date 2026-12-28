@@ -480,7 +480,7 @@ describe('publishVerdict', () => {
     }
   );
 
-  test('interrupted: record and comment only, no status, cost or park', () => {
+  test('interrupted: record and summary only, no status, cost or park', () => {
     const effects = fakeEffects({onRun: githubAt(HEAD)});
 
     publishVerdict(

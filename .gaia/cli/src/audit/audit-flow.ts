@@ -154,7 +154,7 @@ export const auditFlow: AuditFlow = async (session) => {
       state.withheldDeferred = parkedWithheldDeferred(parked);
 
       // The parked run's Minors, and the Critical and Major ones it recorded,
-      // are still in the code, so the clean record and comment keep them, less
+      // are still in the code, so the clean record and summary keep them, less
       // a deferred one a person's accept settles at this head.
       // Every head's accepts, as a rerun that reads them as rulings carries
       // them, so the summary keeps an earlier head's kept findings too.
