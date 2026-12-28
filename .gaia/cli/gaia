@@ -36784,11 +36784,14 @@ var parkOnScopeExceeded = (findings, reason) => {
     exceeded
   );
 };
-var parkOnFixBreaks = ({ state }, { isEveryStageRun = false } = {}) => {
-  const accepts = settlingAccepts(state);
-  const broken = state.findings.filter(
+var unrepairedBreaks = (findings, recorded) => {
+  const accepts = settlingAccepts(recorded);
+  return findings.filter(
     (finding) => finding.admittedAs === "fix-break" && !isSettled(finding) && !isAcceptedFinding(accepts, finding)
   );
+};
+var parkOnFixBreaks = ({ state }, { isEveryStageRun = false } = {}) => {
+  const broken = unrepairedBreaks(state.findings, state);
   const [first] = broken;
   if (first === void 0) return;
   if (isEveryStageRun) state.isEveryStageRun = true;
@@ -36803,8 +36806,9 @@ var isStanding = (finding, set2) => finding.discardedTestTargets !== void 0 || i
 var unacceptedStanding = (findings, recorded) => {
   const accepts = settlingAccepts(recorded);
   const set2 = runSecuritySet(findings);
+  const breaks = new Set(unrepairedBreaks(findings, recorded));
   return findings.filter(
-    (finding) => isStanding(finding, set2) && finding.source !== SUITE_SOURCE && !(finding.outcome === "scope-exceeded" && isAcceptedFinding(accepts, finding))
+    (finding) => breaks.has(finding) || isStanding(finding, set2) && finding.source !== SUITE_SOURCE && !(finding.outcome === "scope-exceeded" && isAcceptedFinding(accepts, finding))
   );
 };
 var isAcceptedParkKept = ({

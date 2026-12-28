@@ -1,4 +1,4 @@
-/** What the audit's bound leaves open: parked when Critical or Major, recorded for a person otherwise. */
+/** What the audit's bound leaves open: parked when a Critical, a Major or a break of its own fix, recorded for a person otherwise. */
 import {recordedAccepts, settlingAccepts} from './accept-settle.js';
 import type {RecordedAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
@@ -75,6 +75,22 @@ export const parkOnScopeExceeded = (
   );
 };
 
+// The breaks of an audit's own fix, of any severity, that nothing repaired and
+// no person accepted.
+const unrepairedBreaks = (
+  findings: readonly Finding[],
+  recorded: RecordedAccepts
+): Finding[] => {
+  const accepts = settlingAccepts(recorded);
+
+  return findings.filter(
+    (finding) =>
+      finding.admittedAs === 'fix-break' &&
+      !isSettled(finding) &&
+      !isAcceptedFinding(accepts, finding)
+  );
+};
+
 /**
  * Parks on whatever an audit's fix broke and nothing repaired, a Minor too. Call
  * it after the repair, and again once no review is left. `isEveryStageRun` says
@@ -84,13 +100,7 @@ export const parkOnFixBreaks = (
   {state}: FlowContext,
   {isEveryStageRun = false}: {isEveryStageRun?: boolean} = {}
 ): void => {
-  const accepts = settlingAccepts(state);
-  const broken = state.findings.filter(
-    (finding) =>
-      finding.admittedAs === 'fix-break' &&
-      !isSettled(finding) &&
-      !isAcceptedFinding(accepts, finding)
-  );
+  const broken = unrepairedBreaks(state.findings, state);
   const [first] = broken;
 
   if (first === undefined) return;
@@ -121,23 +131,26 @@ const unacceptedStanding = (
 ): Finding[] => {
   const accepts = settlingAccepts(recorded);
   const set = runSecuritySet(findings);
+  const breaks = new Set(unrepairedBreaks(findings, recorded));
 
   return findings.filter(
     (finding) =>
-      isStanding(finding, set) &&
-      finding.source !== SUITE_SOURCE &&
-      !(
-        finding.outcome === 'scope-exceeded' &&
-        isAcceptedFinding(accepts, finding)
-      )
+      breaks.has(finding) ||
+      (isStanding(finding, set) &&
+        finding.source !== SUITE_SOURCE &&
+        !(
+          finding.outcome === 'scope-exceeded' &&
+          isAcceptedFinding(accepts, finding)
+        ))
   );
 };
 
 /**
  * Whether a park at the accepted head, which the caller checks, may leave the
  * last park's accepts in force: the run started on them, stopped on no finding,
- * such as on a failing test suite, and holds no other Critical or Major still
- * standing, which only a full audit would meet again.
+ * such as on a failing test suite, and has nothing else still standing: a
+ * Critical or Major, or a break of the audit's own fix at any severity, which
+ * only a full audit would meet again.
  */
 export const isAcceptedParkKept = ({
   accepted,
@@ -155,8 +168,9 @@ export const isAcceptedParkKept = ({
 
 /**
  * What a person may accept after a park that stopped on `stopping`: accepting
- * all of it stops the park, so it also holds every other Critical or Major
- * still standing, which the throw that parked never named. A park that named
+ * all of it stops the park, so it also holds everything else still standing (a
+ * Critical or Major, or a break of the audit's own fix at any severity), which
+ * the throw that parked never named. A park that named
  * none offers nothing. A scope-exceeded one an accept already settles
  * (`settlingAccepts`) is not standing: it would be asked for again. A
  * requirement-conflict park offers only its conflicts: accepting them reruns
