@@ -4,20 +4,9 @@ import routes from '~/routes';
 type RouteEntry = Awaited<typeof routes>[number];
 type RouteModule = {default?: unknown; ErrorBoundary?: unknown};
 
-// All of `app/` and each script extension: the route config can name any file.
-const modules = import.meta.glob<RouteModule>(
-  '../app/**/*.{js,jsx,mjs,ts,tsx,mts}'
-);
-
-const loadRouteModule = async (file: string): Promise<RouteModule> => {
-  const path = `../app/${file}`;
-
-  if (!(path in modules)) {
-    throw new Error(`No module found for the route file app/${file}`);
-  }
-
-  return modules[path]();
-};
+// Not `import.meta.glob`: knip would count every file it matches as used.
+const loadRouteModule = async (file: string): Promise<RouteModule> =>
+  (await import(/* @vite-ignore */ `../app/${file}`)) as RouteModule;
 
 const findUnprotectedPages = async (
   entries: RouteEntry[],

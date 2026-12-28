@@ -131,6 +131,10 @@ const renderApp = async (
                   const number = url.searchParams.get('page') ?? '1';
                   if (number === 'missing') throw data(null, {status: 404});
 
+                  if (number === 'missing-error') {
+                    throw data(new Error('No such list'), {status: 404});
+                  }
+
                   return answer(`item ${number}`)();
                 },
                 path: 'list',
@@ -263,12 +267,24 @@ describe('a failed request', () => {
     await expect.element(screen.getByLabelText('Draft')).toHaveValue('typed');
   });
 
-  test('is not a 404 that a loader throws', async () => {
+  test.each([
+    {
+      message: PAGE_NOT_FOUND,
+      name: 'without data',
+      to: '/list?page=missing',
+    },
+    {
+      // React Router hands the error page the `Error` alone, without its status.
+      message: PAGE_FAILED,
+      name: 'with an Error as its data',
+      to: '/list?page=missing-error',
+    },
+  ])('is not a 404 that a loader throws: $name', async ({message, to}) => {
     const {router, screen} = await renderApp();
 
-    await router.navigate('/list?page=missing');
+    await router.navigate(to);
 
-    await expect.element(screen.getByText(PAGE_NOT_FOUND)).toBeVisible();
+    await expect.element(screen.getByText(message)).toBeVisible();
     await expect.element(screen.getByText(LOAD_FAILED)).not.toBeInTheDocument();
   });
 

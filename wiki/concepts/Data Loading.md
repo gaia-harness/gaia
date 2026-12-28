@@ -81,7 +81,7 @@ The root's loader runs in the same request as a page's, so a request that gets n
 - **A post** gets `null`, and a message asks the user to check before sending it again: the server may have acted on it. A form that posts to another address goes back to its page.
 - **A new page** keeps the root's data, so its error shows in the layout ([[Routing#Error pages]]).
 
-A 4xx and a redirect pass through. `useKeepPage` (`apps/web/app/hooks/use-keep-page.ts`), called in the root, tells the middleware what is on screen and hands it the router. They read `UNSAFE_DataRouterContext`, `UNSAFE_DataRouterDataContext` and `unstable_initiator`, names React Router can change in any release: the typecheck then fails. React Router's docs call these results read-only in client middleware, so `apps/web/.playwright/e2e/keep-page.spec.ts` is what fails when an update stops honoring the changed ones. What a component still handles itself: the `react-code` skill, `## Failed Requests`.
+A load's 4xx or redirect passes through. `useKeepPage` (`apps/web/app/hooks/use-keep-page.ts`), called in the root, tells the middleware what is on screen and hands it the router. They read `UNSAFE_DataRouterContext`, `UNSAFE_DataRouterDataContext` and `unstable_initiator`, names React Router can change in any release: the typecheck then fails. React Router's docs call these results read-only in client middleware, so `apps/web/.playwright/e2e/keep-page.spec.ts` is what fails when an update stops honoring the changed ones. What a component still handles itself: the `react-code` skill, `## Failed Requests`.
 
 With no connection, a page whose code the browser never downloaded shows the browser's own offline page, because React Router reloads the document when a route's code cannot load.
 

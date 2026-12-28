@@ -76,17 +76,21 @@ const getStatus = (thrown: unknown): number | undefined => {
 };
 
 // A redirect and a 4xx are answers. A 5xx, or no answer at all, is a failure, and
-// so is a 2xx. So is an `Error` under any status: a `clientAction` threw after its
-// server call was answered, and React Router wraps it with the server's status.
-const isFailure = ({result, type}: Results[string]): boolean => {
+// so is a 2xx.
+const isFailedLoad = ({result, type}: Results[string]): boolean => {
   if (type !== 'error') return false;
-
-  if ((result as Thrown | undefined)?.data instanceof Error) return true;
 
   const status = getStatus(result) ?? 500;
 
   return !(status >= 300 && status < 500);
 };
+
+// An `Error` under any status is a failure too: a `clientAction` threw after its
+// server call was answered, and React Router wraps it with the server's status.
+const isFailedPost = (outcome: Results[string]): boolean =>
+  isFailedLoad(outcome) ||
+  (outcome.type === 'error' &&
+    (outcome.result as Thrown | undefined)?.data instanceof Error);
 
 type Load = {
   /** Which fetcher asked: `undefined` for the page itself. */
@@ -172,7 +176,7 @@ const answerFailedLoad = (
   }
 
   const answers = Object.entries(results).map(([id, outcome]) => {
-    if (!isFailure(outcome)) return [id, outcome] as const;
+    if (!isFailedLoad(outcome)) return [id, outcome] as const;
 
     // Without a result a fetcher keeps what it has. At the page's own address
     // this can also be the page, reloading after a fetcher's post, when the root
@@ -221,7 +225,7 @@ const answerFailedPost = (
   return Object.fromEntries(
     Object.entries(results).map(([id, outcome]) => [
       id,
-      isFailure(outcome) ? {result, type: 'data' as const} : outcome,
+      isFailedPost(outcome) ? {result, type: 'data' as const} : outcome,
     ])
   );
 };
@@ -273,7 +277,9 @@ export const keepPageMiddleware: MiddlewareFunction<Results> = async (
     isSamePage,
     startedAt,
   };
-  const failures = Object.values(results).filter((item) => isFailure(item));
+  const failures = Object.values(results).filter((outcome) =>
+    isPost ? isFailedPost(outcome) : isFailedLoad(outcome)
+  );
 
   if (failures.length === 0) {
     // After a refused post the router asks for the page again but loads nothing.
