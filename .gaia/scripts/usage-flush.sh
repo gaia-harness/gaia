@@ -403,9 +403,9 @@ _uf_prepare() {
   offset="$UF_CURSOR_OFFSET"
   [ "$offset" -ge 0 ] || offset=0
   if [ "$size" -eq "$UF_CURSOR_OFFSET" ]; then
-    # The ledger holds the whole file, but the cache has lost its entry (pruned
-    # while the file was at another path), and the incremental fold never reads
-    # the old cursor row again. Hand the entry to the cache write.
+    # The ledger holds the whole file, but the cache does not say so. When the
+    # entry was pruned while the file was at another path, the incremental fold
+    # never reads the old cursor row again, so hand the entry to the cache write.
     jq -nc --arg path "$transcript_file" --arg session_id "$session_id" --arg role "$role" --argjson offset "$size" \
       '{($path): {session_id: $session_id, role: $role, offset: $offset, size: $offset}}' >>"$UF_WORK/settled" && UF_CACHE_DUE=1
     return 1

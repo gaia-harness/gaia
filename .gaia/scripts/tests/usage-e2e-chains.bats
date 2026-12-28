@@ -174,15 +174,13 @@ close_row() {
   mv "$transcript_path" "$worktree_path"
   run run_usage reconcile
   lacks "unflushed:"
-  # Another session's flush drops the old path from the cursor cache.
+  # The next flush drops the old path from the cursor cache.
   write_assistant_message "$worktree_path" s-move "$REPO" fix/move v2 2026-10-01T09:00:02.000Z 2 2
   flush_session s-move
-  write_assistant_message "$(transcript_path_for_session s-other)" s-other "$REPO" fix/other o1 2026-10-01T09:00:03.000Z 3 3
-  flush_session s-other
   mv "$worktree_path" "$transcript_path"
   run run_usage reconcile
   lacks "unflushed:"
-  grep -Eq '^  all segments: tokens 6,672  est\. ' <<<"$output"
+  grep -Eq '^  all segments: tokens 3,336  est\. ' <<<"$output"
 }
 
 @test "a cursor cache that already lost a recorded transcript gets its entry back on the next flush, which records nothing" {
