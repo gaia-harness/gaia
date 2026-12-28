@@ -94,7 +94,7 @@ The fix's commit then runs the commit hook, which skips the typecheck and the ch
 
 A default audit reviews every commit it makes, the final gate's repair and the CI fix included. The lighter specialist route does the same for its first fix. The reviewer is a new read-only session that never sees what the fixer said. It reads only those commits, the tests with the code, also when they changed a protected path. A run whose fixes changed only comments and docs, or that fixed nothing, makes no such call.
 
-- **Something that worked before the fix and no longer does** is repaired whatever its severity. Only a case that is both rare and harmless is not: it is listed as a note ([[#Notes]]), or recorded when the review did not name the rare case and its worst outcome.
+- **Something that worked before the fix and no longer does** is repaired whatever its severity. Only a case that is both rare and harmless is not: it is listed as a note ([[#Notes]]) or only recorded.
 - **A finding the fix did not repair** is open again and goes into the same repair. A test the finding asked for that proves nothing counts as not repaired, and a changed expectation nobody asked for counts as a break.
 - **Faulty code the fix wrote** that is Critical, Major or a security defect is repaired, also when nothing worked there before.
 - **Any other defect**, such as one older than the fix, or a weak test or false sentence the fix added, is normally only recorded.
@@ -114,7 +114,7 @@ A break still there when the run parks is not forgotten by the next run, whateve
 
 A **Note** is the one level below Minor: a finding that is true but rare and harmless, so not worth a change. `.gaia/audit/prompts/note.md` says what may be one and what never is, and takes what rare and harmless means from the `rare_and_harmless` line of `.gaia/audit/prompts/review-own-fix.md`.
 
-- **Who may give it**: the first review, the PR review and the reviews of fixes. No later step lowers a Minor to a Note, a challenger's downgrade ends at Minor, and a finding reported again under its id keeps its level.
+- **Who may give it**: the first review, the PR review and the reviews of fixes. No later step lowers a Minor to a Note, and a challenger's downgrade ends at Minor.
 - **What happens to it**: the summary comment lists it in one line that names the rare case and its worst outcome. It is never fixed, starts no review, asks nobody, parks nothing and blocks no merge. It gets no thread, and `/gaia-residue`, `/gaia-debt` and the `/gaia-codify` tally never see it.
 - **How many**: the comment lists five and counts the rest. One in a file with a security finding, or that states the same problem, is only counted.
 - **What is not taken as one**: a Note that does not name both its rare case and its worst outcome is handled as a Minor. One marked as security is handled as a security finding.

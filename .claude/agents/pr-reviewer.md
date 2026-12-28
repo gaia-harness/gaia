@@ -74,7 +74,7 @@ Write exactly one JSON array to the `Output:` path with the Write tool, `[]` whe
 
 - `file`: a path from `changed-files.txt`; `CHANGELOG.md` for a finding about the CHANGELOG, only when the bundle says it is present; or exactly `PR body` for a finding about the PR body. A re-reported finding takes the `file` the re-check instruction says to give, and a finding given an accepted finding's key takes that accepted finding's file, even when `changed-files.txt` does not list it.
 - `line`: the line at HEAD, a positive integer, or `null` when the finding has no single line (a missing test, a PR body claim).
-- `severity`: `Critical`, `Major` or `Minor`.
+- `severity`: as `## Severity and security` says.
 - `security`: `true` or `false`.
 - `summary`: one line naming the defect.
 - `failure_scenario`: the concrete case: the input and the wrong output, the required case with no implementation or test, the quoted rule and the line that breaks it, the change that leaves the test green, or the claim and what the diff shows instead.

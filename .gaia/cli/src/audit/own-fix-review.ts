@@ -245,7 +245,8 @@ const unnamedRepairs = (
  * findings a repair takes: what the commits broke, faulty code they wrote that
  * is Critical, Major or security, and the earlier findings they did not repair.
  * It records any other defect, such as an older one or a weak test the commits
- * added, and a break that is both rare and harmless. It makes no call when they changed only comments and
+ * added, and a rare and harmless break that is not kept as a note
+ * (`note-finding.ts`). It makes no call when they changed only comments and
  * docs, or when the merge base has no prompt for this review. `reading` is the
  * context for a review that runs beside other calls.
  */
