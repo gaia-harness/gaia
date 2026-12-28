@@ -33,7 +33,6 @@ type BodyContext = Pick<
   'auditFolder' | 'effects' | 'pr' | 'root'
 >;
 
-// Where the block starts and ends in `body`; undefined when it holds none.
 const blockSpan = (body: string): undefined | {end: number; start: number} => {
   const start = body.indexOf(BUILD_COST_START);
   const end = body.indexOf(BUILD_COST_END, start);
