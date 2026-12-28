@@ -162,3 +162,58 @@ close_row() {
   grep -Eq '^  attributed:   tokens 24,464  est\. ' <<<"$output"
   grep -Eq '^  unattributed: tokens 8,896  est\. ' <<<"$output"
 }
+
+# ---------- the unflushed marker names only spend that is missing ----------
+
+@test "a recorded transcript that moves to a worktree folder and back is never named as unflushed" {
+  local transcript_path worktree_path
+  transcript_path="$(transcript_path_for_session s-move)"
+  worktree_path="$(transcript_path_for_session s-move "$(make_worktree fix+move fix/move)")"
+  write_assistant_message "$transcript_path" s-move "$REPO" fix/move v1 2026-10-01T09:00:01.000Z 1 1
+  flush_session s-move
+  mv "$transcript_path" "$worktree_path"
+  run run_usage reconcile
+  lacks "unflushed:"
+  # Another session's flush drops the old path from the cursor cache.
+  write_assistant_message "$worktree_path" s-move "$REPO" fix/move v2 2026-10-01T09:00:02.000Z 2 2
+  flush_session s-move
+  write_assistant_message "$(transcript_path_for_session s-other)" s-other "$REPO" fix/other o1 2026-10-01T09:00:03.000Z 3 3
+  flush_session s-other
+  mv "$worktree_path" "$transcript_path"
+  run run_usage reconcile
+  lacks "unflushed:"
+  grep -Eq '^  all segments: tokens 6,672  est\. ' <<<"$output"
+}
+
+@test "a cursor cache that already lost a recorded transcript gets its entry back on the next flush, which records nothing" {
+  local transcript_path cache="$TELEMETRY_DIRECTORY/usage-cursors.json" ledger_before
+  transcript_path="$(transcript_path_for_session s-lost)"
+  write_assistant_message "$transcript_path" s-lost "$REPO" fix/lost t1 2026-10-01T09:00:01.000Z 1 1
+  flush_session s-lost
+  # The cache as an earlier version left it: no entry, and no offset on the pair.
+  jq -c 'del(.files[], .pairs[].offset)' "$cache" >"$cache.old"
+  mv "$cache.old" "$cache"
+  ledger_before="$(cat "$TELEMETRY_DIRECTORY/usage.jsonl")"
+  flush_session s-lost
+  run run_usage reconcile
+  lacks "unflushed:"
+  [ "$(cat "$TELEMETRY_DIRECTORY/usage.jsonl")" = "$ledger_before" ]
+}
+
+@test "the per-PR readout names unrecorded spend of its own sessions, new sidecars included, and of no other session" {
+  local own_path other_path sidecar_path held
+  own_path="$(transcript_path_for_session s-own)"
+  other_path="$(transcript_path_for_session s-other)"
+  write_assistant_message "$own_path" s-own "$REPO" fix/own w1 2026-10-01T09:00:01.000Z 1 1
+  flush_session s-own
+  write_assistant_message "$other_path" s-other "$REPO" fix/other o1 2026-10-01T09:00:02.000Z 2 2
+  run run_usage pr --branch fix/own
+  grep -q '^Cost: ' <<<"$output" || { printf '%s\n' "$output" >&2; return 1; }
+  lacks "unflushed:"
+  sidecar_path="${own_path%.jsonl}/subagents/agent-a1.jsonl"
+  mkdir -p "${sidecar_path%/*}"
+  write_assistant_message "$sidecar_path" s-own "$REPO" fix/own a1 2026-10-01T09:00:03.000Z 3 3
+  held="$(wc -c <"$sidecar_path" | tr -d ' ')"
+  run run_usage pr --branch fix/own
+  has_line "  ! unflushed: 1 file(s), $held bytes not yet recorded"
+}

@@ -21,7 +21,7 @@ Everything lives under `.gaia/local/telemetry/` of the main checkout, resolved t
 | --- | --- |
 | `usage.jsonl` | `segment`, `binding` (start, close, research, declare), `cursor`, and `activity` rows. Segment and cursor rows carry the optional `act` field (activity facts); readers honor `activity` rows, and no writer ships. |
 | `links.jsonl` | `edge`, `unlink`, and `merge` rows |
-| `usage-cursors.json` | A regenerable cache of the latest cursor per transcript file. Only the flusher writes it, once per run. It is a hint for which files have nothing to parse; offsets and high-water marks come from the session's own cursor rows. |
+| `usage-cursors.json` | A regenerable cache of the latest cursor per transcript file and per session and role, so a recorded transcript that moved to another folder is still known. Only the flusher writes it, once per run that recorded something or found an entry missing. It is a hint for which files have nothing to parse; offsets and high-water marks come from the session's own cursor rows. |
 | `token-rates.override.json` | The optional, hand-written price override; see [[Token Cost Readout]]. GAIA never writes it. |
 | `usage-branch-memo.json` | A regenerable cache of branch-name derivations, the segment model list, and per-store read offsets. The readouts write it without the ledger lock (temp file then rename). Deleting it only costs the next readout time; it never holds an attribution decision. |
 
@@ -156,7 +156,7 @@ Some usage is priced too low with no marker: a long-prompt call recorded without
 | --- | --- |
 | `usage tracking inactive: jq not found` | `jq` is absent; nothing is read or written |
 | `capture hooks not registered` | `usage-capture.sh` is not registered under both Stop and SessionStart |
-| `unflushed: <n> file(s), <bytes> bytes not yet recorded` | Some transcript has bytes the ledger has not folded in yet |
+| `unflushed: <n> file(s), <bytes> bytes not yet recorded` | Some transcript has bytes the ledger has not folded in yet. A per-PR readout names only transcripts of the sessions in its figure; the others name every session's |
 | `Some usage was still being saved, so these figures may be low. ...` | The merge hook's capped flush did not finish before the figure was read; the sentence names the command that reads the final numbers |
 | `merge not confirmed; boundary not recorded (record it: ...)` | No confirmed merge, or the merge row's write timed out; the marker carries the rerun command |
 | `lower bound: branch spend may predate coverage start` | The branch's earliest spend is within a day of coverage start |

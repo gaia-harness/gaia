@@ -193,7 +193,7 @@ def usage_view_pr_of($all_records; $links; $pr; $key; $keys; $excluded):
   | ($key // (if $pr == null then null
        else usage_pr_branch($links; $edges; $pr)
          // ([$links[] | select(.kind == "merge" and .pr == $pr) | .key | strings] | last) end)) as $pr_key
-  | if $pr_key == null then {pr: $pr, key: null, coverage: $coverage}
+  | if $pr_key == null then {pr: $pr, key: null, session_ids: [], coverage: $coverage}
     else usage_window($links; $pr_key; $pr) as $window
       | [usage_roots($edges; $pr_key)[] | select(. != $pr_key) | {root: ., closure_set: usage_set(usage_closure($edges; .))}] as $root_closures
       | usage_pr_scope($usage_records; usage_set([$pr_key] + [$root_closures[].closure_set | to_entries[] | .key])) as $scope
@@ -206,6 +206,7 @@ def usage_view_pr_of($all_records; $links; $pr; $key; $keys; $excluded):
       # A mutant scope may return only segs and bindings; its index then reads the facts the segments carry.
       | usage_active_index($scope.segs + $scope.bindings + ($scope.fact_rows // []); $segments) as $active_index
       | {pr: $pr, key: $pr_key, window: $window, sum: usage_sum($priced), elapsed_seconds: usage_elapsed($priced),
+         session_ids: ([$priced[].session_id | strings] | unique),
          first_spend_at: ($priced | map(select(._t != null)) | min_by(._t) | .first_ts)}
         + usage_elapsed_active($active_index; $priced)
         + {coverage: $coverage,
@@ -346,12 +347,16 @@ usage_models_of() {
     <<<"$1" 2>/dev/null
 }
 
-# usage_unflushed <projects_root> <main_root> <telemetry_dir>: "<files>\t<bytes>"
-# not yet recorded, or nothing. A truncated file counts whole, since the
-# flusher re-reads it from the start.
+# usage_unflushed <projects_root> <main_root> <telemetry_dir> <view-json>:
+# "<files>\t<bytes>" not yet recorded, or nothing. A view that names its
+# sessions (session_ids) limits the count to their transcripts. A truncated
+# file counts whole, since the flusher re-reads it from the start.
 usage_unflushed() {
-  gaia_usage_due_files "$1" "$2" "$3" |
-    awk -F '\t' '{ file_bytes = $1 - $2; if (file_bytes < 0) file_bytes = $1; file_count++; byte_total += file_bytes } END { if (file_count) printf "%d\t%d\n", file_count, byte_total }'
+  { jq -r 'if .session_ids then .session_ids[] else "*" end' <<<"$4"; echo; gaia_usage_due_files "$1" "$2" "$3"; } |
+    awk -F '\t' '!listed { if ($0 == "") listed = 1; else sessions[$0] = 1; next }
+      { session = $3; if (!sub(/\/subagents\/.*/, "", session)) sub(/\.jsonl$/, "", session); sub(/.*\//, "", session) }
+      !("*" in sessions) && !(session in sessions) { next }
+      { file_bytes = $1 - $2; if (file_bytes < 0) file_bytes = $1; file_count++; byte_total += file_bytes } END { if (file_count) printf "%d\t%d\n", file_count, byte_total }'
 }
 
 # The memo path loads rates in a subshell, so the status is read again here
@@ -392,7 +397,7 @@ usage_render_pr() {
     [ "$lower_bound" = true ] && extra[${#extra[@]}]="$(usage_marker_lower_bound)"
     [ "$active_lower_bound" = true ] && extra[${#extra[@]}]="$(usage_marker_active_minimum)"
     _usage_markers "$(jq -c '{sum}' <<<"$view_json")" "$hooks" "$unflushed" ${extra[@]+"${extra[@]}"} >&2
-    jq -c . <<<"$view_json"
+    jq -c 'del(.session_ids)' <<<"$view_json"
     return 0
   fi
   [ "$key" = - ] && key=""
