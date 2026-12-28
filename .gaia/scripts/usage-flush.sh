@@ -10,8 +10,9 @@
 #
 # Contract with the hooks that call it: exits 0 and prints nothing on stdout,
 # diagnostics on stderr. The one exception is a missing or unparseable library
-# (usage-lib.sh, usage-parse-lib.sh), which exits non-zero with one stderr line
-# naming the file; the hooks launch it detached or discard its status.
+# among those sourced before the arguments are read, which exits non-zero with
+# one stderr line naming the file; the hooks launch it detached or discard its
+# status.
 # `--finished-main` asserts the session's main transcript is quiescent up to its
 # current size (Stop and the merge hook fire only after the issuing message is
 # complete), which lets the trailing message group commit instead of waiting for
@@ -459,7 +460,7 @@ _uf_flush_file() {
     with_ledger_lock "$UF_TELEMETRY_DIRECTORY" _uf_commit_locked "$UF_BATCH" "$session_id" "$role" "$UF_LEDGER_BYTES_READ" || exit_status=$?
     case "$exit_status" in
       0) UF_CACHE_DUE=1; return 0 ;;
-      3) _uf_log "another flusher committed ${role//[^A-Za-z0-9._-]/?} of ${session_id//[^A-Za-z0-9._-]/?} first; reparsing" ;;
+      3) _uf_log "${role//[^A-Za-z0-9._-]/?} of ${session_id//[^A-Za-z0-9._-]/?} not committed on this attempt: a cursor or close row landed first" ;;
       75) _uf_log "ledger lock timed out; ${transcript_file//[^A-Za-z0-9._\/ -]/?} is left for the next trigger"; return 0 ;;
       *) _uf_log "commit failed for ${transcript_file//[^A-Za-z0-9._\/ -]/?}"; return 0 ;;
     esac
