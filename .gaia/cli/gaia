@@ -28597,6 +28597,15 @@ var isPlaceholder = (keyword, line) => PLACEHOLDER_DETAIL.test(
   line.slice(keyword.length).replace(/^\s*:?\s*/, "").trim()
 );
 var AFTER_SENTENCE = /(?<!\b(?:e\.g|i\.e))[.!?]["'”’)]*\s*([*`]*)/g;
+var AFTER_OPENING_KEYWORD = /^[*`]*\s*(?:$|[:–—]|-+(?=\s|$)|\.+(?=[\s*`]|$))/;
+var DOWNGRADE_TIER = /^[*`]*\s+[*`]*(?:critical|major|minor)\b/i;
+var isOpeningVerdict = (keyword, line) => {
+  if (!line.startsWith(keyword)) return false;
+  const rest = line.slice(keyword.length);
+  return AFTER_OPENING_KEYWORD.test(
+    keyword === "DOWNGRADE" ? rest.replace(DOWNGRADE_TIER, "") : rest
+  );
+};
 var inlineVerdicts = (reply2, keywords) => reply2.split("\n").flatMap(
   (whole) => [...whole.matchAll(AFTER_SENTENCE)].flatMap((match) => {
     const [matched, markup = ""] = match;
@@ -28612,7 +28621,7 @@ var inlineVerdicts = (reply2, keywords) => reply2.split("\n").flatMap(
 var findVerdict = (reply2, keywords) => {
   for (const line of reply2.split("\n").map(stripMarkup)) {
     const keyword = keywords.find(
-      (candidate2) => line.startsWith(candidate2) && !/[\w-]/.test(line.charAt(candidate2.length))
+      (candidate2) => isOpeningVerdict(candidate2, line)
     );
     if (keyword !== void 0 && !isPlaceholder(keyword, line)) {
       return { keyword, line };
@@ -42360,7 +42369,7 @@ var routeOnce = (context) => {
   }
   return elements;
 };
-var STORED_COMPLAINTS = /* @__PURE__ */ new Set(["delete", "file", "fix", "settled"]);
+var STORED_COMPLAINTS = /* @__PURE__ */ new Set(["delete", "file", "fix"]);
 var isFileCommittedSince = (context, file2, judgedAt) => {
   const { exitCode, stdout } = git(
     context,
@@ -43456,8 +43465,7 @@ var settleAsLeftover = (context, element2, raisedAt) => {
     reason
   ]);
   context.state.leftovers.push({
-    // The route of a settled test does not say which verdict it now has.
-    class: `worthiness/${element2.route === "settled" ? "residual" : element2.route}`,
+    class: `worthiness/${element2.route}`,
     line: firstLine,
     path: element2.file,
     ...raisedAt === void 0 ? {} : { raisedAt },
@@ -43501,12 +43509,7 @@ var judgeTests = async (context) => {
   if (answer === void 0) return;
   const { asked, elements, outdated } = answer;
   keepJudgedTests(context, elements, asked);
-  const judgedNow = new Set(
-    context.state.judgedTests?.filter(({ isNewVerdict }) => isNewVerdict).map((judged) => testOf(judged))
-  );
-  const weak = elements.filter(
-    (element2) => !QUIET_ROUTES.has(element2.route) || element2.route === "settled" && judgedNow.has(testOf(element2))
-  );
+  const weak = elements.filter(({ route }) => !QUIET_ROUTES.has(route));
   const pending = weak.filter((element2) => !outdated.has(testOf(element2)));
   const notJudgedAgain = weak.length - pending.length;
   const unjudged2 = elements.filter(({ route }) => route === "evaluate").length;

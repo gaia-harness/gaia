@@ -23,8 +23,7 @@ import {
 import type {RouteElement} from './worthiness.js';
 
 // Routes the pass has nothing more to do with: a verdict that keeps the test,
-// a test already settled (unless this run judged it again), and one still
-// waiting for the evaluator.
+// a test already settled, and one still waiting for the evaluator.
 const QUIET_ROUTES = new Set(['evaluate', 'keep', 'settled']);
 
 const isWeakTestOf = (
@@ -123,8 +122,7 @@ const settleAsLeftover = (
     reason,
   ]);
   context.state.leftovers.push({
-    // The route of a settled test does not say which verdict it now has.
-    class: `worthiness/${element.route === 'settled' ? 'residual' : element.route}`,
+    class: `worthiness/${element.route}`,
     line: firstLine,
     path: element.file,
     ...(raisedAt === undefined ? {} : {raisedAt}),
@@ -205,17 +203,7 @@ const judgeTests = async (context: FlowContext): Promise<void> => {
 
   keepJudgedTests(context, elements, asked);
 
-  const judgedNow = new Set(
-    context.state.judgedTests
-      ?.filter(({isNewVerdict}) => isNewVerdict)
-      .map((judged) => testOf(judged))
-  );
-  // A settled test judged again takes the new verdict's reason in its row.
-  const weak = elements.filter(
-    (element) =>
-      !QUIET_ROUTES.has(element.route) ||
-      (element.route === 'settled' && judgedNow.has(testOf(element)))
-  );
+  const weak = elements.filter(({route}) => !QUIET_ROUTES.has(route));
   const pending = weak.filter((element) => !outdated.has(testOf(element)));
   const notJudgedAgain = weak.length - pending.length;
   // Still `evaluate` after the evaluator ran: no verdict was recorded for these.

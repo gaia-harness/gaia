@@ -62,6 +62,7 @@ describe('findVerdict', () => {
     'Is it required? BRIEF-SILENT: no rule on length',
     'Not e.g. BRIEF-REQUIRES: x. BRIEF-SILENT: no rule on length',
     'One of these. BRIEF-REQUIRES: a guess\nBRIEF-SILENT: no rule on length',
+    'BRIEF-REQUIRES would need a rule, and none exists.\nBRIEF-SILENT: no rule on length',
   ])('reads the verdict in %j', (reply) => {
     expect(findVerdict(reply, keywords)).toMatchObject({
       keyword: 'BRIEF-SILENT',
@@ -71,6 +72,8 @@ describe('findVerdict', () => {
 
   test.each([
     'I weighed BRIEF-REQUIRES: it does not fit',
+    'BRIEF-REQUIRES would be wrong here',
+    '**BRIEF-REQUIRES** would be wrong here',
     'It is close. BRIEF-REQUIRES would need a rule',
     'Pick one, e.g. BRIEF-REQUIRES: a quote',
     'Pick one. BRIEF-REQUIRES: <quote the requirement>',

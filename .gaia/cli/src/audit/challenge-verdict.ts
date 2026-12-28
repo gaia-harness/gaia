@@ -224,6 +224,23 @@ const AFTER_SENTENCE = /(?<!\b(?:e\.g|i\.e))[.!?]["'”’)]*\s*([*`]*)/g;
 
 type Verdict<Keyword extends string> = {keyword: Keyword; line: string};
 
+// What a keyword that opens its line must be followed by; anything else makes it
+// the first word of a sentence about the verdict.
+const AFTER_OPENING_KEYWORD = /^[*`]*\s*(?:$|[:–—]|-+(?=\s|$)|\.+(?=[\s*`]|$))/;
+
+// A downgrade names its tier before the separator.
+const DOWNGRADE_TIER = /^[*`]*\s+[*`]*(?:critical|major|minor)\b/i;
+
+const isOpeningVerdict = (keyword: string, line: string): boolean => {
+  if (!line.startsWith(keyword)) return false;
+
+  const rest = line.slice(keyword.length);
+
+  return AFTER_OPENING_KEYWORD.test(
+    keyword === 'DOWNGRADE' ? rest.replace(DOWNGRADE_TIER, '') : rest
+  );
+};
+
 // Verdicts written straight after a sentence, with no line break. Unlike one
 // that opens its line, such a keyword needs its colon to be more than a mention.
 const inlineVerdicts = <Keyword extends string>(
@@ -249,19 +266,17 @@ const inlineVerdicts = <Keyword extends string>(
   );
 
 /**
- * The first line of `reply` that opens with a keyword, and that keyword. With
- * none, the verdict that follows a sentence on its line; two that disagree are
- * no verdict.
+ * The first line of `reply` that opens with a keyword followed by a separator or
+ * by nothing, and that keyword. With none, the verdict that follows a sentence on
+ * its line; two that disagree are no verdict.
  */
 export const findVerdict = <Keyword extends string>(
   reply: string,
   keywords: readonly Keyword[]
 ): undefined | Verdict<Keyword> => {
   for (const line of reply.split('\n').map(stripMarkup)) {
-    const keyword = keywords.find(
-      (candidate) =>
-        line.startsWith(candidate) &&
-        !/[\w-]/.test(line.charAt(candidate.length))
+    const keyword = keywords.find((candidate) =>
+      isOpeningVerdict(candidate, line)
     );
 
     if (keyword !== undefined && !isPlaceholder(keyword, line)) {

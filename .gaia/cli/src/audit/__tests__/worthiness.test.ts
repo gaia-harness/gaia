@@ -205,8 +205,8 @@ describe('runWorthiness', () => {
     expect(context.state.leftovers).toEqual([]);
   });
 
-  test('gives a settled test judged again its new reason', async () => {
-    const {context, verbs} = setup({
+  test('does not ask again about a settled test with a verdict older than its file', async () => {
+    const {calls, context, verbs} = setup({
       routes: [
         [
           element('settled', {
@@ -214,16 +214,14 @@ describe('runWorthiness', () => {
             judgedAt: '2026-01-02T00:00:00Z',
           }),
         ],
-        [element('settled', {artifact: 'a copy'})],
       ],
     });
 
     await runWorthiness(context);
 
-    expect(verbs).toContain('settle');
-    expect(context.state.leftovers).toMatchObject([
-      {class: 'worthiness/residual', summary: 'does a thing: a copy'},
-    ]);
+    expect(calls).toHaveLength(0);
+    expect(verbs).not.toContain('settle');
+    expect(context.state.leftovers).toEqual([]);
   });
 
   test.each(['open', 'recorded', 'scope-exceeded'] as const)(
