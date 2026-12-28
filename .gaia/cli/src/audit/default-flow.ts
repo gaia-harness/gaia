@@ -93,8 +93,7 @@ const defaultFlowSteps: DefaultFlowSteps = {
   waitForCi,
 };
 
-// The default bound: one repair for the final gate, where the specialist
-// flow allows one per failing step and two in all.
+// The default bound: one repair for the final gate.
 const DEFAULT_FINAL_GATE_REPAIRS = 1;
 
 const escalate = async (
@@ -113,7 +112,7 @@ const escalate = async (
   });
 };
 
-// Whether something other than a repair's work already decides that the run parks.
+// Whether `parkOnStanding` would park now.
 const isParking = (context: FlowContext): boolean => {
   try {
     parkOnStanding(context);

@@ -137,7 +137,14 @@ const FILE_WITHOUT_LINE = ` · ${NO_LINE}`;
 // it may quote an earlier fix. With none, the last bare `Fix:` is taken, which
 // cuts a summary that only mentions one in mid-sentence: nothing is lost, but
 // the rest of the sentence shows as the fix.
-const FIX_SENTENCE = /(?:^|(?<=[!"'.?\])`…”’])\s)Fix:\s+/gu;
+const BEFORE_FIX_MARK = String.raw`[!"'.?\])\x60…”’]`;
+const FIX_SENTENCE = new RegExp(
+  String.raw`(?:^|(?<=${BEFORE_FIX_MARK})\s)Fix:\s+`,
+  'gu'
+);
+
+/** Matches text ending in a mark that lets a `Fix:` sentence follow it. */
+export const ENDS_BEFORE_FIX = new RegExp(`${BEFORE_FIX_MARK}$`, 'u');
 const BARE_FIX = /\sFix:\s+/g;
 
 export const onOneLine = (summary: string): string =>

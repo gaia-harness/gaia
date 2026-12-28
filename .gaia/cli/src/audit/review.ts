@@ -13,7 +13,18 @@ import {lastFindingNumber} from './finding-numbers.js';
 import {setFixFiles} from './fix-files.js';
 import {threatModelFile} from './machinery.js';
 import {readPrompt} from './model.js';
-import {minorLimits, ownFixPart, wordingRepair} from './prompt-parts.js';
+import {
+  addNote,
+  isGradedNote,
+  readNote,
+  withSecurityMark,
+} from './note-finding.js';
+import {
+  minorLimits,
+  notePart,
+  ownFixPart,
+  wordingRepair,
+} from './prompt-parts.js';
 import {
   absorbReReport,
   citedLine,
@@ -161,6 +172,7 @@ export const reviewPrompt = (
       THREAT_MODEL_FILE: threatModelFile(machineryRoot),
     }).trim(),
     ...minorLimits(context),
+    ...notePart(context),
     ...wordingRepair(context),
     ...(scope === undefined ? [] : [scopePrompt(context, scope)]),
     ...(isOwnFix ? ownFixPart(context) : []),
@@ -194,8 +206,10 @@ export const lastJsonArray = (text: string): undefined | unknown[] => {
     : undefined;
 };
 
-const readSeverity = (value: unknown): Severity =>
-  namedSeverity(value) ?? 'Major';
+// A note that is not kept as one is a Minor, a security one included: its flag,
+// not its severity, sends it to the security handling.
+const readSeverity = (entry: Record<string, unknown>): Severity =>
+  isGradedNote(entry) ? 'Minor' : (namedSeverity(entry.severity) ?? 'Major');
 
 // A finding with no summary is stated by its scenario: an accept matches by the
 // summary, and a blank one says nothing of which defect it is.
@@ -265,7 +279,8 @@ const runTrackedFiles = (
  * into the run still open, so each flow fixes it. A re-report by id and file
  * adds no new finding; an entry reusing an id for another file is added, and
  * one flagging security there also marks the original. An unknown
- * severity reads as Major so it is challenged. Every stage adds through here,
+ * severity reads as Major so it is challenged. A note is kept apart and is not
+ * among the returned findings. Every stage adds through here,
  * so each applies this run's security set.
  */
 export const addFindings = (
@@ -296,6 +311,7 @@ export const addFindings = (
       (entry): entry is Record<string, unknown> =>
         entry !== null && typeof entry === 'object' && !Array.isArray(entry)
     )
+    .map(withSecurityMark)
     .filter((entry) => {
       const reReport = absorbReReport(context, entry, tracked);
 
@@ -306,7 +322,7 @@ export const addFindings = (
 
       return reReport.isElsewhere;
     })
-    .map((entry): Finding => {
+    .flatMap((entry): Finding[] => {
       const file = repoRelative(context, stringOrEmpty(entry.file));
       const trackedFile = trackedPath(file, tracked);
       // An accept key the review echoes stays the id, so the accept settles it.
@@ -314,6 +330,22 @@ export const addFindings = (
         isAcceptKey(everyAccept, entry.id, file) && !keyed.has(entry.id) ?
           entry.id
         : undefined;
+
+      const note =
+        key === undefined ?
+          readNote(entry, {
+            file,
+            source,
+            ...(trackedFile === undefined ? {} : {trackedFile}),
+            ...(isUnlisted ? {isUnlisted: true} : {}),
+          })
+        : undefined;
+
+      if (note !== undefined) {
+        addNote(context, note);
+
+        return [];
+      }
 
       if (key === undefined) count += 1;
       else keyed.add(key);
@@ -331,7 +363,7 @@ export const addFindings = (
         notes: [],
         outcome: 'open',
         ...(raisedAt === '' ? {} : {raisedAt}),
-        severity: readSeverity(entry.severity),
+        severity: readSeverity(entry),
         source,
         summary: summaryOf(entry),
         ...(trackedFile === undefined ? {} : {trackedFile}),
@@ -341,7 +373,7 @@ export const addFindings = (
       setFixFiles(finding, entry.fix_files);
       claimRequirement(context, finding, entry.requirement);
 
-      return finding;
+      return [finding];
     });
 
   findings.push(...added);

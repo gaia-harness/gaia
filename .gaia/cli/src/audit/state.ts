@@ -12,6 +12,7 @@ import type {Effects} from './effects.js';
 import type {DroppedFix} from './fix-patch.js';
 import type {Deferral} from './minor-rubric.js';
 import type {Beside, CallResult, CallSpec} from './model.js';
+import type {NoteFinding} from './note-finding.js';
 import type {PreexistingProof} from './preexisting-check.js';
 import type {ProseBudget} from './prose-check.js';
 import type {ReasonTag} from './reason-tags.js';
@@ -35,13 +36,6 @@ export const SUITE_SOURCE = 'test-suite';
 
 /** The source of a weak test the test judge found (`test-judge.ts`). */
 export const TEST_VALUE_SOURCE = 'test-value';
-
-/** How the reason of a park on a failing test suite starts; the comment says each blocks the merge. */
-export const suiteFailureReasons = {
-  changedTree: 'the test suite failed and changed the tree it ran in',
-  owed: 'the full test suite fails',
-  repaired: 'the full test suite still fails after its repair',
-} as const;
 
 /** Finding severities, most severe first. */
 export const severities = ['Critical', 'Major', 'Minor'] as const;
@@ -295,8 +289,8 @@ export type AuditState = {
    * may clear the head with nothing run again. Set at the flow's end
    * (`settleLeftovers`), by a park on leftovers or false wording
    * (`parkOnLeftovers`, `parkOnFalseWording`), which can come before that wait,
-   * and by the default audit's park on what its own fix broke (`parkOnFixBreaks`)
-   * once no review of a fix is left.
+   * and by the default audit's park on what its own fix broke
+   * (`settleHead`), once no review of a fix is left.
    * Unset when HEAD moved during the run (`withMovedHead`).
    */
   isEveryStageRun: boolean;
@@ -321,6 +315,8 @@ export type AuditState = {
     signal: string;
   }[];
   leftovers: Leftover[];
+  /** The rare and harmless findings, kept apart from `findings` so that only the summary comment reads them. */
+  noteFindings?: readonly NoteFinding[];
   /** What the advisory oracles found, once they ran: surfaced high or critical advisories, and the oracles with no result. */
   oracles?: {advisories: number; unfinished: readonly string[]};
   /** The commit whose full test suite an earlier run left owed, when this run started. */
