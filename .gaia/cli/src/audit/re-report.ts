@@ -43,6 +43,18 @@ const takeFile = (
   if (trackedFile !== undefined) finding.trackedFile = trackedFile;
 };
 
+/** What a review of an audit's own fix adds to a finding (`review-own-fix.md`). */
+export const ownFixFields = ({
+  rare_and_harmless: rareAndHarmless,
+  worked_before: workedBefore,
+}: Record<string, unknown>): Pick<
+  Finding,
+  'isRareAndHarmless' | 'workedBefore'
+> => ({
+  ...(rareAndHarmless === true ? {isRareAndHarmless: true} : {}),
+  ...(typeof workedBefore === 'boolean' ? {workedBefore} : {}),
+});
+
 // A re-report's marks carry over, and neither is ever taken back.
 const takeFlags = (
   finding: Finding,
@@ -397,6 +409,7 @@ export const absorbReReport = (
   }
 
   takeFlags(original, entry);
+  Object.assign(original, ownFixFields(entry));
 
   return {isAdopted, isElsewhere, original};
 };

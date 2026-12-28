@@ -1,5 +1,5 @@
 /**
- * One rerun of the CI checks that gave no good answer: the ones that never
+ * Reruns of the CI checks that gave no good answer: the ones that never
  * finished, in case they only hung, and the ones that failed, in case they are
  * flaky.
  */

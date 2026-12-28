@@ -36,6 +36,16 @@ export const minorLimits = (
 export const wordingRepair = (context: PartContext): string[] =>
   promptPart(context, 'wording-repair', {});
 
+const OWN_FIX_PROMPT = 'review-own-fix';
+
+/** Whether the merge base can ask what the review of an audit's own fix must answer. */
+export const hasOwnFixPrompt = (context: PartContext): boolean =>
+  hasPrompt(context, OWN_FIX_PROMPT);
+
+/** What the review of an audit's own fix looks for, and the fields it adds to each finding. */
+export const ownFixPart = (context: PartContext): string[] =>
+  promptPart(context, OWN_FIX_PROMPT, {});
+
 /** `prompt` with the wording rule after it. */
 export const withWordingRepair = (
   context: PartContext,

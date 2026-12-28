@@ -20949,8 +20949,8 @@ function rewriteKeyNames(ctx) {
       bySchema.set(entry.schema, entry);
   }
   const rewrites = /* @__PURE__ */ new Map();
-  for (const record2 of pendingRecords.get(ctx) ?? []) {
-    const seen = ctx.seen.get(record2);
+  for (const record3 of pendingRecords.get(ctx) ?? []) {
+    const seen = ctx.seen.get(record3);
     const names = (seen?.def ?? seen?.schema)?.propertyNames;
     if (!names || names === true || rewrites.has(names))
       continue;
@@ -24048,6 +24048,12 @@ var findingOutcomes = [
   "scope-exceeded",
   "deferred"
 ];
+var settledOutcomes = [
+  "disputed",
+  "fixed",
+  "refuted"
+];
+var isSettled = ({ outcome }) => settledOutcomes.includes(outcome);
 var captureKinds = ["answer", "message", "prompt"];
 var auditRoutes = ["default", "light", "loop", "specialist"];
 var recordRoutes = [...auditRoutes, "none"];
@@ -27012,7 +27018,7 @@ import path6 from "node:path";
 
 // src/util/git-z.ts
 var gitZArgs = (verb, args = []) => ["-c", "core.quotepath=false", verb, "-z", ...args];
-var splitZStream = (raw) => raw.split("\0").filter((record2) => record2.length > 0);
+var splitZStream = (raw) => raw.split("\0").filter((record3) => record3.length > 0);
 
 // src/fitness/base-text.ts
 import { readFileSync } from "node:fs";
@@ -28438,10 +28444,10 @@ var recordedImpacts = (context, head) => {
       ) ?? ""
     )
   );
-  const record2 = parsed2.success && parsed2.data.pr === context.pr ? parsed2.data : void 0;
+  const record3 = parsed2.success && parsed2.data.pr === context.pr ? parsed2.data : void 0;
   return ({ file: file2, id, summary }) => {
     const isSame = (entry) => entry.id === id && entry.file === file2 && entry.summary === summary;
-    const scenario = (record2?.findings?.find(isSame) ?? record2?.park?.findings?.find(isSame) ?? record2?.accepted?.find(isSame))?.failure_scenario;
+    const scenario = (record3?.findings?.find(isSame) ?? record3?.park?.findings?.find(isSame) ?? record3?.accepted?.find(isSame))?.failure_scenario;
     return scenario === "" ? void 0 : scenario;
   };
 };
@@ -30225,7 +30231,7 @@ var callModel = async (context, spec) => {
   const printed = effects.readFile(outputFile);
   const output2 = parseChildOutput(printed);
   const sessionId = output2.session_id ?? "";
-  const record2 = {
+  const record3 = {
     ...ownSpend(
       context,
       {
@@ -30243,12 +30249,12 @@ var callModel = async (context, spec) => {
     wallSeconds: Math.round((effects.now().getTime() - started) / 1e3)
   };
   appendEvent(effects, auditFolder, {
-    ...record2,
-    callKind: record2.kind,
+    ...record3,
+    callKind: record3.kind,
     kind: "model-call",
     ...stopped.isSilent && { isSilent: true }
   });
-  context.onRecord?.(record2);
+  context.onRecord?.(record3);
   const isTreeChanged = () => isReading && snapshotTree(effects, root) !== before;
   let isChanged = isTreeChanged();
   let isRetryUseful = true;
@@ -30269,7 +30275,7 @@ var callModel = async (context, spec) => {
       printed
     }),
     hasSurvivors: stopped.survivors.size > 0,
-    record: record2,
+    record: record3,
     result: typeof output2.result === "string" ? output2.result : "",
     structured: output2.structured_output
   };
@@ -31173,10 +31179,10 @@ var readJson = (session, file2) => {
   }
 };
 var siblingTest = (value) => {
-  const record2 = isRecord(value) ? value : {};
+  const record3 = isRecord(value) ? value : {};
   return {
-    file: stringOrEmpty(record2.file),
-    title: stringOrEmpty(record2.title)
+    file: stringOrEmpty(record3.file),
+    title: stringOrEmpty(record3.title)
   };
 };
 var readResult = (session) => {
@@ -31417,7 +31423,7 @@ var dropUnrequired = (finding, keyword) => {
   if (keyword === "BRIEF-REQUIRES") return;
   if (keyword === void 0 && finding.admittedAs === "requirement") return;
   if (finding.requirement !== void 0) finding.isRequirementRejected = true;
-  delete finding.admittedAs;
+  if (finding.admittedAs !== "fix-break") delete finding.admittedAs;
   delete finding.requirement;
 };
 var settleAgainstBrief = async (context, finding, reason) => {
@@ -32409,22 +32415,22 @@ var isRemoteAt = async (context, commit2) => {
   ]);
   return listed.exitCode === 0 && lines(listed.stdout).includes(`${commit2}	${ref}`);
 };
-var undoUnpushedCommit = async (session, findings, record2) => {
+var undoUnpushedCommit = async (session, findings, record3) => {
   const { context } = session;
   const commitAt = (revision) => git(context, "rev-parse", revision).stdout.trim();
-  if (!await isRemoteAt(context, record2.before) || commitAt("HEAD") !== record2.after || commitAt("HEAD^") !== record2.before) {
+  if (!await isRemoteAt(context, record3.before) || commitAt("HEAD") !== record3.after || commitAt("HEAD^") !== record3.before) {
     return false;
   }
   saveDroppedFix(session, findings, {
-    range: { after: record2.after, before: record2.before }
+    range: { after: record3.after, before: record3.before }
   });
-  git(context, "reset", "-q", "--hard", record2.before);
-  if (commitAt("HEAD") !== record2.before) return false;
-  record2.after = record2.before;
-  record2.isCommitted = false;
+  git(context, "reset", "-q", "--hard", record3.before);
+  if (commitAt("HEAD") !== record3.before) return false;
+  record3.after = record3.before;
+  record3.isCommitted = false;
   return true;
 };
-var pushFix = async (session, findings, record2) => {
+var pushFix = async (session, findings, record3) => {
   draftBeforePush(session.context);
   const includeUntracked = excludeUntracked(session.context);
   const push = await runBoundedAsync(session.context, PUSH_TIMEOUT_SECONDS, [
@@ -32441,7 +32447,7 @@ var pushFix = async (session, findings, record2) => {
     stderr: push.stderr.trim().slice(-500),
     stdout: push.stdout.trim().slice(-2e3)
   });
-  if (isRefused(push) && session.isMinorsOnly && await undoUnpushedCommit(session, findings, record2)) {
+  if (isRefused(push) && session.isMinorsOnly && await undoUnpushedCommit(session, findings, record3)) {
     includeUntracked();
     throw new FixAbandoned(
       "push refused, and the fix commit undone: the push-failed event holds the output",
@@ -32904,11 +32910,11 @@ var tierSteps = (context, {
   const isMaintainerDelta = context.isMaintainerRepo && hasDelta;
   const isRebuildingBundles = context.isMaintainerRepo && (paths === void 0 || paths.some(isCliBundleInput));
   const readingSteps = () => {
-    const hasCode = hasCodeChange(context, { isAffecting });
-    if (hasCode) startCheckedTree(context);
+    const hasCode2 = hasCodeChange(context, { isAffecting });
+    if (hasCode2) startCheckedTree(context);
     return {
       sideBySide: [
-        ...hasCode ? [typecheckStep, knipStep] : [],
+        ...hasCode2 ? [typecheckStep, knipStep] : [],
         ...isMaintainerDelta ? harnessSteps : []
       ]
     };
@@ -33413,7 +33419,7 @@ var applyDispositions = async (session, findings, committedPaths) => {
     }
   }
 };
-var commitAndPush = async (session, findings, { label, record: record2 }) => {
+var commitAndPush = async (session, findings, { label, record: record3 }) => {
   refuseMovedHead(session.context);
   const paths = commitPaths(session);
   if (paths.length > 0) {
@@ -33436,7 +33442,7 @@ var commitAndPush = async (session, findings, { label, record: record2 }) => {
     git(session.context, "diff", "--cached", "--name-only").stdout
   );
   if (staged.length === 0) {
-    record2.outcome = "nothing to commit";
+    record3.outcome = "nothing to commit";
     return [];
   }
   const owed = session.context.suite === void 0 ? void 0 : markSuiteOwed(session.context);
@@ -33463,14 +33469,14 @@ var commitAndPush = async (session, findings, { label, record: record2 }) => {
     owed?.restore();
     throw new FixAbandoned(`commit refused: ${output2}`, "commit refused");
   }
-  record2.after = gitText(session.context, "rev-parse", "HEAD");
-  record2.isCommitted = true;
-  record2.outcome = "committed";
-  owed?.name(record2);
+  record3.after = gitText(session.context, "rev-parse", "HEAD");
+  record3.isCommitted = true;
+  record3.outcome = "committed";
+  owed?.name(record3);
   try {
-    await pushFix(session, findings, record2);
+    await pushFix(session, findings, record3);
   } finally {
-    if (record2.after === record2.before) owed?.restore();
+    if (record3.after === record3.before) owed?.restore();
   }
   return staged;
 };
@@ -33986,6 +33992,13 @@ var takeFile = (finding, file2, trackedFile) => {
   finding.file = file2;
   if (trackedFile !== void 0) finding.trackedFile = trackedFile;
 };
+var ownFixFields = ({
+  rare_and_harmless: rareAndHarmless,
+  worked_before: workedBefore
+}) => ({
+  ...rareAndHarmless === true ? { isRareAndHarmless: true } : {},
+  ...typeof workedBefore === "boolean" ? { workedBefore } : {}
+});
 var takeFlags = (finding, { security, sibling }) => {
   if (security === true) {
     finding.isFlaggedSecurity = true;
@@ -34146,6 +34159,7 @@ var absorbReReport = (context, entry, tracked2) => {
     }
   }
   takeFlags(original, entry);
+  Object.assign(original, ownFixFields(entry));
   return { isAdopted, isElsewhere, original };
 };
 
@@ -34175,6 +34189,9 @@ var hasPrompt = ({ effects, machineryRoot }, name) => effects.readFile(
 var promptPart = (context, name, values) => hasPrompt(context, name) ? [readPrompt(context, name, values).trim()] : [];
 var minorLimits = (context, designChoicesFile = context.designChoicesFile ?? "") => promptPart(context, "minor-limits", { DESIGN_CHOICES_FILE: designChoicesFile });
 var wordingRepair = (context) => promptPart(context, "wording-repair", {});
+var OWN_FIX_PROMPT = "review-own-fix";
+var hasOwnFixPrompt = (context) => hasPrompt(context, OWN_FIX_PROMPT);
+var ownFixPart = (context) => promptPart(context, OWN_FIX_PROMPT, {});
 var withWordingRepair = (context, prompt) => [prompt.trimEnd(), ...wordingRepair(context)].join("\n\n");
 
 // src/audit/tier.ts
@@ -34253,11 +34270,11 @@ var countProblems = (entries) => new Set(
   })
 ).size;
 var countRecordedProofs = (effects, file2) => {
-  const record2 = writtenRecordSchema.safeParse(
+  const record3 = writtenRecordSchema.safeParse(
     parseJson(effects.readFile(file2) ?? "")
   );
-  return record2.success ? countProblems(
-    record2.data.findings.filter((entry) => entry.proof !== void 0)
+  return record3.success ? countProblems(
+    record3.data.findings.filter((entry) => entry.proof !== void 0)
   ) : 0;
 };
 var preexistingLine = ({ effects, mainRoot, pr }, { accepted, findings }, securityRecord) => {
@@ -34277,10 +34294,10 @@ var readWithheldProblems = ({
   pr
 }, head) => {
   const file2 = path35.join(recordDirectory(mainRoot), securityRecordName(pr));
-  const record2 = withheldSchema.safeParse(
+  const record3 = withheldSchema.safeParse(
     parseJson(effects.readFile(file2) ?? "")
   );
-  return record2.success && record2.data.head === head ? record2.data.withheldProblems : [];
+  return record3.success && record3.data.head === head ? record3.data.withheldProblems : [];
 };
 var writeSecurityRecord = ({
   effects,
@@ -34348,14 +34365,14 @@ import path44 from "node:path";
 var porcelainZPaths = (out) => {
   const paths = [];
   let expectOriginPath = false;
-  splitZStream(out).forEach((record2) => {
+  splitZStream(out).forEach((record3) => {
     if (expectOriginPath) {
       expectOriginPath = false;
-      paths.push(record2);
+      paths.push(record3);
       return;
     }
-    expectOriginPath = /[CR]/u.test(record2.slice(0, 2));
-    paths.push(record2.slice(3));
+    expectOriginPath = /[CR]/u.test(record3.slice(0, 2));
+    paths.push(record3.slice(3));
   });
   return paths;
 };
@@ -35695,9 +35712,9 @@ var whyNotReread = (own2, records) => {
   if (findings === void 0) {
     return "an earlier record does not say what it left standing";
   }
-  const reviewAges = records.flatMap((record2) => [
-    ...record2.verdict === "clean" && isCodeReviewed(record2) ? [record2.written_at] : [],
-    ...record2 === own2 || record2.replaced_review_at === void 0 ? [] : [record2.replaced_review_at]
+  const reviewAges = records.flatMap((record3) => [
+    ...record3.verdict === "clean" && isCodeReviewed(record3) ? [record3.written_at] : [],
+    ...record3 === own2 || record3.replaced_review_at === void 0 ? [] : [record3.replaced_review_at]
   ]).map((reviewedAt) => reviewedAt.localeCompare(writtenAt));
   const isProven = reviewAges.some((age) => age >= 0);
   const isReviewedLater = reviewAges.some((age) => age > 0);
@@ -35718,8 +35735,8 @@ var whyNotWikiBranch = (context, {
   paths,
   records
 }) => {
-  for (const record2 of records) {
-    const why = whyNotReread(record2, records);
+  for (const record3 of records) {
+    const why = whyNotReread(record3, records);
     if (why !== void 0) return why;
   }
   const outside = paths.find((file2) => !file2.startsWith(WIKI));
@@ -35739,7 +35756,7 @@ var whyNotWikiBranch = (context, {
 };
 var leftoversToKeep = (records) => {
   const [newest] = newestFirst(records).flatMap(
-    (record2) => record2.verdict === "interrupted" ? record2.park ?? [] : record2
+    (record3) => record3.verdict === "interrupted" ? record3.park ?? [] : record3
   );
   return (newest?.leftovers ?? []).filter(
     (row) => !row.class.startsWith("audit-prose-")
@@ -35862,10 +35879,10 @@ var findSeed = (context, { driver, records }) => {
   const head = git(context, "rev-parse", "HEAD").stdout.trim();
   return newestFirst(
     records.filter(
-      (record2) => record2.driver === driver && record2.verdict !== "interrupted" && record2.head !== head && !isWholeWordingRecord(record2) && record2.reviewed === true && record2.reviewed_head !== void 0 && record2.findings !== void 0
+      (record3) => record3.driver === driver && record3.verdict !== "interrupted" && record3.head !== head && !isWholeWordingRecord(record3) && record3.reviewed === true && record3.reviewed_head !== void 0 && record3.findings !== void 0
     )
   ).find(
-    (record2) => isAncestor(context, record2.head) && isAncestor(context, record2.reviewed_head ?? record2.head)
+    (record3) => isAncestor(context, record3.head) && isAncestor(context, record3.reviewed_head ?? record3.head)
   );
 };
 var findingKey = ({ file: file2, line, severity, summary }) => JSON.stringify([file2, line, severity, summary]);
@@ -35878,7 +35895,7 @@ var SEEDS_BY_RUN_ROUTE = {
 var whySeedUnusable = (seed, { records, route }) => {
   const seen = new Set((seed.findings ?? []).map(findingKey));
   if (records.some(
-    (record2) => record2.written_at.localeCompare(seed.written_at) > 0 && [...record2.findings ?? [], ...record2.park?.findings ?? []].some(
+    (record3) => record3.written_at.localeCompare(seed.written_at) > 0 && [...record3.findings ?? [], ...record3.park?.findings ?? []].some(
       (finding) => !seen.has(findingKey(finding))
     )
   )) {
@@ -35899,7 +35916,7 @@ var readPlanInputs = (context) => {
   if (unreadable2.length > 0) {
     return unready(`a record could not be read: ${unreadable2.join(", ")}`);
   }
-  if (records.some((record2) => isUntiered(record2))) {
+  if (records.some((record3) => isUntiered(record3))) {
     return unready(
       "an earlier run on this pull request predates the security-seen marker"
     );
@@ -36042,7 +36059,12 @@ var changedPathsOf = (context, step, range) => {
   }
   return changed2.stdout.split("\n").filter((line) => line !== "");
 };
-var reviewPrompt = (context, { range, scope, step }) => {
+var reviewPrompt = (context, {
+  isOwnFix = false,
+  range,
+  scope,
+  step
+}) => {
   const { briefFile, hasRequirements, machineryRoot } = context;
   const checklists = matchedChecklists(context, [
     ...changedPathsOf(context, step, range),
@@ -36061,6 +36083,7 @@ var reviewPrompt = (context, { range, scope, step }) => {
     ...minorLimits(context),
     ...wordingRepair(context),
     ...scope === void 0 ? [] : [scopePrompt(context, scope)],
+    ...isOwnFix ? ownFixPart(context) : [],
     ...checklists.map(({ body }) => body)
   ].join("\n\n");
 };
@@ -36133,6 +36156,7 @@ var addFindings = (context, source, raw) => {
       isFlaggedSecurity: entry.security === true,
       isSecurity: entry.security === true,
       ...entry.sibling === true ? { isSibling: true } : {},
+      ...ownFixFields(entry),
       line: citedLine(entry.line),
       notes: [],
       outcome: "open",
@@ -36188,7 +36212,7 @@ var changedByBranch = (context) => {
   );
 };
 var changedByFixes = (context) => {
-  const diffs = context.state.fixes.filter((record2) => record2.isCommitted).map(
+  const diffs = context.state.fixes.filter((record3) => record3.isCommitted).map(
     ({ after, before }) => git(
       context,
       ...gitZArgs("diff", [
@@ -37598,9 +37622,9 @@ var isNoneFailingNow = (context) => {
       String(context.pr),
       "--required",
       "--json",
-      "bucket",
+      "bucket,name",
       "--jq",
-      'map(select(.bucket == "fail" or .bucket == "cancel")) | length'
+      `map(select((.bucket == "fail" or .bucket == "cancel") and .name != "${AUDIT_STATUS}")) | length`
     ],
     { cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS }
   );
@@ -38072,18 +38096,19 @@ var settleFailure = async (context, head, spent) => {
   if (checks === void 0) return "unfinished";
   if (failingOf(checks).length === 0) {
     context.state.ciNotOurs = [];
-    if (stateOf(checks.rows, AUDIT_STATUS) !== "fail") {
-      if (!spent.unnamed && isNoneFailingNow(context)) {
-        spent.unnamed = true;
-        return "rerun";
-      }
-      throw new AuditStop(
-        "parked",
-        "a required check failed that the audit could not name. Find it with gh pr checks --required, fix the cause or rerun it, then run the audit again"
-      );
+    const isNoneFailing = isNoneFailingNow(context);
+    if (isNoneFailing && stateOf(checks.rows, AUDIT_STATUS) === "fail") {
+      await requireMergeable(context);
+      return { kind: "green" };
     }
-    await requireMergeable(context);
-    return { kind: "green" };
+    if (isNoneFailing && !spent.unnamed) {
+      spent.unnamed = true;
+      return "rerun";
+    }
+    throw new AuditStop(
+      "parked",
+      "a required check failed that the audit could not name. Find it with gh pr checks --required, fix the cause or rerun it, then run the audit again"
+    );
   }
   const redOnBase = readRedOnBase(context, checks.required);
   const failed = rerunnableFailures(checks, redOnBase);
@@ -41180,12 +41205,12 @@ var noteOfRerun = (undone, targets, rerun) => {
   const alsoLeftOut = isUndoneLeftOut ? ` and ${rerunText["without-undone"]}` : "";
   return `, and the round ran again without ${rerunText[reason]}${alsoLeftOut}`;
 };
-var markOverrun = (session, guard2, { record: record2, rerun, targets }) => {
+var markOverrun = (session, guard2, { record: record3, rerun, targets }) => {
   const { context, isMinorsOnly: isMinorsOnly2 } = session;
   const { findingIds: ids, unclaimedIds = [] } = guard2;
   for (const finding of targets.filter((target) => ids.includes(target.id))) {
     if (unclaimedIds.includes(finding.id) && (rerun !== void 0 || isMinorsOnly2 || isFixableMinor(context, finding))) {
-      finding.notes.push(unclaimedNote(session, record2));
+      finding.notes.push(unclaimedNote(session, record3));
     } else {
       finding.outcome = "scope-exceeded";
     }
@@ -41214,11 +41239,11 @@ var parkPastBudget = async ({ context }, targets, shownReason) => {
     parked.length === exceeded.length ? shownReason : void 0
   );
 };
-var settleAbandonedFix = async (session, { error: error62, record: record2, rerun, targets }) => {
+var settleAbandonedFix = async (session, { error: error62, record: record3, rerun, targets }) => {
   const { context } = session;
   const isRerunning = rerun !== void 0;
   const isParked2 = !isRerunning && isParkedByGuard(session, error62);
-  record2.outcome = `not committed: ${error62.shownReason}`;
+  record3.outcome = `not committed: ${error62.shownReason}`;
   const asked = !isRerunning && error62.guard?.kind === "approved-wording" ? askedFindings(session, targets, {
     files: error62.lostFrom,
     lines: error62.guard.lines
@@ -41227,12 +41252,12 @@ var settleAbandonedFix = async (session, { error: error62, record: record2, reru
   const rerunNote = noteOfRerun(undone, targets, rerun);
   discardHeldOut(session, targets);
   context.state.tests.push(
-    `Fix round ${record2.round} was abandoned (${error62.shownReason}); none of its fixes was committed${rerunNote}.`
+    `Fix round ${record3.round} was abandoned (${error62.shownReason}); none of its fixes was committed${rerunNote}.`
   );
   for (const finding of targets.filter(
     (candidate2) => candidate2.outcome === "open"
   )) {
-    finding.notes.push(`fix ${record2.round} failed: ${error62.shownReason}`);
+    finding.notes.push(`fix ${record3.round} failed: ${error62.shownReason}`);
   }
   settleLeftOut(
     session,
@@ -41243,7 +41268,7 @@ var settleAbandonedFix = async (session, { error: error62, record: record2, reru
   );
   logEvent(context, {
     kind: "fix-abandoned",
-    round: record2.round,
+    round: record3.round,
     why: error62.message
   });
   if (isParked2 && error62.guard?.kind === "approved-wording") {
@@ -41254,7 +41279,7 @@ var settleAbandonedFix = async (session, { error: error62, record: record2, reru
     );
   }
   if (error62.guard?.kind === "fix-budget") {
-    markOverrun(session, error62.guard, { record: record2, rerun, targets });
+    markOverrun(session, error62.guard, { record: record3, rerun, targets });
     if (isRerunning) return;
     await parkPastBudget(session, targets, error62.shownReason);
   }
@@ -41379,7 +41404,7 @@ var fixAndCommit = async (session, {
   enforcementPaths,
   findings,
   label,
-  record: record2
+  record: record3
 }) => {
   const neighboursFile = await fixerNeighbours(session.context, session.round);
   session.listedFiles = listedFiles(
@@ -41427,16 +41452,16 @@ ${readPrompt(session.context, "fixer-protected-path", {})}` : "";
   }
   const committedPaths = await commitAndPush(session, findings, {
     label,
-    record: record2
+    record: record3
   });
   await applyDispositions(session, committing, committedPaths);
-  recordReportedSiblings(session, findings, record2);
+  recordReportedSiblings(session, findings, record3);
   logEvent(session.context, {
     fixed: findings.filter((finding) => finding.outcome === "fixed").length,
-    head: record2.after,
+    head: record3.after,
     kind: "fix",
     label,
-    outcome: record2.outcome,
+    outcome: record3.outcome,
     round: session.round
   });
   return committing;
@@ -41450,7 +41475,7 @@ var attemptFix = async (context, {
 }) => {
   parkOnMovedHead(context, "no further fix could start");
   const before = gitText(context, "rev-parse", "HEAD");
-  const record2 = {
+  const record3 = {
     after: before,
     before,
     isCommitted: false,
@@ -41458,12 +41483,12 @@ var attemptFix = async (context, {
     outcome: "started",
     round: context.state.fixes.length + 1
   };
-  context.state.fixes.push(record2);
+  context.state.fixes.push(record3);
   const securityTestsBefore = context.state.securityTests.length;
   const session = await openSession(context, {
     earlierPathsOf,
     findings: targets,
-    round: record2.round
+    round: record3.round
   });
   let abandoned;
   let rerun;
@@ -41472,23 +41497,23 @@ var attemptFix = async (context, {
       enforcementPaths,
       findings: targets,
       label,
-      record: record2
+      record: record3
     });
-    if (record2.isCommitted) clearReprovenTests(session, committed);
+    if (record3.isCommitted) clearReprovenTests(session, committed);
   } catch (error62) {
     saveDroppedFix(session, targets);
     const ending = resetAfterFix(session, error62);
-    if (!record2.isCommitted) {
+    if (!record3.isCommitted) {
       context.state.securityTests.splice(securityTestsBefore);
     }
-    recordReportedSiblings(session, targets, record2);
+    recordReportedSiblings(session, targets, record3);
     if (!(ending instanceof FixAbandoned)) throw ending;
     parkOnMovedHead(context, `a fix was abandoned (${ending.shownReason})`);
     abandoned = ending;
     rerun = nextRerun(session, ending, { targets, used });
     await settleAbandonedFix(session, {
       error: ending,
-      record: record2,
+      record: record3,
       rerun,
       targets
     });
@@ -41496,11 +41521,11 @@ var attemptFix = async (context, {
   return {
     outcome: {
       ...abandoned === void 0 ? {} : { abandoned },
-      after: record2.after,
+      after: record3.after,
       before,
       ...session.dropped === void 0 ? {} : { dropped: session.dropped.findings },
       heldOut: session.heldOut,
-      isCommitted: record2.isCommitted
+      isCommitted: record3.isCommitted
     },
     rerun
   };
@@ -41512,7 +41537,11 @@ var fixFindings = async (context, {
   label
 }) => {
   const before = gitText(context, "rev-parse", "HEAD");
-  recordMinors(findings.filter((finding) => !isFixableMinor(context, finding)));
+  recordMinors(
+    findings.filter(
+      (finding) => finding.admittedAs !== "fix-break" && !isFixableMinor(context, finding)
+    )
+  );
   recordUnchangedSiblings(context, findings);
   settleAcceptedOverBudget(settlingAccepts(context.state), findings);
   const open2 = findings.filter((finding) => finding.outcome === "open");
@@ -42043,6 +42072,7 @@ var planFixReview = (context, fix) => {
 var narrowFixRange = (context, step, {
   fix,
   fullFiles,
+  isNeverWidened = false,
   paths
 }) => {
   const range = `${fix.before}...${fix.after}`;
@@ -42064,7 +42094,7 @@ var narrowFixRange = (context, step, {
     ...recheck,
     ...heldInFullFiles.filter(({ id }) => !recheckIds.has(id))
   ];
-  const scope = writeReviewScope(context, {
+  const scope = paths === void 0 ? void 0 : writeReviewScope(context, {
     from: fix.before,
     label: step,
     paths,
@@ -42074,7 +42104,7 @@ var narrowFixRange = (context, step, {
   if (scope !== void 0) return { range, scope };
   logEvent(context, { kind: "scope-unreadable", step });
   const plan = context.state.tier;
-  if (plan !== void 0 && plan.tier !== "full") {
+  if (!isNeverWidened && plan !== void 0 && plan.tier !== "full") {
     return withPriorFindings(context, wholeBranch(context), {
       label: step,
       priorFindings
@@ -42107,6 +42137,12 @@ var fixReviewRange = (context, step, fix) => {
   logEvent(context, { fullFiles, kind: "fix-review-full-files", step });
   return { ...narrowed, scope: { ...narrowed.scope, fullFiles } };
 };
+var ownFixRange = (context, step, fix) => narrowFixRange(context, step, {
+  fix,
+  fullFiles: [],
+  isNeverWidened: true,
+  paths: changedPaths3(context, `${fix.before}..${fix.after}`)
+});
 
 // src/audit/side-by-side.ts
 var messageOf = (reason) => reason instanceof Error ? reason.message : String(reason);
@@ -42154,7 +42190,7 @@ var statusOf = (snapshot) => snapshot.split("\0").slice(STATUS_START);
 var addedPaths = (before, after) => {
   const earlier = new Set(statusOf(before));
   return porcelainZPaths(
-    statusOf(after).filter((record2) => !earlier.has(record2)).join("\0")
+    statusOf(after).filter((record3) => !earlier.has(record3)).join("\0")
   );
 };
 var treeChangePark = (paths, { isPassing, timeout }) => {
@@ -42637,8 +42673,8 @@ var reviewCallSteps = (step) => [
   `${step}-retry`,
   rerunStep(step)
 ];
-var readReview = async (context, { label, scope, step }, range) => {
-  const prompt = reviewPrompt(context, { range, scope, step });
+var readReview = async (context, { isOwnFix, label, scope, step }, range) => {
+  const prompt = reviewPrompt(context, { isOwnFix, range, scope, step });
   const [firstStep, retryStep] = reviewCallSteps(step);
   const attempts = [
     { isFinalTry: false, label, step: firstStep },
@@ -43991,22 +44027,22 @@ var recordAtHead = (context) => {
   return parsed2.success && parsed2.data.pr === context.pr && parsed2.data.head === context.preAuditHead ? parsed2.data : void 0;
 };
 var parkedRecord = (context) => {
-  const record2 = recordAtHead(context);
-  return record2?.park ?? record2;
+  const record3 = recordAtHead(context);
+  return record3?.park ?? record3;
 };
-var isWordingUnread = (record2) => isWholeWordingRecord(record2) && record2.reviewed !== true;
+var isWordingUnread = (record3) => isWholeWordingRecord(record3) && record3.reviewed !== true;
 var isParkWordingUnread = (context) => {
-  const record2 = recordAtHead(context);
-  if (record2 === void 0) return false;
-  return record2.park === void 0 ? isWordingUnread(record2) : record2.park.is_wording_unread === true;
+  const record3 = recordAtHead(context);
+  if (record3 === void 0) return false;
+  return record3.park === void 0 ? isWordingUnread(record3) : record3.park.is_wording_unread === true;
 };
 var isUnreadableAtHead = (context) => {
   const text = textAtHead(context);
   return text !== void 0 && isUnreadableRecordOf(parseJson(text), context.pr);
 };
 var replacedFindings = (context) => {
-  const record2 = recordAtHead(context);
-  if (record2 === void 0) {
+  const record3 = recordAtHead(context);
+  if (record3 === void 0) {
     return isUnreadableAtHead(context) ? { replaced_unreadable: true } : {};
   }
   const {
@@ -44016,35 +44052,35 @@ var replacedFindings = (context) => {
     replaced_review_at: replacedReviewAt,
     verdict,
     written_at: writtenAt
-  } = record2;
-  const isCleanReview = verdict === "clean" && isCodeReviewed(record2);
+  } = record3;
+  const isCleanReview = verdict === "clean" && isCodeReviewed(record3);
   const unsettled = isCleanReview ? findings.filter(({ outcome }) => outcome !== "fixed") : [...findings, ...replaced ?? park3?.findings ?? []];
   const kept = unsettled.filter(({ summary }) => !isProseSummary(summary));
   const reviewedAt = isCleanReview ? writtenAt : replacedReviewAt;
   return {
     ...kept.length === 0 ? {} : { replaced_findings: kept },
     ...reviewedAt === void 0 ? {} : { replaced_review_at: reviewedAt },
-    ...!isCleanReview && isLeftUnknown(record2) ? { replaced_unreadable: true } : {},
+    ...!isCleanReview && isLeftUnknown(record3) ? { replaced_unreadable: true } : {},
     // A clean code review does not clear this one: it says nothing of what
     // that older run raised and fixed.
-    ...isUntiered(record2) ? { replaced_untiered: true } : {}
+    ...isUntiered(record3) ? { replaced_untiered: true } : {}
   };
 };
 var replacedPark = (context) => {
-  const record2 = recordAtHead(context);
-  if (record2?.verdict !== "parked") {
-    return record2?.park === void 0 ? {} : { park: record2.park };
+  const record3 = recordAtHead(context);
+  if (record3?.verdict !== "parked") {
+    return record3?.park === void 0 ? {} : { park: record3.park };
   }
   const {
     findings,
     leftovers,
     route,
     withheld_deferred: withheldDeferred
-  } = record2;
+  } = record3;
   return {
     park: {
       findings,
-      ...isWordingUnread(record2) ? { is_wording_unread: true } : {},
+      ...isWordingUnread(record3) ? { is_wording_unread: true } : {},
       leftovers,
       route,
       withheld_deferred: withheldDeferred
@@ -44206,8 +44242,109 @@ var checkingWording = async (context, stage2) => {
   parkOnFalseWording(context);
 };
 
+// src/audit/own-fix-review.ts
+var MAXIMUM_REVIEWS = 2;
+var startOwnFixReviews = (since) => ({
+  reviewedTo: since,
+  spent: 0
+});
+var areReviewsSpent = ({ spent }) => spent >= MAXIMUM_REVIEWS;
+var hasCode = (context, { after, before }) => {
+  const paths = changedPaths3(context, `${before}..${after}`);
+  return paths === void 0 || selectCodeChanges(context, paths, { since: before, until: after }).length > 0;
+};
+var record2 = (finding, note) => {
+  finding.outcome = "recorded";
+  finding.notes.push(note);
+};
+var isBreak = ({ workedBefore }, isNew) => isNew ? workedBefore !== false : workedBefore === true;
+var isHarmless = (finding) => finding.isRareAndHarmless === true && !finding.isSecurity && !isCriticalOrMajor(finding);
+var reviewOwnFixes = async ({
+  context,
+  reading = context,
+  steps
+}, reviews) => {
+  const before = reviews.reviewedTo;
+  const after = gitText(context, "rev-parse", "HEAD");
+  if (after === before) return [];
+  reviews.reviewedTo = after;
+  if (!hasOwnFixPrompt(context) || !hasCode(context, { after, before })) {
+    logEvent(context, { after, before, kind: "own-fix-review-skipped" });
+    return [];
+  }
+  reviews.spent += 1;
+  const step = `own-fix-review-${reviews.spent}`;
+  const { range, scope } = ownFixRange(context, step, { after, before });
+  const earlier = new Set(context.state.findings);
+  const unnamedRepairs = new Set(
+    holdsSecurity(context.state.findings) ? context.state.findings.filter(({ outcome }) => outcome === "fixed").map(findingFile) : []
+  );
+  const { found } = await withReopened(
+    context,
+    async () => steps.runReview(
+      reading,
+      { isOwnFix: true, label: "Fix review", scope, step },
+      range
+    )
+  );
+  const toRepair = [];
+  for (const finding of found) {
+    const isNew = !earlier.has(finding);
+    if (isBreak(finding, isNew)) {
+      if (isHarmless(finding)) {
+        record2(finding, "an audit's fix broke it: rare and harmless, recorded");
+      } else {
+        finding.admittedAs = "fix-break";
+        toRepair.push(finding);
+      }
+    } else if (isNew && !unnamedRepairs.has(findingFile(finding))) {
+      record2(finding, "nothing the audit's fix broke: recorded, not repaired");
+    } else {
+      toRepair.push(finding);
+    }
+  }
+  logEvent(context, {
+    breaks: toRepair.filter(({ admittedAs }) => admittedAs === "fix-break").length,
+    kind: "own-fix-review",
+    range,
+    step,
+    toRepair: toRepair.length
+  });
+  return toRepair;
+};
+var parkOnFixBreaks = ({ state }) => {
+  const broken = state.findings.filter(
+    (finding) => finding.admittedAs === "fix-break" && !isSettled(finding)
+  );
+  const [first] = broken;
+  if (first === void 0) return;
+  throw new AuditStop(
+    "parked",
+    `the audit's own fix broke something that is still broken: ${publicName(first)}`,
+    broken
+  );
+};
+
 // src/audit/run.ts
 var MAXIMUM_PROSE_PASSES = 2;
+var lightFixes = async (flow, findings) => {
+  const { context } = flow;
+  const reviews = startOwnFixReviews(context.preAuditHead);
+  const fix = async (label, targets) => {
+    await fixAndHold(flow, label, openFindings(targets));
+    await judgeStanding(
+      flow,
+      "a security test still failing after its fix",
+      "last-fix-review"
+    );
+    parkOnFixBreaks(context);
+    return reviewOwnFixes(flow, reviews);
+  };
+  const toRepair = await fix("review", findings);
+  if (toRepair.length === 0) return;
+  await fix("fix-review", toRepair);
+  parkOnFixBreaks(context);
+};
 var lightRoute = async (flow, findings) => {
   const { context } = flow;
   const accepts = settlingAccepts(context.state);
@@ -44223,12 +44360,7 @@ var lightRoute = async (flow, findings) => {
     logEvent(context, { kind: "route-switched" });
     return false;
   }
-  await fixAndHold(flow, "review", openFindings(findings));
-  await judgeStanding(
-    flow,
-    "a security test still failing after its fix",
-    "last-fix-review"
-  );
+  await lightFixes(flow, findings);
   return true;
 };
 var proseCheck = async (flow, label, since) => {
@@ -45118,24 +45250,72 @@ var escalate = async (context, steps, reasons) => {
     routeAudit: () => ({ reason, route: "specialist" })
   });
 };
-var defaultCi = async (context, steps) => {
-  await steps.recordPreexisting(context, context.state.findings);
-  parkOnLeftovers(context);
-  const first = await steps.waitForCi(context);
-  if (first.kind === "green") return;
-  const fix = await steps.runFix(context, "ci", first.findings);
-  parkOnDiscardedTest(context);
-  await steps.runProseCheck(context, fix.before);
-  parkOnDiscardedTest(context);
-  if (fix.isCommitted) {
-    await steps.runWorthiness(context, { isAfterCiFix: true });
+var isParking = (context) => {
+  try {
+    parkOnStanding2(context);
+    return false;
+  } catch (error62) {
+    if (error62 instanceof AuditStop) return true;
+    throw error62;
   }
-  const second = await steps.waitForCi(context);
-  if (second.kind === "new-failures") {
-    throw new AuditStop(
-      "parked",
-      `CI red: ${second.findings[0]?.summary ?? "a required check"}`
+};
+var checkHead = async (context, steps, { fix, reviews }) => {
+  await steps.recordPreexisting(context, context.state.findings);
+  const isCiSkipped = isParking(context);
+  const treeBefore = snapshotTree(context.effects, context.root);
+  const judging = fix === void 0 ? steps.runWorthiness(context) : fix.isCommitted ? steps.runWorthiness(context, { isAfterCiFix: true }) : Promise.resolve();
+  const reading = {
+    ...context,
+    beside: {
+      isOwnTreeChange: isEvaluatorTreeChange,
+      settled: judging,
+      treeBefore
+    }
+  };
+  const settled = await Promise.allSettled([
+    judging,
+    reviewOwnFixes({ context, reading, steps }, reviews),
+    isCiSkipped ? void 0 : steps.waitForCi(context)
+  ]);
+  const [, toRepair, ci] = fulfilledOrThrow(context, settled);
+  return {
+    failures: ci?.kind === "new-failures" ? ci.findings : [],
+    isCiSkipped,
+    toRepair
+  };
+};
+var settleHead = async (context, steps) => {
+  const reviews = startOwnFixReviews(context.preAuditHead);
+  let fix;
+  let isCiFixSpent = false;
+  for (; ; ) {
+    const { failures, isCiSkipped, toRepair } = await checkHead(context, steps, {
+      fix,
+      reviews
+    });
+    const isLast = areReviewsSpent(reviews);
+    if (isLast) parkOnFixBreaks(context);
+    if (failures.length > 0 && (isCiFixSpent || isLast)) {
+      throw new AuditStop(
+        "parked",
+        `CI red: ${failures[0]?.summary ?? "a required check"}`
+      );
+    }
+    const targets = [...isLast ? [] : toRepair, ...failures];
+    if (targets.length === 0) {
+      if (!isCiSkipped) return;
+      parkOnLeftovers(context);
+    }
+    isCiFixSpent ||= failures.length > 0;
+    fix = await steps.runFix(
+      context,
+      targets.length > failures.length ? "fix-review" : "ci",
+      targets
     );
+    parkOnDiscardedTest(context);
+    await steps.runProseCheck(context, fix.before);
+    parkOnDiscardedTest(context);
+    parkOnFixBreaks(context);
   }
 };
 var challengeProtectedMajors = async (context, steps) => {
@@ -45166,7 +45346,7 @@ var parkOnRedirect = (context) => {
 };
 var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
   context.state.route = "default";
-  context.state.routeReason = "one review, one fix round, one gate";
+  context.state.routeReason = "one review, its fixes reviewed, one gate";
   logEvent(context, { kind: "route", route: "default" });
   const { range, scope } = firstReviewRange(context, { isSpecialist: false });
   const { answer, weakTests } = await reviewWithTestJudge(
@@ -45203,8 +45383,7 @@ var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
   parkOnDiscardedTest(context);
   await steps.runProseCheck(context, context.preAuditHead);
   parkOnDiscardedTest(context);
-  await steps.runWorthiness(context);
-  await defaultCi(context, steps);
+  await settleHead(context, steps);
   await steps.recordPreexisting(context, context.state.findings);
   settleLeftovers(context);
 };
@@ -45958,12 +46137,6 @@ var writeThreads = (context, threads, dropped = /* @__PURE__ */ new Set()) => {
 var isInFile = ({ file: file2 }, { file: cited, trackedFile }) => trackedFile === void 0 ? cited === file2 || comparableFile(cited) === file2 : trackedFile === file2;
 var isAbout = (thread, finding) => isInFile(thread, finding) && thread.problem !== "" && thread.problem === statedProblem(finding.summary);
 var isSameLine2 = (context, thread, finding) => finding.line !== void 0 && isInFile(thread, finding) && lineAt(context, thread, finding.raisedAt) === finding.line;
-var settledOutcomes = [
-  "disputed",
-  "fixed",
-  "refuted"
-];
-var isSettled = ({ outcome }) => settledOutcomes.includes(outcome);
 var isRaisedAgain = (context, {
   finding,
   holders,
@@ -48983,8 +49156,8 @@ var recordRunEnd = (context, summary, verdict) => {
 };
 
 // src/audit/publish.ts
-var writeRecord = (effects, mainRoot, record2) => {
-  const valid = auditRecordSchema.parse(record2);
+var writeRecord = (effects, mainRoot, record3) => {
+  const valid = auditRecordSchema.parse(record3);
   const directory = recordDirectory(mainRoot);
   const file2 = path99.join(directory, `record-${valid.head}.json`);
   effects.mkdir(directory);
@@ -49056,7 +49229,7 @@ var publishVerdict = (context, summary) => {
       );
     }
   };
-  const record2 = (verdict, reason) => {
+  const record3 = (verdict, reason) => {
     writeRecord(effects, mainRoot, {
       ...published.accepted.length === 0 ? {} : {
         accepted: published.accepted.map(
@@ -49090,7 +49263,7 @@ var publishVerdict = (context, summary) => {
     appendRunHistory(verdict);
   };
   const isClean = published.verdict === "clean";
-  record2(
+  record3(
     isClean ? "parked" : published.verdict,
     isClean ? "publish did not finish: the comment, status or ready step failed" : published.reason
   );
@@ -49161,7 +49334,7 @@ var publishVerdict = (context, summary) => {
     }
   );
   if (isClean) {
-    record2("clean", published.reason);
+    record3("clean", published.reason);
     writeStopping({ effects, mainRoot, pr }, stoppingTarget, stopping);
   }
   return { ...published, securityRecord };
@@ -49340,27 +49513,27 @@ var olderRuns = (context, recorded) => (listRecords(context) ?? []).filter((name
     parseJson(context.effects.readFile(file2) ?? "")
   );
   if (!parsed2.success || recorded.has(parsed2.data.audit_folder)) return [];
-  const { accepted, tier, written_at: writtenAt, ...record2 } = parsed2.data;
+  const { accepted, tier, written_at: writtenAt, ...record3 } = parsed2.data;
   const audit = auditLabel({
     isSpecialistRequested: false,
-    route: record2.route
+    route: record3.route
   });
   return [
     {
-      ...record2,
+      ...record3,
       audit,
       ended_at: writtenAt,
       // Only a clean verdict shows that no stage was cut short.
-      is_every_stage_run: record2.verdict === "clean" ? true : void 0,
+      is_every_stage_run: record3.verdict === "clean" ? true : void 0,
       isOlderRecord: true,
       requested_audit: audit,
       schema: 1,
       started_at: new Date(
-        Date.parse(writtenAt) - (record2.wall_seconds ?? 0) * 1e3
+        Date.parse(writtenAt) - (record3.wall_seconds ?? 0) * 1e3
       ).toISOString(),
       // Such a record says `full` where the run planned no tier: one that
       // stopped before its route, or a rerun on accepts.
-      tier: record2.route === "none" || accepted !== void 0 ? void 0 : tier
+      tier: record3.route === "none" || accepted !== void 0 ? void 0 : tier
     }
   ];
 });
@@ -49524,8 +49697,8 @@ var auditInRoot = async (effects, {
     children: /* @__PURE__ */ new Set(),
     effects,
     machineryRoot: preflight.machineryRoot,
-    onRecord: (record2) => {
-      calls.push(record2);
+    onRecord: (record3) => {
+      calls.push(record3);
     },
     readOnlySettingsFile: "",
     root: options.root,
@@ -50045,7 +50218,7 @@ var replyTo = (effects, options) => {
   const recorded = recordedAnswer(effects, file2, pr);
   const declined = recorded?.paths ?? [];
   const declinedUnread = recorded?.unread ?? [];
-  const record2 = (paths2, unread3) => {
+  const record3 = (paths2, unread3) => {
     if (answer === void 0) return;
     effects.mkdir(path102.dirname(file2));
     effects.writeFile(
@@ -50055,10 +50228,10 @@ var replyTo = (effects, options) => {
     );
   };
   if ((answer ?? recorded?.answer) === "yes") {
-    record2(declined, declinedUnread);
+    record3(declined, declinedUnread);
     return { paths: [], question: "yes", unread: [] };
   }
-  record2(declined, declinedUnread);
+  record3(declined, declinedUnread);
   const { firedPaths, unlistedPaths, unread: unread2 } = readPathSignal(effects, options);
   const isNo = answer === "no";
   const covered = new Set(
@@ -50067,7 +50240,7 @@ var replyTo = (effects, options) => {
   const coveredUnread = new Set(
     isNo ? [...declinedUnread, ...unread2] : declinedUnread
   );
-  record2([...covered], [...coveredUnread]);
+  record3([...covered], [...coveredUnread]);
   const paths = (firedPaths ?? []).filter((fired) => !covered.has(fired));
   const uncovered = unlistedPaths.filter((changed2) => !covered.has(changed2));
   const unlisted = uncovered.filter((changed2) => !paths.includes(changed2));
@@ -51813,8 +51986,8 @@ var fetchWindowPrs = (cwd, now) => {
   if (revisions === null) return { ghOk: false, prs: [] };
   const records = [];
   for (const pr of prs) {
-    const record2 = recordFromGhPr(pr, revisions);
-    if (record2 !== null) records.push(record2);
+    const record3 = recordFromGhPr(pr, revisions);
+    if (record3 !== null) records.push(record3);
   }
   return { ghOk: true, prs: records };
 };
@@ -58516,13 +58689,13 @@ var parseLiveLabels = (stdout) => {
   }
   return parsed2.flatMap((value) => {
     if (typeof value !== "object" || value === null) return [];
-    const record2 = value;
-    if (typeof record2.name !== "string") return [];
+    const record3 = value;
+    if (typeof record3.name !== "string") return [];
     return [
       {
-        color: typeof record2.color === "string" ? record2.color : "",
-        description: typeof record2.description === "string" ? record2.description : "",
-        name: record2.name
+        color: typeof record3.color === "string" ? record3.color : "",
+        description: typeof record3.description === "string" ? record3.description : "",
+        name: record3.name
       }
     ];
   });
@@ -62120,15 +62293,15 @@ var compareStrings = (a, b) => {
   if (a < b) return -1;
   return a > b ? 1 : 0;
 };
-var allChangeEntries = (record2) => [
-  ...record2.propsChanged,
-  ...record2.stateChanged,
-  ...record2.contextChanged
+var allChangeEntries = (record3) => [
+  ...record3.propsChanged,
+  ...record3.stateChanged,
+  ...record3.contextChanged
 ];
-var isMemoDefeated = (record2) => {
-  if (record2.phase !== "update" || record2.isMemo !== true) return false;
-  if (record2.changedTotal <= 0) return false;
-  const entries = allChangeEntries(record2);
+var isMemoDefeated = (record3) => {
+  if (record3.phase !== "update" || record3.isMemo !== true) return false;
+  if (record3.changedTotal <= 0) return false;
+  const entries = allChangeEntries(record3);
   return entries.length > 0 && entries.every((entry) => entry.unstable);
 };
 var reactDoctorRuleFor = (aggregate) => {
@@ -62162,9 +62335,9 @@ var compareFindings2 = (a, b) => {
   if (a.renderCount !== b.renderCount) return b.renderCount - a.renderCount;
   return compareStrings(a.componentName, b.componentName);
 };
-var accumulateRecord = (record2, aggregates) => {
-  const aggregate = aggregates.get(record2.componentName) ?? {
-    componentName: record2.componentName,
+var accumulateRecord = (record3, aggregates) => {
+  const aggregate = aggregates.get(record3.componentName) ?? {
+    componentName: record3.componentName,
     isMemo: false,
     maxTotalTime: 0,
     memoDefeatedCount: 0,
@@ -62177,26 +62350,26 @@ var accumulateRecord = (record2, aggregates) => {
     unstableStateIndexes: /* @__PURE__ */ new Set()
   };
   aggregate.renderCount += 1;
-  aggregate.totalSelfTime += record2.selfTime;
-  aggregate.maxTotalTime = Math.max(aggregate.maxTotalTime, record2.totalTime);
-  aggregate.isMemo = aggregate.isMemo || record2.isMemo === true;
-  if (isMemoDefeated(record2)) aggregate.memoDefeatedCount += 1;
-  for (const entry of record2.propsChanged) {
+  aggregate.totalSelfTime += record3.selfTime;
+  aggregate.maxTotalTime = Math.max(aggregate.maxTotalTime, record3.totalTime);
+  aggregate.isMemo = aggregate.isMemo || record3.isMemo === true;
+  if (isMemoDefeated(record3)) aggregate.memoDefeatedCount += 1;
+  for (const entry of record3.propsChanged) {
     if (entry.unstable) {
       aggregate.unstableProps.add(`prop:${entry.name ?? "?"}`);
       aggregate.unstablePropCount += 1;
     }
   }
-  for (const entry of record2.stateChanged) {
+  for (const entry of record3.stateChanged) {
     if (entry.unstable) {
       aggregate.unstableStateIndexes.add(entry.index ?? -1);
       aggregate.unstableStateCount += 1;
     }
   }
-  for (const entry of record2.contextChanged) {
+  for (const entry of record3.contextChanged) {
     if (entry.unstable) aggregate.unstableContextCount += 1;
   }
-  aggregates.set(record2.componentName, aggregate);
+  aggregates.set(record3.componentName, aggregate);
 };
 var reduceDump = (dump, options) => {
   const { frameBudgetMs } = options;
@@ -62205,16 +62378,16 @@ var reduceDump = (dump, options) => {
   let frameworkFiltered = 0;
   let unknownNameCount = 0;
   const aggregates = /* @__PURE__ */ new Map();
-  for (const record2 of dump.all) {
-    if (record2.phase === "mount") mounts += 1;
-    if (record2.phase === "update") {
+  for (const record3 of dump.all) {
+    if (record3.phase === "mount") mounts += 1;
+    if (record3.phase === "update") {
       updates += 1;
-      if (isFrameworkComponent(record2.componentName, record2.kind)) {
+      if (isFrameworkComponent(record3.componentName, record3.kind)) {
         frameworkFiltered += 1;
-      } else if (record2.componentName === UNKNOWN_NAME) {
+      } else if (record3.componentName === UNKNOWN_NAME) {
         unknownNameCount += 1;
       } else {
-        accumulateRecord(record2, aggregates);
+        accumulateRecord(record3, aggregates);
       }
     }
   }
@@ -62769,14 +62942,14 @@ var readStore = (repoRoot) => {
       });
       return;
     }
-    const record2 = candidate2;
-    if (!KNOWN_DISPOSITIONS.has(record2.disposition)) {
+    const record3 = candidate2;
+    if (!KNOWN_DISPOSITIONS.has(record3.disposition)) {
       skipped2.push({
         line_number: lineNumber,
-        reason: `unrecognized disposition: ${JSON.stringify(record2.disposition)}`
+        reason: `unrecognized disposition: ${JSON.stringify(record3.disposition)}`
       });
     }
-    records.push(record2);
+    records.push(record3);
   });
   return { records, skipped: skipped2 };
 };
@@ -62786,25 +62959,25 @@ var NEWLINE_CHECKED_FIELDS = [
   "path",
   "reason"
 ];
-var assertNoEmbeddedNewline = (record2) => {
+var assertNoEmbeddedNewline = (record3) => {
   for (const field2 of NEWLINE_CHECKED_FIELDS) {
-    if (/[\n\r]/.test(record2[field2])) {
+    if (/[\n\r]/.test(record3[field2])) {
       throw new Error(
         `audit-residual-dismissals: field "${field2}" carries an embedded newline or carriage return`
       );
     }
   }
 };
-var serializeRecord = (record2) => JSON.stringify({
-  cited_line_text: record2.cited_line_text,
-  class: record2.class,
-  date: record2.date,
-  disposition: record2.disposition,
-  line: record2.line,
-  path: record2.path,
-  reason: record2.reason,
-  schema: record2.schema,
-  source_pr: record2.source_pr
+var serializeRecord = (record3) => JSON.stringify({
+  cited_line_text: record3.cited_line_text,
+  class: record3.class,
+  date: record3.date,
+  disposition: record3.disposition,
+  line: record3.line,
+  path: record3.path,
+  reason: record3.reason,
+  schema: record3.schema,
+  source_pr: record3.source_pr
 });
 var storeNewlinePrefix = (filePath) => {
   if (!existsSync34(filePath)) return "";
@@ -62826,7 +62999,7 @@ var appendRecords = (repoRoot, records) => {
   records.forEach(assertNoEmbeddedNewline);
   if (records.length === 0) return;
   const filePath = storePath(repoRoot);
-  const body = records.map((record2) => `${serializeRecord(record2)}
+  const body = records.map((record3) => `${serializeRecord(record3)}
 `).join("");
   mkdirSync14(path157.dirname(filePath), { recursive: true });
   appendFileSync2(filePath, `${storeNewlinePrefix(filePath)}${body}`, {
@@ -62844,7 +63017,7 @@ var readKeepWindowDays = (env) => {
 };
 var storeSuppression = (records, candidate2, now, keepWindowDays, mode) => {
   const matching = records.filter(
-    (record2) => record2.path === candidate2.path && record2.line === candidate2.line && (mode === "coordinate-only" || record2.cited_line_text === candidate2.cited_line_text)
+    (record3) => record3.path === candidate2.path && record3.line === candidate2.line && (mode === "coordinate-only" || record3.cited_line_text === candidate2.cited_line_text)
   );
   const winner = matching.at(-1);
   if (winner === void 0) return { suppressed: false };
@@ -62867,7 +63040,7 @@ var storeSuppression = (records, candidate2, now, keepWindowDays, mode) => {
   return { record: winner, suppressed: true, until: null };
 };
 var hasCoordinateRecord = (records, candidate2) => records.some(
-  (record2) => record2.path === candidate2.path && record2.line === candidate2.line
+  (record3) => record3.path === candidate2.path && record3.line === candidate2.line
 );
 
 // src/residue/record-cmd.ts
@@ -67204,7 +67377,7 @@ var HELP_TEXT39 = `Usage: gaia setup drift [--json] [--features <path>]
   Exits 0 whenever it could compare.
 `;
 var HELP_TOKENS37 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
-var hasOwn = (record2, key) => Object.hasOwn(record2, key);
+var hasOwn = (record3, key) => Object.hasOwn(record3, key);
 var validDecisions = (entries) => {
   const valid = {};
   for (const [id, value] of Object.entries(entries ?? {})) {
@@ -68267,9 +68440,9 @@ var normalizeAlerts = (raw, states) => {
   for (const entry of raw.filter(
     (candidate2) => isNpmAlertInState(candidate2, states)
   )) {
-    const record2 = normalizeAlert(entry);
-    if (record2 === null) rejectedCount += 1;
-    else records.push(record2);
+    const record3 = normalizeAlert(entry);
+    if (record3 === null) rejectedCount += 1;
+    else records.push(record3);
   }
   return { records, rejectedCount };
 };
@@ -68324,9 +68497,9 @@ var normalizePnpmAudit = (report2) => {
   let rejectedCount = 0;
   if (!isRecord5(advisories)) return { records, rejectedCount };
   for (const entry of Object.values(advisories)) {
-    const record2 = normalizeAuditAdvisory(entry);
-    if (record2 === null) rejectedCount += 1;
-    else records.push(record2);
+    const record3 = normalizeAuditAdvisory(entry);
+    if (record3 === null) rejectedCount += 1;
+    else records.push(record3);
   }
   return { records, rejectedCount };
 };
@@ -68345,8 +68518,8 @@ var highestSeverity = (severities2) => severities2.reduce(
 var chainsOf = (records) => {
   const seen = /* @__PURE__ */ new Set();
   const chains = [];
-  for (const record2 of records) {
-    for (const finding of record2.findings) {
+  for (const record3 of records) {
+    for (const finding of record3.findings) {
       for (const auditPath of finding.paths) {
         if (!seen.has(auditPath)) {
           seen.add(auditPath);
@@ -68384,11 +68557,11 @@ var baseAdvisory = (key, packageName2, severity) => ({
 });
 var groupBy = (records, keyOf3) => {
   const groups = /* @__PURE__ */ new Map();
-  for (const record2 of records) {
-    const key = keyOf3(record2);
+  for (const record3 of records) {
+    const key = keyOf3(record3);
     const list = groups.get(key);
-    if (list === void 0) groups.set(key, [record2]);
-    else list.push(record2);
+    if (list === void 0) groups.set(key, [record3]);
+    else list.push(record3);
   }
   return groups;
 };
@@ -68414,7 +68587,7 @@ var joinAuditToAlerts = (alerts, audit) => [
   const [first] = group;
   const { ghsa, package: packageName2, relationship, scope } = first;
   const joined = audit.filter(
-    (record2) => record2.ghsa === ghsa && record2.package === packageName2
+    (record3) => record3.ghsa === ghsa && record3.package === packageName2
   );
   const { chains, pathCount } = chainsOf(joined);
   return {
@@ -68431,20 +68604,20 @@ var joinAuditToAlerts = (alerts, audit) => [
     epssPercentage: firstNonNull(group.map((alert) => alert.epssPercentage)),
     firstPatchedVersion: agreedPatchedVersion([
       ...group.map((alert) => alert.firstPatchedVersion),
-      ...joined.map((record2) => record2.firstPatchedVersion)
+      ...joined.map((record3) => record3.firstPatchedVersion)
     ]),
     ghsa,
     patchedVersions: patchedVersionsOf([
       ...group.map((alert) => alert.firstPatchedVersion),
-      ...joined.map((record2) => record2.firstPatchedVersion)
+      ...joined.map((record3) => record3.firstPatchedVersion)
     ]),
     pathCount,
-    pnpmIds: joined.map((record2) => record2.id).toSorted((a, b) => a - b),
+    pnpmIds: joined.map((record3) => record3.id).toSorted((a, b) => a - b),
     relationship,
     scope: group.some((alert) => alert.scope === "runtime") ? "runtime" : scope,
     vulnerableRange: unionRange([
       ...group.map((alert) => alert.vulnerableRange),
-      ...joined.map((record2) => record2.vulnerableRange)
+      ...joined.map((record3) => record3.vulnerableRange)
     ])
   };
 });
@@ -68452,7 +68625,7 @@ var relationshipFromChain = (chain) => {
   if (chain === void 0) return "n/a";
   return chain.length === 2 ? "direct" : "transitive";
 };
-var auditKeyOf = (record2) => record2.ghsa ?? `pnpm:${String(record2.id)}`;
+var auditKeyOf = (record3) => record3.ghsa ?? `pnpm:${String(record3.id)}`;
 var auditKeysOf = (audit) => {
   const keys = [...new Set(audit.map(auditKeyOf))];
   return keys.toSorted(compareStrings2);
@@ -68460,7 +68633,7 @@ var auditKeysOf = (audit) => {
 var advisoriesFromAudit = (audit) => [
   ...groupBy(
     audit,
-    (record2) => `${auditKeyOf(record2)}\0${record2.package}`
+    (record3) => `${auditKeyOf(record3)}\0${record3.package}`
   ).values()
 ].map((group) => {
   const [first] = group;
@@ -68470,21 +68643,21 @@ var advisoriesFromAudit = (audit) => [
     ...baseAdvisory(
       key,
       first.package,
-      highestSeverity(group.map((record2) => record2.severity))
+      highestSeverity(group.map((record3) => record3.severity))
     ),
     chains,
     firstPatchedVersion: agreedPatchedVersion(
-      group.map((record2) => record2.firstPatchedVersion)
+      group.map((record3) => record3.firstPatchedVersion)
     ),
     ghsa: first.ghsa,
     patchedVersions: patchedVersionsOf(
-      group.map((record2) => record2.firstPatchedVersion)
+      group.map((record3) => record3.firstPatchedVersion)
     ),
     pathCount,
-    pnpmIds: group.map((record2) => record2.id).toSorted((a, b) => a - b),
+    pnpmIds: group.map((record3) => record3.id).toSorted((a, b) => a - b),
     relationship: relationshipFromChain(chains[0]),
     vulnerableRange: unionRange(
-      group.map((record2) => record2.vulnerableRange)
+      group.map((record3) => record3.vulnerableRange)
     )
   };
 });
@@ -68603,8 +68776,8 @@ var declinedLedgerPath = (cwd) => {
 };
 var parseDeclinedRecord = (entry) => {
   if (entry === null || typeof entry !== "object") return null;
-  const record2 = entry;
-  const { declined_at: declinedAt, group, targets: rawTargets } = record2;
+  const record3 = entry;
+  const { declined_at: declinedAt, group, targets: rawTargets } = record3;
   if (typeof group !== "string") return null;
   if (typeof declinedAt !== "string") return null;
   if (rawTargets === null || typeof rawTargets !== "object") return null;
@@ -68635,8 +68808,8 @@ var loadDeclines = (cwd) => {
   if (!Array.isArray(declined)) return [];
   const out = [];
   for (const entry of declined) {
-    const record2 = parseDeclinedRecord(entry);
-    if (record2 !== null) out.push(record2);
+    const record3 = parseDeclinedRecord(entry);
+    if (record3 !== null) out.push(record3);
   }
   return out;
 };
@@ -68655,18 +68828,18 @@ var targetsEqual = (a, b) => {
   }
   return true;
 };
-var isActiveDecline = (record2, context) => {
-  if (record2.group !== context.group) return false;
-  if (!targetsEqual(record2.targets, context.currentTargets)) return false;
-  const declinedAtMs = Date.parse(record2.declined_at);
+var isActiveDecline = (record3, context) => {
+  if (record3.group !== context.group) return false;
+  if (!targetsEqual(record3.targets, context.currentTargets)) return false;
+  const declinedAtMs = Date.parse(record3.declined_at);
   if (!Number.isFinite(declinedAtMs)) return false;
   return context.now.getTime() - declinedAtMs < MAX_SNOOZE_MS;
 };
-var findActiveDecline = (args) => args.declines.find((record2) => isActiveDecline(record2, args));
+var findActiveDecline = (args) => args.declines.find((record3) => isActiveDecline(record3, args));
 var isSuppressed = (args) => findActiveDecline(args) !== void 0;
 var collectOutstandingGroups = (payload) => {
   const map2 = /* @__PURE__ */ new Map();
-  const record2 = (item) => {
+  const record3 = (item) => {
     if (item.current === item.latest) return;
     const existing = map2.get(item.group);
     if (existing === void 0) {
@@ -68679,11 +68852,11 @@ var collectOutstandingGroups = (payload) => {
     }
   };
   for (const entry of payload.wave_a) {
-    record2(entry);
+    record3(entry);
   }
   for (const groupEntry of payload.wave_b) {
     for (const pkg of groupEntry.packages) {
-      record2({
+      record3({
         current: pkg.current,
         group: groupEntry.group,
         latest: pkg.latest,
@@ -68716,18 +68889,18 @@ var computeActionableCount = (payload, declines, now) => {
 var collectSnoozedGroups = (payload, declines, now) => {
   const out = [];
   for (const [group, targets] of collectOutstandingGroups(payload)) {
-    const record2 = findActiveDecline({
+    const record3 = findActiveDecline({
       currentTargets: targets,
       declines,
       group,
       now
     });
-    if (record2 !== void 0) {
-      const resurfacesAtMs = Date.parse(record2.declined_at) + MAX_SNOOZE_MS;
+    if (record3 !== void 0) {
+      const resurfacesAtMs = Date.parse(record3.declined_at) + MAX_SNOOZE_MS;
       out.push({
         group,
         resurfaces_at: new Date(resurfacesAtMs).toISOString(),
-        snoozed_at: record2.declined_at,
+        snoozed_at: record3.declined_at,
         targets
       });
     }
@@ -70484,7 +70657,7 @@ var run60 = (argv, options = {}) => {
       });
       return EXIT_CODES.UNKNOWN_SUBCOMMAND;
     }
-    if (!records.some((record2) => record2.group === group)) {
+    if (!records.some((record3) => record3.group === group)) {
       records.push({ declined_at: declinedAt, group, targets });
     }
   }
@@ -70492,7 +70665,7 @@ var run60 = (argv, options = {}) => {
   process.stdout.write(
     `${JSON.stringify({
       declined_at: declinedAt,
-      snoozed: records.map((record2) => record2.group)
+      snoozed: records.map((record3) => record3.group)
     })}
 `
   );
@@ -74611,7 +74784,7 @@ var collectSets2 = (ts, sourceFile, path212) => {
 };
 var collectMarkerComments = (ts, sourceFile, text) => {
   const byPosition = /* @__PURE__ */ new Map();
-  const record2 = (ranges) => {
+  const record3 = (ranges) => {
     const lineComments = (ranges ?? []).filter(
       (range) => range.kind === ts.SyntaxKind.SingleLineCommentTrivia && !byPosition.has(range.pos)
     );
@@ -74626,8 +74799,8 @@ var collectMarkerComments = (ts, sourceFile, text) => {
     }
   };
   const visit2 = (node2) => {
-    record2(ts.getLeadingCommentRanges(text, node2.pos));
-    record2(ts.getTrailingCommentRanges(text, node2.pos));
+    record3(ts.getLeadingCommentRanges(text, node2.pos));
+    record3(ts.getTrailingCommentRanges(text, node2.pos));
     for (const child of node2.getChildren(sourceFile)) {
       visit2(child);
     }
@@ -75122,8 +75295,8 @@ var readPullRequestRecord = (options) => {
   } catch {
     return { reason: "the pull request record is not JSON" };
   }
-  const record2 = PullRequestRecordSchema.safeParse(parsed2);
-  return record2.success ? { record: record2.data } : { reason: "the pull request record is malformed" };
+  const record3 = PullRequestRecordSchema.safeParse(parsed2);
+  return record3.success ? { record: record3.data } : { reason: "the pull request record is malformed" };
 };
 var isOpenedReady = (options) => {
   const { branch, cwd, runner } = options;
@@ -75203,30 +75376,30 @@ var postOutOfScopeStamp = (options) => {
   if ("reason" in read) {
     return failPost(read.reason);
   }
-  const { record: record2 } = read;
+  const { record: record3 } = read;
   const head = runner("git", ["rev-parse", "HEAD"], { cwd });
   const headSha2 = commandSucceeded(head) ? safeOutput(head.stdout).trim() : "";
   if (headSha2 === "") {
     return failPost("could not resolve the head commit");
   }
-  if (record2.headRefOid !== headSha2) {
+  if (record3.headRefOid !== headSha2) {
     return refusePost(
       "the pull request head is not the commit this checkout holds"
     );
   }
-  if (record2.files.length === 0 || record2.files.some((file2) => !file2.path.startsWith("wiki/"))) {
+  if (record3.files.length === 0 || record3.files.some((file2) => !file2.path.startsWith("wiki/"))) {
     return refusePost("the pull request changes paths outside wiki/");
   }
-  if (record2.baseRefName.startsWith("-")) {
+  if (record3.baseRefName.startsWith("-")) {
     return refusePost("the pull request base name is not a branch name");
   }
-  const fetchBase = runner("git", ["fetch", "origin", record2.baseRefName], {
+  const fetchBase = runner("git", ["fetch", "origin", record3.baseRefName], {
     cwd,
     timeout: NETWORK_TIMEOUT_MILLISECONDS
   });
   if (!commandSucceeded(fetchBase)) {
     return failPost(
-      `could not fetch origin/${record2.baseRefName} (${failureDetail(fetchBase)})`
+      `could not fetch origin/${record3.baseRefName} (${failureDetail(fetchBase)})`
     );
   }
   const classes = runner(
@@ -75236,7 +75409,7 @@ var postOutOfScopeStamp = (options) => {
       "--root",
       cwd,
       "--base",
-      `origin/${record2.baseRefName}`
+      `origin/${record3.baseRefName}`
     ],
     { cwd, timeout: NETWORK_TIMEOUT_MILLISECONDS }
   );
@@ -75380,9 +75553,9 @@ var findOpenPullRequest = (options) => {
   } catch {
     return void 0;
   }
-  const record2 = OpenPullRequestSchema.safeParse(parsed2);
-  if (!record2.success || record2.data.state !== "OPEN") return void 0;
-  return { number: record2.data.number, url: record2.data.url };
+  const record3 = OpenPullRequestSchema.safeParse(parsed2);
+  if (!record3.success || record3.data.state !== "OPEN") return void 0;
+  return { number: record3.data.number, url: record3.data.url };
 };
 var checkPullRequestReview = (options) => {
   const { cwd, prNumber, runner } = options;
@@ -75424,7 +75597,7 @@ var parsePrUrl = (text) => {
   if (!Number.isSafeInteger(number4) || number4 <= 0) return void 0;
   return { number: number4, repo };
 };
-var artifactOf = (record2) => record2 === void 0 ? void 0 : { number: record2.number };
+var artifactOf = (record3) => record3 === void 0 ? void 0 : { number: record3.number };
 var DRAFT_UNSUPPORTED = /draft.*(?:not supported|unsupported)|(?:not supported|unsupported).*draft/i;
 var openPullRequest = (options) => {
   const { prBody, prTitle, repoRoot, runner } = options;
@@ -75828,11 +76001,11 @@ var commitDetails = (sinceSha, cwd) => {
   const stats = [];
   let pendingStat = null;
   for (const chunk of chunks) {
-    const { precedingStat, record: record2 } = parseChunk(chunk);
-    if (record2 === null) {
+    const { precedingStat, record: record3 } = parseChunk(chunk);
+    if (record3 === null) {
       pendingStat = precedingStat;
     } else {
-      records.push(record2);
+      records.push(record3);
       if (records.length > 1) stats.push(precedingStat);
       pendingStat = null;
     }
@@ -75840,18 +76013,18 @@ var commitDetails = (sinceSha, cwd) => {
   if (records.length > 0) {
     stats.push(pendingStat ?? "");
   }
-  return records.map((record2, index) => {
+  return records.map((record3, index) => {
     const stat = stats[index] ?? "";
     const parsed2 = parseShortStat(stat);
-    const files = fileListForCommit(record2.sha, cwd);
+    const files = fileListForCommit(record3.sha, cwd);
     return {
-      body: record2.body,
+      body: record3.body,
       deletions: parsed2.deletions,
       files,
       files_changed: parsed2.files_changed,
       insertions: parsed2.insertions,
-      sha: record2.sha,
-      subject: record2.subject
+      sha: record3.sha,
+      subject: record3.subject
     };
   });
 };

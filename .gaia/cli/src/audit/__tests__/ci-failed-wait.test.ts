@@ -1,4 +1,5 @@
 import {describe, expect, test} from 'vitest';
+import {execFileSync} from 'node:child_process';
 import {waitForCi} from '../ci.js';
 import {instantSleeps, NEW_HEAD, setup} from './ci-fixture.js';
 
@@ -13,6 +14,7 @@ const staleAuditStatus = {name: 'GAIA-Audit', state: 'failure', url: ''};
 describe('waitForCi, after the wait script reports a failure', () => {
   test('is green when only the GAIA-Audit status an earlier run left failed the wait', async () => {
     const {context} = setup({
+      failingNow: '0\n',
       heads: {
         [NEW_HEAD]: {
           runs: [checkRun('success')],
@@ -41,6 +43,39 @@ describe('waitForCi, after the wait script reports a failure', () => {
       verdict: 'parked',
     });
     expect(context.state.ciNotOurs).toEqual([]);
+  });
+
+  test('parks when a check it cannot name fails beside an old failed GAIA-Audit status', async () => {
+    const {context, effects} = setup({
+      failingNow: '1\n',
+      heads: {
+        [NEW_HEAD]: {
+          runs: [checkRun('success')],
+          statuses: [staleAuditStatus],
+        },
+      },
+      wait: {exitCode: 4},
+    });
+
+    await expect(waitForCi(context)).rejects.toMatchObject({
+      message: expect.stringContaining(
+        'a required check failed that the audit could not name'
+      ) as string,
+      verdict: 'parked',
+    });
+
+    // The count must leave the audit's own status out, or its old failure
+    // would park every such run.
+    const count = effects.runs.find(({args}) => args.includes('--required'));
+    const filter = count?.args.at(-1) ?? '';
+    const countOf = (...names: string[]): string =>
+      execFileSync('jq', [filter], {
+        encoding: 'utf8',
+        input: JSON.stringify(names.map((name) => ({bucket: 'fail', name}))),
+      }).trim();
+
+    expect(countOf('GAIA-Audit')).toBe('0');
+    expect(countOf('GAIA-Audit', 'deploy')).toBe('1');
   });
 
   test('waits again when no required check is failing by the time it looks', async () => {
@@ -83,6 +118,7 @@ describe('waitForCi, after the wait script reports a failure', () => {
     'parks, not green, on an old failed GAIA-Audit status when %s',
     async (_, mergeable, message) => {
       const {context, effects} = setup({
+        failingNow: '0\n',
         heads: {
           [NEW_HEAD]: {
             runs: [checkRun('success')],
@@ -107,6 +143,7 @@ describe('waitForCi, after the wait script reports a failure', () => {
     ['GitHub to judge the merge', checkRun('success', 'build')],
   ])('ends the wait for %s once the audit is stopped', async (_, second) => {
     const {context, effects} = setup({
+      failingNow: '0\n',
       heads: {
         [NEW_HEAD]: {
           runs: [checkRun('success'), second],

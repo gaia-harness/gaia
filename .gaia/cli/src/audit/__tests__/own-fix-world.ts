@@ -1,0 +1,174 @@
+/**
+ * A default or light run on a real repository whose fixes really commit, so
+ * what each review of the audit's own fix reads is git's answer. Only that
+ * review is real; its model's replies, and every other step, are scripted.
+ */
+import path from 'node:path';
+import {runDefaultFlow} from '../default-flow.js';
+import type {FixOutcome} from '../fix.js';
+import {runReview} from '../run-review.js';
+import {runFlow} from '../run.js';
+import type {Finding, FlowContext} from '../state.js';
+import type {Spec} from './challenge-fixtures.js';
+import {harness as defaultHarness} from './default-flow-harness.js';
+import type {AuditWorld} from './fix-review-world.js';
+import {auditWorld} from './fix-review-world.js';
+import {scriptedCalls} from './fix-world.js';
+import {write} from './gate-manifest-repo.js';
+import type {ScriptedCi} from './run-harness.js';
+import {harness as lightHarness, raise} from './run-harness.js';
+
+export type Route = 'default' | 'light';
+
+/** The source file the first review's finding is in and the first fix edits. */
+export const SOURCE = '.gaia/cli/src/a.ts';
+
+/** One finding as a review's reply writes it. */
+export const reported = (
+  overrides: Record<string, unknown> = {}
+): Record<string, unknown> => ({
+  category: 'defect',
+  failure_scenario: 'the list loses its last row',
+  file: SOURCE,
+  line: 1,
+  severity: 'Minor',
+  summary: 'the last row is gone',
+  ...overrides,
+});
+
+/** A break: it worked before the audit's fix and no longer does. */
+export const broken = (
+  overrides: Record<string, unknown> = {}
+): Record<string, unknown> => reported({worked_before: true, ...overrides});
+
+export type OwnFixRun = {
+  context: FlowContext;
+  /** The fixes, test checks and CI waits, in order. */
+  log: string[];
+  run: () => Promise<void>;
+  /** The model calls: only the reviews of the audit's own fixes make one. */
+  specs: Spec[];
+  world: AuditWorld;
+};
+
+type OwnFixScript = {
+  ci?: ScriptedCi[];
+  /** What each fix writes, in order; `undefined` commits nothing, and past the last each edits `SOURCE`. */
+  edits?: (((world: AuditWorld) => void) | undefined)[];
+  /** What the first review raises. */
+  findings?: Partial<Finding>[];
+  /** What the final gate's repair writes; it needs none when absent. */
+  gateRepair?: (world: AuditWorld) => void;
+  /** How each fix leaves what it was given, by its label; fixed when absent. */
+  leaves?: Record<string, Partial<Finding>>;
+  /** Each fix review's reply, in order. */
+  reviews?: Record<string, unknown>[][];
+  route?: Route;
+};
+
+export const ownFixRun = ({
+  ci = [],
+  edits = [],
+  findings = [{severity: 'Minor'}],
+  gateRepair,
+  leaves = {},
+  reviews = [],
+  route = 'default',
+}: OwnFixScript): OwnFixRun => {
+  const world = auditWorld();
+  const log: string[] = [];
+  const {call, specs} = scriptedCalls(
+    reviews.map((entries) => () => ({result: JSON.stringify(entries)}))
+  );
+  const waits = [...ci];
+  let fixes = 0;
+  const flow = route === 'default' ? defaultHarness({}) : lightHarness({route});
+  const {context} = flow;
+
+  Object.assign(context, {
+    ...world.context,
+    call,
+    mainRoot: path.join(world.root, '..', 'main'),
+    state: context.state,
+  });
+  world.context.state = context.state;
+
+  const commitFix = (
+    edit: ((world: AuditWorld) => void) | undefined
+  ): FixOutcome => {
+    if (edit === undefined) {
+      const head = context.effects
+        .run('git', ['-C', context.root, 'rev-parse', 'HEAD'])
+        .stdout.trim();
+
+      return {after: head, before: head, heldOut: [], isCommitted: false};
+    }
+
+    const span = world.fix(() => {
+      edit(world);
+    });
+
+    return {...span, heldOut: [], isCommitted: true};
+  };
+
+  const steps = {
+    repairFinalGate: async () => commitFix(gateRepair),
+    runFix: async (
+      _context: FlowContext,
+      label: string,
+      targets: readonly Finding[]
+    ) => {
+      log.push(`fix ${label} ${targets.map(({id}) => id).join(',')}`);
+
+      for (const target of targets) {
+        target.notes.push('the fixer says it is all good now');
+        Object.assign(target, {outcome: 'fixed', ...leaves[label]});
+      }
+
+      if (targets.length === 0) return commitFix(undefined);
+
+      fixes += 1;
+
+      return commitFix(
+        fixes <= edits.length ?
+          edits[fixes - 1]
+        : () => {
+            write(world.root, SOURCE, `const a = ${fixes + 1};\n`);
+          }
+      );
+    },
+    runReview: async (
+      ...[reading, reviewCall, range]: Parameters<typeof runReview>
+    ) =>
+      reviewCall.isOwnFix === true ?
+        runReview(reading, reviewCall, range)
+      : raise(
+          context,
+          reviewCall.step,
+          findings.map((partial) => ({file: SOURCE, line: 1, ...partial}))
+        ),
+    runWorthiness: async () => {
+      log.push('worthiness');
+    },
+    waitForCi: async () => {
+      log.push('ci');
+
+      const next = waits.shift() ?? {kind: 'green' as const};
+
+      return next.kind === 'green' ?
+          next
+        : {findings: raise(context, 'ci', next.findings), kind: next.kind};
+    },
+  };
+
+  return {
+    context,
+    log,
+    run: async () =>
+      route === 'default' ?
+        runDefaultFlow(context, {...defaultHarness({}).steps, ...steps})
+      : runFlow(context, {...lightHarness({route}).steps, ...steps}),
+    specs,
+    world,
+  };
+};

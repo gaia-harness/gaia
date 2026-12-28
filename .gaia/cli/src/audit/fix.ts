@@ -301,8 +301,14 @@ const fixFindings = async (
 ): Promise<FixOutcome> => {
   const before = gitText(context, 'rev-parse', 'HEAD');
 
-  // The fixer fixes, declines or disputes an authored Minor.
-  recordMinors(findings.filter((finding) => !isFixableMinor(context, finding)));
+  // The fixer fixes, declines or disputes an authored Minor, and what an audit's
+  // own fix broke is repaired whatever holds an ordinary Minor back.
+  recordMinors(
+    findings.filter(
+      (finding) =>
+        finding.admittedAs !== 'fix-break' && !isFixableMinor(context, finding)
+    )
+  );
   recordUnchangedSiblings(context, findings);
   settleAcceptedOverBudget(settlingAccepts(context.state), findings);
 

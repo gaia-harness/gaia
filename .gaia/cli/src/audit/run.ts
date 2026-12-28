@@ -4,7 +4,8 @@
  * at most two fix reviews, then an independent judge for any confirmed Critical
  * or Major still standing; the Minors a fix takes that are
  * still open take one last fix round and one fix review. Light route: review,
- * one fix, no challengers, unless the review raises a Critical or Major
+ * one fix with its review and at most one repair (`own-fix-review.ts`), no
+ * challengers, unless the review raises a Critical or Major
  * other than an accepted one or a recorded sibling, which switches to the
  * specialist route. Both then run the final gate, the last worthiness pass and the
  * CI wait. When the run checks wording (`isWordingChecked`), a prose fix's
@@ -32,6 +33,11 @@ import type {FlowSteps} from './flow-steps.js';
 import {judgeStanding} from './judge-standing.js';
 import {parkOnLeftovers, settleLeftovers} from './leftover-settle.js';
 import {authoredOpenMinors} from './minor-rubric.js';
+import {
+  parkOnFixBreaks,
+  reviewOwnFixes,
+  startOwnFixReviews,
+} from './own-fix-review.js';
 import {proseBudget} from './prose-check.js';
 import {foldTriedMinors} from './re-raised-minors.js';
 import {admitRequirementBreaks} from './requirement-admit.js';
@@ -52,6 +58,36 @@ import {reviewWithTestJudge} from './test-judge.js';
 
 /** Prose loops whose commits get a fix review, per prose check. */
 const MAXIMUM_PROSE_PASSES = 2;
+
+// The light route's first fix, and one repair of what its review found.
+const lightFixes = async (
+  flow: Flow,
+  findings: readonly Finding[]
+): Promise<void> => {
+  const {context} = flow;
+  const reviews = startOwnFixReviews(context.preAuditHead);
+
+  const fix = async (
+    label: string,
+    targets: readonly Finding[]
+  ): Promise<Finding[]> => {
+    await fixAndHold(flow, label, openFindings(targets));
+    await judgeStanding(
+      flow,
+      'a security test still failing after its fix',
+      'last-fix-review'
+    );
+    parkOnFixBreaks(context);
+
+    return reviewOwnFixes(flow, reviews);
+  };
+  const toRepair = await fix('review', findings);
+
+  if (toRepair.length === 0) return;
+
+  await fix('fix-review', toRepair);
+  parkOnFixBreaks(context);
+};
 
 // A light review that raises a Critical or Major, other than an accepted one
 // (a requirement conflict's accept counts only on its own head) or a recorded
@@ -84,12 +120,7 @@ const lightRoute = async (
     return false;
   }
 
-  await fixAndHold(flow, 'review', openFindings(findings));
-  await judgeStanding(
-    flow,
-    'a security test still failing after its fix',
-    'last-fix-review'
-  );
+  await lightFixes(flow, findings);
 
   return true;
 };

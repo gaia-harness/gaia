@@ -28,7 +28,7 @@ import type {Evaluated, RouteElement} from './worthiness.js';
 
 const STEP = 'test-judge';
 
-const isEvaluatorTreeChange = (failure: unknown): boolean =>
+export const isEvaluatorTreeChange = (failure: unknown): boolean =>
   failure instanceof AuditStop && failure.message === EVALUATOR_CHANGED_TREE;
 
 // The verifier comes from the merge base. One without this check lets a fix

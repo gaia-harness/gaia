@@ -73,6 +73,17 @@ export const findingOutcomes = [
 
 type FindingOutcome = (typeof findingOutcomes)[number];
 
+// subset of .gaia/cli/src/audit/state.ts#findingOutcomes
+const settledOutcomes: readonly FindingOutcome[] = [
+  'disputed',
+  'fixed',
+  'refuted',
+];
+
+/** Whether nothing of a finding is left to repair. */
+export const isSettled = ({outcome}: {outcome: FindingOutcome}): boolean =>
+  settledOutcomes.includes(outcome);
+
 /** The rows a capture file holds (`.claude/hooks/prompt-capture.sh`). */
 export const captureKinds = ['answer', 'message', 'prompt'] as const;
 
@@ -84,8 +95,8 @@ export const recordRoutes = [...auditRoutes, 'none'] as const;
 export type CaptureKind = (typeof captureKinds)[number];
 
 export type Finding = {
-  /** Why a fix round takes it whatever its line says (`requirement-admit.ts`, `test-judge.ts`). */
-  admittedAs?: 'requirement' | 'weak-test';
+  /** Why a fix round takes it whatever its line says (`requirement-admit.ts`, `test-judge.ts`, `own-fix-review.ts`). */
+  admittedAs?: 'fix-break' | 'requirement' | 'weak-test';
   category: string;
   challenger?: ChallengerVerdict;
   /** The challenger's verdict line, as it wrote it. */
@@ -140,6 +151,8 @@ export type Finding = {
   isPrecedenceSettled?: boolean;
   /** Its `question` came from an earlier run's record, not from this run. */
   isQuestionCarried?: boolean;
+  /** The review of an audit's fix calls it both rare and harmless. */
+  isRareAndHarmless?: boolean;
   /** A check of the brief did not confirm the requirement it claimed (a failed call included), so a later raise cannot give it one back. */
   isRequirementRejected?: boolean;
   /** A diverted security finding: its detail stays in the local record. */
@@ -174,6 +187,8 @@ export type Finding = {
   trackedFile?: string;
   /** The `unsettled` line a carried finding's record kept. */
   unsettled?: string;
+  /** What the review of an audit's fix says: whether this worked before that fix. */
+  workedBefore?: boolean;
 };
 
 /** One leftover the audit recorded and did not fix, for `/gaia-residue`. */

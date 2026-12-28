@@ -67,7 +67,8 @@ const dropUnrequired = (
 
   if (finding.requirement !== undefined) finding.isRequirementRejected = true;
 
-  delete finding.admittedAs;
+  // What a fix broke stays broken whatever the brief is silent on.
+  if (finding.admittedAs !== 'fix-break') delete finding.admittedAs;
   delete finding.requirement;
 };
 

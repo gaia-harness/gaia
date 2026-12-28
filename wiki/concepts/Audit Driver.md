@@ -12,8 +12,8 @@ tags: [concept, audit, review]
 
 ## Routes
 
-- **Default**: one review with the test judge beside it, one fix round, the final gate, a judgment of each test a fix changed or was meant to tighten, and the CI wait. A test that a later fix changes, such as the fix of a CI failure, is judged once more, for the record only. The round takes the Critical and Major findings, the Minors and weak tests on the pull request's own lines, and a Minor on any line that breaks a stated requirement of the pull request. Other Minors are only recorded. The run can end clean with a Minor that breaks a requirement and could not be fixed: the summary comment quotes the requirement and says why.
-- **`--specialist`**: adds challengers, fix reviews, a PR review and the advisory tools (react-doctor, knip, the dependency advisories). A small change wholly inside the web app may take a lighter route without the challengers, the fix review of its first fix and the PR review. An unattended run with the autonomy switch on starts this route by itself when the specialist-audit signal fires. With a person present, the session asks before the run when the changed paths alone fire it ([[PR Merge Workflow#Run it]]).
+- **Default**: one review with the test judge beside it, one fix round, the final gate, then side by side a judgment of each test a fix changed or was meant to tighten, a review of what the audit itself committed ([[#The audit's own fixes]]) and the CI wait. A test that a later fix changes, such as the fix of a CI failure, is judged once more, for the record only. The round takes the Critical and Major findings, the Minors and weak tests on the pull request's own lines, and a Minor on any line that breaks a stated requirement of the pull request. Other Minors are only recorded. The run can end clean with a Minor that breaks a requirement and could not be fixed: the summary comment quotes the requirement and says why.
+- **`--specialist`**: adds challengers, fix reviews, a PR review and the advisory tools (react-doctor, knip, the dependency advisories). A small change wholly inside the web app may take a lighter route without the challengers and the PR review. An unattended run with the autonomy switch on starts this route by itself when the specialist-audit signal fires. With a person present, the session asks before the run when the changed paths alone fire it ([[PR Merge Workflow#Run it]]).
 - **`--loop`**: for evaluating the audit only. Never use it as a pull request's merge gate.
 - **`--wording`**, beside any of these: also checks the wording the audit's own fixes wrote, and fixes what it finds. Add it only when a person asks for it.
 
@@ -29,7 +29,7 @@ Any other later run on the same pull request reviews only what changed since an 
 <!-- gaia:maintainer-only:start -->
 The exception also covers the committed CLI bundles, when the merge base's `.gaia/scripts/verify-cli-bundle-fresh.sh` passes on the audited head. A failed or timed-out check means the full audit; the run parks only when git cannot put the committed bundles back. The kinds are `narrowableKinds` in `.gaia/cli/src/audit/tier-paths.ts`; a new kind is scored on the [[Audit Reliability Floor]] first.
 
-Inside a `--specialist` or `--loop` run, the review of a fix reads the whole branch when the fix changed a protected or enforcement path. A rebuilt CLI bundle alone does not cause that when the same check passes: the review then reads the fix, and in full every file any fix of the run edited, and is handed the findings the run already settled in those files, except in a file that holds a security finding. Protected instruction prose gets no such exception there.
+Inside a `--specialist` or `--loop` run, a fix review other than the one under [[#The audit's own fixes]] reads the whole branch when the fix changed a protected or enforcement path. A rebuilt CLI bundle alone does not cause that when the same check passes: the review then reads the fix, and in full every file any fix of the run edited, and is handed the findings the run already settled in those files, except in a file that holds a security finding. Protected instruction prose gets no such exception there.
 <!-- gaia:maintainer-only:end -->
 
 ## What the run trusts
@@ -89,6 +89,16 @@ Each fix passes the Quality Gate's fix tier ([[Quality Gate#The audit's tiers]])
 - **Unused exports**, beside the typecheck: the audited branch's own `.gaia/scripts/push-knip.sh --working-tree`, not the merge base's copy, makes the pre-push check's comparison on the uncommitted fix. A failure runs once more after the steps beside it end, and that result counts, because the typecheck rewrites generated files knip reads. The event log lists it as skipped when it checked nothing, such as in a project without knip.
 
 The fix's commit then runs the commit hook, which skips the typecheck and the changed tests of a package that the run proves it already passed ([[Pre-commit Hooks#What the audit already checked]]).
+
+## The audit's own fixes
+
+A default audit reviews every commit it makes, the final gate's repair and the CI fix included. The lighter specialist route does the same for its first fix. The reviewer is a new read-only session that gets the findings and the commits, never what the fixer said of them. It reads only those commits, the tests with the code, also when they changed a protected path. A run whose fixes changed only comments and docs, or that fixed nothing, makes no such call.
+
+- **Something that worked before the fix and no longer does** is repaired whatever its severity. Only a case that is both rare and harmless is recorded instead.
+- **A finding the fix did not repair** is open again and goes into the same repair.
+- **Any other defect**, such as one older than the fix or a new test that proves nothing, is recorded in the summary comment, never repaired here.
+
+A run makes at most two of these reviews and one repair between them, which also takes what CI found. A break the second review finds parks the run and is named, and so does a red CI once both reviews are spent. So a break in a CI fix that only the second review reads is not repaired: the run parks. A finding still unrepaired after the second review parks the run when it is Critical or Major, and is recorded when it is a Minor.
 
 ## A call that fails
 

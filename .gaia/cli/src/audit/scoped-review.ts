@@ -223,7 +223,8 @@ const planFixReview = (context: FlowContext, fix: FixSpan): FixReviewPlan => {
  * scoped, and only the findings held in `fullFiles` that are clear of its
  * security set are handed on. With no delta review prompt at the merge base they
  * are not scoped and none are. A scope that cannot be written keeps its
- * findings, and a narrow run also widens to the whole branch.
+ * findings, and a narrow run also widens to the whole branch, unless the caller
+ * never wants it widened.
  */
 const narrowFixRange = (
   context: FlowContext,
@@ -231,8 +232,14 @@ const narrowFixRange = (
   {
     fix,
     fullFiles,
+    isNeverWidened = false,
     paths,
-  }: {fix: FixSpan; fullFiles: readonly string[]; paths: readonly string[]}
+  }: {
+    fix: FixSpan;
+    fullFiles: readonly string[];
+    isNeverWidened?: boolean;
+    paths: readonly string[] | undefined;
+  }
 ): ScopedRange => {
   const range = `${fix.before}...${fix.after}`;
 
@@ -256,13 +263,16 @@ const narrowFixRange = (
     ...recheck,
     ...heldInFullFiles.filter(({id}) => !recheckIds.has(id)),
   ];
-  const scope = writeReviewScope(context, {
-    from: fix.before,
-    label: step,
-    paths,
-    priorFindings,
-    to: fix.after,
-  });
+  const scope =
+    paths === undefined ? undefined : (
+      writeReviewScope(context, {
+        from: fix.before,
+        label: step,
+        paths,
+        priorFindings,
+        to: fix.after,
+      })
+    );
 
   if (scope !== undefined) return {range, scope};
 
@@ -270,14 +280,14 @@ const narrowFixRange = (
 
   const plan = context.state.tier;
 
-  if (plan !== undefined && plan.tier !== 'full') {
+  if (!isNeverWidened && plan !== undefined && plan.tier !== 'full') {
     return withPriorFindings(context, wholeBranch(context), {
       label: step,
       priorFindings,
     });
   }
 
-  // A full run keeps the fix range, so the review is told to read the
+  // Any other keeps the fix range, so the review is told to read the
   // enclosing functions the scope would have carried.
   return {
     range,
@@ -326,3 +336,20 @@ export const fixReviewRange = (
 
   return {...narrowed, scope: {...narrowed.scope, fullFiles}};
 };
+
+/**
+ * The range and scope of a review that reads only what the audit's own fix
+ * committed: never the whole branch, also when the fix touched a protected path
+ * or its scope cannot be written.
+ */
+export const ownFixRange = (
+  context: FlowContext,
+  step: string,
+  fix: FixSpan
+): ScopedRange =>
+  narrowFixRange(context, step, {
+    fix,
+    fullFiles: [],
+    isNeverWidened: true,
+    paths: changedPaths(context, `${fix.before}..${fix.after}`),
+  });

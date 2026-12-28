@@ -13,8 +13,13 @@ import {lastFindingNumber} from './finding-numbers.js';
 import {setFixFiles} from './fix-files.js';
 import {threatModelFile} from './machinery.js';
 import {readPrompt} from './model.js';
-import {minorLimits, wordingRepair} from './prompt-parts.js';
-import {absorbReReport, citedLine, namedSeverity} from './re-report.js';
+import {minorLimits, ownFixPart, wordingRepair} from './prompt-parts.js';
+import {
+  absorbReReport,
+  citedLine,
+  namedSeverity,
+  ownFixFields,
+} from './re-report.js';
 import {
   branchFiles,
   growIndex,
@@ -130,7 +135,12 @@ const changedPathsOf = (
 
 export const reviewPrompt = (
   context: FlowContext,
-  {range, scope, step}: {range: string; scope?: ReviewScope; step: string}
+  {
+    isOwnFix = false,
+    range,
+    scope,
+    step,
+  }: {isOwnFix?: boolean; range: string; scope?: ReviewScope; step: string}
 ): string => {
   const {briefFile, hasRequirements, machineryRoot} = context;
   const checklists = matchedChecklists(context, [
@@ -153,6 +163,7 @@ export const reviewPrompt = (
     ...minorLimits(context),
     ...wordingRepair(context),
     ...(scope === undefined ? [] : [scopePrompt(context, scope)]),
+    ...(isOwnFix ? ownFixPart(context) : []),
     ...checklists.map(({body}) => body),
   ].join('\n\n');
 };
@@ -315,6 +326,7 @@ export const addFindings = (
         isFlaggedSecurity: entry.security === true,
         isSecurity: entry.security === true,
         ...(entry.sibling === true ? {isSibling: true} : {}),
+        ...ownFixFields(entry),
         line: citedLine(entry.line),
         notes: [],
         outcome: 'open',

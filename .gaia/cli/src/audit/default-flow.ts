@@ -1,13 +1,16 @@
 /**
  * The default audit: one review against the brief, one fix round on what it
  * and the test judge beside it raised, then the final gate with at most one
- * repair, the last worthiness pass and the CI wait. No fix reviews or PR review. After the fix, a challenger takes one look
- * at each non-security Major still open on a protected path; a refute or
- * downgrade removes only that finding's reason to escalate, and the judge rules
- * only on a requirement conflict it raises. Then the specialist-audit signal
- * decides whether the specialist audit is offered; unattended, a fired signal
- * runs the specialist flow on top of the default fix instead of the default
- * tail, since nobody is there to be offered it.
+ * repair. The last worthiness pass, one review of what the audit itself
+ * committed and the CI wait then run side by side; what the last two find takes
+ * one more fix, which is reviewed too (`own-fix-review.ts`). No PR review.
+ * After the first fix, a challenger takes one look at each non-security Major
+ * still open on a protected path; a refute or downgrade removes only that
+ * finding's reason to escalate, and the judge rules only on a requirement
+ * conflict it raises. Then the specialist-audit signal decides whether the
+ * specialist audit is offered; unattended, a fired signal runs the specialist
+ * flow on top of the default fix instead of the default tail, since nobody is
+ * there to be offered it.
  */
 import {settleAcceptedConflicts} from './accept-settle.js';
 import {AuditStop} from './audit-stop.js';
@@ -18,10 +21,22 @@ import {checkDirection} from './direction-check.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
 import {isProtectedPath} from './fix-commit.js';
 import {repairFinalGate} from './fix-final-gate.js';
+import type {FixOutcome} from './fix.js';
 import {runFix} from './fix.js';
 import {flowSteps} from './flow-steps.js';
 import {settleConflicts} from './judge.js';
-import {parkOnLeftovers, settleLeftovers} from './leftover-settle.js';
+import {
+  parkOnLeftovers,
+  parkOnStanding,
+  settleLeftovers,
+} from './leftover-settle.js';
+import type {OwnFixReviews} from './own-fix-review.js';
+import {
+  areReviewsSpent,
+  parkOnFixBreaks,
+  reviewOwnFixes,
+  startOwnFixReviews,
+} from './own-fix-review.js';
 import {recordPreexisting} from './preexisting-settle.js';
 import {runProseCheck} from './prose-check.js';
 import {admitRequirementBreaks} from './requirement-admit.js';
@@ -30,11 +45,13 @@ import {runReview} from './run-review.js';
 import {isHeldAsSecurity} from './run-security.js';
 import {runFlow} from './run.js';
 import {firstReviewRange} from './scoped-review.js';
+import {fulfilledOrThrow} from './side-by-side.js';
 import {specialistAuditSignal} from './signal.js';
-import type {FlowContext} from './state.js';
+import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {gitText} from './step-helpers.js';
-import {reviewWithTestJudge} from './test-judge.js';
+import {isEvaluatorTreeChange, reviewWithTestJudge} from './test-judge.js';
+import {snapshotTree} from './tree-check.js';
 import {runWorthiness} from './worthiness-pass.js';
 
 /** The steps the default flow orders; vitest swaps in fakes. */
@@ -88,37 +105,113 @@ const escalate = async (
   });
 };
 
-// A run that will park parks before the wait; otherwise one fix for the
-// failures no fix has had yet, one more wait, and still red parks.
-const defaultCi = async (
+// Whether the run's end is already decided, so its CI wait would gain nothing.
+const isParking = (context: FlowContext): boolean => {
+  try {
+    parkOnStanding(context);
+
+    return false;
+  } catch (error) {
+    if (error instanceof AuditStop) return true;
+
+    throw error;
+  }
+};
+
+// The last test check, the review of what the audit committed and the CI wait,
+// side by side: both what a repair takes and what CI found are known before one
+// fix takes them all.
+const checkHead = async (
+  context: FlowContext,
+  steps: DefaultFlowSteps,
+  {fix, reviews}: {fix?: FixOutcome; reviews: OwnFixReviews}
+): Promise<{
+  failures: readonly Finding[];
+  isCiSkipped: boolean;
+  toRepair: readonly Finding[];
+}> => {
+  await steps.recordPreexisting(context, context.state.findings);
+
+  const isCiSkipped = isParking(context);
+  const treeBefore = snapshotTree(context.effects, context.root);
+  // The pass before a fix has not read a test that fix changed.
+  const judging =
+    fix === undefined ? steps.runWorthiness(context)
+    : fix.isCommitted ? steps.runWorthiness(context, {isAfterCiFix: true})
+    : Promise.resolve();
+  const reading: FlowContext = {
+    ...context,
+    beside: {
+      isOwnTreeChange: isEvaluatorTreeChange,
+      settled: judging,
+      treeBefore,
+    },
+  };
+  const settled = await Promise.allSettled([
+    judging,
+    reviewOwnFixes({context, reading, steps}, reviews),
+    isCiSkipped ? undefined : steps.waitForCi(context),
+  ]);
+  const [, toRepair, ci] = fulfilledOrThrow(context, settled);
+
+  return {
+    failures: ci?.kind === 'new-failures' ? ci.findings : [],
+    isCiSkipped,
+    toRepair,
+  };
+};
+
+// Checks the head until nothing is left to fix. What the first review of the
+// audit's own commits and CI found takes one fix; CI gets one in all, and none
+// that no review is left to read.
+const settleHead = async (
   context: FlowContext,
   steps: DefaultFlowSteps
 ): Promise<void> => {
-  await steps.recordPreexisting(context, context.state.findings);
-  parkOnLeftovers(context);
+  // Every commit after this one is the audit's own.
+  const reviews = startOwnFixReviews(context.preAuditHead);
+  let fix: FixOutcome | undefined;
+  let isCiFixSpent = false;
 
-  const first = await steps.waitForCi(context);
+  for (;;) {
+    // eslint-disable-next-line no-await-in-loop -- each check reads the head the fix before it left
+    const {failures, isCiSkipped, toRepair} = await checkHead(context, steps, {
+      fix,
+      reviews,
+    });
+    const isLast = areReviewsSpent(reviews);
 
-  if (first.kind === 'green') return;
+    if (isLast) parkOnFixBreaks(context);
 
-  const fix = await steps.runFix(context, 'ci', first.findings);
+    if (failures.length > 0 && (isCiFixSpent || isLast)) {
+      throw new AuditStop(
+        'parked',
+        `CI red: ${failures[0]?.summary ?? 'a required check'}`
+      );
+    }
 
-  parkOnDiscardedTest(context);
-  await steps.runProseCheck(context, fix.before);
-  parkOnDiscardedTest(context);
+    const targets = [...(isLast ? [] : toRepair), ...failures];
 
-  // The pass before the wait has not read a test that fix changed.
-  if (fix.isCommitted) {
-    await steps.runWorthiness(context, {isAfterCiFix: true});
-  }
+    if (targets.length === 0) {
+      // The last settle, after another look at what the base already has, parks
+      // on what is left. No run may reach it with its CI wait skipped.
+      if (!isCiSkipped) return;
 
-  const second = await steps.waitForCi(context);
+      parkOnLeftovers(context);
+    }
 
-  if (second.kind === 'new-failures') {
-    throw new AuditStop(
-      'parked',
-      `CI red: ${second.findings[0]?.summary ?? 'a required check'}`
+    isCiFixSpent ||= failures.length > 0;
+    // eslint-disable-next-line no-await-in-loop -- as above
+    fix = await steps.runFix(
+      context,
+      targets.length > failures.length ? 'fix-review' : 'ci',
+      targets
     );
+    parkOnDiscardedTest(context);
+    // eslint-disable-next-line no-await-in-loop -- as above
+    await steps.runProseCheck(context, fix.before);
+    parkOnDiscardedTest(context);
+    parkOnFixBreaks(context);
   }
 };
 
@@ -174,7 +267,7 @@ export const runDefaultFlow = async (
   steps: DefaultFlowSteps = defaultFlowSteps
 ): Promise<void> => {
   context.state.route = 'default';
-  context.state.routeReason = 'one review, one fix round, one gate';
+  context.state.routeReason = 'one review, its fixes reviewed, one gate';
   logEvent(context, {kind: 'route', route: 'default'});
 
   // Its own step name: an escalated specialist flow runs its own `review`
@@ -239,8 +332,7 @@ export const runDefaultFlow = async (
   parkOnDiscardedTest(context);
   await steps.runProseCheck(context, context.preAuditHead);
   parkOnDiscardedTest(context);
-  await steps.runWorthiness(context);
-  await defaultCi(context, steps);
+  await settleHead(context, steps);
   await steps.recordPreexisting(context, context.state.findings);
   settleLeftovers(context);
 };
