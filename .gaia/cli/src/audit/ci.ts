@@ -339,9 +339,9 @@ const settleFailure = async (
 };
 
 /**
- * Reads the required checks of `head` to their end, with at most one rerun of
- * those that never finished. Those that failed are rerun once, and once more
- * if they fail after that restart.
+ * Reads the required checks of `head` to their end, with at most one attempt to
+ * restart those that never finished. Those that failed are rerun once, and may
+ * be rerun once more after that attempt, whether or not it restarted a run.
  */
 const readCi = async (
   context: FlowContext,
@@ -373,7 +373,7 @@ const readCi = async (
       spent.stuck = true;
       // eslint-disable-next-line no-await-in-loop -- as above
       await rerunStuck(context, head);
-      // The restart ran the checks anew, so one that now fails gets a rerun.
+      // A check that fails from here gets a rerun, even when no run was restarted.
       spent.failed = false;
     } else if (waited !== 'rerun') {
       return waited;
