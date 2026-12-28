@@ -48023,6 +48023,7 @@ import path93 from "node:path";
 var MAXIMUM_LISTED = 5;
 var problemKeySchema = external_exports.tuple([external_exports.string(), external_exports.string()]);
 var sentence = (text) => asSentenceEnd(listText(text));
+var SENTENCE_END = /[!.?…]["'`)\]’”]*$/;
 var placeOf = ({ file: file2, line, trackedFile }) => {
   const named = file2 === PR_BODY_FILE ? file2 : citedPath(file2);
   const shown2 = trackedFile ?? (named === "" ? "" : path93.posix.normalize(named));
@@ -48031,7 +48032,8 @@ var placeOf = ({ file: file2, line, trackedFile }) => {
   return `${codeSpan(defuseMarkup(cited))}: `;
 };
 var noteLine = (note) => {
-  const problem = problemText(note.summary);
+  const cut = problemText(note.summary);
+  const problem = SENTENCE_END.test(cut) ? cut : note.summary;
   const summary = problem === "" ? "" : `${sentence(problem)} `;
   return `- ${placeOf(note)}${summary}Rare case: ${sentence(note.rareCase)} Worst outcome: ${sentence(note.worstOutcome)}`;
 };

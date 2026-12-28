@@ -166,6 +166,20 @@ describe('the summary comment', () => {
     expect(text).not.toContain('not listed');
   });
 
+  test('keeps the whole summary of a note that mentions a fix mid-sentence', () => {
+    const text = renderComment(
+      summary({
+        noteFindings: [
+          kept({summary: 'a line that opens with Fix: is read twice'}),
+        ],
+      })
+    );
+
+    expect(text).toContain(
+      ': a line that opens with Fix: is read twice. Rare case:'
+    );
+  });
+
   test('names the description, and ends each sentence once', () => {
     const text = renderComment(
       summary({

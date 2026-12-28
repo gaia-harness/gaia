@@ -27,6 +27,9 @@ const problemKeySchema = z.tuple([z.string(), z.string()]);
 
 const sentence = (text: string): string => asSentenceEnd(listText(text));
 
+// A sentence mark, then any closing quote, bracket or backtick.
+const SENTENCE_END = /[!.?…]["'`)\]’”]*$/;
+
 const placeOf = ({file, line, trackedFile}: NoteFinding): string => {
   const named = file === PR_BODY_FILE ? file : citedPath(file);
   const shown =
@@ -41,7 +44,9 @@ const placeOf = ({file, line, trackedFile}: NoteFinding): string => {
 
 const noteLine = (note: NoteFinding): string => {
   // The review command ends a summary with a `Fix:` sentence, which a note drops.
-  const problem = problemText(note.summary);
+  // A cut that leaves no finished sentence fell on a mid-sentence mention.
+  const cut = problemText(note.summary);
+  const problem = SENTENCE_END.test(cut) ? cut : note.summary;
   const summary = problem === '' ? '' : `${sentence(problem)} `;
 
   return `- ${placeOf(note)}${summary}Rare case: ${sentence(note.rareCase)} Worst outcome: ${sentence(note.worstOutcome)}`;
