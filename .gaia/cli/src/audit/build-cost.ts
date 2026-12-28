@@ -93,16 +93,11 @@ const BRANCH_REFUSED_LINE = /^usage pr: --branch names no feature branch$/m;
 const NOT_THE_VIEW = 'usage readout printed something other than its JSON view';
 
 // `key` is null when no edge or merge row resolves a branch, and `sum` is then
-// absent. `first_spend_at`, `hooks_registered` and `unflushed` are absent from
-// a merge-base copy older than them.
+// absent. `first_spend_at` is absent from a merge-base copy older than it.
 const usageViewSchema = z.object({
-  active_lower_bound: z.boolean().nullish(),
   active_seconds: z.number().int().nonnegative().nullish(),
   first_spend_at: z.iso.datetime().nullish(),
-  hooks_registered: z.boolean().optional(),
   key: z.string().nullable(),
-  /** Some of the branch's spend may predate coverage start. */
-  lower_bound: z.boolean().optional(),
   sum: z
     .object({
       total: z.number(),
@@ -111,7 +106,6 @@ const usageViewSchema = z.object({
       usd: z.number().nullable(),
     })
     .optional(),
-  unflushed: z.boolean().optional(),
 });
 
 const buildReadoutOf = (usage: ProcessResult): BuildReadout => {
@@ -123,28 +117,15 @@ const buildReadoutOf = (usage: ProcessResult): BuildReadout => {
 
   if (!view.success) return {missing: 'unavailable'};
 
-  const {
-    active_lower_bound: isActiveLowerBound,
-    active_seconds: active,
-    first_spend_at: first,
-    hooks_registered: isHooksRegistered,
-    lower_bound: isLowerBound,
-    sum,
-    unflushed: isUnflushed,
-  } = view.data;
+  const {active_seconds: active, first_spend_at: first, sum} = view.data;
 
   // A branch the ledger never saw still answers, with a total of zero.
   if (sum === undefined || sum.total === 0) return {missing: 'not recorded'};
-
-  // Spend not yet flushed, or no longer captured, is in no figure.
-  const isIncomplete = isUnflushed === true || isHooksRegistered === false;
 
   return {
     activeSeconds: active ?? undefined,
     dollars: sum.unpriced.length > 0 ? undefined : (sum.usd ?? undefined),
     firstSpendAt: first ?? undefined,
-    isActiveMinimum: isIncomplete || isActiveLowerBound === true,
-    isCostMinimum: isIncomplete || isLowerBound === true,
   };
 };
 

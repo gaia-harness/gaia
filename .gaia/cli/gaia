@@ -46473,29 +46473,20 @@ var exactDuration = (totalSeconds) => {
   if (hours > 0) return `${hours}h${minutes}m${seconds}s`;
   return minutes > 0 ? `${minutes}m${seconds}s` : `${seconds}s`;
 };
-var figureText = (text, isMinimum) => isMinimum ? `at least ${text}` : text;
-var cellText = (cell, format) => "value" in cell ? figureText(format(cell.value), cell.isMinimum === true) : cell.missing;
-var knownOr = (value, missing, isMinimum) => value === void 0 ? missing : { isMinimum, value };
+var cellText = (cell, format) => "value" in cell ? format(cell.value) : cell.missing;
+var knownOr = (value, missing) => value === void 0 ? missing : { value };
 var runCost = (run84) => {
   if (run84.cost_usd === void 0 || run84.has_unreported_call === true) {
     return NOT_RECORDED;
   }
   return run84.has_unpriced === true ? NO_PRICE : { value: run84.cost_usd };
 };
-var runRow = (run84, step) => ({
+var runRow = (run84) => ({
   // The run's whole time, its wait for CI included.
   activeSeconds: knownOr(run84.wall_seconds, NOT_KNOWN),
   cost: runCost(run84),
-  step,
+  step: runNames[run84.audit],
   wallSeconds: knownOr(run84.wall_seconds, NOT_KNOWN)
-});
-var runRows = (runs) => runs.map((run84, index) => {
-  const isSameKind = (other) => other.audit === run84.audit;
-  const name = runNames[run84.audit];
-  return runRow(
-    run84,
-    runs.filter(isSameKind).length > 1 ? `${name} ${runs.slice(0, index + 1).filter(isSameKind).length}` : name
-  );
 });
 var sum = (values) => values.reduce((total, value) => total + value, 0);
 var wallClock = (build2, auditSeconds, now) => {
@@ -46512,16 +46503,9 @@ var buildRow = (build2, wallSeconds) => {
     return { activeSeconds: NOT_KNOWN, cost: build2, step: "Build", wallSeconds };
   }
   return {
-    activeSeconds: knownOr(
-      build2.activeSeconds,
-      NOT_KNOWN,
-      build2.isActiveMinimum
-    ),
+    activeSeconds: knownOr(build2.activeSeconds, NOT_KNOWN),
     // To the cent, as the audits' are, so the shown rows add up to the total.
-    cost: build2.dollars === void 0 ? NO_PRICE : {
-      isMinimum: build2.isCostMinimum,
-      value: Number(build2.dollars.toFixed(2))
-    },
+    cost: build2.dollars === void 0 ? NO_PRICE : { value: Number(build2.dollars.toFixed(2)) },
     step: "Build",
     wallSeconds
   };
@@ -46529,15 +46513,14 @@ var buildRow = (build2, wallSeconds) => {
 var totalText = (rows, column, format) => {
   const known = rows.flatMap((row) => {
     const cell = row[column];
-    return "value" in cell ? [cell] : [];
+    return "value" in cell ? [cell.value] : [];
   });
   if (known.length === 0) return NOT_KNOWN.missing;
-  const missing = rows.filter((row) => "missing" in row[column]).map((row) => row.step);
-  const total = figureText(
-    format(sum(known.map((cell) => cell.value))),
-    known.some((cell) => cell.isMinimum === true)
+  const missing = new Set(
+    rows.filter((row) => "missing" in row[column]).map((row) => row.step)
   );
-  return missing.length === 0 ? total : `${total}, without ${listAnd(missing)}`;
+  const total = format(sum(known));
+  return missing.size === 0 ? total : `${total}, without ${listAnd([...missing])}`;
 };
 var costTable = ({
   build: build2,
@@ -46547,13 +46530,12 @@ var costTable = ({
 }) => {
   const auditSeconds = sum(runs.map((run84) => run84.wall_seconds ?? 0));
   const wall = wallClock(build2, auditSeconds, now);
-  const isWallMinimum = "missing" in build2 ? false : build2.isCostMinimum;
   const rows = [
     buildRow(
       build2,
-      wall === void 0 ? NOT_KNOWN : { isMinimum: isWallMinimum, value: wall - auditSeconds }
+      wall === void 0 ? NOT_KNOWN : { value: wall - auditSeconds }
     ),
-    ...runRows(runs)
+    ...runs.map(runRow)
   ];
   return [
     "| Step | Cost | Active | Wall clock |",
@@ -46561,7 +46543,7 @@ var costTable = ({
     ...rows.map(
       ({ activeSeconds, cost, step, wallSeconds }) => `| ${step} | ${cellText(cost, money)} | ${cellText(activeSeconds, exactDuration)} | ${cellText(wallSeconds, exactDuration)} |`
     ),
-    isDone ? `| **Total** | **${totalText(rows, "cost", money)}** | **${totalText(rows, "activeSeconds", exactDuration)}** | **${cellText(knownOr(wall, NOT_KNOWN, isWallMinimum), exactDuration)}** |` : NO_TOTAL_ROW
+    isDone ? `| **Total** | **${totalText(rows, "cost", money)}** | **${totalText(rows, "activeSeconds", exactDuration)}** | **${cellText(knownOr(wall, NOT_KNOWN), exactDuration)}** |` : NO_TOTAL_ROW
   ].join("\n");
 };
 var withoutTotal = (block3) => block3.replace(TOTAL_ROW, NO_TOTAL_ROW);
@@ -46806,42 +46788,26 @@ var USAGE_ERROR_LINE = /^usage(?: [a-z-]+)?: .*$/m;
 var BRANCH_REFUSED_LINE = /^usage pr: --branch names no feature branch$/m;
 var NOT_THE_VIEW = "usage readout printed something other than its JSON view";
 var usageViewSchema = external_exports.object({
-  active_lower_bound: external_exports.boolean().nullish(),
   active_seconds: external_exports.number().int().nonnegative().nullish(),
   first_spend_at: external_exports.iso.datetime().nullish(),
-  hooks_registered: external_exports.boolean().optional(),
   key: external_exports.string().nullable(),
-  /** Some of the branch's spend may predate coverage start. */
-  lower_bound: external_exports.boolean().optional(),
   sum: external_exports.object({
     total: external_exports.number(),
     unpriced: external_exports.array(external_exports.string()),
     // Null when no rate table loads.
     usd: external_exports.number().nullable()
-  }).optional(),
-  unflushed: external_exports.boolean().optional()
+  }).optional()
 });
 var buildReadoutOf = (usage) => {
   if (usage.exitCode !== 0) return { missing: "unavailable" };
   const view = usageViewSchema.safeParse(parseJson(usage.stdout));
   if (!view.success) return { missing: "unavailable" };
-  const {
-    active_lower_bound: isActiveLowerBound,
-    active_seconds: active,
-    first_spend_at: first,
-    hooks_registered: isHooksRegistered,
-    lower_bound: isLowerBound,
-    sum: sum3,
-    unflushed: isUnflushed
-  } = view.data;
+  const { active_seconds: active, first_spend_at: first, sum: sum3 } = view.data;
   if (sum3 === void 0 || sum3.total === 0) return { missing: "not recorded" };
-  const isIncomplete = isUnflushed === true || isHooksRegistered === false;
   return {
     activeSeconds: active ?? void 0,
     dollars: sum3.unpriced.length > 0 ? void 0 : sum3.usd ?? void 0,
-    firstSpendAt: first ?? void 0,
-    isActiveMinimum: isIncomplete || isActiveLowerBound === true,
-    isCostMinimum: isIncomplete || isLowerBound === true
+    firstSpendAt: first ?? void 0
   };
 };
 var isMissing = (build2, why) => "missing" in build2 && build2.missing === why;

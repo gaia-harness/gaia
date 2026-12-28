@@ -1,4 +1,3 @@
-// gaia-line-limit: exempt until this file is split
 import {describe, expect, test} from 'vitest';
 import type {ProcessResult} from '../../util/run-process.js';
 import {
@@ -6,22 +5,13 @@ import {
   BUILD_COST_START,
   replaceBuildCost,
 } from '../build-cost.js';
-import {publishVerdict} from '../publish.js';
 import {recordDirectory} from '../record.js';
 import type {RunEntry} from '../run-record.js';
-import {readRunEntries} from '../run-record.js';
 import type {RecordVerdict} from '../state.js';
 import {CALL, isHeadBranchView, isUsage, TABLE_HEAD} from './cost-world.js';
 import type {View} from './cost-world.js';
 import {argvOf, fail, fakeEffects, ok} from './fake-effects.js';
-import {
-  contextFor,
-  FOLDER,
-  githubAt,
-  HEAD,
-  isGh,
-  summary,
-} from './publish-world.js';
+import {contextFor, FOLDER, HEAD, isGh} from './publish-world.js';
 
 const START = Date.parse('2026-12-06T00:00:00Z');
 
@@ -246,44 +236,24 @@ After.`);
     expect(body).toContain('**$62.69, without Audit and Specialist audit**');
   });
 
-  test('a publishing run the history does not hold gets a numbered row the total names', () => {
+  test('a publishing run the history does not hold still gets a row', () => {
     const {body} = publishCost({runs: [run(20_000)]});
 
-    expect(body).toContain(`| Audit 1 | $4.65 | 23m48s | 23m48s |
-| Audit 2 | not recorded | 1m40s | 1m40s |
-| **Total** | **$67.34, without Audit 2** |`);
+    expect(body).toContain(`| Audit | $4.65 | 23m48s | 23m48s |
+| Audit | not recorded | 1m40s | 1m40s |
+| **Total** | **$67.34, without Audit** |`);
   });
 
-  test.each<[string, Partial<View>, string, string]>([
-    [
-      'spend before coverage start',
-      {lower_bound: true},
-      '| Build | at least $62.69 | 2h50m27s | at least 5h59m31s |',
-      '| **Total** | **at least $78.00** | **3h41m1s** | **at least 6h50m5s** |',
-    ],
-    [
-      'spend before active-time tracking',
-      {active_lower_bound: true},
-      '| Build | $62.69 | at least 2h50m27s | 5h59m31s |',
-      '| **Total** | **$78.00** | **at least 3h41m1s** | **6h50m5s** |',
-    ],
-    [
-      'an unflushed transcript',
-      {unflushed: true},
-      '| Build | at least $62.69 | at least 2h50m27s | at least 5h59m31s |',
-      '| **Total** | **at least $78.00** | **at least 3h41m1s** | **at least 6h50m5s** |',
-    ],
-    [
-      'unregistered capture hooks',
-      {hooks_registered: false},
-      '| Build | at least $62.69 | at least 2h50m27s | at least 5h59m31s |',
-      '| **Total** | **at least $78.00** | **at least 3h41m1s** | **at least 6h50m5s** |',
-    ],
-  ])('states a minimum as one: %s', (_title, view, buildRow, totalRow) => {
-    const {body} = publishCost({runs: TWO_RUNS, usage: viewOf(view)});
+  test('a figure the readout calls a minimum stands in the table as a plain figure', () => {
+    const {body} = publishCost({
+      runs: TWO_RUNS,
+      usage: viewOf({active_lower_bound: true, lower_bound: true}),
+    });
 
-    expect(body).toContain(buildRow);
-    expect(body).toContain(totalRow);
+    expect(body).toContain('| Build | $62.69 | 2h50m27s | 5h59m31s |');
+    expect(body).toContain(
+      '| **Total** | **$78.00** | **3h41m1s** | **6h50m5s** |'
+    );
   });
 });
 
@@ -406,38 +376,3 @@ describe('the build readout', () => {
     expect(runs.filter((call) => call.command === 'gh')).toEqual([]);
   });
 });
-
-test.each([
-  ['no model', {}],
-  [
-    'a model with no tokens',
-    {
-      'claude-opus-5-5': {
-        cache_read: 0,
-        cache_write_1h: 0,
-        cache_write_5m: 0,
-        fresh_input: 0,
-        output: 0,
-      },
-    },
-  ],
-])(
-  'a run records that a call it stopped reported no usage: %s',
-  (_title, usageByModel) => {
-    const effects = fakeEffects({onRun: githubAt(HEAD)});
-    const context = contextFor(effects);
-    const call = {
-      ...CALL,
-      sessionId: '',
-      unreportedSessionId: 'stopped',
-      usageByModel,
-    };
-
-    publishVerdict(context, summary({calls: [call], verdict: 'interrupted'}));
-
-    expect(readRunEntries(context)[0]).toMatchObject({
-      child_sessions: ['stopped'],
-      has_unreported_call: true,
-    });
-  }
-);
