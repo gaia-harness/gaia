@@ -18,6 +18,11 @@ import {openFixBreaks} from './carried-breaks.js';
 import {challengeFindings, confirmedFindings, publicName} from './challenge.js';
 import {waitForCi} from './ci.js';
 import {VERDICT_TEXT_LIMIT} from './citation.js';
+import {
+  openCiFindings,
+  parkOnOpenCi,
+  parkOnUnfixableCi,
+} from './default-flow-ci.js';
 import {checkDirection} from './direction-check.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
 import {isProtectedPath} from './fix-commit.js';
@@ -31,6 +36,7 @@ import {
   parkOnLeftovers,
   parkOnStanding,
   settleLeftovers,
+  unrepairedBreaks,
 } from './leftover-settle.js';
 import type {OwnFixReviews} from './own-fix-review.js';
 import {
@@ -108,6 +114,11 @@ const escalate = async (
 
 // Whether the run's end is already decided, so its CI wait would gain nothing.
 const isParking = (context: FlowContext): boolean => {
+  // A break already left unrepaired, as by the fix of one an earlier run left.
+  if (unrepairedBreaks(context.state.findings, context.state).length > 0) {
+    return true;
+  }
+
   try {
     parkOnStanding(context);
 
@@ -148,49 +159,43 @@ const checkHead = async (
       treeBefore,
     },
   };
-  const settled = await Promise.allSettled([
+  const [judged, reviewed, waited] = await Promise.allSettled([
     judging,
     reviewOwnFixes({context, reading, steps}, reviews),
     isCiSkipped ? undefined : steps.waitForCi(context),
   ]);
-  const [, toRepair, ci] = fulfilledOrThrow(context, settled);
+  const isWaitParked =
+    judged.status === 'fulfilled' &&
+    reviewed.status === 'fulfilled' &&
+    waited.status === 'rejected' &&
+    waited.reason instanceof AuditStop &&
+    waited.reason.verdict === 'parked';
+  let ciResult = waited;
+
+  // The wait's park names no break, so a break is repaired first, and the wait
+  // after the repair parks again; with no review left, the park names it.
+  if (isWaitParked) {
+    const {message} = waited.reason as AuditStop;
+
+    if (areReviewsSpent(reviews) || reviewed.value.length === 0) {
+      parkOnFixBreaks(context, {also: message});
+    } else {
+      logEvent(context, {kind: 'ci-wait-park-deferred', reason: message});
+      ciResult = {status: 'fulfilled', value: undefined};
+    }
+  }
+
+  const [, toRepair, ci] = fulfilledOrThrow(context, [
+    judged,
+    reviewed,
+    ciResult,
+  ]);
 
   return {
     failures: ci?.kind === 'new-failures' ? ci.findings : [],
     isCiSkipped,
     toRepair,
   };
-};
-
-const openCiFindings = ({state}: FlowContext): Finding[] =>
-  state.findings.filter(
-    ({outcome, source}) => source === 'ci' && outcome === 'open'
-  );
-
-// A CI failure the fix left open skipped the wait, so name its check here.
-const parkOnOpenCi = (context: FlowContext): void => {
-  const [red] = openCiFindings(context);
-
-  if (red !== undefined) {
-    throw new AuditStop('parked', `CI red: ${red.summary}`);
-  }
-};
-
-const parkOnUnfixableCi = (
-  failures: readonly Finding[],
-  {
-    isCiFixSpent,
-    isLast,
-    toRepair,
-  }: {isCiFixSpent: boolean; isLast: boolean; toRepair: readonly Finding[]}
-): void => {
-  const [first] = failures;
-
-  if (first === undefined) return;
-
-  if (isLast || (isCiFixSpent && toRepair.length === 0)) {
-    throw new AuditStop('parked', `CI red: ${first.summary}`);
-  }
 };
 
 // Checks the head until nothing is left to fix. What the first review of the
@@ -230,6 +235,7 @@ const settleHead = async (
       // on what is left. No run may reach it with its CI wait skipped.
       if (!isCiSkipped) return;
 
+      parkOnFixBreaks(context);
       parkOnOpenCi(context);
       parkOnLeftovers(context);
     }

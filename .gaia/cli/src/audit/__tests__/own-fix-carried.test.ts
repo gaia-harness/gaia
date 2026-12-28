@@ -140,6 +140,48 @@ describe('a rerun after newer commits', () => {
   });
 });
 
+test('carries a break past a run on the same head that reviewed nothing', () => {
+  const run = ownFixRun({});
+
+  recordAt(run, run.context.preAuditHead, {
+    findings: [],
+    replaced_findings: [BROKEN],
+    reviewed: undefined,
+    reviewed_head: undefined,
+  });
+  carryFixBreaks(run.context);
+
+  expect(run.context.state.findings).toMatchObject([
+    {id: BROKEN.id, outcome: 'open'},
+  ]);
+});
+
+test('parks on a record that names a break and cannot be read', () => {
+  const run = ownFixRun({});
+
+  recordAt(run, run.context.preAuditHead, {
+    findings: [{...BROKEN, recorded_tag: 'a renamed tag' as never}],
+  });
+
+  expect(() => {
+    carryFixBreaks(run.context);
+  }).toThrow(/may be missing, since an earlier record could not be read/);
+});
+
+test('a rerun that leaves a carried break unrepaired parks without waiting for CI', async () => {
+  const run = ownFixRun({
+    findings: [],
+    leaves: {review: {outcome: 'recorded'}},
+    reviews: [[]],
+  });
+
+  recordAt(run, run.context.preAuditHead);
+  carryFixBreaks(run.context);
+
+  await expect(run.run()).rejects.toMatchObject(parkedOn(/still broken/));
+  expect(run.log).not.toContain('ci');
+});
+
 test('neither a break a person accepted nor any other parked finding is carried', () => {
   const run = ownFixRun({});
 

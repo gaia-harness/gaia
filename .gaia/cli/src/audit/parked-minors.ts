@@ -107,7 +107,7 @@ const isUnreadableAtHead = (context: ParkedContext): boolean => {
   );
 };
 
-/** What a record keeps of the one it replaces: `replaced_untiered` for every narrow plan, the rest for the wiki wording route. */
+/** What a record keeps of the one it replaces: `replaced_untiered` for every narrow plan, the rest for the wiki wording route, and `replaced_findings` for the carried breaks too. */
 export const replacedFindings = (context: ParkedContext): ReplacedFields => {
   const record = recordAtHead(context);
 

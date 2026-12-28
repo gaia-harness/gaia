@@ -233,6 +233,30 @@ describe("the default audit's review of its own fix", () => {
     expect(fixesOf(run)).toHaveLength(2);
   });
 
+  test('parks when a security run finds the repair of a break still wrong', async () => {
+    const run = ownFixRun({
+      findings: [{isSecurity: true, severity: 'Minor'}],
+      reviews: [[broken()], [reported({worked_before: false})]],
+    });
+
+    await expect(run.run()).rejects.toMatchObject(parkedOn(/still broken/));
+    expect(run.specs).toHaveLength(2);
+  });
+
+  test('repairs a break reported under the id of a Minor the fix left open', async () => {
+    const run = ownFixRun({
+      leaves: {review: {outcome: 'open'}},
+      reviews: [[broken({id: 'first-review#1'})], []],
+    });
+
+    await run.run();
+
+    expect(fixesOf(run)).toEqual([
+      'fix review first-review#1',
+      'fix fix-review first-review#1',
+    ]);
+  });
+
   test('reads only the fix when it touched a protected path', async () => {
     const run = ownFixRun({
       edits: [

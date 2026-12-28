@@ -5,8 +5,10 @@
  */
 import {expect} from 'vitest';
 import path from 'node:path';
+import {AuditStop} from '../audit-stop.js';
 import {runDefaultFlow} from '../default-flow.js';
 import type {FixOutcome} from '../fix.js';
+import type {JudgeRuling} from '../judge.js';
 import {runReview} from '../run-review.js';
 import {runFlow} from '../run.js';
 import type {Finding, FlowContext} from '../state.js';
@@ -53,13 +55,18 @@ export type OwnFixRun = {
 };
 
 type OwnFixScript = {
-  ci?: ScriptedCi[];
+  /** A wait that `parks` throws the CI wait's own park. */
+  ci?: (ScriptedCi | {kind: 'parks'})[];
   /** What each fix writes, in order; `undefined` commits nothing, and past the last each edits `SOURCE`. */
   edits?: (((world: AuditWorld) => void) | undefined)[];
   /** What the first review raises. */
   findings?: Partial<Finding>[];
   /** What the final gate's repair writes; it needs none when absent. */
   gateRepair?: (world: AuditWorld) => void;
+  /** Findings each fix holds out for the judge, by its label. */
+  heldOut?: Record<string, Partial<Finding>[]>;
+  /** What the light route's judge rules, by finding id; refute when absent. */
+  judge?: Record<string, Partial<JudgeRuling>>;
   /** How each fix leaves what it was given, by its label; fixed when absent. */
   leaves?: Record<string, Partial<Finding>>;
   /** Each fix review's reply, in order. */
@@ -72,6 +79,8 @@ export const ownFixRun = ({
   edits = [],
   findings = [{severity: 'Minor'}],
   gateRepair,
+  heldOut = {},
+  judge,
   leaves = {},
   reviews = [],
   route = 'default',
@@ -83,7 +92,8 @@ export const ownFixRun = ({
   );
   const waits = [...ci];
   let fixes = 0;
-  const flow = route === 'default' ? defaultHarness({}) : lightHarness({route});
+  const flow =
+    route === 'default' ? defaultHarness({}) : lightHarness({judge, route});
   const {context} = flow;
 
   Object.assign(context, {
@@ -130,13 +140,18 @@ export const ownFixRun = ({
 
       fixes += 1;
 
-      return commitFix(
+      const committed = commitFix(
         fixes <= edits.length ?
           edits[fixes - 1]
         : () => {
             write(world.root, SOURCE, `const a = ${fixes + 1};\n`);
           }
       );
+
+      return {
+        ...committed,
+        heldOut: raise(context, `${label}-held`, heldOut[label] ?? []),
+      };
     },
     runReview: async (
       ...[reading, reviewCall, range]: Parameters<typeof runReview>
@@ -156,6 +171,10 @@ export const ownFixRun = ({
 
       const next = waits.shift() ?? {kind: 'green' as const};
 
+      if (next.kind === 'parks') {
+        throw new AuditStop('parked', 'required checks fail on the base too');
+      }
+
       return next.kind === 'green' ?
           next
         : {findings: raise(context, 'ci', next.findings), kind: next.kind};
@@ -168,7 +187,7 @@ export const ownFixRun = ({
     run: async () =>
       route === 'default' ?
         runDefaultFlow(context, {...defaultHarness({}).steps, ...steps})
-      : runFlow(context, {...lightHarness({route}).steps, ...steps}),
+      : runFlow(context, {...lightHarness({judge, route}).steps, ...steps}),
     specs,
     world,
   };

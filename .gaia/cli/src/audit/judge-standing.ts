@@ -12,6 +12,7 @@ import type {JudgeRuling} from './judge.js';
 import {isProtectedCritical, parkProtectedCritical} from './leftover-settle.js';
 import {authoredOpenMinors, deferByDriver} from './minor-rubric.js';
 import type {RaisedIn} from './minor-rubric.js';
+import {isRedirectLeft} from './own-fix-review.js';
 import {confirmedForRepair, fixAndHold, park, reviewFix} from './run-repair.js';
 import type {Flow} from './run-repair.js';
 import {isRecordedPreexisting} from './security-record.js';
@@ -93,6 +94,8 @@ const followRedirect = async (
 
   const found = await reviewFix(flow, `${label}-fix-review`, fix);
 
+  if (flow.ownFixReviews !== undefined) flow.ownFixReviews.spent += 1;
+
   deferByDriver(
     flow.context,
     authoredOpenMinors(flow.context, found),
@@ -130,6 +133,31 @@ const parkOnRuling = async (
     : `the judge parked ${finding.id}: ${reasoning}`.slice(0, 300),
     unproven
   );
+};
+
+// A redirect is a repair: on the light route it takes the one there is.
+const redirectIfLeft = async (
+  flow: Flow,
+  redirected: {finding: Finding; ruling: JudgeRuling},
+  raisedIn: RaisedIn
+): Promise<void> => {
+  const {ownFixReviews} = flow;
+
+  if (ownFixReviews !== undefined) {
+    if (!isRedirectLeft(ownFixReviews)) {
+      await parkOnRuling(
+        flow,
+        redirected.finding,
+        'it asked for another fix and the run has none left'
+      );
+
+      return;
+    }
+
+    ownFixReviews.isRepairSpent = true;
+  }
+
+  await followRedirect(flow, redirected, raisedIn);
 };
 
 // Every confirmed Critical or Major left at the cap goes to the judge, who
@@ -179,7 +207,7 @@ export const judgeStanding = async (
         finding.refutation = {by: 'Judge', reason};
       } else {
         // eslint-disable-next-line no-await-in-loop -- a redirect's fix and review must finish before the next ruling
-        await followRedirect(flow, {finding, ruling}, raisedIn);
+        await redirectIfLeft(flow, {finding, ruling}, raisedIn);
       }
     }
   }

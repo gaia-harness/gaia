@@ -90,10 +90,16 @@ export const unrepairedBreaks = (
   );
 };
 
-/** Parks on `unrepairedBreaks`. `isEveryStageRun`: see `AuditState`. */
+/**
+ * Parks on `unrepairedBreaks`, adding `also` to the reason. `isEveryStageRun`:
+ * see `AuditState`.
+ */
 export const parkOnFixBreaks = (
   {state}: FlowContext,
-  {isEveryStageRun = false}: {isEveryStageRun?: boolean} = {}
+  {
+    also,
+    isEveryStageRun = false,
+  }: {also?: string; isEveryStageRun?: boolean} = {}
 ): void => {
   const broken = unrepairedBreaks(state.findings, state);
   const [first] = broken;
@@ -104,7 +110,10 @@ export const parkOnFixBreaks = (
 
   throw new AuditStop(
     'parked',
-    `something the audit's own fix got wrong is still broken: ${publicName(first)}`,
+    [
+      `something the audit's own fix got wrong is still broken: ${publicName(first)}`,
+      ...(also === undefined ? [] : [also]),
+    ].join('; '),
     broken
   );
 };

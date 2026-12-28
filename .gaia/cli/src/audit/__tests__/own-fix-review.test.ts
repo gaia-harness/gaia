@@ -140,6 +140,37 @@ describe.each<Route>(['default', 'light'])(
   }
 );
 
+test('the light route gets no redirect for a security test still failing after its one repair', async () => {
+  const run = ownFixRun({
+    heldOut: {
+      'fix-review': [{severity: 'Major', source: 'security-test-access'}],
+    },
+    judge: {'fix-review-held#1': {decision: 'redirect'}},
+    reviews: [[broken()], []],
+    route: 'light',
+  });
+
+  await expect(run.run()).rejects.toMatchObject(
+    parkedOn(/fix-review-held#1: it asked for another fix/)
+  );
+  expect(fixesOf(run)).toHaveLength(2);
+});
+
+test('the light route parks on a final-gate repair that lands after both reviews', async () => {
+  const run = ownFixRun({
+    gateRepair: (world) => {
+      write(world.root, SOURCE, 'const a = 9;\n');
+    },
+    reviews: [[broken()], []],
+    route: 'light',
+  });
+
+  await expect(run.run()).rejects.toMatchObject(
+    parkedOn(/changed code after both fix reviews were spent/)
+  );
+  expect(run.specs).toHaveLength(2);
+});
+
 test('the light route parks on a Major its one repair missed, before the final gate can buy a third fix', async () => {
   const missed = reported({
     id: 'review#1',
