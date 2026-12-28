@@ -21,7 +21,7 @@ Everything lives under `.gaia/local/telemetry/` of the main checkout, resolved t
 | --- | --- |
 | `usage.jsonl` | `segment`, `binding` (start, close, research, declare), `cursor`, and `activity` rows. Segment and cursor rows carry the optional `act` field (activity facts); readers honor `activity` rows, and no writer ships. |
 | `links.jsonl` | `edge`, `unlink`, and `merge` rows |
-| `usage-cursors.json` | A regenerable cache of the latest cursor per transcript file and per session and role, so a recorded transcript that moved to another folder is still known. Only the flusher writes it, once per run that recorded something or found an entry missing. It is a hint for which files have nothing to parse; offsets and high-water marks come from the session's own cursor rows. |
+| `usage-cursors.json` | A regenerable cache of the latest cursor per transcript file and per session and role, so a recorded transcript that moved to another folder is still known. Only the flusher writes it, once per run that recorded something or found an entry missing or stale. It is a hint for which files have nothing to parse; offsets and high-water marks come from the session's own cursor rows. |
 | `token-rates.override.json` | The optional, hand-written price override; see [[Token Cost Readout]]. GAIA never writes it. |
 | `usage-branch-memo.json` | A regenerable cache of branch-name derivations, the segment model list, and per-store read offsets. The readouts write it without the ledger lock (temp file then rename). Deleting it only costs the next readout time; it never holds an attribution decision. |
 

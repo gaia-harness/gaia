@@ -285,7 +285,7 @@ _uf_commit_locked() {
 }
 
 # Runs under with_ledger_lock, once at the end of a run that committed a file
-# or found one whose cache entry was missing. The cache is a hint for which
+# or found one whose cache entry was missing or stale. The cache is a hint for which
 # files have nothing to parse; no commit decision reads it, so a run killed
 # before this point leaves it behind the ledger and only costs the next run a
 # parse that commits nothing.
