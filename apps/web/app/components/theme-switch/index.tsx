@@ -1,11 +1,14 @@
+import type {SubmitEventHandler} from 'react';
+import {use} from 'react';
 import {useTranslation} from 'react-i18next';
-import {useFetcher} from 'react-router';
+import {useHref} from 'react-router';
 import {Monitor, Moon, Sun} from 'lucide-react';
 import type {LucideIcon} from 'lucide-react';
 import {ACTION_PATHS} from '~/action-paths';
 import {Button} from '~/components/ui/button';
+import {useSavePreference} from '~/hooks/use-save-preference';
 import {useOptimisticThemeMode} from '~/hooks/use-theme';
-import type {action} from '~/routes/resources.theme-switch';
+import {PendingThemeContext} from '~/state/pending-theme';
 import type {ThemePreference} from '~/utils/theme';
 import type {Theme} from '~/utils/theme.server';
 
@@ -33,15 +36,29 @@ const LABEL_KEYS = {
 
 const ThemeSwitch = ({userPreference}: ThemeSwitchProps) => {
   const {t} = useTranslation('common', {keyPrefix: 'theme'});
-  const fetcher = useFetcher<typeof action>();
+  const {setPendingTheme} = use(PendingThemeContext);
   const optimisticMode = useOptimisticThemeMode();
 
   const mode = optimisticMode ?? userPreference ?? 'system';
   const next = NEXT_MODE[mode];
   const ThemeIcon = ICONS[mode];
+  const actionHref = useHref(ACTION_PATHS.themeSwitch);
+  const savePreference = useSavePreference({
+    action: actionHref,
+    setPending: (isPending) => {
+      setPendingTheme(isPending ? next : undefined);
+    },
+  });
+
+  const handleSubmitTheme: SubmitEventHandler<HTMLFormElement> = async (
+    event
+  ) => {
+    event.preventDefault();
+    await savePreference(new FormData(event.currentTarget));
+  };
 
   return (
-    <fetcher.Form action={ACTION_PATHS.themeSwitch} method="POST">
+    <form action={actionHref} method="POST" onSubmit={handleSubmitTheme}>
       <input name="theme" type="hidden" value={next} />
       <Button
         aria-label={t(LABEL_KEYS[mode])}
@@ -51,7 +68,7 @@ const ThemeSwitch = ({userPreference}: ThemeSwitchProps) => {
       >
         <ThemeIcon aria-hidden={true} />
       </Button>
-    </fetcher.Form>
+    </form>
   );
 };
 

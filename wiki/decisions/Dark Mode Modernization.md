@@ -4,13 +4,13 @@ status: active
 priority: 2
 date: 2026-04-26
 created: 2026-04-26
-updated: 2026-12-22
+updated: 2026-12-28
 tags: [decision, theme, dark-mode]
 ---
 
 # Decision: Modernize Dark Mode (Cookie + Optimistic UI)
 
-GAIA's original dark-mode implementation was inherited from a 2022-era pattern: a React `ThemeProvider` context, `localStorage` for client-side persistence, a cookie for SSR, and a 30+ line inline blocking script (`clientThemeCode`) to repaint the wrong-themed page on first paint. The current pattern is cookie-as-truth + a small inline pre-paint `matchMedia` script + a `useSyncExternalStore` OS-theme hook + optimistic `useFetchers()` UI.
+GAIA's original dark-mode implementation was inherited from a 2022-era pattern: a React `ThemeProvider` context, `localStorage` for client-side persistence, a cookie for SSR, and a 30+ line inline blocking script (`clientThemeCode`) to repaint the wrong-themed page on first paint. The current pattern is cookie-as-truth + a small inline pre-paint `matchMedia` script + a `useSyncExternalStore` OS-theme hook + optimistic UI.
 
 ## Why
 
@@ -25,7 +25,7 @@ The old implementation had three real problems:
 - **Added** `apps/web/app/utils/theme.server.ts`, `apps/web/app/utils/request-info.ts`, `apps/web/app/hooks/use-theme.ts` (then named `useTheme.ts`).
 - **Added** `apps/web/app/routes/resources.theme-switch.tsx` (originally `resources+/theme-switch.tsx`, before the flat fs-routes rename): co-located `action` + Zod `ThemeFormSchema`. The theme hooks live in `apps/web/app/hooks/use-theme.ts` (then named `useTheme.ts`) and the switcher component in `apps/web/app/components/theme-switch/index.tsx` (then `ThemeSwitch/`).
 - **Removed** `apps/web/app/state/theme.tsx`, `apps/web/app/sessions.server/theme.ts`, `apps/web/app/routes/actions+/set-theme.ts`, the old `ThemeSwitcher` component folder.
-- **Updated** `apps/web/app/root.tsx` loader to return `requestInfo`. `<State>` no longer carries `theme`.
+- **Updated** `apps/web/app/root.tsx` loader to return `requestInfo`. `<State>` no longer carries the stored `theme`.
 - **Updated** `apps/web/app/components/document/index.tsx` (then `Document/`) to call `useOptionalTheme()` and, when no explicit cookie preference exists, render an inline pre-paint `<script>` (`THEME_SCRIPT`) in `<head>` that adds the `dark` class from `matchMedia`.
 - **Updated** `apps/web/app/components/errors/root-error-boundary/index.tsx` (then `Errors/RootErrorBoundary/`) to drop `getPreferredTheme()`.
 

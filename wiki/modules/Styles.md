@@ -6,7 +6,7 @@ language: css
 purpose: Tailwind setup and shared utilities
 depends_on: [[Tailwind]]
 created: 2026-04-20
-updated: 2026-12-22
+updated: 2026-12-28
 tags: [module, styles, tailwind]
 ---
 
@@ -18,16 +18,16 @@ tags: [module, styles, tailwind]
 
 Each role token holds its light and dark values, so components write one utility, not a `dark:` pair. Which colors a component may use: `apps/web/.claude/skills/react-code/SKILL.md` (`## Components`). The token values are a replaceable placeholder ([[Design System]], [[shadcn Component Layer]]).
 
-## Dark mode pipeline (no React state)
+## Dark mode pipeline
 
 > [!key-insight] Cookie + inline pre-paint script, not React state
-> Dark mode is wired through a cookie read server-side and a synchronous inline script that sets `<html class="dark">` before first paint. `apps/web/app/hooks/use-theme.ts` tracks OS changes post-hydration via `useSyncExternalStore`. No React state, no flash of incorrect theme on hydration. See [[Theme Flow]].
+> Dark mode is wired through a cookie read server-side and a synchronous inline script that sets `<html class="dark">` before first paint. `apps/web/app/hooks/use-theme.ts` tracks OS changes post-hydration via `useSyncExternalStore`. React state holds only the choice being saved; no flash of incorrect theme on hydration. See [[Theme Flow]].
 
 The pipeline:
 
 - `apps/web/app/utils/theme.ts`: owns the one `THEME_PREFERENCES` list; the `ThemePreference` type, the `isThemePreference` guard, the action schema, and the `ThemeSwitch` maps all derive from it
 - `apps/web/app/utils/theme.server.ts`: reads/writes the `__theme` cookie
-- `apps/web/app/hooks/use-theme.ts`: tracks OS `prefers-color-scheme` via `useSyncExternalStore` (`useSystemTheme`), derives the optimistic theme from pending `useFetchers()` (`useOptimisticThemeMode`), and resolves the effective theme (`useOptionalTheme`) from optimistic value, then the loader cookie preference, then OS
+- `apps/web/app/hooks/use-theme.ts`: tracks OS `prefers-color-scheme` via `useSyncExternalStore` (`useSystemTheme`), reads the optimistic theme from `PendingThemeContext` (`useOptimisticThemeMode`), and resolves the effective theme (`useOptionalTheme`) from optimistic value, then the loader cookie preference, then OS
 - `apps/web/app/routes/resources.theme-switch.tsx`: action + `ThemeFormSchema` only
 - `apps/web/app/components/theme-switch/index.tsx`: the `ThemeSwitch` UI
 - The `.dark` token block in `theme.css`, selected by the `.dark` class, and `@custom-variant dark` in `tailwind.css`, which drives the `dark:` utilities

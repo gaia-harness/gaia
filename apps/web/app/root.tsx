@@ -5,6 +5,7 @@ import {getToast} from 'remix-toast';
 import Document from '~/components/document';
 import RootErrorBoundary from '~/components/errors/root-error-boundary';
 import {Toaster} from '~/components/ui/toast';
+import {useTrackSubmission} from '~/hooks/use-save-preference';
 import {getLanguage, i18nextMiddleware} from '~/middleware/i18next';
 import {trailingSlashMiddleware} from '~/middleware/trailing-slash';
 import {languageCookie} from '~/sessions.server/language';
@@ -26,7 +27,15 @@ export const loader = async ({context, request, url}: Route.LoaderArgs) => {
 
   const {headers, toast} = await getToast(request);
 
-  headers.append('Set-Cookie', await languageCookie.serialize(language));
+  // Only on a change: a load sent before a language save, answering after it,
+  // would otherwise put the old language back.
+  const storedLanguage: unknown = await languageCookie.parse(
+    request.headers.get('Cookie')
+  );
+
+  if (storedLanguage !== language) {
+    headers.append('Set-Cookie', await languageCookie.serialize(language));
+  }
 
   headers.set('Vary', 'Cookie');
 
@@ -54,6 +63,8 @@ const App = () => {
   const nonce = useNonce();
 
   const {ENV, language, noIndex, toast} = loaderData;
+
+  useTrackSubmission();
 
   useEffect(() => {
     void i18n.changeLanguage(language);

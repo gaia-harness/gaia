@@ -3,7 +3,7 @@ type: overview
 title: GAIA Overview
 status: mature
 created: 2026-04-20
-updated: 2026-12-23
+updated: 2026-12-28
 tags: [overview, gaia]
 ---
 
@@ -23,7 +23,7 @@ See [[GAIA Philosophy]] for the long version.
 - **Forms**: [[Conform]] + [[Zod]] with `ConformField` around ui controls, see [[Form Components]]
 - **Styling**: [[Tailwind]] v4 with `cn` and role tokens, [[shadcn]] components, and [[lucide-react]] icons
 - **i18n**: [[remix-i18next]] with TypeScript language files (not JSON)
-- **State**: minimal; `apps/web/app/state/index.tsx` is a passthrough; theme is cookie-based (no React state for theme)
+- **State**: minimal; `apps/web/app/state/index.tsx` holds only the theme choice being saved; the stored theme is cookie-based
 - **Testing**: [[Vitest]] running [[Storybook]] stories as component tests ([[Stories as Tests]]) + [[Playwright]] + [[Chromatic]], with MSW seed data shared across them
 - **Mocking**: [[MSW]] + `@msw/data` for tests, Storybook, and dev
 - **Storybook** with links, i18n, dark mode, Vitest and a11y addons; the MSW addon is wired, so stories mock the API through msw handlers installed in `beforeEach` and read seed data from the shared `@msw/data` collections
@@ -35,7 +35,7 @@ See [[GAIA Philosophy]] for the long version.
 ```
 apps/web/app/
 ├── components/       shared UI (button, form/*, toast, layout, ...)
-├── hooks/            use-theme
+├── hooks/            global custom hooks
 ├── languages/        TS-based i18n (en by default)
 ├── middleware/       trailing-slash redirect, i18next
 ├── pages/            page-specific UI

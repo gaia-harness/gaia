@@ -106,9 +106,11 @@ const decorator =
         ...(id === undefined ? {} : {id}),
         path,
       },
-      // Every path the app submits a fetcher to. One the router cannot match
-      // answers 404 and replaces the story with its error boundary, so a story
-      // rendering that control fails in a way that looks unrelated to it.
+      // Every path in ACTION_PATHS. A router submission (`<Form>`, a fetcher)
+      // to one the router cannot match answers 404 and replaces the story with
+      // its error boundary, so a story rendering that control fails in a way
+      // that looks unrelated to it. A control that posts with `fetch` is mocked
+      // through msw instead.
       // Reading the app's own declarations is the one app dependency this file
       // takes, and it is deliberate: leaving each story to pass its own path is
       // what let this set fall behind the routes the app actually serves.

@@ -6,7 +6,7 @@ language: typescript
 purpose: API mocking layer shared across Vitest, Storybook, and dev
 depends_on: [[MSW]]
 created: 2026-04-20
-updated: 2026-12-22
+updated: 2026-12-28
 tags: [module, msw, testing, mocking]
 ---
 
@@ -87,7 +87,7 @@ await things.update((q) => q.where({id: 'abc'}), {
 afterEach(resetTestData);
 ```
 
-Stories and browser-project tests run neither the MSW node server nor this reset. Stories mock the API through the wired `msw-storybook-addon`: a story installs handlers in its `beforeEach` through the addon's CSF Next API, and a handler that serves a mutation reads the typed JSON body with `request.json()` (never `formData`) and answers `{data}`. Stories read seed data from the `@msw/data` collections directly, so they treat those collections as read-only.
+Stories and browser-project tests run neither the MSW node server nor this reset. Stories mock the API through the wired `msw-storybook-addon`: a story installs handlers in its `beforeEach` through the addon's CSF Next API, and a handler that serves an API mutation reads the typed JSON body with `request.json()` (never `formData`) and answers `{data}`, while one that stands in for an app action (`ACTION_PATHS`) reads `request.formData()`. Stories read seed data from the `@msw/data` collections directly, so they treat those collections as read-only.
 
 > [!warning] `resetHandlers` ≠ `resetTestData`
 > `apps/web/test/test.server.ts` calls `server.resetHandlers()` in its own `afterEach`; this resets runtime handler overrides but **not** the database. The database reset is the separate `resetTestData()` wired into `apps/web/test/setup.ts`.
