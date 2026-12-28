@@ -64,9 +64,8 @@ export const hasPendingSubmission = (): boolean => isSubmissionPending;
 /** The page a GET navigation is loading, with the router's `basename`. */
 export const getPendingPage = (): Location | undefined => pendingPage;
 
-// A plain `fetch`, not a React Router submission: the router replaces the page
-// with the error boundary when an action fails, and reloads it when the route's
-// module cannot be loaded, as happens offline.
+// A plain `fetch`, not a React Router submission: the router reloads the page
+// when the route's module cannot be loaded, as happens offline.
 export const useSavePreference = ({
   action,
   isSaved = isOk,

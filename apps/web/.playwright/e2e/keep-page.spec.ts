@@ -38,7 +38,7 @@ test('the page stays when a data request fails', async ({context, page}) => {
   await expect(draft).toHaveValue('unsaved words');
 });
 
-test('a form that posts to another address stays when it is not sent', async ({
+test('a form stays when its post to another address fails', async ({
   context,
   page,
 }) => {

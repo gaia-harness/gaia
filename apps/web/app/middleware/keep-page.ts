@@ -1,11 +1,12 @@
 import type {DataStrategyFunctionArgs, MiddlewareFunction} from 'react-router';
-import {data, isRouteErrorResponse, replace} from 'react-router';
+import {data, replace} from 'react-router';
 import {keepScroll} from '~/hooks/use-keep-scroll';
 
 export type KeptPage = {
   /** The address on screen, with the router's `basename`. */
   href: string;
-  loaderData: ReadonlyMap<string, unknown>;
+  /** By route id. A route whose loader failed has no key. */
+  loaderData: Readonly<Record<string, unknown>>;
   loadFailed: Message;
   /** The path of `href`. */
   pathname: string;
@@ -26,9 +27,11 @@ export const setKeptPage = (next: KeptPage | undefined): void => {
   page = next;
 };
 
-// The loads that failed and have not loaded since, by address, with the order
-// they failed in. The message stays up while one is left.
-const failedLoads = new Map<string, number>();
+type FailedLoad = Pick<Load, 'isPageLoad' | 'pathname' | 'startedAt'>;
+
+// The loads that failed and have not loaded since, by address. The message stays
+// up while one is left.
+const failedLoads = new Map<string, FailedLoad>();
 let requestCount = 0;
 
 // A navigation reloads the page's fetchers too, and those requests look like the
@@ -39,32 +42,47 @@ const fetcherHrefs = new Set<string>();
 const isSamePath = (a: string, b: string): boolean =>
   a === b || a === `${b}/` || `${a}/` === b;
 
+type Thrown = null | {
+  init?: null | {status?: number};
+  response?: {status?: number};
+  status?: number;
+};
+
+// A `Response` and an error response hold it themselves, `data()` in its `init`
+// and Ky's `HTTPError` in its `response`.
+const getStatus = (thrown: unknown): number | undefined => {
+  const error = thrown as Thrown | undefined;
+
+  return error?.status ?? error?.init?.status ?? error?.response?.status;
+};
+
 // A redirect and a 4xx are answers. A 5xx, or no answer at all, is a failure.
 const isFailure = ({result, type}: Results[string]): boolean =>
-  type === 'error' &&
-  !(result instanceof Response) &&
-  (!isRouteErrorResponse(result) || result.status >= 500);
+  type === 'error' && (getStatus(result) ?? 500) >= 500;
 
 type Load = {
   href: string;
   isPageLoad: boolean;
   isSamePage: boolean;
+  pathname: string;
+  /** The order the requests started in. */
   startedAt: number;
 };
 
 const closeMessagesAfterLoad = (
   current: KeptPage,
-  {href, isPageLoad, isSamePage, startedAt}: Load
+  {isPageLoad, isSamePage, pathname, startedAt}: Load
 ): void => {
-  failedLoads.delete(href);
+  for (const [href, failed] of failedLoads) {
+    // A search field asks for a new address with each letter, so a fetcher's load
+    // answers for the earlier ones on its path, but never for the page's.
+    const isAnswered =
+      isPageLoad || (!failed.isPageLoad && failed.pathname === pathname);
 
-  if (isPageLoad) {
-    for (const [failedHref, failedAt] of failedLoads) {
-      if (failedAt < startedAt) failedLoads.delete(failedHref);
-    }
-
-    if (!isSamePage) current.sendFailed.close();
+    if (isAnswered && failed.startedAt < startedAt) failedLoads.delete(href);
   }
+
+  if (isPageLoad && !isSamePage) current.sendFailed.close();
 
   if (failedLoads.size === 0) current.loadFailed.close();
 };
@@ -72,31 +90,34 @@ const closeMessagesAfterLoad = (
 const answerFailedLoad = (
   current: KeptPage,
   results: Results,
-  {href, isPageLoad, isSamePage, startedAt}: Load
+  {href, isPageLoad, isSamePage, pathname, startedAt}: Load
 ): Results => {
   const answers = Object.entries(results).map(([id, outcome]) => {
     if (!isFailure(outcome)) return [id, outcome] as const;
 
-    // The page's data is not the fetcher's, even at the same address. Without a
-    // result the fetcher keeps what it has.
+    // Without a result a fetcher keeps what it has. At the page's own address
+    // this can also be the page, reloading after a fetcher's post, when the root
+    // has a `shouldRevalidate` that left it out.
     if (!isPageLoad) {
-      return [id, {result: undefined, type: 'data' as const}] as const;
+      const result = href === current.href ? current.loaderData[id] : undefined;
+
+      return [id, {result, type: 'data' as const}] as const;
     }
 
-    const loaderData =
-      isSamePage || id === 'root' ? current.loaderData.get(id) : undefined;
+    const isOnScreen =
+      (isSamePage || id === 'root') && id in current.loaderData;
 
     return [
       id,
-      loaderData === undefined ? outcome : (
-        {result: loaderData, type: 'data' as const}
-      ),
+      isOnScreen ?
+        {result: current.loaderData[id], type: 'data' as const}
+      : outcome,
     ] as const;
   });
 
   // An error left in place shows an error page, which needs no message.
   if (answers.every(([, {type}]) => type === 'data')) {
-    failedLoads.set(href, startedAt);
+    failedLoads.set(href, {isPageLoad, pathname, startedAt});
     current.loadFailed.show();
   }
 
@@ -166,11 +187,20 @@ export const keepPageMiddleware: MiddlewareFunction<Results> = async (
     'root' in results ||
     (initiator !== 'fetcher' &&
       (href === page.href || !fetcherHrefs.has(href)));
-  const load = {href, isPageLoad, isSamePage, startedAt};
+  const load = {
+    href,
+    isPageLoad,
+    isSamePage,
+    pathname: url.pathname,
+    startedAt,
+  };
   const failures = Object.values(results).filter((item) => isFailure(item));
 
   if (failures.length === 0) {
-    if (!isPost) closeMessagesAfterLoad(page, load);
+    // After a refused post the router asks for the page again but loads nothing.
+    const isNothingLoaded = isSamePage && Object.keys(results).length === 0;
+
+    if (!isPost && !isNothingLoaded) closeMessagesAfterLoad(page, load);
 
     return results;
   }

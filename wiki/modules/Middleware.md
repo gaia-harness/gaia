@@ -5,7 +5,7 @@ status: active
 language: typescript
 purpose: React Router middleware
 created: 2026-04-20
-updated: 2026-12-22
+updated: 2026-12-28
 tags: [module, middleware]
 ---
 

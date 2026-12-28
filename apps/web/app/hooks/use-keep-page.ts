@@ -1,6 +1,11 @@
-import {useEffect} from 'react';
+import {use, useEffect} from 'react';
 import {useTranslation} from 'react-i18next';
-import {useHref, useLocation, useMatches, useRevalidator} from 'react-router';
+import {
+  UNSAFE_DataRouterDataContext as DataRouterDataContext,
+  useHref,
+  useLocation,
+  useRevalidator,
+} from 'react-router';
 import {setKeptPage} from '~/middleware/keep-page';
 import {createErrorMessage} from '~/utils/notify';
 
@@ -12,14 +17,16 @@ const sendFailed = createErrorMessage();
 export const useKeepPage = (): void => {
   const {t} = useTranslation('errors');
   const {hash, pathname, search} = useLocation();
-  const matches = useMatches();
+  // Not `useMatches`: it gives `undefined` both for a loader that failed and for
+  // one that returned nothing.
+  const loaderData = use(DataRouterDataContext)?.loaderData;
   const {revalidate} = useRevalidator();
   const pathnameHref = useHref(pathname);
 
   useEffect(() => {
     setKeptPage({
       href: `${pathnameHref}${search}`,
-      loaderData: new Map(matches.map(({id, loaderData}) => [id, loaderData])),
+      loaderData: loaderData ?? {},
       loadFailed: {
         close: loadFailed.close,
         show: () => {
@@ -38,7 +45,7 @@ export const useKeepPage = (): void => {
       sendFailed: {
         close: sendFailed.close,
         show: () => {
-          sendFailed.show({title: t('notSent')});
+          sendFailed.show({title: t('sendNotConfirmed')});
         },
       },
       url: `${pathname}${search}${hash}`,
@@ -47,5 +54,5 @@ export const useKeepPage = (): void => {
     return () => {
       setKeptPage(undefined);
     };
-  }, [hash, matches, pathname, pathnameHref, revalidate, search, t]);
+  }, [hash, loaderData, pathname, pathnameHref, revalidate, search, t]);
 };

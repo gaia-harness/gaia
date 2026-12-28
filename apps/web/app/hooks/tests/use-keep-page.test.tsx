@@ -2,6 +2,7 @@ import {useState} from 'react';
 import type {RouteObject} from 'react-router';
 import {
   createMemoryRouter,
+  data,
   Outlet,
   useFetcher,
   useRouteError,
@@ -17,9 +18,10 @@ import {keepPageMiddleware} from '~/middleware/keep-page';
 
 // No language is loaded here, so each text shows as its key.
 const LOAD_FAILED = 'dataNotLoaded';
-const SEND_FAILED = 'notSent';
+const SEND_FAILED = 'sendNotConfirmed';
 const TRY_AGAIN = 'tryAgain';
 const PAGE_FAILED = 'pageNotLoaded';
+const PAGE_NOT_FOUND = 'pageNotFound';
 
 const App = () => {
   useKeepPage();
@@ -68,12 +70,13 @@ const LayoutError = () => <RouteError error={useRouteError()} />;
 
 /** The app's middleware and hook on a real router, whose requests can fail. */
 const renderApp = async (
-  rootRoute: Pick<RouteObject, 'shouldRevalidate'> = {}
+  rootRoute: Pick<RouteObject, 'shouldRevalidate'> = {},
+  initialEntry = '/list'
 ) => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   let isFailing = false;
 
-  const answer = (result: string) => async () => {
+  const answer = (result?: string) => async () => {
     // A request takes time. React Router's error page clears on a retry only
     // once it has rendered the retry under way, which an instant answer skips.
     await new Promise((resolve) => {
@@ -93,11 +96,20 @@ const renderApp = async (
               {
                 action: answer('saved'),
                 Component: List,
-                loader: async ({url}) =>
-                  answer(`item ${url.searchParams.get('page') ?? '1'}`)(),
+                loader: async ({url}) => {
+                  const number = url.searchParams.get('page') ?? '1';
+                  if (number === 'missing') throw data(null, {status: 404});
+
+                  return answer(`item ${number}`)();
+                },
                 path: 'list',
               },
               {action: answer('done'), path: 'elsewhere'},
+              {
+                Component: () => <input aria-label="Draft" />,
+                loader: answer(),
+                path: 'returns-nothing',
+              },
               {
                 Component: () => <h1>Other page</h1>,
                 loader: answer('other'),
@@ -115,7 +127,7 @@ const renderApp = async (
         ...rootRoute,
       },
     ],
-    {initialEntries: ['/list']}
+    {initialEntries: [initialEntry]}
   );
   const screen = await render(<RouterProvider router={router} />);
   // The messages belong to the app, not the page, so they outlive a test.
@@ -169,6 +181,28 @@ describe('a failed request', () => {
       expect(router.state.location.pathname).toBe('/list');
     }
   );
+
+  test('keeps a page whose loader returns nothing', async () => {
+    const {router, screen, setFailing} = await renderApp(
+      {},
+      '/returns-nothing'
+    );
+    setFailing(true);
+
+    await router.navigate('/returns-nothing?page=2');
+
+    await expect.element(screen.getByText(LOAD_FAILED)).toBeVisible();
+    await expect.element(screen.getByLabelText('Draft')).toHaveValue('typed');
+  });
+
+  test('is not a 404 that a loader throws', async () => {
+    const {router, screen} = await renderApp();
+
+    await router.navigate('/list?page=missing');
+
+    await expect.element(screen.getByText(PAGE_NOT_FOUND)).toBeVisible();
+    await expect.element(screen.getByText(LOAD_FAILED)).not.toBeInTheDocument();
+  });
 
   test('keeps the page when the root leaves itself out of a load', async () => {
     const {router, screen, setFailing} = await renderApp({
