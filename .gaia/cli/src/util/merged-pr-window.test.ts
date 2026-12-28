@@ -152,6 +152,8 @@ describe('readMergedPrWindow', () => {
     expect(gh.mock.calls.slice(1).map(([args]) => args)).toEqual([
       ['pr', 'view', '30', '--json', 'createdAt,number,reviews'],
     ]);
+    // Without a deadline, a stalled read hangs the background tallies.
+    expect(gh.mock.calls[1]?.[1]?.timeoutSeconds).toBeGreaterThan(0);
   });
 
   test('reports a failed read when that second read fails', () => {

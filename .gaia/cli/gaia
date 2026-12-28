@@ -52177,8 +52177,8 @@ var loadDeclineSources = ({
 var MERGED_PR_PAGE_CEILING = 1e3;
 var MERGED_PR_WINDOW_MAX_PAGES = 20;
 var LISTED_REVIEWS_CEILING = 100;
-var readJson2 = (cwd, args) => {
-  const result = runGh([...args], { cwd });
+var readJson2 = (cwd, args, timeoutSeconds) => {
+  const result = runGh([...args], { cwd, timeoutSeconds });
   if (result.exitCode !== 0) return null;
   try {
     return JSON.parse(result.stdout);
@@ -52212,13 +52212,11 @@ var withEveryReview = (cwd, json2, prs) => {
   const complete = [];
   for (const pr of prs) {
     const isCutOff = Array.isArray(pr.reviews) && pr.reviews.length >= LISTED_REVIEWS_CEILING;
-    const whole = isCutOff ? readJson2(cwd, [
-      "pr",
-      "view",
-      String(pr.number),
-      "--json",
-      json2
-    ]) : pr;
+    const whole = isCutOff ? readJson2(
+      cwd,
+      ["pr", "view", String(pr.number), "--json", json2],
+      GH_TIMEOUT_SECONDS
+    ) : pr;
     if (whole === null) return null;
     complete.push(whole);
   }
@@ -63105,7 +63103,7 @@ import path158 from "node:path";
 var CACHE_DIR_SEGMENTS = [".gaia", "local", "cache"];
 var ATTRIBUTION_CACHE_FILE = "residual-attribution.json";
 var CURSOR_FILE = "residual-cursor.json";
-var ATTRIBUTION_CACHE_SCHEMA = "v7";
+var ATTRIBUTION_CACHE_SCHEMA = "v8";
 var attributionBodyDigest = (body) => createHash6("sha256").update(body, "utf8").digest("hex");
 var emptyAttributionCache = () => ({
   high_water_merged_at: null,

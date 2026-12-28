@@ -19,6 +19,7 @@
  * reviews, the oldest, so one listed with that many is read again on its own:
  * `gh pr view` returns them all.
  */
+import {GH_TIMEOUT_SECONDS} from '../audit/step-helpers.js';
 import {runGh} from './run-process.js';
 
 export const MERGED_PR_PAGE_CEILING = 1000;
@@ -40,8 +41,12 @@ type ReadOptions = {
 
 type WindowRecord = {createdAt: string; number: number; reviews?: unknown};
 
-const readJson = (cwd: string, args: readonly string[]): unknown => {
-  const result = runGh([...args], {cwd});
+const readJson = (
+  cwd: string,
+  args: readonly string[],
+  timeoutSeconds?: number
+): unknown => {
+  const result = runGh([...args], {cwd, timeoutSeconds});
 
   if (result.exitCode !== 0) return null;
 
@@ -99,13 +104,11 @@ const withEveryReview = <T extends WindowRecord>(
       Array.isArray(pr.reviews) && pr.reviews.length >= LISTED_REVIEWS_CEILING;
     const whole =
       isCutOff ?
-        (readJson(cwd, [
-          'pr',
-          'view',
-          String(pr.number),
-          '--json',
-          json,
-        ]) as null | T)
+        (readJson(
+          cwd,
+          ['pr', 'view', String(pr.number), '--json', json],
+          GH_TIMEOUT_SECONDS
+        ) as null | T)
       : pr;
 
     if (whole === null) return null;

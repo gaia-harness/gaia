@@ -42,7 +42,7 @@ const CURSOR_FILE = 'residual-cursor.json';
 // Bumped independently of the dedup key's own v1 token: this cache's keying is
 // blind to a change in the grammar its stored attributions were produced
 // under, so a reader change that alters attribution bumps this.
-export const ATTRIBUTION_CACHE_SCHEMA = 'v7';
+export const ATTRIBUTION_CACHE_SCHEMA = 'v8';
 
 export type AttributionCache = {
   high_water_merged_at: null | string;

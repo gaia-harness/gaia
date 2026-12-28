@@ -382,6 +382,13 @@ comment_fixtures() {
   mv "$GH_FIXTURES/later.json" "$GH_FIXTURES/issue-comments.json"
   run --separate-stderr bash "$NEXT" comments --pr 5 --root "$WORK"
   jq -e '[.comments[].url] == ["u3", "u1", "u2", "u9"]' <<<"$output"
+  # A pending review has no submitted_at: nobody posted it, even as the only summary.
+  jq -n --arg s "$summary" '[{user: {login: "maintainer"}, html_url: "u7", body: "\($s)\nUnposted draft."}]' \
+    > "$GH_FIXTURES/reviews.json"
+  printf '[]\n' > "$GH_FIXTURES/issue-comments.json"
+  run --separate-stderr bash "$NEXT" comments --pr 5 --root "$WORK"
+  [ "$status" -eq 0 ]
+  jq -e '[.comments[].url] == ["u3"]' <<<"$output"
 }
 
 # bats test_tags=protected

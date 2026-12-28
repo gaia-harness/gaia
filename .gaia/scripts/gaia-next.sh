@@ -417,7 +417,7 @@ comments() {
     gh api --paginate "repos/{owner}/{repo}/pulls/$pr/comments" \
       --jq '.[] | {kind: "review-comment", author: .user.login, created_at, url: .html_url, body}' || exit 1
     gh api --paginate "repos/{owner}/{repo}/pulls/$pr/reviews" \
-      --jq '.[] | select((.body // "") != "") | {kind: "review", author: .user.login, created_at: .submitted_at, url: .html_url, body}' || exit 1
+      --jq '.[] | select((.body // "") != "" and .submitted_at != null) | {kind: "review", author: .user.login, created_at: .submitted_at, url: .html_url, body}' || exit 1
   )" || next_fail "cannot read the comments on PR #$pr"
   raw="$(printf '%s\n' "$raw" | jq -cs --arg marker "$audit_thread_marker" '
     map(select(.kind == "comment" or ((.body // "") | startswith($marker) | not)))
