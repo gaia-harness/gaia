@@ -3,23 +3,57 @@ import type {RowLinks} from '../residue/left-row.js';
 import type {ThreadsGitHub} from './finding-threads-api.js';
 import type {ThreadsRun} from './finding-threads-run.js';
 import {isAbout} from './finding-threads-store.js';
+import type {FindingThread} from './finding-threads-store.js';
 import {repositoryView} from './publish-comments.js';
 import {rowLinks, withCommentLinks} from './row-links.js';
 import type {CommentOf} from './row-links.js';
+import type {Finding} from './state.js';
 
-/** Finds a row's line comment among the run's threads. The same words can stand on several lines of a file. */
+// The findings of the run that hold `thread`.
+const holdersOf = (
+  run: ThreadsRun | undefined,
+  thread: FindingThread
+): Finding[] =>
+  [...(run?.known ?? [])]
+    .filter(([, held]) => held === thread)
+    .map(([finding]) => finding);
+
+/**
+ * Finds a row's line comment among the run's threads. The same words can stand
+ * on several lines of a file, so a thread on another line is a row's only when a
+ * finding of that row holds it, or when the row names no line. A test-value row
+ * words its test otherwise than the thread does, so the test's name pairs them.
+ */
 export const commentOfRun =
   (run: ThreadsRun | undefined): CommentOf =>
-  ({file, lines, summary}) => {
-    const threads = (run?.threads ?? []).filter(
-      (thread) =>
-        thread.commentId !== undefined &&
-        !thread.isSecurity &&
-        isAbout(thread, {file, summary})
+  ({file, lines, summary, testName}) => {
+    const linkable = (run?.threads ?? []).filter(
+      (thread) => thread.commentId !== undefined && !thread.isSecurity
     );
+    const ofTest =
+      testName === undefined ? undefined : (
+        linkable.find((thread) =>
+          holdersOf(run, thread).some(
+            (finding) => finding.testName === testName && finding.file === file
+          )
+        )
+      );
 
-    return (threads.find(({line}) => lines.includes(line)) ?? threads.at(-1))
-      ?.commentId;
+    if (ofTest !== undefined) return ofTest.commentId;
+
+    const threads = linkable.filter((thread) =>
+      isAbout(thread, {file, summary})
+    );
+    const onLine = threads.find(({line}) => lines.includes(line));
+
+    return (
+      onLine ??
+      threads.findLast(
+        (thread) =>
+          lines.every((line) => line <= 0) ||
+          holdersOf(run, thread).some(({line = 0}) => lines.includes(line))
+      )
+    )?.commentId;
   };
 
 /** Where the rows link before any fix; undefined, and logged, when GitHub does not name the repository. */

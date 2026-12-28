@@ -23,7 +23,7 @@ import type {AuditSummary} from './comment.js';
 import {unsettledQuestion} from './finding-notes.js';
 import {SECURITY_TEXT} from './park-comment.js';
 import {asPriorFinding} from './parked-minors.js';
-import {leftStandingTag, REASON_TAGS} from './reason-tags.js';
+import {isTriagedTag, leftStandingTag, REASON_TAGS} from './reason-tags.js';
 import {uncheckedPriors} from './record-tier-fields.js';
 import type {RecordFinding} from './record.js';
 import {isSettledByWordsAlone} from './security-record.js';
@@ -45,6 +45,21 @@ export const settlingOf = (summary: AuditSummary): readonly Acceptance[] =>
   summary.everyAccept === undefined && summary.headAccepts === undefined ?
     summary.accepted
   : settlingAccepts(summary);
+
+/** A row's `note` field: `note`, then the accepted summary a finding settled under other words. */
+export const noteWithAccept = (
+  note: string | undefined,
+  {echoedAccept}: Pick<Finding, 'echoedAccept'>
+): {note?: string} => {
+  const notes = [
+    note,
+    echoedAccept === undefined ? undefined : (
+      `Accepted as: ${asSentenceEnd(listText(echoedAccept))}`
+    ),
+  ].filter((each) => each !== undefined);
+
+  return notes.length === 0 ? {} : {note: notes.join(' · ')};
+};
 
 // The findings in `priors` still unfixed and listed nowhere else. One a person
 // accepted has its kept row, and the residuals list shows a deferred one.
@@ -155,13 +170,15 @@ export const unfixedSections = (
             standing.isAuthored ?? summary.isAuthored?.(standing) ?? true
         );
 
+    // A run can stop on a finding the requirements contradict.
+    const note =
+      finding.outcome === 'disputed' ? refutationNote(finding)
+      : stopping.has(finding.id) ? uncheckedField(finding).note
+      : undefined;
+
     return findingRow(summary, finding, {
       ...numberField(numbers, finding),
-      ...(stopping.has(finding.id) ? uncheckedField(finding) : {}),
-      // A run can stop on a finding the requirements contradict.
-      ...(finding.outcome === 'disputed' ?
-        {note: refutationNote(finding)}
-      : {}),
+      ...noteWithAccept(note, finding),
       ...(question === undefined ? {} : {question: listText(question)}),
       ...(tag === undefined ? {} : {tag}),
     });
@@ -220,17 +237,24 @@ export const descriptionSection = (
   carried: readonly RecordFinding[]
 ): string[] => {
   const rows = descriptionFindings(summary, carried).flatMap((finding) =>
-    findingRow(summary, {
-      failureScenario:
-        ('failureScenario' in finding ?
-          finding.failureScenario
-        : finding.failure_scenario) ?? '',
-      file: finding.file,
-      id: finding.id ?? '',
-      ...(finding.line === undefined ? {} : {line: finding.line}),
-      severity: finding.severity,
-      summary: finding.summary,
-    })
+    findingRow(
+      summary,
+      {
+        failureScenario:
+          ('failureScenario' in finding ?
+            finding.failureScenario
+          : finding.failure_scenario) ?? '',
+        file: finding.file,
+        id: finding.id ?? '',
+        ...(finding.line === undefined ? {} : {line: finding.line}),
+        severity: finding.severity,
+        summary: finding.summary,
+      },
+      noteWithAccept(
+        undefined,
+        'echoedAccept' in finding ? finding : {echoedAccept: undefined}
+      )
+    )
   );
 
   return rowSection('### In the pull request description', rows);
@@ -279,7 +303,10 @@ export const blockingQuestionsSection = (summary: AuditSummary): string[] => {
 
       return findingRow(summary, finding, {
         ...numberField(numbers, finding),
-        ...(notes.length === 0 ? {} : {note: notes.join(' · ')}),
+        ...noteWithAccept(
+          notes.length === 0 ? undefined : notes.join(' · '),
+          finding
+        ),
         question: listText(unsettledQuestion(finding) ?? ''),
       });
     });
@@ -290,18 +317,39 @@ export const blockingQuestionsSection = (summary: AuditSummary): string[] => {
   ]);
 };
 
+// Whether another list of the summary holds `finding`'s row: the kept rows, the
+// description's on a clean run, the unfixed and question rows otherwise.
+const isListedElsewhere = (
+  summary: AuditSummary,
+  finding: Finding
+): boolean => {
+  const isKept = summary.leftovers.some(
+    (leftover) => !isTriagedTag(leftover.tag) && isLeftoverOf(leftover, finding)
+  );
+
+  if (isKept) return true;
+
+  const isUnfixed = unfixedOutcomes.has(finding.outcome);
+
+  return summary.verdict === 'clean' ?
+      isUnfixed && finding.file === PR_BODY_FILE
+    : isUnfixed || summary.stoppingFindings.some(({id}) => id === finding.id);
+};
+
 /**
- * The findings with an `echoedAccept`, each beside that accepted summary, so a
- * wrong match is seen.
+ * The findings with an `echoedAccept` that no other list holds, each beside that
+ * accepted summary, so a wrong match is seen. A listed one's row carries it.
  */
 export const echoedAcceptSection = (summary: AuditSummary): string[] =>
   rowSection(
     '### Settled by an earlier accept',
-    summary.findings.flatMap(({echoedAccept, ...finding}) =>
-      echoedAccept === undefined || finding.isSecurity ?
+    summary.findings.flatMap((finding) =>
+      (
+        finding.echoedAccept === undefined ||
+        finding.isSecurity ||
+        isListedElsewhere(summary, finding)
+      ) ?
         []
-      : findingRow(summary, finding, {
-          note: `Accepted as: ${asSentenceEnd(listText(echoedAccept))}`,
-        })
+      : findingRow(summary, finding, noteWithAccept(undefined, finding))
     )
   );

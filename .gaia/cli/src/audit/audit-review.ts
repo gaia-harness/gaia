@@ -7,7 +7,10 @@ import {z} from 'zod';
  * post and the id it gives.
  */
 import {randomUUID} from 'node:crypto';
-import {SUMMARY_MARKER} from '../residue/leftovers.js';
+import {
+  SUMMARY_MARKER,
+  TRUSTED_AUTHOR_ASSOCIATIONS,
+} from '../residue/leftovers.js';
 import {callApi, callGraphql, readNodes} from './finding-threads-api.js';
 import type {ThreadsGitHub} from './finding-threads-api.js';
 import {isOwnDraftCleared, isPendingRefusal} from './finding-threads-github.js';
@@ -111,7 +114,8 @@ export const postEarlyReview = (
   return false;
 };
 
-const ownBodySchema = z.object({
+const postedBodySchema = z.object({
+  authorAssociation: z.string(),
   body: z.string(),
   fullDatabaseId: z.union([z.string(), z.number()]).nullable(),
   id: z.string(),
@@ -119,19 +123,19 @@ const ownBodySchema = z.object({
   viewerDidAuthor: z.boolean(),
 });
 
-type OwnBody = z.infer<typeof ownBodySchema>;
+type PostedBody = z.infer<typeof postedBodySchema>;
 
-// Anyone can write a body that opens with a marker, so only this account's count.
-const readOwn = (
+const readBodies = (
   {github, pullRequest}: ReviewTarget,
   connection: 'comments' | 'reviews'
-): OwnBody[] | undefined =>
+): PostedBody[] | undefined =>
   readNodes(github, pullRequest, {
     call: `read the ${connection}`,
     connection,
-    fields: 'id fullDatabaseId isMinimized viewerDidAuthor body',
-    node: ownBodySchema,
-  })?.filter(({viewerDidAuthor}) => viewerDidAuthor);
+    fields:
+      'id fullDatabaseId isMinimized viewerDidAuthor authorAssociation body',
+    node: postedBodySchema,
+  });
 
 /** Looks for the run's own review after a post that gave no id. Throws when GitHub cannot say, since a guess could post a second one. */
 export const findReview = (target: ReviewTarget): void => {
@@ -139,13 +143,18 @@ export const findReview = (target: ReviewTarget): void => {
 
   if (!review.isUnanswered) return;
 
-  const reviews = readOwn(target, 'reviews');
+  const reviews = readBodies(target, 'reviews');
 
   if (reviews === undefined) {
     throw new Error('looking for the audit review failed');
   }
 
-  const own = reviews.find(({body}) => body.startsWith(runMarker(review.key)));
+  // Anyone can write a body that opens with the marker, so only this account's
+  // counts.
+  const own = reviews.find(
+    ({body, viewerDidAuthor}) =>
+      viewerDidAuthor && body.startsWith(runMarker(review.key))
+  );
 
   review.isUnanswered = false;
 
@@ -224,8 +233,8 @@ export const postSummaryReview = (
 
 /**
  * Collapses as outdated, once a run, the reviews and summary comments of
- * earlier runs that still show. A reply's review has a marker of its own and
- * stays.
+ * earlier runs that still show, whether this account or another trusted author
+ * ran them. A reply's review has a marker of its own and stays.
  */
 export const collapseEarlier = (target: ReviewTarget): void => {
   const {github, review} = target;
@@ -235,11 +244,13 @@ export const collapseEarlier = (target: ReviewTarget): void => {
   review.hasCollapsed = true;
 
   const earlier = (['reviews', 'comments'] as const)
-    .flatMap((connection) => readOwn(target, connection) ?? [])
+    .flatMap((connection) => readBodies(target, connection) ?? [])
     .filter(
-      ({body, id, isMinimized}) =>
+      ({authorAssociation, body, id, isMinimized, viewerDidAuthor}) =>
         !isMinimized &&
         id !== review.posted?.node &&
+        (viewerDidAuthor ||
+          TRUSTED_AUTHOR_ASSOCIATIONS.has(authorAssociation)) &&
         (body.startsWith(SUMMARY_MARKER) || body.startsWith(RUN_MARKER))
     );
 

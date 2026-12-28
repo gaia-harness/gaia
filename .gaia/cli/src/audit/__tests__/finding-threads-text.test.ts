@@ -14,10 +14,10 @@ const raised = finding({
   failureScenario: 'A cart of two rows is short.',
   requirement: {id: 'R1', text: 'The total covers every row.'},
   summary:
-    'The total <!-- gaia-audit-summary --> skips the last row. Fix: loop to the end.',
+    'The total <!-- gaia-audit-summary --> skips the last row. It happens in `sum()` when the cart has two rows. Fix: loop to the end.',
 });
 
-test('the opening comment gives severity and problem alone, with no live marker in the text', () => {
+test('the opening comment gives severity and the sentence stating the problem alone, with no live marker in the text', () => {
   expect(findingText(raised)).toBe(
     '🔴 **Major** · The total <!- - gaia-audit-summary - -> skips the last row.'
   );

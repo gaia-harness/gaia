@@ -57,6 +57,8 @@ export type LeftRow = {
   summary: string;
   /** Why the finding is still in the code; none when its list gives no reason or it is on the pull request's description. */
   tag?: string;
+  /** The test a test-value row is about, whose line comment words it otherwise. */
+  testName?: string;
 };
 
 /** Whether a rerun shows the row's finding in the earlier run too. */
@@ -81,7 +83,7 @@ const CUT_CHARACTERS = 160;
 export type RowLinks = {
   /** The address of the finding's line comment on the pull request, when it has one. */
   commentUrl?: (
-    row: Pick<LeftRow, 'file' | 'lines' | 'summary'>
+    row: Pick<LeftRow, 'file' | 'lines' | 'summary' | 'testName'>
   ) => string | undefined;
   /** What the rows leave out; absent, nothing. */
   cut?: DetailCut;
@@ -145,6 +147,13 @@ const leadOf = (problem: string): string =>
         )
     ).length
   );
+
+/** The short sentence that states `problem`: a row's title, and its line comment. */
+export const shortProblem = (problem: string): string => {
+  const lead = leadOf(problem);
+
+  return lead === '' ? problem : asSentenceEnd(lead);
+};
 
 /** What a row shows for an impact or fix its summary did not give. */
 const NOT_GIVEN_BY_REVIEW = 'not given by the review';
@@ -283,7 +292,7 @@ export const leftRowLines = (given: LeftRow, links?: RowLinks): string[] => {
   const row = {...given, lines: given.lines.filter((line) => line > 0)};
   const {fix, problem} = splitFix(row.summary);
   const lead = leadOf(problem);
-  const title = rowText(lead === '' ? problem : asSentenceEnd(lead));
+  const title = rowText(shortProblem(problem));
   const isShort = isDetailCut(links, 'left');
   const detailText = (text: string): string =>
     isShort ? shortened(rowText(text), CUT_CHARACTERS) : rowText(text);

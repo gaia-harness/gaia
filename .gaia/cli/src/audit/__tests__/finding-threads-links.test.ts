@@ -56,6 +56,68 @@ describe('a row', () => {
     expect(bodies(world)[0]).toContain(`comment ${commentId(world)}`);
   });
 
+  test.each([
+    [
+      'throws',
+      (): never => {
+        throw new Error('over the size limit');
+      },
+    ],
+    ['is withheld', () => undefined],
+  ])(
+    'has no link, and the posted summary stands, when the render that adds it %s',
+    (_kind, relink) => {
+      const world = threadsWorld();
+      let renders = 0;
+
+      world.nextRun({findings: [raise()]}).end(() => {
+        renders += 1;
+
+        if (renders === 1) return 'the verdict';
+
+        relink();
+
+        return undefined;
+      });
+
+      expect(bodies(world)).toEqual([FINAL]);
+      expect(world.failures()).toEqual(['link the line comments']);
+    }
+  );
+
+  test('gets no link to the comment of the same words on another line', async () => {
+    const world = threadsWorld();
+    const outside = raise({line: 51});
+    const run = world.nextRun({findings: [raise(), outside]});
+
+    await run.sync();
+    run.end(linkOf(outside));
+
+    expect(bodies(world)[0]).toContain('comment undefined');
+  });
+
+  test('of a weak test links to the comment that names the test', async () => {
+    const world = threadsWorld();
+    const weak = raise({summary: 'Weak test: adds two rows'});
+
+    weak.testName = 'adds two rows';
+
+    const run = world.nextRun({findings: [weak]});
+
+    await run.sync();
+    run.end(
+      (commentOf) =>
+        `comment ${commentOf({
+          file: weak.file,
+          lines: [1],
+          summary: 'adds two rows: it asserts nothing',
+          testName: weak.testName,
+        })}`
+    );
+
+    expect(bodies(world)[0]).toContain(`comment ${commentId(world)}`);
+  });
+
   test('of a finding an earlier run raised links to its first comment', async () => {
     const world = threadsWorld();
 

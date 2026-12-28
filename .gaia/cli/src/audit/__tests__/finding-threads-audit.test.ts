@@ -72,6 +72,21 @@ test('a stopped run’s one review holds its summary and what it found, left ope
   expect(interrupted.github.threads).toEqual([]);
 });
 
+test('an interrupt before the challengers’ sync posts no early review', async () => {
+  const {effects, github} = setup();
+
+  await runAudit(effects, async (session) => {
+    session.state.findings.push(raise());
+    effects.raise('SIGINT');
+    await session.threads.sync(session.effects);
+  });
+
+  expect(github.threads).toEqual([]);
+  expect(github.reviews.map(({body}) => body)).toEqual([
+    expect.stringContaining(SUMMARY_MARKER),
+  ]);
+});
+
 test('a parked run’s thread file holds the ids of the threads it posted', async () => {
   const {effects, github} = setup();
 

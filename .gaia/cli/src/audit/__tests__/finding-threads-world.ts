@@ -51,9 +51,9 @@ export type ThreadsWorld = {
   ) => {
     /** Ends clean: the run's last answers, then those of its verdict. */
     close: (published?: Partial<AuditSummary>) => Promise<void>;
-    /** Writes the run's summary, which holds `text`. */
+    /** Writes the run's summary, which holds `text`; a `text` that gives none is one withheld. */
     end: (
-      text?: ((commentOf: CommentOf) => string) | string,
+      text?: ((commentOf: CommentOf) => string | undefined) | string,
       isInterrupted?: boolean
     ) => void;
     state: AuditState;
@@ -104,8 +104,14 @@ export const threadsWorld = (): ThreadsWorld => {
         end: (text = 'the verdict', isInterrupted = false) => {
           threads.postSummary(effects, {
             isInterrupted,
-            render: (commentOf) =>
-              `${SUMMARY_MARKER}\n${typeof text === 'string' ? text : text(commentOf)}`,
+            render: (commentOf) => {
+              const shown = typeof text === 'string' ? text : text(commentOf);
+
+              return {
+                isWithheld: shown === undefined,
+                text: `${SUMMARY_MARKER}\n${shown ?? '[withheld]'}`,
+              };
+            },
           });
         },
         state,

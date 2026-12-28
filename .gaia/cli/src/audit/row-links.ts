@@ -106,7 +106,7 @@ export const rowLinks = (
 
 /** The REST id of the line comment a row's finding has on the pull request, this run's or an earlier one's. */
 export type CommentOf = (
-  row: Pick<LeftRow, 'file' | 'lines' | 'summary'>
+  row: Pick<LeftRow, 'file' | 'lines' | 'summary' | 'testName'>
 ) => number | undefined;
 
 /** `links`, with each row linked to its line comment on the pull request as `commentOf` finds it. */

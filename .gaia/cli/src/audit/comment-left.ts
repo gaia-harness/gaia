@@ -27,11 +27,12 @@ import {
 } from './comment-accepted.js';
 import {
   descriptionFindings,
+  noteWithAccept,
   settlingOf,
   unfixedOutcomes,
 } from './comment-attention.js';
 import {deferredFindings, deferredSection} from './comment-deferred.js';
-import {rowLocation} from './comment-format.js';
+import {isLeftoverOf, rowLocation} from './comment-format.js';
 import {findingLabel, leftoverLabel} from './comment-labels.js';
 import type {ResidualCounts} from './comment-opening.js';
 import {
@@ -79,9 +80,9 @@ const isListedDescription = (
   summary.verdict === 'clean' &&
   descriptionFindings(summary, publicCarried(summary)).some(
     // The same defect at any severity, or one this run settled under the
-    // accept's echoed key, which `Settled by an earlier accept` pairs with the
-    // accepted summary. Any other key match keeps the kept row, so a key
-    // echoed on the wrong defect is still seen.
+    // accept's echoed key, whose description row names the accepted summary.
+    // Any other key match keeps the kept row, so a key echoed on the wrong
+    // defect is still seen.
     (finding) =>
       finding.file === defect.accept.finding.file &&
       (finding.summary === defect.accept.finding.summary ||
@@ -199,7 +200,15 @@ const keptRows = (summary: AuditSummary): LeftRow[] => {
   return [
     ...publicLeftovers(summary)
       .filter((entry) => !isTriagedTag(entry.tag))
-      .map((entry) => leftoverRow(entry, leftoverLabel(summary, entry))),
+      .map((entry) => ({
+        ...leftoverRow(entry, leftoverLabel(summary, entry)),
+        ...noteWithAccept(
+          undefined,
+          summary.findings.find(
+            (finding) => !finding.isSecurity && isLeftoverOf(entry, finding)
+          ) ?? {}
+        ),
+      })),
     ...standingDefects(summary)
       .filter(
         (defect) =>

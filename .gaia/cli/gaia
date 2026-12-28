@@ -28848,6 +28848,10 @@ var leadOf = (problem) => problem.slice(
     )
   ).length
 );
+var shortProblem = (problem) => {
+  const lead = leadOf(problem);
+  return lead === "" ? problem : asSentenceEnd(lead);
+};
 var NOT_GIVEN_BY_REVIEW = "not given by the review";
 var NO_LINE = "No line to link to.";
 var FILE_WITHOUT_LINE = ` \xB7 ${NO_LINE}`;
@@ -28900,7 +28904,7 @@ var leftRowLines = (given, links) => {
   const row = { ...given, lines: given.lines.filter((line) => line > 0) };
   const { fix, problem } = splitFix(row.summary);
   const lead = leadOf(problem);
-  const title = rowText(lead === "" ? problem : asSentenceEnd(lead));
+  const title = rowText(shortProblem(problem));
   const isShort = isDetailCut(links, "left");
   const detailText = (text) => isShort ? shortened(rowText(text), CUT_CHARACTERS) : rowText(text);
   const impact = shortened(
@@ -47545,7 +47549,8 @@ var leftoverRow = (entry, label) => {
     ...entry.requirement === void 0 ? {} : { requirement: entry.requirement },
     ...entry.severity === void 0 ? {} : { severity: entry.severity },
     summary: entry.summary,
-    tag
+    tag,
+    ...entry.test === void 0 ? {} : { testName: entry.test.fullName }
   };
 };
 var renderLeftovers = (entries, { labelOf, links } = {}) => {
@@ -47929,7 +47934,7 @@ var markerKey = (body) => KEYED_MARKER.exec(body)?.[1];
 var findingText = ({
   severity,
   summary
-}) => `${rowSeverity(severity)} \xB7 ${listText(splitFix(summary).problem)}`;
+}) => `${rowSeverity(severity)} \xB7 ${listText(shortProblem(splitFix(summary).problem))}`;
 var fixedText = (commit2) => `Fixed in ${commit2}.`;
 var FIXED_EARLIER_TEXT = "Fixed in an earlier run of the audit.";
 var declinedText = (finding) => `Not changed. ${refutationNote(finding)}`;
@@ -48149,27 +48154,30 @@ var postEarlyReview = (target, post) => {
   github.onFailure("post a review", failure2);
   return false;
 };
-var ownBodySchema = external_exports.object({
+var postedBodySchema = external_exports.object({
+  authorAssociation: external_exports.string(),
   body: external_exports.string(),
   fullDatabaseId: external_exports.union([external_exports.string(), external_exports.number()]).nullable(),
   id: external_exports.string(),
   isMinimized: external_exports.boolean(),
   viewerDidAuthor: external_exports.boolean()
 });
-var readOwn = ({ github, pullRequest }, connection) => readNodes(github, pullRequest, {
+var readBodies = ({ github, pullRequest }, connection) => readNodes(github, pullRequest, {
   call: `read the ${connection}`,
   connection,
-  fields: "id fullDatabaseId isMinimized viewerDidAuthor body",
-  node: ownBodySchema
-})?.filter(({ viewerDidAuthor }) => viewerDidAuthor);
+  fields: "id fullDatabaseId isMinimized viewerDidAuthor authorAssociation body",
+  node: postedBodySchema
+});
 var findReview = (target) => {
   const { review } = target;
   if (!review.isUnanswered) return;
-  const reviews = readOwn(target, "reviews");
+  const reviews = readBodies(target, "reviews");
   if (reviews === void 0) {
     throw new Error("looking for the audit review failed");
   }
-  const own2 = reviews.find(({ body }) => body.startsWith(runMarker(review.key)));
+  const own2 = reviews.find(
+    ({ body, viewerDidAuthor }) => viewerDidAuthor && body.startsWith(runMarker(review.key))
+  );
   review.isUnanswered = false;
   if (own2 !== void 0) {
     review.posted = {
@@ -48219,8 +48227,8 @@ var collapseEarlier = (target) => {
   const { github, review } = target;
   if (review.hasCollapsed) return;
   review.hasCollapsed = true;
-  const earlier = ["reviews", "comments"].flatMap((connection) => readOwn(target, connection) ?? []).filter(
-    ({ body, id, isMinimized }) => !isMinimized && id !== review.posted?.node && (body.startsWith(SUMMARY_MARKER) || body.startsWith(RUN_MARKER))
+  const earlier = ["reviews", "comments"].flatMap((connection) => readBodies(target, connection) ?? []).filter(
+    ({ authorAssociation, body, id, isMinimized, viewerDidAuthor }) => !isMinimized && id !== review.posted?.node && (viewerDidAuthor || TRUSTED_AUTHOR_ASSOCIATIONS.has(authorAssociation)) && (body.startsWith(SUMMARY_MARKER) || body.startsWith(RUN_MARKER))
   );
   for (const { id } of earlier) {
     const { reason } = callGraphql(
@@ -48382,6 +48390,13 @@ var unfixedOutcomes = /* @__PURE__ */ new Set([
   "scope-exceeded"
 ]);
 var settlingOf = (summary) => summary.everyAccept === void 0 && summary.headAccepts === void 0 ? summary.accepted : settlingAccepts(summary);
+var noteWithAccept = (note, { echoedAccept }) => {
+  const notes = [
+    note,
+    echoedAccept === void 0 ? void 0 : `Accepted as: ${asSentenceEnd(listText(echoedAccept))}`
+  ].filter((each) => each !== void 0);
+  return notes.length === 0 ? {} : { note: notes.join(" \xB7 ") };
+};
 var unfixedOf = (summary, priors) => priors.filter(
   ({ outcome }) => outcome !== void 0 && unfixedOutcomes.has(outcome)
 ).map(asPriorFinding).filter(
@@ -48413,11 +48428,10 @@ var unfixedSections = (summary, { isWithSteps }) => {
       finding,
       (standing) => standing.isAuthored ?? summary.isAuthored?.(standing) ?? true
     );
+    const note = finding.outcome === "disputed" ? refutationNote(finding) : stopping.has(finding.id) ? uncheckedField(finding).note : void 0;
     return findingRow(summary, finding, {
       ...numberField(numbers, finding),
-      ...stopping.has(finding.id) ? uncheckedField(finding) : {},
-      // A run can stop on a finding the requirements contradict.
-      ...finding.outcome === "disputed" ? { note: refutationNote(finding) } : {},
+      ...noteWithAccept(note, finding),
       ...question === void 0 ? {} : { question: listText(question) },
       ...tag === void 0 ? {} : { tag }
     });
@@ -48449,14 +48463,21 @@ var descriptionFindings = (summary, carried) => [
 );
 var descriptionSection = (summary, carried) => {
   const rows = descriptionFindings(summary, carried).flatMap(
-    (finding) => findingRow(summary, {
-      failureScenario: ("failureScenario" in finding ? finding.failureScenario : finding.failure_scenario) ?? "",
-      file: finding.file,
-      id: finding.id ?? "",
-      ...finding.line === void 0 ? {} : { line: finding.line },
-      severity: finding.severity,
-      summary: finding.summary
-    })
+    (finding) => findingRow(
+      summary,
+      {
+        failureScenario: ("failureScenario" in finding ? finding.failureScenario : finding.failure_scenario) ?? "",
+        file: finding.file,
+        id: finding.id ?? "",
+        ...finding.line === void 0 ? {} : { line: finding.line },
+        severity: finding.severity,
+        summary: finding.summary
+      },
+      noteWithAccept(
+        void 0,
+        "echoedAccept" in finding ? finding : { echoedAccept: void 0 }
+      )
+    )
   );
   return rowSection("### In the pull request description", rows);
 };
@@ -48478,7 +48499,10 @@ var blockingQuestionsSection = (summary) => {
     ].filter((note) => note !== void 0);
     return findingRow(summary, finding, {
       ...numberField(numbers, finding),
-      ...notes.length === 0 ? {} : { note: notes.join(" \xB7 ") },
+      ...noteWithAccept(
+        notes.length === 0 ? void 0 : notes.join(" \xB7 "),
+        finding
+      ),
       question: listText(unsettledQuestion(finding) ?? "")
     });
   });
@@ -48487,12 +48511,18 @@ var blockingQuestionsSection = (summary) => {
     ...hasSecurityQuestion(summary) ? [SECURITY_QUESTION_LINE] : []
   ]);
 };
+var isListedElsewhere = (summary, finding) => {
+  const isKept = summary.leftovers.some(
+    (leftover) => !isTriagedTag(leftover.tag) && isLeftoverOf(leftover, finding)
+  );
+  if (isKept) return true;
+  const isUnfixed = unfixedOutcomes.has(finding.outcome);
+  return summary.verdict === "clean" ? isUnfixed && finding.file === PR_BODY_FILE : isUnfixed || summary.stoppingFindings.some(({ id }) => id === finding.id);
+};
 var echoedAcceptSection = (summary) => rowSection(
   "### Settled by an earlier accept",
   summary.findings.flatMap(
-    ({ echoedAccept, ...finding }) => echoedAccept === void 0 || finding.isSecurity ? [] : findingRow(summary, finding, {
-      note: `Accepted as: ${asSentenceEnd(listText(echoedAccept))}`
-    })
+    (finding) => finding.echoedAccept === void 0 || finding.isSecurity || isListedElsewhere(summary, finding) ? [] : findingRow(summary, finding, noteWithAccept(void 0, finding))
   )
 );
 
@@ -48670,9 +48700,9 @@ var acceptedRow = ({
 });
 var isListedDescription = (summary, defect) => summary.verdict === "clean" && descriptionFindings(summary, publicCarried(summary)).some(
   // The same defect at any severity, or one this run settled under the
-  // accept's echoed key, which `Settled by an earlier accept` pairs with the
-  // accepted summary. Any other key match keeps the kept row, so a key
-  // echoed on the wrong defect is still seen.
+  // accept's echoed key, whose description row names the accepted summary.
+  // Any other key match keeps the kept row, so a key echoed on the wrong
+  // defect is still seen.
   (finding) => finding.file === defect.accept.finding.file && (finding.summary === defect.accept.finding.summary || "echoedAccept" in finding && finding.echoedAccept !== void 0 && isKeyOf(defect, finding.id))
 );
 var publicLeftovers = (summary) => {
@@ -48723,7 +48753,15 @@ var withheldRowCount = (summary) => {
 var keptRows = (summary) => {
   const set2 = keptRowSecuritySet(summary);
   return [
-    ...publicLeftovers(summary).filter((entry) => !isTriagedTag(entry.tag)).map((entry) => leftoverRow(entry, leftoverLabel(summary, entry))),
+    ...publicLeftovers(summary).filter((entry) => !isTriagedTag(entry.tag)).map((entry) => ({
+      ...leftoverRow(entry, leftoverLabel(summary, entry)),
+      ...noteWithAccept(
+        void 0,
+        summary.findings.find(
+          (finding) => !finding.isSecurity && isLeftoverOf(entry, finding)
+        ) ?? {}
+      )
+    })),
     ...standingDefects(summary).filter(
       (defect) => !isWithheld(summary, defect, set2) && !hasEnded(summary, defect, "disputed") && !isShown(summary, defect) && !isListedDescription(summary, defect)
     ).map(acceptedRow)
@@ -49522,11 +49560,24 @@ var withCommentLinks = (links, pr, commentOf) => ({
 });
 
 // src/audit/finding-threads-links.ts
-var commentOfRun = (run84) => ({ file: file2, lines: lines2, summary }) => {
-  const threads = (run84?.threads ?? []).filter(
-    (thread) => thread.commentId !== void 0 && !thread.isSecurity && isAbout(thread, { file: file2, summary })
+var holdersOf = (run84, thread) => [...run84?.known ?? []].filter(([, held]) => held === thread).map(([finding]) => finding);
+var commentOfRun = (run84) => ({ file: file2, lines: lines2, summary, testName }) => {
+  const linkable = (run84?.threads ?? []).filter(
+    (thread) => thread.commentId !== void 0 && !thread.isSecurity
   );
-  return (threads.find(({ line }) => lines2.includes(line)) ?? threads.at(-1))?.commentId;
+  const ofTest = testName === void 0 ? void 0 : linkable.find(
+    (thread) => holdersOf(run84, thread).some(
+      (finding) => finding.testName === testName && finding.file === file2
+    )
+  );
+  if (ofTest !== void 0) return ofTest.commentId;
+  const threads = linkable.filter(
+    (thread) => isAbout(thread, { file: file2, summary })
+  );
+  const onLine = threads.find(({ line }) => lines2.includes(line));
+  return (onLine ?? threads.findLast(
+    (thread) => lines2.every((line) => line <= 0) || holdersOf(run84, thread).some(({ line = 0 }) => lines2.includes(line))
+  ))?.commentId;
 };
 var earlyLinks = (run84, github) => {
   const context = { effects: github.effects, root: run84.context.root };
@@ -49640,16 +49691,21 @@ var settlePosted = (run84, { github, review: { posted } }) => {
   confirmEntries(run84, github, posted.id);
   lookUpIds(run84, github);
 };
-var linkComments = (target, body) => {
-  const failure2 = editReview(target, body);
-  if (failure2 !== void 0) {
-    target.github.onFailure("link the line comments", failure2);
+var linkComments = (target, relink) => {
+  try {
+    const body = relink();
+    const failure2 = body === void 0 ? "the linked text cannot be posted" : editReview(target, body);
+    if (failure2 !== void 0) {
+      target.github.onFailure("link the line comments", failure2);
+    }
+  } catch (error62) {
+    target.github.onFailure("link the line comments", String(error62));
   }
 };
 var openReview = (run84, target) => {
   const { context } = run84;
   const { github, review } = target;
-  if (review.posted !== void 0 || review.isUnanswered || context.state.fixes.length > 0) {
+  if (github.effects.isStopped?.() === true || review.posted !== void 0 || review.isUnanswered || context.state.fixes.length > 0) {
     return;
   }
   const { findings, tier } = context.state;
@@ -49677,12 +49733,12 @@ var openReview = (run84, target) => {
     return text === "" ? void 0 : text;
   };
   const body = render();
-  if (body === void 0) return;
   openEntries(run84, placed);
+  if (body === void 0) return;
   const comments = openingComments(run84, github);
   if (postEarlyReview(target, { body, comments, commit: context.preAuditHead })) {
     settlePosted(run84, target);
-    linkComments(target, render() ?? body);
+    linkComments(target, render);
     collapseEarlier(target);
   }
 };
@@ -49715,7 +49771,7 @@ var postLate = (target, post) => {
   const { isInterrupted, render, run: run84 } = post;
   const comments = unlessThreadsFail(github, () => lateComments(post, github)) ?? [];
   const hasComments = postSummaryReview(target, {
-    body: render(commentOfRun(run84)),
+    body: render(commentOfRun(run84)).text,
     comments,
     commit: run84?.context.preAuditHead ?? ""
   });
@@ -49724,7 +49780,10 @@ var postLate = (target, post) => {
     unlessThreadsFail(github, () => {
       settlePosted(run84, target);
     });
-    linkComments(target, render(commentOfRun(run84)));
+    linkComments(target, () => {
+      const linked = render(commentOfRun(run84));
+      return linked.isWithheld ? void 0 : linked.text;
+    });
   } else if (!isInterrupted && run84.opening.length > 0) {
     unlessThreadsFail(github, () => {
       dropEntries(run84, () => true);
@@ -49744,7 +49803,7 @@ var writeSummary = (target, post) => {
         settlePosted(run84, target);
       });
     }
-    const failure2 = editReview(target, render(commentOfRun(run84)));
+    const failure2 = editReview(target, render(commentOfRun(run84)).text);
     if (failure2 !== void 0) {
       throw new Error(`posting the audit summary failed: ${failure2}`);
     }
@@ -50378,7 +50437,7 @@ var publishVerdict = (context, summary) => {
     [...published.findings, ...withheldPriors(published)]
   );
   const postSummary = (isWithSteps) => {
-    let isWithheld2 = false;
+    let isWithheld2 = void 0;
     threads.postSummary(effects, {
       isInterrupted: published.verdict === "interrupted",
       render: (commentOf) => {
@@ -50389,11 +50448,11 @@ var publishVerdict = (context, summary) => {
             rerunFlag: rerunFlag(published)
           }) : []
         });
-        ({ isWithheld: isWithheld2 } = body);
-        return body.text;
+        isWithheld2 ??= body.isWithheld;
+        return body;
       }
     });
-    if (isWithheld2 && isClean) {
+    if (isWithheld2 === true && isClean) {
       throw new Error(
         "the audit summary could not be checked for machine-local references, so it was withheld and the clean verdict was not recorded; run the audit again"
       );

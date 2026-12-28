@@ -1,3 +1,4 @@
+// gaia-line-limit: exempt until this file is split
 /** The one review of an audit run: when it is posted, what replaces its body, and what becomes of earlier runs' reviews. */
 import {describe, expect, test} from 'vitest';
 import {DEFERRED_START, SUMMARY_MARKER} from '../../residue/leftovers.js';
@@ -167,6 +168,25 @@ describe('when the early post fails', () => {
       },
     ]);
     expect(bodies(world)[0]).toBe(FINAL);
+  });
+
+  test('one withheld still leaves its line comments to the review posted at the end', async () => {
+    const world = threadsWorld();
+    const raised = raise();
+    const run = world.nextRun({findings: [raised]});
+    const {run: answer} = world.effects;
+
+    world.effects.run = (command, args, options) =>
+      args.some((argument) => argument.endsWith('machine-local-ref-lib.sh')) ?
+        {exitCode: 1, stderr: 'killed', stdout: ''}
+      : answer(command, args, options);
+    await run.sync();
+    world.effects.run = answer;
+    settleFixed(run.state, raised);
+    run.end();
+
+    expect(bodies(world)).toEqual([FINAL]);
+    expect(world.github.threads).toHaveLength(1);
   });
 
   test('a finding marked security since gets no line comment', async () => {
@@ -347,6 +367,61 @@ describe('earlier runs', () => {
       world.github.calls.filter((name) => name === 'collapse')
     ).toHaveLength(3);
   });
+
+  test('by another trusted author are collapsed too', () => {
+    const world = threadsWorld();
+
+    world.github.comments.push({
+      authorAssociation: 'MEMBER',
+      body: `${SUMMARY_MARKER}\nanother maintainer’s`,
+      id: 1,
+      isOthers: true,
+    });
+    world.nextRun().end();
+
+    expect(collapsed(world)).toEqual([
+      `${SUMMARY_MARKER}\nanother maintainer’s`,
+    ]);
+  });
+
+  test.for([
+    {authorAssociation: 'NONE', isCollapsed: true, isOthers: false},
+    {authorAssociation: 'OWNER', isCollapsed: true, isOthers: true},
+    {authorAssociation: 'MEMBER', isCollapsed: true, isOthers: true},
+    {authorAssociation: 'COLLABORATOR', isCollapsed: true, isOthers: true},
+    {authorAssociation: 'CONTRIBUTOR', isCollapsed: false, isOthers: true},
+    {
+      authorAssociation: 'FIRST_TIME_CONTRIBUTOR',
+      isCollapsed: false,
+      isOthers: true,
+    },
+    {authorAssociation: 'FIRST_TIMER', isCollapsed: false, isOthers: true},
+    {authorAssociation: 'MANNEQUIN', isCollapsed: false, isOthers: true},
+    {authorAssociation: 'NONE', isCollapsed: false, isOthers: true},
+  ])(
+    'are collapsed only for this account or a trusted author: $authorAssociation, somebody else $isOthers, collapsed $isCollapsed',
+    ({authorAssociation, isCollapsed, isOthers}) => {
+      const world = threadsWorld();
+      const written = {authorAssociation, isOthers};
+      const summaryReview = `${SUMMARY_MARKER}\na summary review`;
+      const runReview = `${RUN_MARKER}other -->\na run's first body`;
+      const summaryComment = `${SUMMARY_MARKER}\na summary comment`;
+
+      world.github.reviews.push(
+        {...written, body: summaryReview, id: 1, isPending: false},
+        {...written, body: runReview, id: 2, isPending: false}
+      );
+      world.github.comments.push({...written, body: summaryComment, id: 3});
+      world.nextRun().end();
+
+      expect(collapsed(world)).toEqual(
+        isCollapsed ? [summaryReview, runReview, summaryComment] : []
+      );
+      expect(
+        world.github.calls.filter((name) => name === 'collapse')
+      ).toHaveLength(isCollapsed ? 3 : 0);
+    }
+  );
 
   test('a refused collapse is logged, and the next run makes it good', () => {
     const world = threadsWorld();

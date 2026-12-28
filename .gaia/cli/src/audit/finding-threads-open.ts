@@ -188,12 +188,24 @@ const settlePosted = (
 };
 
 // Adds the links to the comments a post opened, whose ids only the post gives.
-// A refused edit leaves the rows with no link.
-const linkComments = (target: ReviewTarget, body: string): void => {
-  const failure = editReview(target, body);
+// `relink` gives the body with them, or undefined when it may not be posted. Any
+// failure leaves the posted body, whose rows have no link.
+const linkComments = (
+  target: ReviewTarget,
+  relink: () => string | undefined
+): void => {
+  try {
+    const body = relink();
+    const failure =
+      body === undefined ?
+        'the linked text cannot be posted'
+      : editReview(target, body);
 
-  if (failure !== undefined) {
-    target.github.onFailure('link the line comments', failure);
+    if (failure !== undefined) {
+      target.github.onFailure('link the line comments', failure);
+    }
+  } catch (error: unknown) {
+    target.github.onFailure('link the line comments', String(error));
   }
 };
 
@@ -205,7 +217,10 @@ export const openReview = (run: ThreadsRun, target: ReviewTarget): void => {
   const {context} = run;
   const {github, review} = target;
 
+  // A stopped run still reaches here: the challengers' step syncs in a
+  // `finally`, and this post is a call nothing else refuses.
   if (
+    github.effects.isStopped?.() === true ||
     review.posted !== undefined ||
     review.isUnanswered ||
     context.state.fixes.length > 0
@@ -246,15 +261,17 @@ export const openReview = (run: ThreadsRun, target: ReviewTarget): void => {
   };
   const body = render();
 
-  if (body === undefined) return;
-
+  // Before the body check: the review posted at the end still carries their
+  // line comments when this one is not posted.
   openEntries(run, placed);
+
+  if (body === undefined) return;
 
   const comments = openingComments(run, github);
 
   if (postEarlyReview(target, {body, comments, commit: context.preAuditHead})) {
     settlePosted(run, target);
-    linkComments(target, render() ?? body);
+    linkComments(target, render);
     collapseEarlier(target);
   }
 };
@@ -263,8 +280,8 @@ export const openReview = (run: ThreadsRun, target: ReviewTarget): void => {
 export type SummaryPost = {
   /** The run was cut short, so it opens no thread. */
   isInterrupted: boolean;
-  /** The summary as GitHub gets it, its rows linked to the line comments `commentOf` finds. Asked again once a post opened more. */
-  render: (commentOf: CommentOf) => string;
+  /** The summary as GitHub gets it, its rows linked to the line comments `commentOf` finds; `isWithheld` when `text` is only a placeholder. Asked again once a post opened more. */
+  render: (commentOf: CommentOf) => {isWithheld: boolean; text: string};
   run?: ThreadsRun;
 };
 
@@ -316,7 +333,7 @@ const postLate = (target: ReviewTarget, post: SummaryPost): void => {
   const comments =
     unlessThreadsFail(github, () => lateComments(post, github)) ?? [];
   const hasComments = postSummaryReview(target, {
-    body: render(commentOfRun(run)),
+    body: render(commentOfRun(run)).text,
     comments,
     commit: run?.context.preAuditHead ?? '',
   });
@@ -328,7 +345,11 @@ const postLate = (target: ReviewTarget, post: SummaryPost): void => {
       settlePosted(run, target);
     });
 
-    linkComments(target, render(commentOfRun(run)));
+    linkComments(target, () => {
+      const linked = render(commentOfRun(run));
+
+      return linked.isWithheld ? undefined : linked.text;
+    });
   } else if (!isInterrupted && run.opening.length > 0) {
     unlessThreadsFail(github, () => {
       dropEntries(run, () => true);
@@ -356,7 +377,7 @@ export const writeSummary = (target: ReviewTarget, post: SummaryPost): void => {
       });
     }
 
-    const failure = editReview(target, render(commentOfRun(run)));
+    const failure = editReview(target, render(commentOfRun(run)).text);
 
     if (failure !== undefined) {
       throw new Error(`posting the audit summary failed: ${failure}`);

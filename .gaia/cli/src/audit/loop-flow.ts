@@ -208,7 +208,7 @@ const lastRoundAndFinish = async (
 };
 
 // The loop's lifecycle: route it, run `body`, then mark authorship for the
-// comment whether the run finished or stopped.
+// summary whether the run finished or stopped.
 const withLoop = async (
   context: FlowContext,
   {reason, steps}: {reason: string; steps: LoopSteps},

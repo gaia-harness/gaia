@@ -3,7 +3,7 @@
  * hidden marker, first because a code fence left open in model-written text
  * would swallow a later one.
  */
-import {rowSeverity, splitFix} from '../residue/left-row.js';
+import {rowSeverity, shortProblem, splitFix} from '../residue/left-row.js';
 import type {Acceptance} from './accept.js';
 import {deferralTag} from './comment-deferred.js';
 import {refutationNote} from './comment-finding-row.js';
@@ -42,7 +42,7 @@ export const findingText = ({
   severity,
   summary,
 }: Pick<Finding, 'severity' | 'summary'>): string =>
-  `${rowSeverity(severity)} · ${listText(splitFix(summary).problem)}`;
+  `${rowSeverity(severity)} · ${listText(shortProblem(splitFix(summary).problem))}`;
 
 export const fixedText = (commit: string): string => `Fixed in ${commit}.`;
 
