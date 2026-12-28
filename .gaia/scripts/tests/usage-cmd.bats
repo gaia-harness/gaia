@@ -254,7 +254,11 @@ cursors() {
   has_line "  ! unflushed: 1 file(s), 600 bytes not yet recorded"
   run run_usage initiative issue:200
   has_line "  ! unflushed: 1 file(s), 600 bytes not yet recorded"
+  run --separate-stderr run_usage pr 503 --json
+  [ "$(jq -c '[.hooks_registered, .unflushed]' <<<"$output")" = '[true,true]' ]
   cursors 1000
+  run --separate-stderr run_usage pr 503 --json
+  [ "$(jq -c '[.hooks_registered, .unflushed]' <<<"$output")" = '[true,false]' ]
   run run_usage pr 503
   grep -q '^Cost: 0\.4M tokens, ' <<<"$output" || { printf '%s\n' "$output" >&2; return 1; }
   grep -qF 'unflushed' <<<"$output" && return 1
