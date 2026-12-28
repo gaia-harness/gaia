@@ -54,7 +54,7 @@ const removeBasename = (path: Path, rootHref: string): Path => ({
   pathname: path.pathname.slice(rootHref.replace(/\/$/, '').length) || '/',
 });
 
-/** Both keep the `basename`, and a root's trailing slash, as written. */
+/** Takes a `useNavigation` location: like the address bar, it keeps the `basename` and a root's trailing slash. */
 const isInAddressBar = ({hash, pathname, search}: Path) =>
   `${window.location.pathname}${window.location.search}${window.location.hash}` ===
   `${pathname}${search}${hash}`;
