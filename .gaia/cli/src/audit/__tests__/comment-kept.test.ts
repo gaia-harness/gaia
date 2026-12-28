@@ -50,7 +50,7 @@ describe('a kept row from an earlier head’s accept', () => {
 });
 
 describe('an accepted security finding no run raised again', () => {
-  test('is counted, so the comment never says nothing is left', () => {
+  test('is counted, so the summary never says nothing is left', () => {
     const comment = cleanRerun([SECURITY]);
 
     expect(comment).toContain('Kept by decision: a security finding');
@@ -265,7 +265,7 @@ describe('accepting a finding marked security', () => {
   );
 });
 
-describe('an accepted finding the comment withholds on a parked run', () => {
+describe('an accepted finding the summary withholds on a parked run', () => {
   const accepted = {
     ...MAJOR,
     finding: {...MAJOR.finding, file: 'src/flagged.ts'},

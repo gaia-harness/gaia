@@ -117,7 +117,7 @@ const isStanding = (context: FlowContext, ruling: MinorRuling): boolean => {
 
 /**
  * The refutation an out-of-model ruling records: its reasoning's first
- * sentence, which the comment shows, led by the resolved `file:line` from its
+ * sentence, which the summary shows, led by the resolved `file:line` from its
  * evidence when that sentence cites none.
  */
 export const minorRefutation = (

@@ -269,7 +269,7 @@ const adoptCarried = (
 
   // An earlier run can leave an authored Minor `recorded` or `polish`, and the
   // full loop's judge reads only a decline made in this run. Reopen it for this
-  // run to fix, unless a person accepted it: the comment lists one left as
+  // run to fix, unless a person accepted it: the summary lists one left as
   // needing another audit run, which this is.
   if (
     (finding.outcome === 'recorded' || finding.outcome === 'polish') &&

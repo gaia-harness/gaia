@@ -24,7 +24,7 @@ const parked = (overrides: Partial<AuditSummary> = {}): AuditSummary =>
     ...overrides,
   });
 
-// The sentence under the heading, the comment's fourth line.
+// The sentence under the heading, the summary's fourth line.
 const opening = (text: string): string => text.split('\n', 4)[3] ?? '';
 
 describe('a park with no finding to accept', () => {

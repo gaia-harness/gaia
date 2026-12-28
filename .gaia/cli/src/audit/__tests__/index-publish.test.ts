@@ -99,7 +99,7 @@ describe('runAudit', () => {
     ['a driver error', new TypeError('boom'), true],
     ['an unmarked park', new AuditStop('parked', 'final gate: e2e'), false],
   ])(
-    'after %s the comment says nothing blocks the merge only when the reason does not',
+    'after %s the summary says nothing blocks the merge only when the reason does not',
     async (_title, error, isSaid) => {
       const effects = passingEffects();
 
@@ -210,7 +210,7 @@ describe('runAudit', () => {
     );
   });
 
-  test("the comment's closing time is the run's own wall time across timed stages", async () => {
+  test("the summary's closing time is the run's own wall time across timed stages", async () => {
     const effects = passingEffects();
 
     const flow: AuditFlow = async (session) => {

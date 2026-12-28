@@ -184,7 +184,7 @@ const settleUnfixedMinors = async (
 };
 
 // Records whether each non-security finding is on the pull request's own lines,
-// for the comment.
+// for the summary.
 const markAuthorship = (context: FlowContext, loop: LoopContext): void => {
   for (const finding of context.state.findings) {
     if (!finding.isSecurity) finding.isAuthored = loop.isAuthored(finding);

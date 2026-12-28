@@ -1,6 +1,6 @@
 /**
  * The summary's residuals list: the problems still in the code after
- * merge that the comment does not withhold as security, one row each with its
+ * merge that the summary does not withhold as security, one row each with its
  * reason tag, then, on an unattended run only,
  * the closing lines: one when `/gaia-residue` can offer a row, one when it
  * cannot. The keyed rows sit in the deferred and leftovers spans the residue tally reads; a row a person kept has no key
@@ -48,7 +48,7 @@ import {hasSecurityWords, holdsSecurity, isCoveredBy} from './run-security.js';
 import {isStandingSecurity, problemKey} from './security-record.js';
 import type {Finding, Leftover} from './state.js';
 
-// One level under the comment's own heading.
+// One level under the summary's own heading.
 const RESIDUALS_HEADING = `#${CANON_RESIDUALS}`;
 
 export const RESIDUE_NEXT_STEP =
@@ -103,7 +103,7 @@ const rowKey = (location: string, words: string): string =>
   `${location}\0${words}`;
 
 /**
- * An earlier run's unfixed findings this run left unchecked and the comment
+ * An earlier run's unfixed findings this run left unchecked and the summary
  * withholds as security: the ones the set covers, or every one when this run
  * raised a security finding, which empties the carried list
  * (`carriedFindings`). No finding of this run counts them. One with a public
@@ -172,7 +172,7 @@ export const withheldProblems = (summary: AuditSummary): string[] => [
 ];
 
 /**
- * How many rows the comment withholds as security that no finding of this run
+ * How many rows the summary withholds as security that no finding of this run
  * counts, those an accepted park withheld included.
  */
 export const withheldRowCount = (summary: AuditSummary): number => {
@@ -231,8 +231,8 @@ export const keptSecurityLines = (summary: AuditSummary): string[] => {
 /**
  * The whole list, spans last but for the closing lines: the residue tally reads
  * each span from its last marker, so no model-written text may follow one.
- * `carried` holds the carried findings the comment may show (`publicCarried`).
- * `counts` is what the sentence under the comment's heading reports.
+ * `carried` holds the carried findings the summary may show (`publicCarried`).
+ * `counts` is what the sentence under the summary's heading reports.
  */
 export const leftSection = (
   summary: AuditSummary,

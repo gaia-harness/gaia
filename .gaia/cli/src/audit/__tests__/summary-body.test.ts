@@ -14,7 +14,7 @@ const LINKS = {
   repositoryUrl: 'https://github.com/o/r',
 };
 
-// `count` findings, each with a fix of `characters`: a row never shortens one.
+// `count` findings, each with a fix of `characters`, which a row shortens only at the last cut.
 const raised = (
   outcome: Finding['outcome'],
   count: number,

@@ -5,7 +5,7 @@ import type {DetailCut, RowLinks} from '../residue/left-row.js';
 /** The limit GitHub's own error names, in characters. */
 export const BODY_LIMIT = 65_536;
 
-/** The first of `cuts` whose text fits, less nothing where the whole does; undefined when none fits. */
+/** The body at the first of `cuts` that fits, with that cut; undefined when none fits. */
 export const fittedBody = <Body extends {text: string}>(
   render: (cut: DetailCut) => Body,
   cuts: readonly DetailCut[] = DETAIL_CUTS

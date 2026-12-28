@@ -294,8 +294,8 @@ test('a finding that echoes the accept’s key is the accepted defect', () => {
   ).toEqual([]);
 });
 
-describe('an accept whose text the comment withholds', () => {
-  test('is counted, so the comment never says nothing is left', () => {
+describe('an accept whose text the summary withholds', () => {
+  test('is counted, so the summary never says nothing is left', () => {
     const comment = clean(
       [accepted(EARLIER, 4)],
       [raised({isSecurity: true, outcome: 'fixed', summary: 'Z.'})]

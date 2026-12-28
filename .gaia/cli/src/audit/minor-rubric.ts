@@ -3,7 +3,7 @@
  * from elsewhere (`Finding.admittedAs`). Which one a fix takes: `isFixableMinor`.
  * One left unfixed is recorded, or deferred under a named criterion in
  * the full loop: the driver decides the criteria it can read from the run (3,
- * 4, 5); the judge decides 1 and 2. The comment lists a deferred one, or only
+ * 4, 5); the judge decides 1 and 2. The summary lists a deferred one, or only
  * counts it when it is marked security; the local security record then holds it.
  */
 import {settlingAccepts} from './accept-settle.js';

@@ -352,7 +352,7 @@ export const isKeptDeferred = (
 
 /**
  * What a cut-short park left standing, for the specialist rerun that a person's
- * accepts start: held in its state from the start, so its comment lists each
+ * accepts start: held in its state from the start, so its summary lists each
  * and a second park's record keeps it. Only an authored Minor the park left
  * open, which no fix settled, stays open for the rerun's fix.
  */

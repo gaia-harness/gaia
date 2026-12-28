@@ -30,7 +30,7 @@ const PROOF: PreexistingProof = {
 captureOutput();
 
 describe('runAudit', () => {
-  test('a clean run says where a security finding the merge base already has is recorded, and the comment does not', async () => {
+  test('a clean run says where a security finding the merge base already has is recorded, and the summary does not', async () => {
     const effects = passingEffects();
     const file = path.join(path.dirname(RECORD), 'security-12.json');
 

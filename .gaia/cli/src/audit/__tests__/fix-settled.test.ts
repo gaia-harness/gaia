@@ -90,7 +90,7 @@ describe('an accept of a finding past its budget', () => {
     }).not.toThrow();
   });
 
-  test('a settle by an echoed key with another summary shows both summaries in the comment', () => {
+  test('a settle by an echoed key with another summary shows both texts in the audit summary', () => {
     const context = flowContext(
       worldEffects(newWorld()),
       scriptedCalls([]).call

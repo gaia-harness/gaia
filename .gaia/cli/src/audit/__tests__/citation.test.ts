@@ -95,7 +95,7 @@ describe('requireCitation', () => {
     ).toBe(true);
   });
 
-  test('a citation that comes after the first sentence stands, since the comment shows only the first', () => {
+  test('a citation that comes after the first sentence stands, since the summary shows only the first', () => {
     const {context} = contextWith({'src/b.ts': regular(20)});
 
     expect(

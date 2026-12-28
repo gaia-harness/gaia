@@ -89,7 +89,7 @@ test("every flow's context carries the stated design choices and the pull reques
   ).toBe(false);
 });
 
-test('the run log keeps what the brief was built from, which the comment no longer lists', async () => {
+test('the run log keeps what the brief was built from, which the summary no longer lists', async () => {
   const effects = await runToReview();
   const row = (effects.files.get(`${FOLDER}/events.jsonl`) ?? '')
     .split('\n')

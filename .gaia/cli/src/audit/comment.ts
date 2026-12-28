@@ -180,7 +180,7 @@ const keyValue = (text: string): string =>
 const runLine = (summary: AuditSummary): string =>
   `<!-- gaia-audit-run: v1 audit=${auditLabel(summary)} verdict=${summary.verdict} head=${summary.head} ${offeredFields(summary)} cost_usd=${totalCost(summary).toFixed(2)} wall_seconds=${summary.wallSeconds} calls=${summary.calls.length} findings=${summary.findings.length} -->`;
 
-// The problems the comment only counts: this run's security findings and the
+// The problems the summary only counts: this run's security findings and the
 // rows it withholds that no finding of this run counts.
 const divertedCount = (summary: AuditSummary): number =>
   summary.findings.filter((finding) => finding.isSecurity).length +

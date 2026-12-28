@@ -106,7 +106,7 @@ describe('scrubForGitHub', () => {
     );
   });
 
-  test('a withheld text keeps its leading marker line, so the next publish finds its comment', () => {
+  test('a withheld text keeps its leading marker line, so a later run still collapses it as a summary', () => {
     const effects = fakeEffects({
       onRun: () => ({exitCode: 2, stderr: 'boom', stdout: ''}),
     });
@@ -246,7 +246,7 @@ describe('publishVerdict', () => {
     ]);
   });
 
-  test('the record carries the run cost the comment prices', () => {
+  test('the record carries the run cost the summary prices', () => {
     const effects = fakeEffects({onRun: githubAt(HEAD)});
 
     publishVerdict(
@@ -298,7 +298,7 @@ describe('publishVerdict', () => {
     );
 
     expect(published.reason).toContain('the prose fix left 2 unfixed');
-    // The comment opens its sentence with the reason, capitalized.
+    // The summary opens its sentence with the reason, capitalized.
     expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toContain(
       'The prose fix left 2 unfixed'
     );

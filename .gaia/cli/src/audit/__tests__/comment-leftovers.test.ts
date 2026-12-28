@@ -70,7 +70,7 @@ describe('leftovers round trip', () => {
     ]);
   });
 
-  test('every leftover in the comment reads back as a residual with its key', () => {
+  test('every leftover in the summary reads back as a residual with its key', () => {
     const comment = renderComment(
       summary({
         leftovers: entries,

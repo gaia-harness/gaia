@@ -78,7 +78,7 @@ const recordFindingSchema = z.strictObject({
   /** It repeats another finding's defect, so an unchanged file is left alone. */
   sibling: z.boolean().optional(),
   summary: z.string(),
-  /** The driver's line on a `recorded` finding left unsettled with no `question`; kept apart because the comment lists a `question` as one somebody must answer. */
+  /** The driver's line on a `recorded` finding left unsettled with no `question`; kept apart because the summary lists a `question` as one somebody must answer. */
   unsettled: z.string().optional(),
 });
 
@@ -234,7 +234,7 @@ export const auditRecordSchema = z.strictObject({
    * How many standing security findings no accept settles, left out of `findings`,
    * not counting those a park stopped on.
    * A rerun that a person's accepts start at this head never reads them from
-   * here, so its comment adds this count, less one for each file and stated
+   * here, so its summary adds this count, less one for each file and stated
    * problem it covers that the rerun's own stages raised again. The local
    * security record says which it covers; when it does not, none is taken off.
    */

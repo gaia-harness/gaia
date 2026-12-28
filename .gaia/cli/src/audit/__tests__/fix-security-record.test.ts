@@ -17,7 +17,7 @@ import {
 } from './fix-world.js';
 
 describe('the security writer', () => {
-  test('a held-out security test finding keeps its path out of the comment, finding markers and leftovers', async () => {
+  test('a held-out security test finding keeps its path out of the summary, finding markers and leftovers', async () => {
     const world = newWorld({securityRuns: [1, 1]});
     const effects = worldEffects(world);
     const {call} = scriptedCalls([
@@ -77,7 +77,7 @@ describe('the security writer', () => {
     );
   });
 
-  test('a sibling path the fixer reports for a security finding is recorded as a security finding, out of the public comment', async () => {
+  test('a sibling path the fixer reports for a security finding is recorded as a security finding, out of the public summary', async () => {
     const siblingFile = 'src/sibling-of-a-security-hole.ts';
     const world = newWorld();
     const effects = worldEffects(world);
@@ -122,7 +122,7 @@ describe('the security writer', () => {
     ).toBe(false);
   });
 
-  test('a stale reference path the fixer reports for a security finding is recorded as a security finding, out of the public comment and leftovers', async () => {
+  test('a stale reference path the fixer reports for a security finding is recorded as a security finding, out of the public summary and leftovers', async () => {
     const staleFile = 'src/names-a-security-hole.ts';
     const world = newWorld();
     const effects = worldEffects(world);

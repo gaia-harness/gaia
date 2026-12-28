@@ -12,8 +12,8 @@ import {unsettledQuestion} from './finding-notes.js';
 import type {Finding, Leftover} from './state.js';
 
 /**
- * How every review, comment and reply of the audit opens, which tells it from a
- * person's.
+ * How every line comment and reply of the audit opens, and its review until the
+ * summary replaces the body, which tells them from a person's.
  */
 export const THREAD_MARKER = '<!-- gaia-audit-thread';
 

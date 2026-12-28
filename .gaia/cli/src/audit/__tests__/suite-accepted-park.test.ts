@@ -128,7 +128,7 @@ const publishedSuiteFailure = async (
   return effects;
 };
 
-test('the comment on a failing owed suite says it blocks the merge', () => {
+test('the summary on a failing owed suite says it blocks the merge', () => {
   const comment = renderComment(
     summary({reason: 'the full test suite fails', verdict: 'parked'})
   );

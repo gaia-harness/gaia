@@ -135,7 +135,7 @@ const holdOutRedTest = (
         file: test.file,
         // A held-out test marks a gap the fix did not close, and its file
         // name often names that gap, so the finding is diverted like any
-        // security finding: the public comment carries only its count.
+        // security finding: the public summary carries only its count.
         security: true,
         severity: 'Major',
         summary: 'security test fails after one code fix',

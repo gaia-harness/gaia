@@ -14,7 +14,7 @@ import {
 } from './run-security.js';
 import type {RunSecuritySet} from './run-security.js';
 
-/** The security set the comment is published against. */
+/** The security set the summary is published against. */
 export const publishedSecuritySet = (summary: AuditSummary): RunSecuritySet =>
   runSecuritySet(summary.findings, recordedAccepts(summary));
 
@@ -37,7 +37,7 @@ export const keptRowSecuritySet = (summary: AuditSummary): RunSecuritySet => {
   return {...set, files, isEveryFile: set.isEveryFile || files.has('')};
 };
 
-/** The carried findings the comment may show; the record keeps them all. */
+/** The carried findings the summary may show; the record keeps them all. */
 export const publicCarried = (summary: AuditSummary): RecordFinding[] => {
   const set = publishedSecuritySet(summary);
 

@@ -42,7 +42,7 @@ export const exemptedFiles = (
     });
 };
 
-/** The comment's section on the exempted files; empty when there are none. It names none, since a name can point at a security finding. */
+/** The summary's section on the exempted files; empty when there are none. It names none, since a name can point at a security finding. */
 export const exemptedSection = ({
   exemptedFiles: files = [],
 }: AuditSummary): string[] =>

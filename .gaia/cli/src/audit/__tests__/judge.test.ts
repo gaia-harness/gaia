@@ -74,7 +74,7 @@ describe('judgeFinding on a protected-path Major', () => {
     },
     {
       evidence: 'guard at src/b.ts:40',
-      name: 'a citation after the first sentence the comment shows',
+      name: 'a citation after the first sentence the summary shows',
       reasoning:
         'That path is unreachable. The guard at src/b.ts:40 rejects it.',
     },

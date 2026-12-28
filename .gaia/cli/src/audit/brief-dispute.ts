@@ -83,7 +83,7 @@ const settleAgainstBrief = async (
   });
 
   // A call that failed twice is no verdict: a Critical or Major stays open
-  // with only a note saying so (no mark the park or the comment reads), and a
+  // with only a note saying so (no mark the park or the summary reads), and a
   // Minor is recorded with no question, since no reading of the brief raised
   // one.
   if (reply === undefined) {

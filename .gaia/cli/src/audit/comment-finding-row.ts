@@ -11,7 +11,7 @@ import type {AuditSummary} from './comment.js';
 import {NOT_DOUBLE_CHECKED} from './park-comment.js';
 import type {Finding} from './state.js';
 
-/** One finding's row in the comment's lists, with its link and its label on a rerun. */
+/** One finding's row in the summary's lists, with its link and its label on a rerun. */
 export const findingRow = (
   summary: Pick<AuditSummary, 'links' | 'tier'>,
   finding: Pick<

@@ -39,7 +39,7 @@ const isParkKept = (entry: Finding, raised: Finding): boolean => {
 /**
  * `raised` less each finding that quotes the same text, on the same line of the
  * same file, as one a fix of this run already left standing. The one dropped
- * leaves the run too, so the comment lists the defect once. A match no fix ever
+ * leaves the run too, so the summary lists the defect once. A match no fix ever
  * landed on is dropped instead, so the one raised still gets its fix. Both stay
  * when the one to drop has the criterion that parks more readily: dropping it
  * would lose the park.

@@ -236,7 +236,7 @@ describe('an accepted defect this run raised as security', () => {
     ['under new words on the same file', {summary: 'Y forges a token.'}],
     ['above its accepted severity', {severity: 'Critical'}],
     ['in another file, under the same words', {file: 'src/b.ts'}],
-  ] as const)('%s stays out of the comment', (_name, overrides) => {
+  ] as const)('%s stays out of the summary', (_name, overrides) => {
     const comment = clean(
       [MAJOR],
       [raised({isSecurity: true, outcome: 'recorded', ...overrides})]

@@ -53,7 +53,7 @@ export type BriefInput = {
   runFolder: string;
 };
 
-/** What the brief was built from, for the `brief-sources` event and the comment's lines on what the audit did not use. */
+/** What the brief was built from, for the `brief-sources` event and the summary's lines on what the audit did not use. */
 export type BriefSources = {
   captureRows: number;
   /** Distilled requirements the context-only filter dropped; `withoutContextOnlySources` says which. */

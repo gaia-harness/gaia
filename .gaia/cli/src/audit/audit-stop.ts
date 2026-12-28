@@ -8,7 +8,7 @@ import type {Finding} from './state.js';
  * so a person can accept each as by design. `isUnfinishedOnly`
  * marks a park whose reason does not itself block the merge; on any other the
  * summary never says nothing does. `isReasonShown` marks one whose
- * reason the comment gives beside its findings.
+ * reason the summary gives beside its findings.
  */
 export class AuditStop extends Error {
   /** Whether the checkout stays as it is, since it may still hold a file to save. */

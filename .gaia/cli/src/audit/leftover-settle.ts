@@ -310,7 +310,7 @@ const leftoverOf = (finding: Finding, tag: ReasonTag): Leftover => {
 
 /**
  * Settles whatever is still open after the bound.
- * Each leftover carries the comment's reason tag: one a person's accept
+ * Each leftover carries the summary's reason tag: one a person's accept
  * settles (`settlingAccepts`) is kept by decision, any other takes
  * `leftStandingTag`'s.
  */
@@ -363,7 +363,7 @@ export const settleLeftovers = (context: FlowContext): void => {
  * accepted and security-covered findings first (`settleStandingPriors`). Each
  * is recorded and listed as a full run lists its
  * leftovers, one a person's accept settles (`settlingAccepts`) as
- * kept, so the comment still shows every problem left. Under the full loop,
+ * kept, so the summary still shows every problem left. Under the full loop,
  * which leaves no authored Minor untracked, an unaccepted one is
  * deferred instead, under the driver's criteria (`driverDeferral`) for a Minor
  * raised after the last fix round.

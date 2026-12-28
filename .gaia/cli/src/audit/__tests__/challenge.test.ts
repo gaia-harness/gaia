@@ -290,7 +290,7 @@ describe('challengeFindings', () => {
     expect(conflicted.question).toBe('"Q1 x" vs "Q2 not x"');
   });
 
-  test('the comment for a requirement-conflict park lists the question', async () => {
+  test('the summary for a requirement-conflict park lists the question', async () => {
     const context = flowContext(
       replyingCall({
         'challenge-r-1': 'REQUIREMENT-CONFLICT: state which approach wins',

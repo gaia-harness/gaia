@@ -68,12 +68,12 @@ const unfixedOf = (
 const carriedUnfixed = (summary: AuditSummary): Finding[] =>
   unfixedOf(summary, publicCarried(summary));
 
-/** The earlier run's unfixed findings this run left unchecked, those a security finding keeps out of the comment included. */
+/** The earlier run's unfixed findings this run left unchecked, those a security finding keeps out of the summary included. */
 export const standingUnfixed = (summary: AuditSummary): Finding[] =>
   unfixedOf(summary, uncheckedPriors(summary));
 
 // A clean run republished as parked has already settled its findings into
-// residuals, which the comment lists below.
+// residuals, which the summary lists below.
 const isListedResidual = (summary: AuditSummary, finding: Finding): boolean =>
   summary.leftovers.some(
     (leftover) =>
@@ -194,7 +194,7 @@ export const unfixedSections = (
 /**
  * A clean run's findings on the pull request's description, this run's and
  * the ones in `carried`: the findings a narrow run carried from an earlier run
- * that the comment may show (`publicCarried`).
+ * that the summary may show (`publicCarried`).
  */
 export const descriptionFindings = (
   summary: AuditSummary,
@@ -241,7 +241,7 @@ const SECURITY_QUESTION_LINE =
 
 /**
  * Whether a diverted security finding raised a requirement question. Its
- * details never reach the comment, whatever the verdict.
+ * details never reach the summary, whatever the verdict.
  */
 export const hasSecurityQuestion = (summary: AuditSummary): boolean => {
   const stopping = new Set(summary.stoppingFindings.map(({id}) => id));

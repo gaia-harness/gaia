@@ -187,7 +187,7 @@ describe('the fix budget', () => {
       const stop: unknown = await runFix(context, 'round-1', targets).catch(
         (error: unknown) => error
       );
-      // The comment prints both.
+      // The summary prints both.
       const published = [String(stop), ...context.state.tests].join('\n');
 
       expect(stop).toBeInstanceOf(Error);

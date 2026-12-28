@@ -53,7 +53,7 @@ const argumentAfter = (
 ): string | undefined => runs.flatMap((run) => run.args).find(isWanted);
 
 type Audit = {
-  /** The model calls made, as the driver collects them for the comment. */
+  /** The model calls made, as the driver collects them for the summary. */
   calls: ModelCallRecord[];
   context: FlowContext;
   reason: string;
@@ -259,7 +259,7 @@ describe('a judge ruling on a security finding', () => {
 
       const {comment, parkDetail, status} = publishedSurfaces(audit);
 
-      // The rulings stay in the audit folder: the comment lists none.
+      // The rulings stay in the audit folder: the summary lists none.
       expect(comment).toContain('GAIA Audit:');
       expect(comment).not.toContain('rulings');
       expect(status).toBeDefined();
