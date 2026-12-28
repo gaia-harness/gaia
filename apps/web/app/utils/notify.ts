@@ -13,19 +13,19 @@ type NotifyType = (typeof NOTIFY_TYPES)[number];
 const showToast = (
   type: NotifyType,
   payload: Partial<ToastMessage> | string,
-  defaultDuration: number
+  {defaultDuration, id}: {defaultDuration: number; id?: string}
 ) => {
   const {description, duration, message}: Partial<ToastMessage> =
     typeof payload === 'string' ? {message: payload} : payload;
 
   // A payload with no message (absent or empty) promotes its description to
-  // the title. The payload's JSON is the id, so a repeat updates the live
-  // toast in place.
+  // the title. Without a caller's id the payload's JSON is the id, so a repeat
+  // updates the live toast in place.
   const hasMessage = !!message;
 
   return toast.add({
     description: hasMessage ? description : undefined,
-    id: JSON.stringify(payload),
+    id: id ?? JSON.stringify(payload),
     timeout: duration ?? defaultDuration,
     title: hasMessage ? message : description,
     type,
@@ -33,12 +33,15 @@ const showToast = (
 };
 
 export const notify = {
-  error: (payload: Partial<ToastMessage> | string): string =>
-    showToast('error', payload, DEFAULT_ERROR_DURATION),
+  dismiss: (id: string): void => {
+    toast.close(id);
+  },
+  error: (payload: Partial<ToastMessage> | string, id?: string): string =>
+    showToast('error', payload, {defaultDuration: DEFAULT_ERROR_DURATION, id}),
   info: (payload: Partial<ToastMessage> | string): string =>
-    showToast('info', payload, DEFAULT_DURATION),
+    showToast('info', payload, {defaultDuration: DEFAULT_DURATION}),
   success: (payload: Partial<ToastMessage> | string): string =>
-    showToast('success', payload, DEFAULT_DURATION),
+    showToast('success', payload, {defaultDuration: DEFAULT_DURATION}),
   warning: (payload: Partial<ToastMessage> | string): string =>
-    showToast('warning', payload, DEFAULT_DURATION),
+    showToast('warning', payload, {defaultDuration: DEFAULT_DURATION}),
 };

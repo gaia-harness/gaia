@@ -23,6 +23,7 @@ const meta = preview.meta({
         }
       : {}
     ),
+    stubs.state(),
   ],
   render: () => <IndexPage />,
   title: 'Pages/Index',
