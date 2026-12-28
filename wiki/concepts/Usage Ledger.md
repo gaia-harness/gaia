@@ -156,7 +156,7 @@ Some usage is priced too low with no marker: a long-prompt call recorded without
 | --- | --- |
 | `usage tracking inactive: jq not found` | `jq` is absent; nothing is read or written |
 | `capture hooks not registered` | `usage-capture.sh` is not registered under both Stop and SessionStart |
-| `unflushed: <n> file(s), <bytes> bytes not yet recorded` | Some transcript has bytes the ledger has not folded in yet. A per-PR readout names only transcripts of sessions that count towards its figure: those already in it, and recorded ones whose unread lines are on its branch inside its window. The others name every session's |
+| `unflushed: <n> file(s), <bytes> bytes not yet recorded` | Some transcript has bytes the ledger has not folded in yet. A per-PR readout names only transcripts of the sessions in its figure; the others name every session's |
 | `Some usage was still being saved, so these figures may be low. ...` | The merge hook's capped flush did not finish before the figure was read; the sentence names the command that reads the final numbers |
 | `merge not confirmed; boundary not recorded (record it: ...)` | No confirmed merge, or the merge row's write timed out; the marker carries the rerun command |
 | `lower bound: branch spend may predate coverage start` | The branch's earliest spend is within a day of coverage start |
@@ -167,7 +167,7 @@ Some usage is priced too low with no marker: a long-prompt call recorded without
 
 The merge hook bounds itself. `GAIA_USAGE_MERGE_CAP_SECONDS` caps the flush and the `gh` read, and `GAIA_USAGE_RENDER_CAP_SECONDS` caps the render; the defaults and their measurements are in the header of `.gaia/scripts/usage-merge.sh`. When `usage-merge.sh` exits non-zero the hook prints `[PR cost] unavailable: ...` with the rerun command rather than going quiet. `GAIA_USAGE_HOOKS_DISABLE=1` turns the merge hook's usage work off, which the suites that run the real hooks use.
 
-**Honest limits.** A merge that does not go through a Bash tool call (the CLI through `execFile`, an auto-merge that lands later, the web UI) prints no block. Its spend is still captured; `usage.sh link --merge` records the boundary afterward, and the marker above names the exact command. The per-PR window opens at the previous recorded merge of the same branch, so a missing boundary widens the next window rather than losing spend.
+**Honest limits.** A merge that does not go through a Bash tool call (the CLI through `execFile`, an auto-merge that lands later, the web UI) prints no block. Its spend is still captured; `usage.sh link --merge` records the boundary afterward, and the marker above names the exact command. The per-PR window opens at the previous recorded merge of the same branch, so a missing boundary widens the next window rather than losing spend. The `unflushed` marker of the per-PR readout names only sessions already in its figure: a session recorded so far only on another branch, or not at all, can spend on this one with no marker until its next flush.
 
 ## Privacy
 

@@ -224,18 +224,4 @@ close_row() {
   held="$(wc -c <"$sidecar_path" | tr -d ' ')"
   run run_usage pr --branch fix/own
   has_line "  ! unflushed: 1 file(s), $held bytes not yet recorded"
-  # A session recorded only on the default branch, now spending on this one.
-  local late_path recorded
-  late_path="$(transcript_path_for_session s-late)"
-  write_assistant_message "$late_path" s-late "$REPO" main l1 2026-10-01T09:00:04.000Z 4 4
-  flush_session s-late
-  recorded="$(wc -c <"$late_path" | tr -d ' ')"
-  write_assistant_message "$late_path" s-late "$REPO" fix/own l2 2026-10-01T09:00:05.000Z 5 5
-  held=$((held + $(wc -c <"$late_path") - recorded))
-  run run_usage pr --branch fix/own
-  has_line "  ! unflushed: 2 file(s), $held bytes not yet recorded"
-  # An excluded session does not count towards the figure, so it is not named.
-  printf 's-late\n' >"$BATS_TEST_TMPDIR/excluded"
-  run run_usage pr --branch fix/own --exclude-sessions "$BATS_TEST_TMPDIR/excluded"
-  has_line "  ! unflushed: 1 file(s), $(wc -c <"$sidecar_path" | tr -d ' ') bytes not yet recorded"
 }

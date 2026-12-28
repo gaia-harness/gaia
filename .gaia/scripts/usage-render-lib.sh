@@ -347,79 +347,16 @@ usage_models_of() {
     <<<"$1" 2>/dev/null
 }
 
-# _usage_unread_on_branch <key> <window-json> <path> <offset>: rc 0 when the file
-# holds assistant lines past <offset> on branch <key> and inside the window. It
-# adds to the caller's mapped_branches and key_branches, so a branch name is
-# mapped once per readout.
-_usage_unread_on_branch() {
-  local key="$1" window="$2" path="$3" offset="$4" raw_branch may_match=0
-  local -a new_branches=()
-  # The names come from grep because parsing every transcript of a backlog
-  # overruns the merge hook's time cap. Only a file naming the branch is parsed.
-  while IFS= read -r raw_branch; do
-    raw_branch="${raw_branch#*:\"}"
-    raw_branch="${raw_branch%\"}"
-    case "$mapped_branches" in
-      *$'\n'"$raw_branch"$'\n'*) ;;
-      *)
-        mapped_branches="$mapped_branches$raw_branch"$'\n'
-        new_branches[${#new_branches[@]}]="$raw_branch"
-        ;;
-    esac
-    case "$key_branches" in *$'\n'"$raw_branch"$'\n'*) may_match=1 ;; esac
-  done < <(tail -c +"$((offset + 1))" "$path" 2>/dev/null | LC_ALL=C grep -oE '"gitBranch":"[^"]*"' | LC_ALL=C sort -u)
-  if [ "${#new_branches[@]}" -gt 0 ]; then
-    while IFS= read -r raw_branch; do
-      key_branches="$key_branches$raw_branch"$'\n'
-      may_match=1
-    done < <(gaia_usage_branch_map "${new_branches[@]}" 2>/dev/null |
-      jq -r --arg key "$key" 'to_entries[] | select(.value.key == $key) | .key' 2>/dev/null)
-  fi
-  [ "$may_match" = 1 ] || return 1
-  tail -c +"$((offset + 1))" "$path" 2>/dev/null |
-    jq -enR --argjson window "$window" --arg key_branches "$key_branches" '($key_branches | split("\n") | map(select(. != ""))) as $names
-      | any(inputs | fromjson? | objects | select(.type == "assistant")
-        | (try (.timestamp | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) catch null) as $epoch
-        | select($epoch != null and ($window.from == null or $window.from < $epoch) and ($window.to == null or $epoch <= $window.to))
-        | .gitBranch | strings; IN($names[]))' >/dev/null 2>&1
-}
-
 # usage_unflushed <projects_root> <main_root> <telemetry_dir> <view-json>:
 # "<files>\t<bytes>" not yet recorded, or nothing. A view that names its
-# sessions (session_ids) limits the count to their transcripts, plus those of a
-# session recorded elsewhere whose unread lines are on the view's branch. A
-# session listed in EXCLUDED_IDS_FILE is never one of those. A truncated file
-# counts whole, since the flusher re-reads it from the start.
+# sessions (session_ids) limits the count to their transcripts. A truncated
+# file counts whole, since the flusher re-reads it from the start.
 usage_unflushed() {
-  local view_json="$4" cache="$3/usage-cursors.json" sessions size offset path session file_bytes file_count=0 byte_total=0
-  local key="" window="" recorded="" mapped_branches=$'\n' key_branches=$'\n'
-  sessions="$(jq -r 'if .session_ids then .session_ids[] else "*" end' <<<"$view_json")"
-  if [ "$sessions" != '*' ]; then
-    key="$(jq -r '.key // empty' <<<"$view_json")"
-    window="$(jq -c '.window' <<<"$view_json")"
-    recorded="$(jq -r --rawfile excluded_ids "${EXCLUDED_IDS_FILE:-/dev/null}" \
-      '([.pairs | keys[] | split("|")[0]] | unique) - ($excluded_ids | split("\n")) | .[]' "$cache" 2>/dev/null)"
-  fi
-  while IFS=$'\t' read -r size offset path; do
-    [ -n "$path" ] || continue
-    session="${path%%/subagents/*}"
-    session="${session##*/}"
-    session="${session%.jsonl}"
-    case $'\n'"$sessions"$'\n' in
-      *$'\n*\n'* | *$'\n'"$session"$'\n'*) ;;
-      *)
-        # A session with nothing recorded yet is not tied to a pull request.
-        [ -n "$key" ] || continue
-        case $'\n'"$recorded"$'\n' in *$'\n'"$session"$'\n'*) ;; *) continue ;; esac
-        _usage_unread_on_branch "$key" "$window" "$path" "$((size < offset ? 0 : offset))" || continue
-        ;;
-    esac
-    file_bytes=$((size - offset))
-    [ "$file_bytes" -ge 0 ] || file_bytes="$size"
-    file_count=$((file_count + 1))
-    byte_total=$((byte_total + file_bytes))
-  done < <(gaia_usage_due_files "$1" "$2" "$3")
-  [ "$file_count" -eq 0 ] || printf '%d\t%d\n' "$file_count" "$byte_total"
+  { jq -r 'if .session_ids then .session_ids[] else "*" end' <<<"$4"; echo; gaia_usage_due_files "$1" "$2" "$3"; } |
+    awk -F '\t' '!listed { if ($0 == "") listed = 1; else sessions[$0] = 1; next }
+      { session = $3; if (!sub(/\/subagents\/.*/, "", session)) sub(/\.jsonl$/, "", session); sub(/.*\//, "", session) }
+      !("*" in sessions) && !(session in sessions) { next }
+      { file_bytes = $1 - $2; if (file_bytes < 0) file_bytes = $1; file_count++; byte_total += file_bytes } END { if (file_count) printf "%d\t%d\n", file_count, byte_total }'
 }
 
 # The memo path loads rates in a subshell, so the status is read again here
