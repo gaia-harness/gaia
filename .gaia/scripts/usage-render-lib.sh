@@ -66,6 +66,7 @@ usage_note_lower_bound() { printf 'Includes a model GAIA has no price for, so th
 usage_note_session_only() { printf 'Only this session is counted; if the run also used earlier sessions, their usage is not included.'; }
 usage_note_active_minimum() { printf 'Some of this spend predates active-time tracking, so the active time is a minimum.'; }
 # The per-PR block says the same through a `  ! ` marker instead of a Note.
+usage_marker_lower_bound() { printf 'lower bound: branch spend may predate coverage start'; }
 usage_marker_active_minimum() { printf 'lower bound: some spend predates active-time tracking'; }
 
 # gaia_usage_interval_view <session_id> <t0> <t1>: one compact JSON line
@@ -204,7 +205,8 @@ def usage_view_pr_of($all_records; $links; $pr; $key; $keys; $excluded):
       | ($in_window | map(usage_priced)) as $priced
       # A mutant scope may return only segs and bindings; its index then reads the facts the segments carry.
       | usage_active_index($scope.segs + $scope.bindings + ($scope.fact_rows // []); $segments) as $active_index
-      | {pr: $pr, key: $pr_key, window: $window, sum: usage_sum($priced), elapsed_seconds: usage_elapsed($priced)}
+      | {pr: $pr, key: $pr_key, window: $window, sum: usage_sum($priced), elapsed_seconds: usage_elapsed($priced),
+         first_spend_at: ($priced | map(select(._t != null)) | min_by(._t) | .first_ts)}
         + usage_elapsed_active($active_index; $priced)
         + {coverage: $coverage,
          lower_bound: ($earliest != null and $coverage_start != null and ($earliest - $coverage_start.epoch) < 86400),
@@ -376,21 +378,24 @@ _usage_markers() {
 }
 
 # usage_render_pr <view-json> <hooks_ok> <unflushed> <partial 0|1> <unconfirmed 0|1> <raw branch or ""> [json 0|1]
-# The figures print as the plain Cost line. json prints the view
-# itself, every figure unrounded.
+# The figures print as the plain Cost line. json prints the view itself, every
+# figure unrounded, and the markers that say why one is low or missing on stderr.
 # Tab is IFS whitespace, so `read` collapses an empty field; every field the
 # view can leave empty is emitted as `-` and mapped back here.
 usage_render_pr() {
   local view_json="$1" hooks="$2" unflushed="$3" partial="$4" unconfirmed="$5" raw_branch="$6" as_json="${7:-0}" rerun_flags
   local pr key coverage_start lower_bound active_lower_bound title
+  local -a extra=()
+  IFS=$'\t' read -r pr key coverage_start lower_bound active_lower_bound < <(jq -r '[(.pr // "?"), (.key // "-"),
+      (.coverage // "none"), (.lower_bound // false), (.active_lower_bound // false)] | @tsv' <<<"$view_json")
   if [ "$as_json" = 1 ]; then
+    [ "$lower_bound" = true ] && extra[${#extra[@]}]="$(usage_marker_lower_bound)"
+    [ "$active_lower_bound" = true ] && extra[${#extra[@]}]="$(usage_marker_active_minimum)"
+    _usage_markers "$(jq -c '{sum}' <<<"$view_json")" "$hooks" "$unflushed" ${extra[@]+"${extra[@]}"} >&2
     jq -c . <<<"$view_json"
     return 0
   fi
-  IFS=$'\t' read -r pr key coverage_start lower_bound active_lower_bound < <(jq -r '[(.pr // "?"), (.key // "-"),
-      (.coverage // "none"), (.lower_bound // false), (.active_lower_bound // false)] | @tsv' <<<"$view_json")
   [ "$key" = - ] && key=""
-  local -a extra=()
   if [ "$partial" = 1 ]; then
     extra[${#extra[@]}]="$(usage_note_flush_incomplete "$(if [[ $pr =~ ^[1-9][0-9]*$ ]]; then printf 'bash .gaia/scripts/usage.sh pr %s' "$pr"; else printf 'the same usage.sh pr command'; fi)")"
   fi
@@ -409,7 +414,7 @@ usage_render_pr() {
     _usage_markers "$view_json" "$hooks" "$unflushed" ${extra[@]+"${extra[@]}"}
     return 0
   fi
-  [ "$lower_bound" = true ] && extra[${#extra[@]}]="lower bound: branch spend may predate coverage start"
+  [ "$lower_bound" = true ] && extra[${#extra[@]}]="$(usage_marker_lower_bound)"
   if [[ $pr =~ ^[1-9][0-9]*$ ]]; then title="PR #$pr Cost"; else title="$(_usage_safe "$key") Cost"; fi
   if [ "$hooks" = 1 ]; then
     # Every shown figure is the whole window or a part of it, so the window's
@@ -424,37 +429,6 @@ usage_render_pr() {
   fi
   # Only the PR's own spend names unpriced models; the roots are not shown.
   _usage_markers "$(jq -c '{sum}' <<<"$view_json")" "$hooks" "$unflushed" ${extra[@]+"${extra[@]}"}
-}
-
-# usage_render_pr_line <view-json> <hooks_ok> <unflushed>:
-# the PR's figure as one sentence for its body, `At least ` first when it is known to
-# be low (transcripts not yet flushed, an unpriced model, spend before coverage,
-# capture hooks not registered). The markers that say why go to stderr, so the body
-# carries the figure alone. A zero total never prints as a figure, since it would read
-# as a measured one: nothing on stdout when the branch is unresolved or nothing marks the
-# total low, else the not-yet-recorded sentence, whose first words the audit matches
-# when it writes the build cost into the body.
-usage_render_pr_line() {
-  local view_json="$1" hooks="$2" unflushed="$3" key tokens dollars elapsed active active_lower_bound lower_bound is_low line
-  IFS=$'\t' read -r key tokens dollars elapsed active active_lower_bound lower_bound is_low < <(jq -r '[(.key // "-"), (.sum.total // 0),
-      (.sum.usd // "null"), (.elapsed_seconds // 0), (.active_seconds // "-"), (.active_lower_bound // false), (.lower_bound // false),
-      ((.lower_bound // false) or ((.sum.unpriced // []) | length > 0))] | @tsv' <<<"$view_json") || key=""
-  # An unreadable view leaves every field empty: the error line, never a figure built from nothing.
-  [ -n "$key" ] || { printf 'usage pr: could not read the usage view\n' >&2; return 0; }
-  local -a extra=()
-  [ "$lower_bound" = true ] && extra[${#extra[@]}]="lower bound: branch spend may predate coverage start"
-  [ "$active_lower_bound" = true ] && extra[${#extra[@]}]="$(usage_marker_active_minimum)"
-  _usage_markers "$(jq -c '{sum}' <<<"$view_json")" "$hooks" "$unflushed" ${extra[@]+"${extra[@]}"} >&2
-  [ "$key" != - ] || return 0
-  if [ "$hooks" != 1 ] || [ -n "$unflushed" ]; then is_low=true; fi
-  if [ "$tokens" = 0 ]; then
-    [ "$is_low" != true ] || printf 'Not yet recorded: the usage ledger shows no spend for this pull request, and it may be incomplete.\n'
-    return 0
-  fi
-  line="$(gaia_usage_cost_line "$tokens" "$dollars" "$elapsed" "$active" "$active_lower_bound")"
-  line="${line#Cost: }"
-  [ "$is_low" != true ] || line="At least $line"
-  printf '%s.\n' "$line"
 }
 
 usage_render_initiative() {

@@ -47,6 +47,11 @@ const runEntrySchema = z.object({
   ended_at: time.optional(),
   /** A model call could not be fully priced, so `cost_usd` is a minimum. */
   has_unpriced: z.literal(true).optional(),
+  /**
+   * A model call reported neither usage nor a cost, as one that was killed, so
+   * `cost_usd` leaves out what it spent.
+   */
+  has_unreported_call: z.literal(true).optional(),
   head: z.string(),
   /** `AuditState.isEveryStageRun`; absent when the run ended before it could publish. */
   is_every_stage_run: z.boolean().optional(),
@@ -261,6 +266,10 @@ export const recordRunEnd = (
     ...(summary.pricedCalls.some((call) => call.isMinimum === true) && {
       has_unpriced: true,
     }),
+    ...(summary.calls.some(
+      (call) =>
+        call.cliCostUsd === 0 && Object.keys(call.usageByModel).length === 0
+    ) && {has_unreported_call: true}),
     head: summary.head,
     is_every_stage_run: summary.isEveryStageRun,
     pr: context.pr,

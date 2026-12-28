@@ -44,7 +44,7 @@ close_row() {
     grep -qF 'coverage start: 2026-09-28' <<<"$output" || { printf '%s: %s\n' "$usage_arguments" "$output" >&2; return 1; }
     lacks "capture hooks not registered"
   done
-  run run_usage pr 88 --json
+  run --separate-stderr run_usage pr 88 --json
   [ "$(jq -r .coverage <<<"$output")" = 2026-09-28 ]
   run run_usage pr 88
   grep -q '^Cost: ' <<<"$output" || { printf 'pr 88: %s\n' "$output" >&2; return 1; }

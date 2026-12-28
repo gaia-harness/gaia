@@ -55,14 +55,10 @@ usage: bash .gaia/scripts/usage.sh <subcommand> [args]
   unlink <child-ref> <parent-ref>                   tombstone an edge
   declare <research:slug|init:slug> [--session <sid>] [--at <iso>]
   pr [<pr>] [--branch <raw> | --key <branch-ref>] [--merged-at <iso>] [--partial] [--unconfirmed]
-     [--exclude-sessions <file>] [--json | --line]
+     [--exclude-sessions <file>] [--json]
                                                     the PR's Cost line; --exclude-sessions drops
-                                                    the sessions the file lists, --json prints the view,
-                                                    --line prints the figure as one sentence ("At
-                                                    least" when transcripts are still unflushed; it
-                                                    flushes nothing), its markers on stderr;
-                                                    a zero total prints nothing, or a "Not yet
-                                                    recorded" sentence when it may be low
+                                                    the sessions the file lists, --json prints the
+                                                    view, its markers on stderr
   pr-branch <pr>                                    the branch key a PR is linked to
   initiative <ref>                                  spend under each root of <ref>
   initiative <ref> --line [--json]                  one Cost line for <ref> as the root
@@ -370,6 +366,7 @@ _readout() {
 }
 
 subcommand_pr() {
+  [ "$LINE" = 0 ] || { _error "unknown flag --line"; return 0; }
   if [ "${#ARGS[@]}" -gt 0 ]; then
     _is_pr "${ARGS[0]}" || { _error "pr takes a PR number"; return 0; }
     PR_JSON="${ARGS[0]}"
@@ -382,7 +379,7 @@ subcommand_pr() {
   elif [ "$PR_JSON" = null ]; then
     _error "pr needs a PR number, --branch, or --key"; return 0
   fi
-  # The audit driver passes its own children's sessions, so the build cost it
+  # The audit driver passes the sessions of every recorded audit run, so the build cost it
   # posts is the work's alone. A validated id needs no JSON escaping, so the
   # set is written as a literal object.
   local excluded='' session_id
@@ -395,14 +392,6 @@ subcommand_pr() {
     done <"$EXCLUDE_SESSIONS_FILE"
   fi
   EXCLUDED_JSON="{${excluded%,}}"
-  if [ "$LINE" = 1 ]; then
-    [ "$JSON" = 0 ] || { _error "--line and --json are exclusive"; return 0; }
-    # No flush: the caller's session may still be writing its transcript, and
-    # a flush would record it as finished. The unflushed check marks the figure.
-    _readout 'usage_view_pr_of($usage_records; $links; $pr; (if $key == "" then null else $key end); $memo_keys; $excluded)' \
-      'usage_view_pr($pr; (if $key == "" then null else $key end); $excluded)' usage_render_pr_line
-    return 0
-  fi
   _readout 'usage_view_pr_of($usage_records; $links; $pr; (if $key == "" then null else $key end); $memo_keys; $excluded)' \
     'usage_view_pr($pr; (if $key == "" then null else $key end); $excluded)' usage_render_pr \
     "$PARTIAL" "$UNCONFIRMED" "$BRANCH" "$JSON"
