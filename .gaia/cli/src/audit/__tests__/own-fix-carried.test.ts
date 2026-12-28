@@ -5,57 +5,18 @@ import path from 'node:path';
 import type {Acceptance} from '../accept.js';
 import {carryFixBreaks} from '../carried-breaks.js';
 import {replacedFindings} from '../parked-minors.js';
-import type {AuditRecord} from '../record.js';
-import {recordDirectory} from '../record.js';
 import {addFindings} from '../review.js';
 import {write} from './gate-manifest-repo.js';
 import type {OwnFixRun, Route} from './own-fix-world.js';
 import {
+  BROKEN,
   fixesOf,
   ownFixRun,
   parkedOn,
+  recordAt,
+  RED,
   reported,
-  SOURCE,
 } from './own-fix-world.js';
-
-const BROKEN = {
-  file: SOURCE,
-  fix_break: true as const,
-  id: 'own-fix-review-1#1',
-  line: 1,
-  outcome: 'recorded' as const,
-  severity: 'Minor' as const,
-  summary: 'the last row is gone',
-};
-
-const recordAt = (
-  {context}: OwnFixRun,
-  head: string,
-  overrides: Partial<AuditRecord> = {}
-): void => {
-  write(
-    recordDirectory(context.mainRoot),
-    `record-${head}.json`,
-    JSON.stringify({
-      audit_folder: '/f',
-      base: context.base,
-      driver: '/d',
-      findings: [BROKEN],
-      head,
-      pr: context.pr,
-      reason: 'still broken',
-      reviewed: true,
-      reviewed_head: head,
-      route: 'default',
-      route_reason: 'one review',
-      schema: 1,
-      tier: 'full',
-      verdict: 'parked',
-      written_at: '2026-12-11T00:00:00.000Z',
-      ...overrides,
-    })
-  );
-};
 
 const newerHead = ({context, world}: OwnFixRun): void => {
   write(world.root, 'wiki/a.md', 'A page.\n');
@@ -260,6 +221,56 @@ test('its one repair takes a carried break the first fix left, with what the rev
     'fix fix-review own-fix-review-1#1,earlier#1',
   ]);
   expect(run.specs).toHaveLength(2);
+});
+
+test('its one repair also takes a red CI when the first fix left the carried break', async () => {
+  const run = ownFixRun({
+    ci: [RED],
+    findings: [],
+    leaves: {review: {outcome: 'recorded'}},
+    reviews: [[reported({summary: 'another', worked_before: true})], []],
+  });
+
+  recordAt(run, run.context.preAuditHead, {
+    findings: [{...BROKEN, id: 'earlier#1'}],
+  });
+  carryFixBreaks(run.context);
+  await run.run();
+
+  expect(fixesOf(run)).toEqual([
+    'fix review earlier#1',
+    'fix fix-review own-fix-review-1#1,earlier#1,ci#1',
+  ]);
+});
+
+test('parks on an unreadable record that holds only the mark of a lost break', () => {
+  const run = ownFixRun({});
+
+  recordAt(run, run.context.preAuditHead, {
+    findings: [],
+    replaced_break_unread: true,
+    verdict: 'a renamed verdict' as never,
+  });
+
+  expect(() => {
+    carryFixBreaks(run.context);
+  }).toThrow(/may be missing, since an earlier record could not be read/);
+});
+
+test('ignores and drops the lost-break mark of a run that reviewed the code', () => {
+  const run = ownFixRun({});
+
+  recordAt(run, run.context.preAuditHead, {
+    findings: [],
+    replaced_break_unread: true,
+  });
+
+  expect(() => {
+    carryFixBreaks(run.context);
+  }).not.toThrow();
+  expect(replacedFindings(run.context)).not.toHaveProperty(
+    'replaced_break_unread'
+  );
 });
 
 test('a rerun that leaves a carried break unrepaired parks without waiting for CI', async () => {

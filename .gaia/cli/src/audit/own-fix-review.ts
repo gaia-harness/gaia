@@ -134,30 +134,49 @@ const isBreakRepair = ({admittedAs}: Finding): boolean =>
 const gitFile = ({file, trackedFile}: Finding): string | undefined =>
   trackedFile ?? file;
 
+const isSameProblem = (first: Finding, second: Finding): boolean =>
+  statedProblem(first.summary) === statedProblem(second.summary);
+
+/** Whether the audit wrote the line `finding` cites at `after`, or git cannot say. */
+const isWritten = (
+  context: FlowContext,
+  after: string,
+  finding: Finding
+): boolean => {
+  const {line} = finding;
+  const file = gitFile(finding);
+
+  return (
+    line !== undefined &&
+    file !== undefined &&
+    lineAt(context, {file, line, raisedAt: after}, context.preAuditHead) ===
+      undefined
+  );
+};
+
 /**
  * Whether `finding` may be `broken`, a repaired break of the same file, come
  * back. The review that reads the repair calls a survivor wrong before its
  * range, and may word it anew, so only a line that predates the audit, away
  * from its edits and from the break, shows a different defect: doubt is a
- * break. This does not catch a reworded report on an untouched line elsewhere
- * in the file.
+ * break. A break an earlier run left was written before this audit, so any line
+ * of its file counts. This does not catch a reworded report on an untouched
+ * line elsewhere in the file of a break this run made.
  */
 const isSameBreak = (
   context: FlowContext,
   after: string,
   {broken, finding}: {broken: Finding; finding: Finding}
 ): boolean => {
-  const {line, summary} = finding;
+  const {line} = finding;
   const file = gitFile(finding);
 
   if (
-    statedProblem(summary) === statedProblem(broken.summary) ||
+    isSameProblem(finding, broken) ||
+    context.state.carriedBreaks?.some(({id}) => id === broken.id) === true ||
     line === undefined ||
     broken.line === undefined ||
-    file === undefined ||
-    // The audit wrote the line, or git cannot say.
-    lineAt(context, {file, line, raisedAt: after}, context.preAuditHead) ===
-      undefined
+    file === undefined
   ) {
     return true;
   }
@@ -167,14 +186,17 @@ const isSameBreak = (
     from: after,
     to: context.preAuditHead,
   });
-  // Nothing on the `after` side: the audit deleted code beside this line.
-  const isBesideDeletion = hunks?.some(
-    ({removed, start}) =>
-      removed === 0 && (line === start || line === start + 1)
+  // A line the audit wrote, or one beside an edit, where it may have dropped
+  // code. A hunk with nothing on the `after` side sits between `start` and the
+  // line after it, and unknown hunks count as beside one.
+  const isBesideEdit = hunks?.some(({removed, start}) =>
+    removed === 0 ?
+      line === start || line === start + 1
+    : line >= start - 1 && line <= start + removed
   );
 
   return (
-    isBesideDeletion !== false ||
+    isBesideEdit !== false ||
     lineAt(
       context,
       {file: gitFile(broken), line: broken.line, raisedAt: broken.raisedAt},
@@ -204,10 +226,11 @@ const unnamedRepairs = (
   return {
     isMissedBreakRepair: (finding) =>
       finding.isFromFix !== true &&
-      repairedBreaks.some(
-        (broken) =>
-          findingFile(broken) === findingFile(finding) &&
+      repairedBreaks.some((broken) =>
+        findingFile(broken) === findingFile(finding) ?
           isSameBreak(context, after, {broken, finding})
+          // Cited at its cause, in another file than the break was.
+        : isSameProblem(broken, finding) || isWritten(context, after, finding)
       ),
     // In the file it was to repair, or, for a hole only half closed, a
     // security finding in any file.

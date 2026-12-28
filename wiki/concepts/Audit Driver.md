@@ -103,7 +103,7 @@ A run makes at most two of these reviews, with one repair between them. A break 
 
 On the lighter specialist route the bound holds to the end of the run: the review of a later fix that changes code, such as the final gate's repair, and a judge's redirect count against it. Once the one repair is taken or both reviews are spent, the run parks instead of fixing a red CI or a failing final gate.
 
-A break still there when the run parks is not forgotten by the next run, whatever its severity. On the same head that run holds it open and gives it to its first fix; after newer commits its first review checks whether it still stands. The run parks, naming the file, when an earlier record that may name such a break cannot be read, and keeps parking until a person moves or deletes that file. An unreadable record older than a run that reviewed the code is ignored.
+A break still there when the run parks is not forgotten by the next run, whatever its severity. On the same head that run holds it open and gives it to its first fix; after newer commits its first review checks whether it still stands. The run parks, naming the file, when an earlier record that may name such a break cannot be read, and keeps parking until a person moves or deletes that file. An unreadable record is ignored only when its own `written_at` can still be read and is older than that of a run that reviewed the code.
 
 **Known limits**
 

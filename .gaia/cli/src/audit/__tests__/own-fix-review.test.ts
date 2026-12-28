@@ -143,7 +143,10 @@ describe.each<Route>(['default', 'light'])(
 );
 
 test.each([
-  [false, /fix-review-held#1: it asked for another fix/],
+  [
+    false,
+    /asked for another fix of fix-review-held#1 and the run has none left/,
+  ],
   [true, /asked for another fix of a security finding/],
 ])(
   'the light route gets no redirect for a security test still failing after its one repair (security: %s)',
@@ -181,6 +184,15 @@ test('the light route makes no third fix for a red CI after a repair that commit
   await expect(run.run()).rejects.toMatchObject(parkedOn(/CI red/));
   expect(fixesOf(run)).toHaveLength(2);
   expect(run.gateLimits).toEqual([0]);
+});
+
+test('the light route gives the final gate one repair after a first fix whose review found nothing', async () => {
+  const run = ownFixRun({reviews: [[]], route: 'light'});
+
+  await run.run();
+
+  expect(run.specs).toHaveLength(1);
+  expect(run.gateLimits).toEqual([1]);
 });
 
 test('the light route reviews no commit of comments and docs a later stage makes', () => {

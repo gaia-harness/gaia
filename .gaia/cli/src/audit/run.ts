@@ -102,8 +102,8 @@ const lightFixes = async (
   }
 
   parkOnFixBreaks(context);
-  // The run's end is already decided here, so the final gate and the later
-  // stages would gain nothing.
+  // When something still stands, the run's end is decided: it parks here, since
+  // the final gate and the later stages would gain nothing.
   await steps.recordPreexisting(context, context.state.findings);
   parkOnStanding(context);
 };
@@ -220,15 +220,17 @@ export const ciPath = async (flow: Flow): Promise<void> => {
 
 /** The final gate, the prose check, the oracles, worthiness and CI. */
 export const finishFlow = async (flow: Flow): Promise<void> => {
-  const {context, steps} = flow;
+  const {context, ownFixReviews, steps} = flow;
   const plan = context.state.tier;
   // Only the rerun after an accepted park that came before the wording check
   // gets here with a prose plan.
   const isWordingOwed = plan?.tier === 'prose';
   const since = isWordingOwed ? plan.ancestor : context.preAuditHead;
 
-  // With no fix left, a failing gate parks without a repair.
-  const gateRepairs = isBoundSpent(flow) ? 0 : undefined;
+  // The light route has one repair to give the gate, and none once its bound is
+  // spent, when a failing gate parks.
+  const lightRepairs = ownFixReviews === undefined ? undefined : 1;
+  const gateRepairs = isBoundSpent(flow) ? 0 : lightRepairs;
 
   await reviewOnce(
     flow,

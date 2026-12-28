@@ -9,6 +9,8 @@ import {AuditStop} from '../audit-stop.js';
 import {runDefaultFlow} from '../default-flow.js';
 import type {FixOutcome} from '../fix.js';
 import type {JudgeRuling} from '../judge.js';
+import {recordDirectory} from '../record.js';
+import type {AuditRecord} from '../record.js';
 import {runReview} from '../run-review.js';
 import {runFlow} from '../run.js';
 import type {Finding, FlowContext} from '../state.js';
@@ -201,6 +203,47 @@ export const ownFixRun = ({
     specs,
     world,
   };
+};
+
+/** A break of the audit's own fix, as an earlier run's record holds it. */
+export const BROKEN = {
+  file: SOURCE,
+  fix_break: true as const,
+  id: 'own-fix-review-1#1',
+  line: 1,
+  outcome: 'recorded' as const,
+  severity: 'Minor' as const,
+  summary: 'the last row is gone',
+};
+
+/** Writes a parked run's record for `head`, holding `BROKEN` unless overridden. */
+export const recordAt = (
+  {context}: OwnFixRun,
+  head: string,
+  overrides: Partial<AuditRecord> = {}
+): void => {
+  write(
+    recordDirectory(context.mainRoot),
+    `record-${head}.json`,
+    JSON.stringify({
+      audit_folder: '/f',
+      base: context.base,
+      driver: '/d',
+      findings: [BROKEN],
+      head,
+      pr: context.pr,
+      reason: 'still broken',
+      reviewed: true,
+      reviewed_head: head,
+      route: 'default',
+      route_reason: 'one review',
+      schema: 1,
+      tier: 'full',
+      verdict: 'parked',
+      written_at: '2026-12-11T00:00:00.000Z',
+      ...overrides,
+    })
+  );
 };
 
 /** A CI wait that finds one new failure. */

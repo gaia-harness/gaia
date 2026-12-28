@@ -11,6 +11,7 @@ import {carriedFields, keptQuestion} from './re-report.js';
 import {
   auditRecordSchema,
   isAbsent,
+  isChecked,
   isCodeReviewed,
   isLeftUnknown,
   isUnreadableRecordOf,
@@ -146,7 +147,10 @@ export const replacedFindings = (context: ParkedContext): ReplacedFields => {
   const reviewedAt = isCleanReview ? writtenAt : replacedReviewAt;
 
   return {
-    ...(isBreakUnread === true ? {replaced_break_unread: true} : {}),
+    // A run that reviewed the code got past the unread record, so it is done.
+    ...(isBreakUnread === true && !isChecked(record) ?
+      {replaced_break_unread: true}
+    : {}),
     ...(kept.length === 0 ? {} : {replaced_findings: kept}),
     ...(reviewedAt === undefined ? {} : {replaced_review_at: reviewedAt}),
     ...(!isCleanReview && isLeftUnknown(record) ?

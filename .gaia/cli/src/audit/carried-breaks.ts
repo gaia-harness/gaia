@@ -11,7 +11,7 @@ import {isSettled} from './finding-threads-store.js';
 import {asPriorFinding} from './parked-minors.js';
 import {
   isAbsent,
-  isCodeReviewed,
+  isChecked,
   listRecords,
   mayHoldBreak,
   newestFirst,
@@ -22,9 +22,6 @@ import {withCarriedRequirement} from './requirement-claim.js';
 import type {Finding, FlowContext} from './state.js';
 import {parseJson} from './step-helpers.js';
 import {readRecords} from './tier.js';
-
-const isChecked = (record: AuditRecord): boolean =>
-  record.verdict !== 'interrupted' && isCodeReviewed(record);
 
 // The newest record whose run finished a review of the code, which checked
 // every earlier break, and each newer one, whose run did not get that far.
@@ -88,7 +85,9 @@ const unreadBreaks = (
   });
   // A record written over one of those holds none of its breaks.
   const replaced = uncheckedRecords(records)
-    .filter((record) => record.replaced_break_unread === true)
+    .filter(
+      (record) => record.replaced_break_unread === true && !isChecked(record)
+    )
     .map(({head}) => `record-${head}.json`);
   const names = [...holding, ...replaced];
 

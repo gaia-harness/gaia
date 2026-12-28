@@ -24371,7 +24371,8 @@ var isUnreadableRecordOf = (json2, pr) => {
   const named = pullRequestSchema.safeParse(json2);
   return !auditRecordSchema.safeParse(json2).success && (!named.success || named.data.pr === pr);
 };
-var mayHoldBreak = (text) => text === void 0 || text.includes('"fix_break"');
+var mayHoldBreak = (text) => text === void 0 || text.includes('"fix_break"') || text.includes('"replaced_break_unread"');
+var isChecked = (record3) => record3.verdict !== "interrupted" && isCodeReviewed(record3);
 var newestFirst = (records) => records.toSorted(
   (first, second) => second.written_at.localeCompare(first.written_at)
 );
@@ -36614,7 +36615,8 @@ var replacedFindings = (context) => {
   const kept = unsettled.filter(({ summary }) => !isProseSummary(summary));
   const reviewedAt = isCleanReview ? writtenAt : replacedReviewAt;
   return {
-    ...isBreakUnread === true ? { replaced_break_unread: true } : {},
+    // A run that reviewed the code got past the unread record, so it is done.
+    ...isBreakUnread === true && !isChecked(record3) ? { replaced_break_unread: true } : {},
     ...kept.length === 0 ? {} : { replaced_findings: kept },
     ...reviewedAt === void 0 ? {} : { replaced_review_at: reviewedAt },
     ...!isCleanReview && isLeftUnknown(record3) ? { replaced_unreadable: true } : {},
@@ -36706,7 +36708,6 @@ var parkedStanding = (context) => {
 };
 
 // src/audit/carried-breaks.ts
-var isChecked = (record3) => record3.verdict !== "interrupted" && isCodeReviewed(record3);
 var uncheckedRecords = (records) => {
   const sorted = newestFirst(records);
   const checked = sorted.findIndex(isChecked);
@@ -36737,7 +36738,9 @@ var unreadBreaks = (context, {
     const writtenAt = writtenAtSchema.safeParse(parseJson(text ?? "")).data?.written_at;
     return writtenAt === void 0 || checkedAt === void 0 || writtenAt.localeCompare(checkedAt) >= 0;
   });
-  const replaced = uncheckedRecords(records).filter((record3) => record3.replaced_break_unread === true).map(({ head }) => `record-${head}.json`);
+  const replaced = uncheckedRecords(records).filter(
+    (record3) => record3.replaced_break_unread === true && !isChecked(record3)
+  ).map(({ head }) => `record-${head}.json`);
   const names = [...holding, ...replaced];
   return names.length === 0 ? void 0 : `an earlier record could not be read: ${names.join(", ")} in the protected audit folder, which a person has to move or delete`;
 };
@@ -43051,11 +43054,16 @@ var isSeriousFixCode = (finding) => finding.isFromFix === true && (isFlagged(fin
 var isHarmless = (finding) => finding.isRareAndHarmless === true && !finding.isSecurity && !isCriticalOrMajor(finding);
 var isBreakRepair = ({ admittedAs }) => admittedAs === "fix-break";
 var gitFile = ({ file: file2, trackedFile }) => trackedFile ?? file2;
-var isSameBreak = (context, after, { broken, finding }) => {
-  const { line, summary } = finding;
+var isSameProblem = (first, second) => statedProblem(first.summary) === statedProblem(second.summary);
+var isWritten = (context, after, finding) => {
+  const { line } = finding;
   const file2 = gitFile(finding);
-  if (statedProblem(summary) === statedProblem(broken.summary) || line === void 0 || broken.line === void 0 || file2 === void 0 || // The audit wrote the line, or git cannot say.
-  lineAt(context, { file: file2, line, raisedAt: after }, context.preAuditHead) === void 0) {
+  return line !== void 0 && file2 !== void 0 && lineAt(context, { file: file2, line, raisedAt: after }, context.preAuditHead) === void 0;
+};
+var isSameBreak = (context, after, { broken, finding }) => {
+  const { line } = finding;
+  const file2 = gitFile(finding);
+  if (isSameProblem(finding, broken) || context.state.carriedBreaks?.some(({ id }) => id === broken.id) === true || line === void 0 || broken.line === void 0 || file2 === void 0) {
     return true;
   }
   const hunks = hunksBetween(context, {
@@ -43063,10 +43071,10 @@ var isSameBreak = (context, after, { broken, finding }) => {
     from: after,
     to: context.preAuditHead
   });
-  const isBesideDeletion = hunks?.some(
-    ({ removed, start }) => removed === 0 && (line === start || line === start + 1)
+  const isBesideEdit = hunks?.some(
+    ({ removed, start }) => removed === 0 ? line === start || line === start + 1 : line >= start - 1 && line <= start + removed
   );
-  return isBesideDeletion !== false || lineAt(
+  return isBesideEdit !== false || lineAt(
     context,
     { file: gitFile(broken), line: broken.line, raisedAt: broken.raisedAt },
     after
@@ -43082,7 +43090,7 @@ var unnamedRepairs = (context, after) => {
   );
   return {
     isMissedBreakRepair: (finding) => finding.isFromFix !== true && repairedBreaks.some(
-      (broken) => findingFile(broken) === findingFile(finding) && isSameBreak(context, after, { broken, finding })
+      (broken) => findingFile(broken) === findingFile(finding) ? isSameBreak(context, after, { broken, finding }) : isSameProblem(broken, finding) || isWritten(context, after, finding)
     ),
     // In the file it was to repair, or, for a hole only half closed, a
     // security finding in any file.
@@ -43205,13 +43213,13 @@ var followRedirect = async (flow, { finding, ruling }, raisedIn) => {
   }
 };
 var parkOnRuling = async ({ context, steps }, finding, {
-  reasoning,
+  reason,
   secured = "the judge parked a security finding (reasoning recorded locally)"
 }) => {
   const unproven = await steps.recordPreexisting(context, [finding]);
   if (unproven.length === 0) return;
   throw explainedPark(
-    finding.isSecurity ? secured : `the judge parked ${finding.id}: ${reasoning}`.slice(0, 300),
+    finding.isSecurity ? secured : reason.slice(0, 300),
     unproven
   );
 };
@@ -43220,7 +43228,7 @@ var redirectIfLeft = async (flow, redirected, raisedIn) => {
   if (ownFixReviews !== void 0) {
     if (!isRedirectLeft(ownFixReviews)) {
       await parkOnRuling(flow, redirected.finding, {
-        reasoning: "it asked for another fix and the run has none left",
+        reason: `the judge asked for another fix of ${redirected.finding.id} and the run has none left`,
         secured: "the judge asked for another fix of a security finding and the run has none left"
       });
       return;
@@ -43247,7 +43255,9 @@ var judgeStanding = async (flow, why, raisedIn) => {
     if (finding.outcome === "open") {
       const ruling = await steps.judgeFinding(context, finding, why);
       if (ruling.decision === "park") {
-        await parkOnRuling(flow, finding, { reasoning: ruling.reasoning });
+        await parkOnRuling(flow, finding, {
+          reason: `the judge parked ${finding.id}: ${ruling.reasoning}`
+        });
       } else if (ruling.decision === "refute") {
         finding.outcome = "refuted";
         const reason = firstSentence(ruling.reasoning);
@@ -44875,11 +44885,12 @@ var ciPath = async (flow) => {
   }
 };
 var finishFlow = async (flow) => {
-  const { context, steps } = flow;
+  const { context, ownFixReviews, steps } = flow;
   const plan = context.state.tier;
   const isWordingOwed = plan?.tier === "prose";
   const since = isWordingOwed ? plan.ancestor : context.preAuditHead;
-  const gateRepairs = isBoundSpent(flow) ? 0 : void 0;
+  const lightRepairs = ownFixReviews === void 0 ? void 0 : 1;
+  const gateRepairs = isBoundSpent(flow) ? 0 : lightRepairs;
   await reviewOnce(
     flow,
     "final-gate",
@@ -45712,6 +45723,34 @@ var buildBrief = async (input2, call) => {
   };
 };
 
+// src/audit/default-flow-challenge.ts
+var challengeProtectedMajors = async (context, steps) => {
+  const protectedMajors = confirmedFindings(context.state.findings).filter(
+    (finding) => !isHeldAsSecurity(context.state.findings, finding) && finding.severity === "Major" && steps.isProtectedPath(context, finding.file)
+  );
+  if (protectedMajors.length === 0) return;
+  logEvent(context, {
+    count: protectedMajors.length,
+    kind: "protected-major-challenge"
+  });
+  await steps.challengeFindings(context, protectedMajors, {
+    isCitationRequired: true,
+    settleConflicts
+  });
+};
+var parkOnRedirect = (context) => {
+  const redirected = confirmedFindings(context.state.findings).filter(
+    (finding) => finding.challenger === "requirement-conflict" && finding.direction !== void 0
+  );
+  const [first] = redirected;
+  if (first === void 0) return;
+  throw new AuditStop(
+    "parked",
+    `the judge redirected the ${first.severity} finding ${publicName(first)}, which the audit fixes only once: ${first.isSecurity ? "the repair is recorded locally" : (first.direction ?? "").slice(0, VERDICT_TEXT_LIMIT)}`,
+    redirected
+  );
+};
+
 // src/audit/default-flow-ci.ts
 var openCiFindings = ({ state }) => state.findings.filter(
   ({ outcome, source }) => source === "ci" && outcome === "open"
@@ -45760,9 +45799,6 @@ var escalate = async (context, steps, reasons) => {
   });
 };
 var isParking = (context) => {
-  if (unrepairedBreaks(context.state.findings, context.state).length > 0) {
-    return true;
-  }
   try {
     parkOnStanding2(context);
     return false;
@@ -45773,7 +45809,9 @@ var isParking = (context) => {
 };
 var checkHead = async (context, steps, { fix, reviews }) => {
   await steps.recordPreexisting(context, context.state.findings);
-  const isCiSkipped = isParking(context);
+  const isBreakLeft = unrepairedBreaks(context.state.findings, context.state).length > 0;
+  const isStanding4 = isParking(context);
+  const isCiSkipped = isBreakLeft || isStanding4;
   const treeBefore = snapshotTree(context.effects, context.root);
   const judging = fix === void 0 ? steps.runWorthiness(context) : fix.isCommitted ? steps.runWorthiness(context, { isAfterLaterFix: true }) : Promise.resolve();
   const reading = {
@@ -45784,11 +45822,13 @@ var checkHead = async (context, steps, { fix, reviews }) => {
       treeBefore
     }
   };
-  const [judged, reviewed, waited] = await Promise.allSettled([
+  const [judged, reviewed, beside] = await Promise.allSettled([
     judging,
     reviewOwnFixes({ context, reading, steps }, reviews),
     isCiSkipped ? void 0 : steps.waitForCi(context)
   ]);
+  const isLateWait = isBreakLeft && !isStanding4 && judged.status === "fulfilled" && reviewed.status === "fulfilled" && reviewed.value.length > 0 && !areReviewsSpent(reviews);
+  const [waited] = isLateWait ? await Promise.allSettled([steps.waitForCi(context)]) : [beside];
   const isWaitParked = judged.status === "fulfilled" && reviewed.status === "fulfilled" && waited.status === "rejected" && waited.reason instanceof AuditStop && waited.reason.verdict === "parked";
   let ciResult = waited;
   if (isWaitParked) {
@@ -45807,7 +45847,7 @@ var checkHead = async (context, steps, { fix, reviews }) => {
   ]);
   return {
     failures: ci?.kind === "new-failures" ? ci.findings : [],
-    isCiSkipped,
+    isCiSkipped: isCiSkipped && !isLateWait,
     toRepair
   };
 };
@@ -45848,32 +45888,6 @@ var settleHead = async (context, steps) => {
     parkOnDiscardedTest(context);
     parkOnFixBreaks(context);
   }
-};
-var challengeProtectedMajors = async (context, steps) => {
-  const protectedMajors = confirmedFindings(context.state.findings).filter(
-    (finding) => !isHeldAsSecurity(context.state.findings, finding) && finding.severity === "Major" && steps.isProtectedPath(context, finding.file)
-  );
-  if (protectedMajors.length === 0) return;
-  logEvent(context, {
-    count: protectedMajors.length,
-    kind: "protected-major-challenge"
-  });
-  await steps.challengeFindings(context, protectedMajors, {
-    isCitationRequired: true,
-    settleConflicts
-  });
-};
-var parkOnRedirect = (context) => {
-  const redirected = confirmedFindings(context.state.findings).filter(
-    (finding) => finding.challenger === "requirement-conflict" && finding.direction !== void 0
-  );
-  const [first] = redirected;
-  if (first === void 0) return;
-  throw new AuditStop(
-    "parked",
-    `the judge redirected the ${first.severity} finding ${publicName(first)}, which the audit fixes only once: ${first.isSecurity ? "the repair is recorded locally" : (first.direction ?? "").slice(0, VERDICT_TEXT_LIMIT)}`,
-    redirected
-  );
 };
 var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
   context.state.route = "default";
@@ -60299,7 +60313,7 @@ var isCaptured = (ts, literal2, bindings) => {
 };
 var isAssignmentOperator = (ts, { kind }) => kind >= ts.SyntaxKind.FirstAssignment && kind <= ts.SyntaxKind.LastAssignment;
 var isUpdateOperator = (ts, operator) => operator === ts.SyntaxKind.PlusPlusToken || operator === ts.SyntaxKind.MinusMinusToken;
-var isWritten = (ts, node2) => {
+var isWritten2 = (ts, node2) => {
   const { parent } = node2;
   if (ts.isBinaryExpression(parent)) {
     return parent.left === node2 && isAssignmentOperator(ts, parent.operatorToken);
@@ -60311,7 +60325,7 @@ var isWritten = (ts, node2) => {
     return parent.initializer === node2;
   }
   const isPatternPart = ts.isArrayLiteralExpression(parent) || ts.isObjectLiteralExpression(parent) || ts.isSpreadElement(parent) || ts.isSpreadAssignment(parent) || ts.isShorthandPropertyAssignment(parent) || ts.isPropertyAssignment(parent) && parent.initializer === node2 || ts.isParenthesizedExpression(parent) || ts.isNonNullExpression(parent) || ts.isAsExpression(parent) || ts.isSatisfiesExpression(parent);
-  return isPatternPart && isWritten(ts, parent);
+  return isPatternPart && isWritten2(ts, parent);
 };
 var isOmitted = (ts, argument) => {
   if (!argument) return true;
@@ -60482,7 +60496,7 @@ var holds = (ts, node2, matches) => matches(node2) || (ts.forEachChild(node2, (c
 var writtenNames = (ts, file2) => {
   const names = /* @__PURE__ */ new Set();
   holds(ts, file2, (node2) => {
-    if (ts.isIdentifier(node2) && isWritten(ts, node2)) names.add(node2.text);
+    if (ts.isIdentifier(node2) && isWritten2(ts, node2)) names.add(node2.text);
     return false;
   });
   return names;
@@ -60569,7 +60583,7 @@ var substitute = (ts, source, {
         isInFunction,
         name: node2.text
       });
-      if (isWritten(ts, node2) || !fitsPosition(ts, node2, binding.text) || isCalled(ts, node2) && isMemberRead(ts, binding.node)) {
+      if (isWritten2(ts, node2) || !fitsPosition(ts, node2, binding.text) || isCalled(ts, node2) && isMemberRead(ts, binding.node)) {
         unfit.push(node2);
       }
       const edit = referenceEdit(ts, node2, { binding, offset });

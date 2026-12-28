@@ -15,9 +15,12 @@
 import {settleAcceptedConflicts} from './accept-settle.js';
 import {AuditStop} from './audit-stop.js';
 import {openFixBreaks} from './carried-breaks.js';
-import {challengeFindings, confirmedFindings, publicName} from './challenge.js';
+import {challengeFindings} from './challenge.js';
 import {waitForCi} from './ci.js';
-import {VERDICT_TEXT_LIMIT} from './citation.js';
+import {
+  challengeProtectedMajors,
+  parkOnRedirect,
+} from './default-flow-challenge.js';
 import {
   openCiFindings,
   parkOnOpenCi,
@@ -30,7 +33,6 @@ import {repairFinalGate} from './fix-final-gate.js';
 import type {FixOutcome} from './fix.js';
 import {runFix} from './fix.js';
 import {flowSteps} from './flow-steps.js';
-import {settleConflicts} from './judge.js';
 import {
   parkOnFixBreaks,
   parkOnLeftovers,
@@ -49,7 +51,6 @@ import {runProseCheck} from './prose-check.js';
 import {admitRequirementBreaks} from './requirement-admit.js';
 import {fixRound} from './run-repair.js';
 import {runReview} from './run-review.js';
-import {isHeldAsSecurity} from './run-security.js';
 import {runFlow} from './run.js';
 import {firstReviewRange} from './scoped-review.js';
 import {fulfilledOrThrow} from './side-by-side.js';
@@ -112,13 +113,8 @@ const escalate = async (
   });
 };
 
-// Whether the run's end is already decided, so its CI wait would gain nothing.
+// Whether something other than a repair's work already decides that the run parks.
 const isParking = (context: FlowContext): boolean => {
-  // A break already left unrepaired, as by the fix of one an earlier run left.
-  if (unrepairedBreaks(context.state.findings, context.state).length > 0) {
-    return true;
-  }
-
   try {
     parkOnStanding(context);
 
@@ -144,7 +140,12 @@ const checkHead = async (
 }> => {
   await steps.recordPreexisting(context, context.state.findings);
 
-  const isCiSkipped = isParking(context);
+  // A break already left unrepaired, as by the fix of one an earlier run left,
+  // parks the run unless a repair takes it.
+  const isBreakLeft =
+    unrepairedBreaks(context.state.findings, context.state).length > 0;
+  const isStanding = isParking(context);
+  const isCiSkipped = isBreakLeft || isStanding;
   const treeBefore = snapshotTree(context.effects, context.root);
   // The pass before a fix has not read a test that fix changed.
   const judging =
@@ -159,11 +160,24 @@ const checkHead = async (
       treeBefore,
     },
   };
-  const [judged, reviewed, waited] = await Promise.allSettled([
+  const [judged, reviewed, beside] = await Promise.allSettled([
     judging,
     reviewOwnFixes({context, reading, steps}, reviews),
     isCiSkipped ? undefined : steps.waitForCi(context),
   ]);
+  // Only a left break held the wait back, and a repair now takes that break, so
+  // the same repair has to take what CI found.
+  const isLateWait =
+    isBreakLeft &&
+    !isStanding &&
+    judged.status === 'fulfilled' &&
+    reviewed.status === 'fulfilled' &&
+    reviewed.value.length > 0 &&
+    !areReviewsSpent(reviews);
+  const [waited] =
+    isLateWait ?
+      await Promise.allSettled([steps.waitForCi(context)])
+    : [beside];
   const isWaitParked =
     judged.status === 'fulfilled' &&
     reviewed.status === 'fulfilled' &&
@@ -193,7 +207,7 @@ const checkHead = async (
 
   return {
     failures: ci?.kind === 'new-failures' ? ci.findings : [],
-    isCiSkipped,
+    isCiSkipped: isCiSkipped && !isLateWait,
     toRepair,
   };
 };
@@ -265,52 +279,6 @@ const settleHead = async (
     parkOnDiscardedTest(context);
     parkOnFixBreaks(context);
   }
-};
-
-// A refute must cite `file:line`, since it throws the finding out with no
-// human review.
-const challengeProtectedMajors = async (
-  context: FlowContext,
-  steps: DefaultFlowSteps
-): Promise<void> => {
-  const protectedMajors = confirmedFindings(context.state.findings).filter(
-    (finding) =>
-      !isHeldAsSecurity(context.state.findings, finding) &&
-      finding.severity === 'Major' &&
-      steps.isProtectedPath(context, finding.file)
-  );
-
-  if (protectedMajors.length === 0) return;
-
-  logEvent(context, {
-    count: protectedMajors.length,
-    kind: 'protected-major-challenge',
-  });
-
-  await steps.challengeFindings(context, protectedMajors, {
-    isCitationRequired: true,
-    settleConflicts,
-  });
-};
-
-// A judge redirect on a conflict sets a repair only a fix applies, and the
-// default flow's fix round ran before the challenger: the run parks on it with
-// the repair named for a person. An escalated specialist flow fixes it instead.
-const parkOnRedirect = (context: FlowContext): void => {
-  const redirected = confirmedFindings(context.state.findings).filter(
-    (finding) =>
-      finding.challenger === 'requirement-conflict' &&
-      finding.direction !== undefined
-  );
-  const [first] = redirected;
-
-  if (first === undefined) return;
-
-  throw new AuditStop(
-    'parked',
-    `the judge redirected the ${first.severity} finding ${publicName(first)}, which the audit fixes only once: ${first.isSecurity ? 'the repair is recorded locally' : (first.direction ?? '').slice(0, VERDICT_TEXT_LIMIT)}`,
-    redirected
-  );
 };
 
 /** Runs the default audit after the brief; returns on clean and throws to stop. */

@@ -123,18 +123,16 @@ const parkOnRuling = async (
   {context, steps}: Flow,
   finding: Finding,
   {
-    reasoning,
+    reason,
     secured = 'the judge parked a security finding (reasoning recorded locally)',
-  }: {reasoning: string; secured?: string}
+  }: {reason: string; secured?: string}
 ): Promise<void> => {
   const unproven = await steps.recordPreexisting(context, [finding]);
 
   if (unproven.length === 0) return;
 
   throw explainedPark(
-    finding.isSecurity ? secured : (
-      `the judge parked ${finding.id}: ${reasoning}`.slice(0, 300)
-    ),
+    finding.isSecurity ? secured : reason.slice(0, 300),
     unproven
   );
 };
@@ -150,7 +148,7 @@ const redirectIfLeft = async (
   if (ownFixReviews !== undefined) {
     if (!isRedirectLeft(ownFixReviews)) {
       await parkOnRuling(flow, redirected.finding, {
-        reasoning: 'it asked for another fix and the run has none left',
+        reason: `the judge asked for another fix of ${redirected.finding.id} and the run has none left`,
         secured:
           'the judge asked for another fix of a security finding and the run has none left',
       });
@@ -203,7 +201,9 @@ export const judgeStanding = async (
 
       if (ruling.decision === 'park') {
         // eslint-disable-next-line no-await-in-loop -- the first ruling that parks ends the run, so no later check is paid for
-        await parkOnRuling(flow, finding, {reasoning: ruling.reasoning});
+        await parkOnRuling(flow, finding, {
+          reason: `the judge parked ${finding.id}: ${ruling.reasoning}`,
+        });
       } else if (ruling.decision === 'refute') {
         finding.outcome = 'refuted';
         const reason = firstSentence(ruling.reasoning);

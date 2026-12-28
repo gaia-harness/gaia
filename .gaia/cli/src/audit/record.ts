@@ -303,7 +303,16 @@ export const isUnreadableRecordOf = (json: unknown, pr: number): boolean => {
 
 /** Whether an unreadable record's `text` may name a break; undefined is a file that cannot be opened. */
 export const mayHoldBreak = (text: string | undefined): boolean =>
-  text === undefined || text.includes('"fix_break"');
+  text === undefined ||
+  text.includes('"fix_break"') ||
+  text.includes('"replaced_break_unread"');
+
+/**
+ * Whether `record`'s run finished a review of the code, so it got past the check
+ * that every earlier break could be read.
+ */
+export const isChecked = (record: AuditRecord): boolean =>
+  record.verdict !== 'interrupted' && isCodeReviewed(record);
 
 /** `records`, the newest first. */
 export const newestFirst = (records: readonly AuditRecord[]): AuditRecord[] =>
