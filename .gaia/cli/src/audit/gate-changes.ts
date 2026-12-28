@@ -12,10 +12,11 @@ import {git} from './step-helpers.js';
  */
 const MAINTAINER_NON_FRONTEND_PATTERN = /^\.gaia\/(?:cli|tests|scripts)\//;
 
-// Harness folders. Outside what the gate pattern matches they hold nothing the
-// web app is built from, only scripts a web step may run, such as the dev smoke
-// test's own, and a change to one of those does not rerun the tier.
-const HARNESS_PATTERN = /(?:^|\/)\.(?:claude|gaia|githooks|github)\//;
+// Harness folders, which hold nothing the web app is built from. `.gaia/scripts`
+// and `.claude/hooks/lib` stay outside the match: the web steps run shell from
+// both, such as the dev smoke test and the libraries it sources.
+const HARNESS_PATTERN =
+  /(?:^|\/)\.(?:claude(?!\/hooks\/lib\/)|gaia(?!\/scripts\/)|githooks|github)\//;
 
 // Data a test can read outside a data folder, though the gate pattern does not
 // match it.

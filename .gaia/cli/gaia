@@ -32334,7 +32334,7 @@ var selectGatePaths = (paths) => paths.filter((file2) => GATE_PATH_PATTERN.test(
 
 // src/audit/gate-changes.ts
 var MAINTAINER_NON_FRONTEND_PATTERN = /^\.gaia\/(?:cli|tests|scripts)\//;
-var HARNESS_PATTERN = /(?:^|\/)\.(?:claude|gaia|githooks|github)\//;
+var HARNESS_PATTERN = /(?:^|\/)\.(?:claude(?!\/hooks\/lib\/)|gaia(?!\/scripts\/)|githooks|github)\//;
 var DATA_EXTENSION = /\.(?:csv|jsonc?|toml|ya?ml)$/i;
 var finalPassedHead = /* @__PURE__ */ new WeakMap();
 var changedPaths2 = (context, tier) => {

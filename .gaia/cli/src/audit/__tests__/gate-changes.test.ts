@@ -162,6 +162,16 @@ describe('the final tier after an earlier run of it', () => {
     ['a web manifest', {after: '', file: 'public/site.webmanifest'}, ALL],
     ['a hook', {after: '', file: '.claude/hooks/a.sh'}, []],
     [
+      'a script the dev smoke test sources',
+      {after: '', file: '.gaia/scripts/server-process-lib.sh'},
+      ALL,
+    ],
+    [
+      'a hook library the dev smoke test sources',
+      {after: '', file: '.claude/hooks/lib/gaia-packages.sh'},
+      ALL,
+    ],
+    [
       'docs after a first run that failed',
       {after: '', file: 'wiki/a.md', firstExit: 1},
       ALL,
