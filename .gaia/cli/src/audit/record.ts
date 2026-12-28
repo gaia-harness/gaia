@@ -184,14 +184,15 @@ export const auditRecordSchema = z.strictObject({
   /**
    * A record this one replaced at the same head could not be read and may have
    * named a break of an audit's own fix (`mayHoldBreak`), so every later run
-   * parks until a person moves or deletes this file.
+   * parks until a person moves or deletes this file. It counts only on a record
+   * whose run did not finish a review of the code (`isChecked`).
    */
   replaced_break_unread: z.literal(true).optional(),
   /**
    * The findings not about wording that the records this one replaced at the
    * same head left, fixed or standing, less those a clean code review among
-   * them settled. The choice of the wiki wording route reads them, and, on a
-   * run that reviewed no code, so does the carry of an audit's own breaks
+   * them settled. The choice of the wiki wording route reads them, and,
+   * unless the record `isChecked`, so does the carry of an audit's own breaks
    * (`carried-breaks.ts`).
    */
   replaced_findings: z.array(recordFindingSchema).optional(),

@@ -224,7 +224,7 @@ test('the light route parks on a final-gate repair that lands after both reviews
   expect(run.specs).toHaveLength(2);
 });
 
-test('the light route parks on a Major its one repair missed, before the final gate can buy a third fix', async () => {
+test('the light route parks on a Major its one repair missed, before the final gate', async () => {
   const missed = reported({
     id: 'review#1',
     severity: 'Major',

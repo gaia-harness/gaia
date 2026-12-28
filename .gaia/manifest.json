@@ -240,6 +240,7 @@
     ".gaia/audit/prompts/judge-minors.md": "owned",
     ".gaia/audit/prompts/judge.md": "owned",
     ".gaia/audit/prompts/minor-limits.md": "owned",
+    ".gaia/audit/prompts/note.md": "owned",
     ".gaia/audit/prompts/pr-review.md": "owned",
     ".gaia/audit/prompts/preexisting-check.md": "owned",
     ".gaia/audit/prompts/prose-check.md": "owned",

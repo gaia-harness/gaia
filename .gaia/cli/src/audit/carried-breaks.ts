@@ -32,8 +32,8 @@ const uncheckedRecords = (records: readonly AuditRecord[]): AuditRecord[] => {
   return checked === -1 ? sorted : sorted.slice(0, checked + 1);
 };
 
-// A run that reviewed no code replaced the record at its head with one that
-// holds that record's breaks only in `replaced_findings`.
+// A record that is not `isChecked` may hold the breaks of the one it replaced at
+// its head only in `replaced_findings`.
 const heldFindings = (record: AuditRecord): RecordFinding[] => {
   const {findings = [], park, replaced_findings: replaced = []} = record;
 

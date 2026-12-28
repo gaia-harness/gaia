@@ -1,0 +1,76 @@
+/**
+ * The level below Minor: a true finding that is rare and harmless. It never
+ * joins the audit's findings, so no step can fix, challenge, park on, carry or
+ * tally it; only the summary comment lists it.
+ */
+import {citedLine} from './re-report.js';
+import type {FlowContext} from './state.js';
+import {stringOrEmpty} from './step-helpers.js';
+
+/** The word a review gives as the severity of a note. */
+const NOTE_SEVERITY = 'note';
+
+export type NoteFinding = {
+  file: string;
+  /** The tracked files could not be listed, so `file` may be another spelling of one. */
+  isUnlisted?: boolean;
+  line?: number;
+  rareCase: string;
+  source: string;
+  summary: string;
+  trackedFile?: string;
+  worstOutcome: string;
+};
+
+/** Whether a review graded `entry` a note, whether or not it may be one. */
+export const isGradedNote = ({severity}: Record<string, unknown>): boolean =>
+  typeof severity === 'string' && severity.toLowerCase() === NOTE_SEVERITY;
+
+// The review of an audit's own fix may keep the severity Minor on a break it
+// calls rare and harmless.
+const isHarmlessMinor = ({
+  rare_and_harmless: rareAndHarmless,
+  severity,
+}: Record<string, unknown>): boolean =>
+  rareAndHarmless === true &&
+  typeof severity === 'string' &&
+  severity.toLowerCase() === 'minor';
+
+/**
+ * The note `entry` is; undefined for any other finding, for a security one, and
+ * for one that does not name both its rare case and its worst outcome.
+ */
+export const readNote = (
+  entry: Record<string, unknown>,
+  place: Pick<NoteFinding, 'file' | 'isUnlisted' | 'source' | 'trackedFile'>
+): NoteFinding | undefined => {
+  const rareCase = stringOrEmpty(entry.rare_case).trim();
+  const worstOutcome = stringOrEmpty(entry.worst_outcome).trim();
+
+  if (
+    (!isGradedNote(entry) && !isHarmlessMinor(entry)) ||
+    entry.security === true ||
+    rareCase === '' ||
+    worstOutcome === ''
+  ) {
+    return undefined;
+  }
+
+  const line = citedLine(entry.line);
+
+  return {
+    ...place,
+    ...(line === undefined ? {} : {line}),
+    rareCase,
+    summary: stringOrEmpty(entry.summary).trim(),
+    worstOutcome,
+  };
+};
+
+/** Keeps `note` for the summary comment. */
+export const addNote = (
+  {state}: Pick<FlowContext, 'state'>,
+  note: NoteFinding
+): void => {
+  state.noteFindings = [...(state.noteFindings ?? []), note];
+};
