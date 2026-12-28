@@ -298,40 +298,37 @@ describe('a failed request', () => {
     await expect.element(screen.getByLabelText('Draft')).toHaveValue('typed');
   });
 
-  test('shows the layout error page after a fetcher posted on the page before', async () => {
+  test('shows the layout error page for a page a fetcher has posted on', async () => {
     const {router, screen, setFailing} = await renderApp();
     await screen.getByRole('button', {name: 'Save'}).click();
     await expect.element(screen.getByText('Save result: saved')).toBeVisible();
-    setFailing(true);
-
     await router.navigate('/other');
-
-    await expect.element(screen.getByText(PAGE_FAILED)).toBeVisible();
-  });
-
-  test('shows the layout error page for a new page that a refused post leads to', async () => {
-    const {router, screen, setFailing} = await renderApp();
     setFailing(true);
 
-    await router.navigate('/rejecting', {formData, formMethod: 'post'});
+    await router.navigate('/list');
 
     await expect.element(screen.getByText(PAGE_FAILED)).toBeVisible();
-    await expect.element(screen.getByText('Header')).toBeVisible();
   });
 
-  test('shows the layout error page for a new page after a refused post under a basename', async () => {
-    const {router, screen, setFailing} = await renderApp(
-      {},
-      '/base/list',
-      '/base'
-    );
-    setFailing(true);
+  test.each([
+    {basename: undefined, initialEntry: '/list', name: 'without a basename'},
+    {basename: '/base', initialEntry: '/base/list', name: 'under a basename'},
+  ])(
+    'shows the layout error page for a new page that a refused post leads to: $name',
+    async ({basename, initialEntry}) => {
+      const {router, screen, setFailing} = await renderApp(
+        {},
+        initialEntry,
+        basename
+      );
+      setFailing(true);
 
-    await router.navigate('/rejecting', {formData, formMethod: 'post'});
+      await router.navigate('/rejecting', {formData, formMethod: 'post'});
 
-    await expect.element(screen.getByText(PAGE_FAILED)).toBeVisible();
-    await expect.element(screen.getByText('Header')).toBeVisible();
-  });
+      await expect.element(screen.getByText(PAGE_FAILED)).toBeVisible();
+      await expect.element(screen.getByText('Header')).toBeVisible();
+    }
+  );
 
   test('closes the messages about a load and a post when a new page fails to load', async () => {
     const {router, screen, setFailing} = await renderApp();
