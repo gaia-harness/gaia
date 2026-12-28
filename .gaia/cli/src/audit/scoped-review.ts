@@ -1,11 +1,7 @@
 /**
- * The range and scope each review takes: the run's first review covers the
- * planned tier, and a fix review covers only the fix's commits unless the fix
- * touched a protected or enforcement path, which re-reviews the whole branch. A
- * CLI bundle proven to be a rebuild of its source is the exception: that review
- * reads the fix, and in full every file this run's fixes edited.
- * A run that holds a security finding does not scope its fix commits, and no fix
- * review is handed a finding from a security finding's file.
+ * The range and scope each review takes: `firstReviewRange`, `fixReviewRange`
+ * and `ownFixRange`. A run that holds a security finding does not scope its fix
+ * commits, and no fix review is handed a finding from a security finding's file.
  */
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {CLI_BUNDLES} from './bundle-check.js';

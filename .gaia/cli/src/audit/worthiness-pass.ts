@@ -1,6 +1,6 @@
 /**
- * The last worthiness pass, after the final gate and before the CI wait, and
- * once more when a fix of a CI failure followed that wait. The
+ * The last worthiness pass, after the final gate, and once more after a later
+ * fix. The
  * test judge beside the first review (`test-judge.ts`) has judged most tests by
  * then, so this one asks only about those with no verdict at their current
  * content, and about those whose stored complaint a later change may have met.
@@ -57,7 +57,7 @@ const askAgain = (
     );
 };
 
-// For the pass after a CI fix: only what the pass before it got no new verdict on.
+// For the pass after a later fix: only what the pass before it got no new verdict on.
 const askUnanswered = (
   {state}: FlowContext,
   element: RouteElement
@@ -205,7 +205,7 @@ const askEvaluator = async (
 
 const judgeTests = async (
   context: FlowContext,
-  {isAfterCiFix}: {isAfterCiFix: boolean}
+  {isAfterLaterFix}: {isAfterLaterFix: boolean}
 ): Promise<void> => {
   const routed =
     context.state.judgedTests === undefined ?
@@ -217,12 +217,12 @@ const judgeTests = async (
   const answer = await askEvaluator(
     context,
     routed.map((element) =>
-      isAfterCiFix ?
+      isAfterLaterFix ?
         askUnanswered(context, element)
       : askAgain(context, element)
     ),
     // Its own files, so no verdict of the pass before it is read as new.
-    isAfterCiFix ? 'worthiness-after-ci' : 'worthiness'
+    isAfterLaterFix ? 'worthiness-after-ci' : 'worthiness'
   );
 
   if (answer === undefined) return;
@@ -255,7 +255,7 @@ const judgeTests = async (
 
   const earlier = context.state.testValue;
   const recordedEarlier =
-    isAfterCiFix && earlier !== undefined && 'recorded' in earlier ?
+    isAfterLaterFix && earlier !== undefined && 'recorded' in earlier ?
       earlier.recorded
     : 0;
 
@@ -274,16 +274,16 @@ const judgeTests = async (
 
 /**
  * Runs the last worthiness pass; a script that cannot answer is recorded, never
- * parked. `isAfterCiFix` is the pass after the fix of a CI failure, which asks
+ * parked. `isAfterLaterFix` is the pass after a later fix, which asks
  * only about tests with no verdict on their current content and those the pass
  * before it asked about again with no new verdict recorded.
  */
 export const runWorthiness = async (
   context: FlowContext,
-  {isAfterCiFix = false}: {isAfterCiFix?: boolean} = {}
+  {isAfterLaterFix = false}: {isAfterLaterFix?: boolean} = {}
 ): Promise<void> => {
   // First, so each row sits at its test's current line before settle writes
   // beside it; the rows themselves are read back as the run publishes.
   pruneRecordedTests(context);
-  await judgeTests(context, {isAfterCiFix});
+  await judgeTests(context, {isAfterLaterFix});
 };

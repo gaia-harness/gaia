@@ -1,9 +1,7 @@
 /**
  * The review of what the audit itself committed, in the default audit and after
- * the first fix of the specialist audit's light route. Each review is a new
- * read-only call that gets the findings and the commits, never what the fixer
- * said of them. What a fix broke is repaired once, whatever its severity, and
- * the repair is reviewed too; one still broken then parks the run.
+ * the first fix of the specialist audit's light route. Each is a new read-only
+ * call that never sees what the fixer said.
  */
 import {AuditStop} from './audit-stop.js';
 import {publicName} from './challenge.js';

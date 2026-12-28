@@ -2,8 +2,8 @@
  * The default audit: one review against the brief, one fix round on what it
  * and the test judge beside it raised, then the final gate with at most one
  * repair. The last worthiness pass, one review of what the audit itself
- * committed and the CI wait then run side by side; what the last two find takes
- * one more fix, which is reviewed too (`own-fix-review.ts`). No PR review.
+ * committed and the CI wait then run side by side, and what the last two find is
+ * fixed as `settleHead` says. No PR review.
  * After the first fix, a challenger takes one look at each non-security Major
  * still open on a protected path; a refute or downgrade removes only that
  * finding's reason to escalate, and the judge rules only on a requirement
@@ -137,7 +137,7 @@ const checkHead = async (
   // The pass before a fix has not read a test that fix changed.
   const judging =
     fix === undefined ? steps.runWorthiness(context)
-    : fix.isCommitted ? steps.runWorthiness(context, {isAfterCiFix: true})
+    : fix.isCommitted ? steps.runWorthiness(context, {isAfterLaterFix: true})
     : Promise.resolve();
   const reading: FlowContext = {
     ...context,

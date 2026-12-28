@@ -180,7 +180,7 @@ export const ciPath = async (flow: Flow): Promise<void> => {
 
   // The pass before the wait has not read a test that fix changed.
   if (fix.isCommitted) {
-    await steps.runWorthiness(context, {isAfterCiFix: true});
+    await steps.runWorthiness(context, {isAfterLaterFix: true});
   }
 
   const second = await steps.waitForCi(context);

@@ -13,7 +13,7 @@ tags: [concept, audit, review]
 ## Routes
 
 - **Default**: one review with the test judge beside it, one fix round, the final gate, then side by side a judgment of each test a fix changed or was meant to tighten, a review of what the audit itself committed ([[#The audit's own fixes]]) and the CI wait. A test that a later fix changes, such as the fix of a CI failure, is judged once more, for the record only. The round takes the Critical and Major findings, the Minors and weak tests on the pull request's own lines, and a Minor on any line that breaks a stated requirement of the pull request. Other Minors are only recorded. The run can end clean with a Minor that breaks a requirement and could not be fixed: the summary comment quotes the requirement and says why.
-- **`--specialist`**: adds challengers, fix reviews, a PR review and the advisory tools (react-doctor, knip, the dependency advisories). A small change wholly inside the web app may take a lighter route without the challengers and the PR review. An unattended run with the autonomy switch on starts this route by itself when the specialist-audit signal fires. With a person present, the session asks before the run when the changed paths alone fire it ([[PR Merge Workflow#Run it]]).
+- **`--specialist`**: adds challengers, a PR review and the advisory tools (react-doctor, knip, the dependency advisories). A small change wholly inside the web app may take a lighter route without the challengers and the PR review. An unattended run with the autonomy switch on starts this route by itself when the specialist-audit signal fires. With a person present, the session asks before the run when the changed paths alone fire it ([[PR Merge Workflow#Run it]]).
 - **`--loop`**: for evaluating the audit only. Never use it as a pull request's merge gate.
 - **`--wording`**, beside any of these: also checks the wording the audit's own fixes wrote, and fixes what it finds. Add it only when a person asks for it.
 
@@ -92,13 +92,13 @@ The fix's commit then runs the commit hook, which skips the typecheck and the ch
 
 ## The audit's own fixes
 
-A default audit reviews every commit it makes, the final gate's repair and the CI fix included. The lighter specialist route does the same for its first fix. The reviewer is a new read-only session that gets the findings and the commits, never what the fixer said of them. It reads only those commits, the tests with the code, also when they changed a protected path. A run whose fixes changed only comments and docs, or that fixed nothing, makes no such call.
+A default audit reviews every commit it makes, the final gate's repair and the CI fix included. The lighter specialist route does the same for its first fix. The reviewer is a new read-only session that never sees what the fixer said. It reads only those commits, the tests with the code, also when they changed a protected path. A run whose fixes changed only comments and docs, or that fixed nothing, makes no such call.
 
 - **Something that worked before the fix and no longer does** is repaired whatever its severity. Only a case that is both rare and harmless is recorded instead.
 - **A finding the fix did not repair** is open again and goes into the same repair.
-- **Any other defect**, such as one older than the fix or a new test that proves nothing, is recorded in the summary comment, never repaired here.
+- **Any other defect**, such as one older than the fix or a new test that proves nothing, is only recorded.
 
-A run makes at most two of these reviews and one repair between them, which also takes what CI found. A break the second review finds parks the run and is named, and so does a red CI once both reviews are spent. So a break in a CI fix that only the second review reads is not repaired: the run parks. A finding still unrepaired after the second review parks the run when it is Critical or Major, and is recorded when it is a Minor.
+A run makes at most two of these reviews, with one repair between them. CI's failures also get one fix, in that repair when both are known. A break the second review finds parks the run and is named, one in a CI fix included. So does a CI still red after its fix, or red once both reviews are spent. A finding still unrepaired after the second review parks the run when it is Critical or Major, and is recorded when it is a Minor.
 
 ## A call that fails
 

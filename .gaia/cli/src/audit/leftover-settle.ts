@@ -194,11 +194,9 @@ export const parkOnStanding = (context: FlowContext): void => {
 
 /**
  * Parks when the run's end is already decided: a protected Critical, a
- * Critical or Major left open, or a discarded security test. Every flow calls
- * it before its CI wait, since a run that parks gains nothing from waiting,
- * and again from `settleLeftovers`. A park from here cut at most the CI wait
- * short; a call that does not park records nothing, since the CI path still has
- * stages. A run that only ends an accepted park is refused until every required
+ * Critical or Major left open, or a discarded security test. A park
+ * from here cut at most the CI wait short; a call that does not park records
+ * nothing, since the CI path still has stages. A run that only ends an accepted park is refused until every required
  * check has passed, so an accepted park never skips CI.
  */
 export const parkOnLeftovers = (context: FlowContext): void => {

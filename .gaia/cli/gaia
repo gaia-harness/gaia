@@ -43940,16 +43940,16 @@ var askEvaluator = async (context, routed, step) => {
     )
   };
 };
-var judgeTests = async (context, { isAfterCiFix }) => {
+var judgeTests = async (context, { isAfterLaterFix }) => {
   const routed = context.state.judgedTests === void 0 ? routeFirst(context) : routeOnce(context);
   if (routed === void 0) return;
   const answer = await askEvaluator(
     context,
     routed.map(
-      (element2) => isAfterCiFix ? askUnanswered(context, element2) : askAgain(context, element2)
+      (element2) => isAfterLaterFix ? askUnanswered(context, element2) : askAgain(context, element2)
     ),
     // Its own files, so no verdict of the pass before it is read as new.
-    isAfterCiFix ? "worthiness-after-ci" : "worthiness"
+    isAfterLaterFix ? "worthiness-after-ci" : "worthiness"
   );
   if (answer === void 0) return;
   const { asked, elements, outdated } = answer;
@@ -43971,7 +43971,7 @@ var judgeTests = async (context, { isAfterCiFix }) => {
   closeNowKept(context, elements, raisedAt);
   for (const element2 of pending) settleAsLeftover(context, element2, raisedAt);
   const earlier = context.state.testValue;
-  const recordedEarlier = isAfterCiFix && earlier !== void 0 && "recorded" in earlier ? earlier.recorded : 0;
+  const recordedEarlier = isAfterLaterFix && earlier !== void 0 && "recorded" in earlier ? earlier.recorded : 0;
   context.state.testValue = {
     checked: elements.length - unjudged2 - notJudgedAgain,
     recorded: recordedEarlier + pending.length,
@@ -43984,9 +43984,9 @@ var judgeTests = async (context, { isAfterCiFix }) => {
     routed: elements.length
   });
 };
-var runWorthiness = async (context, { isAfterCiFix = false } = {}) => {
+var runWorthiness = async (context, { isAfterLaterFix = false } = {}) => {
   pruneRecordedTests(context);
-  await judgeTests(context, { isAfterCiFix });
+  await judgeTests(context, { isAfterLaterFix });
 };
 
 // src/audit/flow-steps.ts
@@ -44391,7 +44391,7 @@ var ciPath = async (flow) => {
   await reviewOnce(flow, "ci", fix);
   await proseCheck(flow, "ci-prose", fix.before);
   if (fix.isCommitted) {
-    await steps.runWorthiness(context, { isAfterCiFix: true });
+    await steps.runWorthiness(context, { isAfterLaterFix: true });
   }
   const second = await steps.waitForCi(context);
   if (second.kind === "new-failures") {
@@ -45263,7 +45263,7 @@ var checkHead = async (context, steps, { fix, reviews }) => {
   await steps.recordPreexisting(context, context.state.findings);
   const isCiSkipped = isParking(context);
   const treeBefore = snapshotTree(context.effects, context.root);
-  const judging = fix === void 0 ? steps.runWorthiness(context) : fix.isCommitted ? steps.runWorthiness(context, { isAfterCiFix: true }) : Promise.resolve();
+  const judging = fix === void 0 ? steps.runWorthiness(context) : fix.isCommitted ? steps.runWorthiness(context, { isAfterLaterFix: true }) : Promise.resolve();
   const reading = {
     ...context,
     beside: {

@@ -69,7 +69,7 @@ describe('runWorthiness', () => {
     });
 
     context.state.testValue = {checked: 1, recorded: 1};
-    await runWorthiness(context, {isAfterCiFix: true});
+    await runWorthiness(context, {isAfterLaterFix: true});
 
     expect(calls).toHaveLength(1);
     expect(calls[0]?.prompt).toContain('Test: a.test.ts › another');
@@ -212,7 +212,7 @@ describe('runWorthiness', () => {
     });
 
     await runWorthiness(context);
-    await runWorthiness(context, {isAfterCiFix: true});
+    await runWorthiness(context, {isAfterLaterFix: true});
 
     expect(calls).toHaveLength(2);
     expect(context.state.leftovers).toEqual([]);
