@@ -1,8 +1,14 @@
-import {createMemoryRouter, RouterProvider, useNavigation} from 'react-router';
+import {
+  createMemoryRouter,
+  Outlet,
+  RouterProvider,
+  useNavigation,
+} from 'react-router';
 import {http, HttpResponse} from 'msw';
 import {expect, waitFor} from 'storybook/test';
 import preview from '#.storybook/preview';
 import {ACTION_PATHS} from '~/action-paths';
+import {useTrackSubmission} from '~/hooks/use-save-preference';
 import {DEFAULT_LOCALE} from '~/i18n';
 import LanguageSelect from '..';
 
@@ -22,6 +28,13 @@ const Page = () => (
     <output>{useNavigation().state}</output>
   </>
 );
+
+/** Stays mounted across pages, as the app's root does. */
+const Layout = () => {
+  useTrackSubmission();
+
+  return <Outlet />;
+};
 
 type Setup = {
   initialEntries: (
@@ -51,16 +64,33 @@ const createStoryRouter = ({initialEntries, slowPath}: Setup) => {
     return null;
   };
 
+  const actionGate = new EventTarget();
+  const actionAnswered = new Promise((resolve) => {
+    actionGate.addEventListener('answer', resolve, {once: true});
+  });
+  const answerAction = () => actionGate.dispatchEvent(new Event('answer'));
+
+  const action = async () => {
+    await actionAnswered;
+
+    return 'submitted';
+  };
+
   const router = createMemoryRouter(
     [
-      {Component: Page, loader, path: '/'},
-      {Component: Page, loader, path: '/about'},
-      {Component: () => <p>Other page</p>, loader, path: '/other'},
+      {
+        children: [
+          {Component: Page, loader, path: '/'},
+          {Component: Page, loader, path: '/about'},
+          {action, Component: () => <p>Other page</p>, loader, path: '/other'},
+        ],
+        Component: Layout,
+      },
     ],
     {
       basename: '/base',
       // The entry the story starts on is already loaded.
-      hydrationData: {loaderData: {'0': null, '1': null, '2': null}},
+      hydrationData: {loaderData: {'0-0': null, '0-1': null, '0-2': null}},
       initialEntries: initialEntries as string[],
       initialIndex: initialEntries.length - 1,
     }
@@ -72,7 +102,7 @@ const createStoryRouter = ({initialEntries, slowPath}: Setup) => {
   });
   const answerSave = () => saveGate.dispatchEvent(new Event('answer'));
 
-  return {answerSave, loadedUrls, router, saveAnswered};
+  return {answerAction, answerSave, loadedUrls, router, saveAnswered};
 };
 
 const meta = preview.type<{args: Setup}>().meta({
@@ -158,6 +188,55 @@ LeftForPageWithoutSelect.test(
       await waitFor(async () => {
         await expect(loadedUrls).toEqual(['/base/other?lng=en', '/base/other']);
       });
+    } finally {
+      window.history.replaceState(window.history.state, '', address);
+    }
+  }
+);
+
+export const SubmittingOnNextPage = meta.story({
+  args: {initialEntries: ['/base/?lng=en']},
+});
+
+SubmittingOnNextPage.test(
+  'lets a form submitted on the next page finish',
+  async ({canvas, loaded, userEvent}) => {
+    const {answerAction, answerSave, router} = loaded as ReturnType<
+      typeof createStoryRouter
+    >;
+    const address = window.location.href;
+
+    await userEvent.selectOptions(
+      await canvas.findByRole('combobox'),
+      OTHER_LANGUAGE
+    );
+    await router.navigate('/other?lng=en');
+    await canvas.findByText('Other page');
+    // A browser's address follows the page; a memory router's does not.
+    window.history.replaceState(window.history.state, '', '/base/other?lng=en');
+
+    try {
+      void router.navigate('/other?lng=en', {
+        formData: new FormData(),
+        formMethod: 'post',
+      });
+      await waitFor(async () => {
+        await expect(router.state.navigation.state).toBe('submitting');
+      });
+      await settle();
+      answerSave();
+
+      await waitFor(async () => {
+        await expect(router.state.revalidation).toBe('loading');
+      });
+      answerAction();
+
+      await waitFor(async () => {
+        await expect(router.state.navigation.state).toBe('idle');
+      });
+      await expect(Object.values(router.state.actionData ?? {})).toEqual([
+        'submitted',
+      ]);
     } finally {
       window.history.replaceState(window.history.state, '', address);
     }

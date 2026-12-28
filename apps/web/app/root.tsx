@@ -5,6 +5,7 @@ import {getToast} from 'remix-toast';
 import Document from '~/components/document';
 import RootErrorBoundary from '~/components/errors/root-error-boundary';
 import {Toaster} from '~/components/ui/toast';
+import {useTrackSubmission} from '~/hooks/use-save-preference';
 import {getLanguage, i18nextMiddleware} from '~/middleware/i18next';
 import {trailingSlashMiddleware} from '~/middleware/trailing-slash';
 import {languageCookie} from '~/sessions.server/language';
@@ -62,6 +63,8 @@ const App = () => {
   const nonce = useNonce();
 
   const {ENV, language, noIndex, toast} = loaderData;
+
+  useTrackSubmission();
 
   useEffect(() => {
     void i18n.changeLanguage(language);

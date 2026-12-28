@@ -1,6 +1,6 @@
-import {startTransition} from 'react';
+import {startTransition, useEffect} from 'react';
 import {useTranslation} from 'react-i18next';
-import {useRevalidator} from 'react-router';
+import {useNavigation, useRevalidator} from 'react-router';
 import {tryCatch} from '~/utils/function';
 import {notify} from '~/utils/notify';
 
@@ -24,6 +24,30 @@ const latestReloads = new Map<string, Promise<void> | void>();
 // A new id per failure: a reused one can keep the closed toast's element.
 let failureCount = 0;
 let failureToastId: string | undefined;
+
+let isSubmissionPending = false;
+
+/**
+ * Call from a component that stays mounted across pages: a save can end after
+ * its control has unmounted, when only this knows what the router is doing.
+ */
+export const useTrackSubmission = (): void => {
+  const {formMethod, state} = useNavigation();
+
+  useEffect(() => {
+    // Still pending while the page loads after the action: its redirect or
+    // result has not rendered yet.
+    isSubmissionPending =
+      state !== 'idle' && !!formMethod && formMethod !== 'GET';
+
+    return () => {
+      isSubmissionPending = false;
+    };
+  }, [formMethod, state]);
+};
+
+/** A navigation started now would abort this submission. */
+export const hasPendingSubmission = (): boolean => isSubmissionPending;
 
 // A plain `fetch`, not a React Router submission: the router replaces the page
 // with the error boundary when an action fails, and reloads it when the route's

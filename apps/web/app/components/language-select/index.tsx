@@ -19,7 +19,10 @@ import {
 import {cn} from 'cn';
 import {ACTION_PATHS} from '~/action-paths';
 import {NativeSelect, NativeSelectOption} from '~/components/ui/native-select';
-import {useSavePreference} from '~/hooks/use-save-preference';
+import {
+  hasPendingSubmission,
+  useSavePreference,
+} from '~/hooks/use-save-preference';
 import {LANGUAGES} from '~/languages';
 
 // Native select intentional: this is a non-Conform chrome control, not a form field.
@@ -160,9 +163,10 @@ const LanguageSelect = ({
           removeBasename(window.location, rootHref)
         );
 
-        return url === undefined ? revalidate() : (
-            navigate(url, {preventScrollReset: true, replace: true})
-          );
+        // A revalidation lets a form submitted since then finish.
+        return url === undefined || hasPendingSubmission() ?
+            revalidate()
+          : navigate(url, {preventScrollReset: true, replace: true});
       }
 
       if (!replacement) return revalidate();

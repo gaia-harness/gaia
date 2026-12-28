@@ -129,6 +129,8 @@ dir="ltr"
 lang="en"
 ```
 
+Only the language select reads the submission tracker. In this file, delete the `import {useTrackSubmission} from '~/hooks/use-save-preference';` line and the `useTrackSubmission();` call. In `apps/web/app/hooks/use-save-preference.ts`, delete `isSubmissionPending`, `useTrackSubmission` and `hasPendingSubmission`, and drop the `useEffect` and `useNavigation` imports they used.
+
 ### B2. `apps/web/app/entry.client.tsx`
 
 Replace the entire file body with:
