@@ -117,7 +117,7 @@ A **Note** is the one level below Minor: a finding that is true but rare and har
 - **Who may give it**: the first review, the PR review and the reviews of fixes. No later step lowers a Minor to a Note, and a challenger's downgrade ends at Minor.
 - **What happens to it**: the summary comment lists it in one line that names the rare case and its worst outcome. It is never fixed, starts no review, asks nobody, parks nothing and blocks no merge. It gets no thread, and `/gaia-residue`, `/gaia-debt` and the `/gaia-codify` tally never see it.
 - **How many**: the comment lists five and counts the rest. One in a file with a security finding, or that states the same problem, is only counted.
-- **What is not taken as one**: a Note that does not name both its rare case and its worst outcome is handled as a Minor. One marked as security is handled as a security finding.
+- **What is not taken as one**: a Note that does not name both its rare case and its worst outcome is handled as a Minor, and so is one that names a requirement the brief states. One marked as security is handled as a security finding.
 - **Later runs**: a Note is not kept in the run's record. Each run lists its own.
 
 A run whose merge base lacks the prompt offers its reviews no Note.

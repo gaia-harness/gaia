@@ -34,7 +34,7 @@ import {
   trackedPath,
 } from './repo-relative.js';
 import type {TrackedIndex} from './repo-relative.js';
-import {claimRequirement} from './requirement-claim.js';
+import {claimRequirement, statedRequirement} from './requirement-claim.js';
 import type {ReviewScope} from './review-scope.js';
 import {markRunSecurity, runSecuritySet} from './run-security.js';
 import {scopePrompt} from './scope-prompt.js';
@@ -325,8 +325,13 @@ export const addFindings = (
           entry.id
         : undefined;
 
+      // A break of a stated requirement is never a note: it takes the
+      // requirement check a Minor does.
       const note =
-        key === undefined ?
+        (
+          key === undefined &&
+          statedRequirement(context, entry.requirement) === undefined
+        ) ?
           readNote(entry, {
             file,
             source,

@@ -1,6 +1,7 @@
 One level sits below Minor: the "severity" "Note". A Note is true and not worth a change: the audit lists it in one line and never fixes it. Settle every finding as Critical, Major or Minor first. A Minor becomes a Note only when it is rare and harmless: {{RARE_AND_HARMLESS}}. Rewording a command that was refused counts as trying again.
 These are never a Note, however rare:
 - a security finding, or one you are unsure about.
+- a break of a stated requirement of the pull request.
 - lost or destroyed work.
 - a false statement that misleads its reader.
 - a check that reports clean when it did not run.

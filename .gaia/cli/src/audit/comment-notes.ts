@@ -1,23 +1,32 @@
 /** The summary comment's section on the notes: true findings nobody has to act on. */
+import {z} from 'zod';
 import path from 'node:path';
-import {codeSpan, defuseMarkup, listText, plural} from './comment-format.js';
+import {
+  asSentenceEnd,
+  codeSpan,
+  defuseMarkup,
+  listText,
+  plural,
+} from './comment-format.js';
 import {keptRowSecuritySet} from './comment-withheld.js';
 import type {AuditSummary} from './comment.js';
 import type {NoteFinding} from './note-finding.js';
 import {citedPath} from './repo-relative.js';
-import {isCoveredBy} from './run-security.js';
+import {comparableFile, isCoveredBy} from './run-security.js';
+import type {RunSecuritySet} from './run-security.js';
+import {PR_BODY_FILE} from './state.js';
+import {parseJson} from './step-helpers.js';
 
 // A longer list would invite a reviewer to pad it.
 const MAXIMUM_LISTED = 5;
 
-const sentence = (text: string): string => {
-  const line = listText(text);
+// What `problemKey` writes: the finding's file and stated problem.
+const problemKeySchema = z.tuple([z.string(), z.string()]);
 
-  return /[!.?]$/.test(line) ? line : `${line}.`;
-};
+const sentence = (text: string): string => asSentenceEnd(listText(text));
 
 const placeOf = ({file, line, trackedFile}: NoteFinding): string => {
-  const named = citedPath(file);
+  const named = file === PR_BODY_FILE ? file : citedPath(file);
   const shown =
     trackedFile ?? (named === '' ? '' : path.posix.normalize(named));
 
@@ -34,23 +43,50 @@ const noteLine = (note: NoteFinding): string => {
   return `- ${placeOf(note)}${summary}Rare case: ${sentence(note.rareCase)} Worst outcome: ${sentence(note.worstOutcome)}`;
 };
 
+// The set a note is held to, with the findings an accepted park withheld, which
+// this run knows only by their count and keys. Undefined when the count holds
+// more than the keys name, since any note could then sit beside one.
+const noteSecuritySet = (summary: AuditSummary): RunSecuritySet | undefined => {
+  const withheld = (summary.withheldProblems ?? []).flatMap((key) => {
+    const parsed = problemKeySchema.safeParse(parseJson(key));
+
+    return parsed.success ? [parsed.data] : [];
+  });
+
+  if ((summary.withheldDeferred ?? 0) > withheld.length) return undefined;
+
+  const set = keptRowSecuritySet(summary);
+
+  return {
+    ...set,
+    files: new Set([
+      ...set.files,
+      ...withheld.map(([file]) => comparableFile(file)),
+    ]),
+    words: new Set([...set.words, ...withheld.map(([, problem]) => problem)]),
+  };
+};
+
 /**
  * Up to `MAXIMUM_LISTED` notes, one line each, and a count of the rest. One the
- * run's security findings cover is only counted.
+ * run's or an accepted park's security findings cover is only counted.
  */
 export const notesSection = (summary: AuditSummary): string[] => {
   const notes = summary.noteFindings ?? [];
 
   if (notes.length === 0) return [];
 
-  const set = keptRowSecuritySet(summary);
-  const listed = notes
-    .filter(
-      (note) =>
-        !isCoveredBy(set, note) &&
-        !(note.isUnlisted === true && set.files.size > 0)
-    )
-    .slice(0, MAXIMUM_LISTED);
+  const set = noteSecuritySet(summary);
+  const listed =
+    set === undefined ?
+      []
+    : notes
+        .filter(
+          (note) =>
+            !isCoveredBy(set, note) &&
+            !(note.isUnlisted === true && set.files.size > 0)
+        )
+        .slice(0, MAXIMUM_LISTED);
   const rest = notes.length - listed.length;
 
   return [

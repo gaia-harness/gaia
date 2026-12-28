@@ -13,6 +13,7 @@ import {runAudit} from '../index.js';
 import {notePart, ownFixPart} from '../prompt-parts.js';
 import {addFindings} from '../review.js';
 import {runFlow} from '../run.js';
+import {problemKey} from '../security-record.js';
 import {finding, summary} from './comment-fixtures.js';
 import {harness as defaultHarness} from './default-flow-harness.js';
 import {fakeEffects} from './fake-effects.js';
@@ -77,6 +78,21 @@ describe('what may be a note', () => {
 
     expect(found).toMatchObject([{isSecurity, severity: 'Minor'}]);
     expect(noteFindings).toBeUndefined();
+  });
+
+  test('one naming a stated requirement it breaks is a Minor with that claim', () => {
+    const requirement = {
+      id: 'Q1',
+      text: 'the command accepts a path with a trailing slash',
+    };
+    const {context} = defaultHarness({});
+
+    context.state.requirements = [{...requirement, source: 'message'}];
+
+    expect(
+      addFindings(context, 'review-1', [{...NOTE, requirement}])
+    ).toMatchObject([{requirement, severity: 'Minor'}]);
+    expect(context.state.noteFindings).toBeUndefined();
   });
 
   test('a Minor reported again as a note stays a Minor', () => {
@@ -178,6 +194,24 @@ describe('the summary comment', () => {
     expect(text).not.toContain('not listed');
   });
 
+  test('names the description, and ends each sentence once', () => {
+    const text = renderComment(
+      summary({
+        noteFindings: [
+          {
+            ...kept({file: 'PR body', summary: 'it prints "try again."'}),
+            rareCase: 'an odd name (rare.)',
+            worstOutcome: 'it is retried…',
+          },
+        ],
+      })
+    );
+
+    expect(text.split('\n')).toContain(
+      '- `PR body:4`: it prints "try again." Rare case: an odd name (rare.) Worst outcome: it is retried.'
+    );
+  });
+
   test('lists five and counts the rest', () => {
     const text = renderComment(
       summary({
@@ -203,6 +237,48 @@ describe('the summary comment', () => {
     expect(text).toContain('elsewhere');
     expect(text).toContain('1 more note not listed.');
   });
+
+  const withheldProblem = 'the token is printed to the log';
+  const withheldKey =
+    problemKey({
+      file: 'src/a.ts',
+      summary: withheldProblem,
+      trackedFile: 'src/a.ts',
+    }) ?? '';
+  const elsewhere = kept({file: 'src/b.ts', summary: 'elsewhere'});
+
+  test.each([
+    ['in the file of', 1, [withheldKey], kept(), [elsewhere.summary]],
+    [
+      'stating the problem of',
+      1,
+      [withheldKey],
+      kept({file: 'src/c.ts', summary: withheldProblem}),
+      [elsewhere.summary],
+    ],
+    ['beside more than are named by', 2, [withheldKey], kept(), []],
+    ['when none is named of', 1, [], kept(), []],
+  ])(
+    'does not list one %s a finding an accepted park withheld',
+    (_name, withheldDeferred, withheldProblems, hidden, listed) => {
+      const text = renderComment(
+        summary({
+          noteFindings: [hidden, elsewhere],
+          withheldDeferred,
+          withheldProblems,
+        })
+      );
+      const noteLines = text.match(/^- .*Rare case.*$/gm) ?? [];
+
+      expect(
+        noteLines.map((line) => listed.find((each) => line.includes(each)))
+      ).toEqual(listed);
+      expect(text).not.toContain(hidden.summary);
+      expect(text).toContain(
+        listed.length > 0 ? '1 more note not listed.' : '2 notes not listed.'
+      );
+    }
+  );
 });
 
 const readersOf = (noteFindings: ReturnType<typeof kept>[]) => {
@@ -269,17 +345,21 @@ describe('who reads the summary comment', () => {
   });
 
   test('residue still reads a comment posted before notes existed', () => {
-    const body = readFileSync(
-      path.join(
-        import.meta.dirname,
-        '../../codify/__tests__/fixtures/audit-summary-comment.md'
-      ),
-      'utf8'
-    );
-    const {malformed} = attributeBody(
+    const body = [
+      '<!-- gaia-audit-summary -->',
+      '## Audit summary',
+      '',
+      '<!-- gaia-audit-leftovers:start -->',
+      '- 🟡 Minor · an older leftover. <!-- gaia-debt-key: v1 class=audit-recorded path=src/a.ts line=4 -->',
+      '<!-- gaia-audit-leftovers:end -->',
+    ].join('\n');
+    const {entries, malformed} = attributeBody(
       residueText('', [{authorAssociation: 'OWNER', body}])
     );
 
+    expect(entries).toMatchObject([
+      {raw_key: expect.stringContaining('path=src/a.ts line=4')},
+    ]);
     expect(malformed).toEqual([]);
   });
 });

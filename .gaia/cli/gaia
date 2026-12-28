@@ -34216,16 +34216,21 @@ var quotedIn = (text, requirements) => {
     )
   );
 };
-var claimRequirement = (context, finding, stated) => {
-  if (finding.requirement !== void 0 || finding.isRequirementRejected === true || stated === null || typeof stated !== "object") {
-    return;
-  }
+var statedRequirement = (context, stated) => {
+  if (stated === null || typeof stated !== "object") return void 0;
   const { id, text } = stated;
-  if (typeof id !== "string" || typeof text !== "string") return;
+  if (typeof id !== "string" || typeof text !== "string") return void 0;
   const [requirement] = quotedIn(
     oneLine2(text),
     briefRequirements(context).filter((candidate2) => candidate2.id === id)
   );
+  return requirement;
+};
+var claimRequirement = (context, finding, stated) => {
+  if (finding.requirement !== void 0 || finding.isRequirementRejected === true) {
+    return;
+  }
+  const requirement = statedRequirement(context, stated);
   if (requirement !== void 0) finding.requirement = requirement;
 };
 var withCarriedRequirement = (context, { admittedAs, requirement: claimed, ...finding }) => {
@@ -36397,7 +36402,7 @@ var addFindings = (context, source, raw) => {
     const file2 = repoRelative(context, stringOrEmpty(entry.file));
     const trackedFile = trackedPath(file2, tracked2);
     const key = isAcceptKey(everyAccept, entry.id, file2) && !keyed.has(entry.id) ? entry.id : void 0;
-    const note = key === void 0 ? readNote(entry, {
+    const note = key === void 0 && statedRequirement(context, entry.requirement) === void 0 ? readNote(entry, {
       file: file2,
       source,
       ...trackedFile === void 0 ? {} : { trackedFile },
@@ -48020,12 +48025,10 @@ var leftSection = (summary, carried) => {
 // src/audit/comment-notes.ts
 import path93 from "node:path";
 var MAXIMUM_LISTED = 5;
-var sentence = (text) => {
-  const line = listText(text);
-  return /[!.?]$/.test(line) ? line : `${line}.`;
-};
+var problemKeySchema = external_exports.tuple([external_exports.string(), external_exports.string()]);
+var sentence = (text) => asSentenceEnd(listText(text));
 var placeOf = ({ file: file2, line, trackedFile }) => {
-  const named = citedPath(file2);
+  const named = file2 === PR_BODY_FILE ? file2 : citedPath(file2);
   const shown2 = trackedFile ?? (named === "" ? "" : path93.posix.normalize(named));
   if (shown2 === "") return "";
   const cited = line === void 0 ? shown2 : `${shown2}:${line}`;
@@ -48035,11 +48038,27 @@ var noteLine = (note) => {
   const summary = note.summary === "" ? "" : `${sentence(note.summary)} `;
   return `- ${placeOf(note)}${summary}Rare case: ${sentence(note.rareCase)} Worst outcome: ${sentence(note.worstOutcome)}`;
 };
+var noteSecuritySet = (summary) => {
+  const withheld = (summary.withheldProblems ?? []).flatMap((key) => {
+    const parsed2 = problemKeySchema.safeParse(parseJson(key));
+    return parsed2.success ? [parsed2.data] : [];
+  });
+  if ((summary.withheldDeferred ?? 0) > withheld.length) return void 0;
+  const set2 = keptRowSecuritySet(summary);
+  return {
+    ...set2,
+    files: /* @__PURE__ */ new Set([
+      ...set2.files,
+      ...withheld.map(([file2]) => comparableFile(file2))
+    ]),
+    words: /* @__PURE__ */ new Set([...set2.words, ...withheld.map(([, problem]) => problem)])
+  };
+};
 var notesSection = (summary) => {
   const notes = summary.noteFindings ?? [];
   if (notes.length === 0) return [];
-  const set2 = keptRowSecuritySet(summary);
-  const listed = notes.filter(
+  const set2 = noteSecuritySet(summary);
+  const listed = set2 === void 0 ? [] : notes.filter(
     (note) => !isCoveredBy(set2, note) && !(note.isUnlisted === true && set2.files.size > 0)
   ).slice(0, MAXIMUM_LISTED);
   const rest = notes.length - listed.length;
