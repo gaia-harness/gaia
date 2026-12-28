@@ -77,7 +77,7 @@ The imperative methods `ensureQueryData`, `fetchQuery`, and `prefetchQuery` (and
 The root's loader runs in the same request as a page's, so a request that gets no answer, or a 5xx from a proxy, fails the root too, and React Router would show the root's bare error page. When only the page's loader throws, it would show the nearest `ErrorBoundary`. `keepPageMiddleware` (`apps/web/app/middleware/keep-page.ts`, a client middleware on the root) answers for both:
 
 - **A load on the page already open** (search, paging, a reload) gets the data on screen back, and a message offers `Try again`.
-- **A fetcher's load** gets no result, so the fetcher keeps what it had.
+- **A fetcher's load** from another address gets no result, so the fetcher keeps what it had.
 - **A post** gets `null`, and a message asks the user to check before sending it again: the server may have acted on it. A form that posts to another address goes back to its page.
 - **A new page** keeps the root's data, so its error shows in the layout ([[Routing#Error pages]]).
 

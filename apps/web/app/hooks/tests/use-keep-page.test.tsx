@@ -106,6 +106,14 @@ const renderApp = async (
               },
               {action: answer('done'), path: 'elsewhere'},
               {
+                // What React Router makes of a `clientAction` that throws after
+                // its `serverAction()` was answered.
+                action: () => {
+                  throw data(new TypeError('Broken'), 200);
+                },
+                path: 'answered',
+              },
+              {
                 Component: () => <input aria-label="Draft" />,
                 loader: answer(),
                 path: 'returns-nothing',
@@ -167,6 +175,12 @@ describe('a failed request', () => {
       name: 'a form that posts to another address',
       options: {formData, formMethod: 'post'} as const,
       to: '/elsewhere',
+    },
+    {
+      message: SEND_FAILED,
+      name: 'a form whose action throws after the server answered',
+      options: {formData, formMethod: 'post'} as const,
+      to: '/answered',
     },
   ])(
     'keeps the page and what was typed: $name',

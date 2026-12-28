@@ -27,7 +27,10 @@ export const setKeptPage = (next: KeptPage | undefined): void => {
   page = next;
 };
 
-type FailedLoad = Pick<Load, 'isPageLoad' | 'pathname' | 'startedAt'>;
+type FailedLoad = Pick<Load, 'isPageLoad' | 'pathname'> & {
+  /** The number of requests started before it failed. */
+  failedAt: number;
+};
 
 // The loads that failed and have not loaded since, by address. The message stays
 // up while one is left.
@@ -56,9 +59,13 @@ const getStatus = (thrown: unknown): number | undefined => {
   return error?.status ?? error?.init?.status ?? error?.response?.status;
 };
 
-// A redirect and a 4xx are answers. A 5xx, or no answer at all, is a failure.
-const isFailure = ({result, type}: Results[string]): boolean =>
-  type === 'error' && (getStatus(result) ?? 500) >= 500;
+// A redirect and a 4xx are answers. A 5xx, or no answer at all, is a failure, and
+// so is a 2xx: a `clientAction` threw after its server call had succeeded.
+const isFailure = ({result, type}: Results[string]): boolean => {
+  const status = getStatus(result) ?? 500;
+
+  return type === 'error' && !(status >= 300 && status < 500);
+};
 
 type Load = {
   href: string;
@@ -75,11 +82,13 @@ const closeMessagesAfterLoad = (
 ): void => {
   for (const [href, failed] of failedLoads) {
     // A search field asks for a new address with each letter, so a fetcher's load
-    // answers for the earlier ones on its path, but never for the page's.
+    // answers for the earlier ones on its path, but never for the page's. One
+    // that started before the failure belongs to another fetcher: the router
+    // aborts a fetcher's load when its next one starts.
     const isAnswered =
       isPageLoad || (!failed.isPageLoad && failed.pathname === pathname);
 
-    if (isAnswered && failed.startedAt < startedAt) failedLoads.delete(href);
+    if (isAnswered && failed.failedAt < startedAt) failedLoads.delete(href);
   }
 
   if (isPageLoad && !isSamePage) current.sendFailed.close();
@@ -90,7 +99,7 @@ const closeMessagesAfterLoad = (
 const answerFailedLoad = (
   current: KeptPage,
   results: Results,
-  {href, isPageLoad, isSamePage, pathname, startedAt}: Load
+  {href, isPageLoad, isSamePage, pathname}: Load
 ): Results => {
   const answers = Object.entries(results).map(([id, outcome]) => {
     if (!isFailure(outcome)) return [id, outcome] as const;
@@ -117,7 +126,7 @@ const answerFailedLoad = (
 
   // An error left in place shows an error page, which needs no message.
   if (answers.every(([, {type}]) => type === 'data')) {
-    failedLoads.set(href, {isPageLoad, pathname, startedAt});
+    failedLoads.set(href, {failedAt: requestCount, isPageLoad, pathname});
     current.loadFailed.show();
   }
 
@@ -149,8 +158,7 @@ const answerFailedPost = (
 
 /**
  * Keeps the page on screen when one of its data requests fails: React Router
- * would replace it with the nearest `ErrorBoundary`, which for a request that
- * got no answer is the root's.
+ * would replace it with the nearest `ErrorBoundary`.
  *
  * React Router's docs call these results read-only in client middleware. This
  * answers with others all the same, so `.playwright/e2e/keep-page.spec.ts` is
