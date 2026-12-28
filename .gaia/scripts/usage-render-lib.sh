@@ -381,7 +381,7 @@ _usage_markers() {
 # The figures print as the plain Cost line. json prints the view itself, every
 # figure unrounded, and the markers that say why one is low or missing on stderr.
 # Tab is IFS whitespace, so `read` collapses an empty field; every field the
-# view can leave empty is emitted as `-` and mapped back here.
+# view can leave empty gets a placeholder, and the key's `-` is mapped back here.
 usage_render_pr() {
   local view_json="$1" hooks="$2" unflushed="$3" partial="$4" unconfirmed="$5" raw_branch="$6" as_json="${7:-0}" rerun_flags
   local pr key coverage_start lower_bound active_lower_bound title
