@@ -31792,10 +31792,6 @@ var loadTypescript = (projectDirectory, { isGated = false } = {}) => {
   }
 };
 
-// src/audit/gate-path-pattern.ts
-var GATE_PATH_PATTERN = /\.(ts|tsx|js|jsx|mjs|cjs|css)$|^([^/]+\/)*(package\.json|pnpm-lock\.yaml|tsconfig.*\.json|vite\.config\.|vitest\.config\.|playwright\.config\.|eslint\.config\.)|^(\.gaia\/packages\.json|([^/]+\/)*gaia\.package\.json)$/;
-var selectGatePaths = (paths) => paths.filter((file2) => GATE_PATH_PATTERN.test(file2));
-
 // src/exit.ts
 var EXIT_CODES = {
   CONFIG_INVALID: 30,
@@ -32244,6 +32240,8 @@ var whyNotProse = (candidate2) => {
 var SCRIPT_FILE = /\.[cm]?[jt]sx?$/;
 var JAVASCRIPT_FILE = /\.[cm]?jsx?$/;
 var DATA_FOLDER = /(?:^|\/)(?:[\w-]*fixtures?(?:__)?|(?:__)?snapshots?(?:__)?|testdata)\//i;
+var DOCUMENTATION_FILE = /\.(?:markdown|md)$/i;
+var isDocumentation = (file2) => DOCUMENTATION_FILE.test(file2) && !DATA_FOLDER.test(file2);
 var isReadByTool = (file2, comment) => DIRECTIVE.test(comment) || /@(?:alias|beta|internal|lintignore|public)\b/.test(comment) || JAVASCRIPT_FILE.test(file2) && comment.startsWith("/**") && comment.includes("@");
 var hasSyntaxError = (source) => {
   const { parseDiagnostics } = source;
@@ -32296,7 +32294,7 @@ var isCommentOnly = (ts, { after, before, file: file2 }) => {
   return code !== void 0 && code === codeOf(ts, file2, after);
 };
 var selectCodeChanges = (context, paths, { since, until }) => {
-  const selected = selectGatePaths(paths);
+  const selected = paths.filter((file2) => !isDocumentation(file2));
   if (selected.length === 0) return [];
   const summary = git(
     context,
@@ -32318,6 +32316,10 @@ var selectCodeChanges = (context, paths, { since, until }) => {
     return before === void 0 || after === void 0 || !isCommentOnly(ts, { after, before, file: file2 });
   });
 };
+
+// src/audit/gate-path-pattern.ts
+var GATE_PATH_PATTERN = /\.(ts|tsx|js|jsx|mjs|cjs|css)$|^([^/]+\/)*(package\.json|pnpm-lock\.yaml|tsconfig.*\.json|vite\.config\.|vitest\.config\.|playwright\.config\.|eslint\.config\.)|^(\.gaia\/packages\.json|([^/]+\/)*gaia\.package\.json)$/;
+var selectGatePaths = (paths) => paths.filter((file2) => GATE_PATH_PATTERN.test(file2));
 
 // src/audit/gate-changes.ts
 var MAINTAINER_NON_FRONTEND_PATTERN = /^\.gaia\/(?:cli|tests|scripts)\//;
@@ -32350,7 +32352,7 @@ var changedPaths2 = (context, tier) => {
 };
 var isGateAffecting = (context, tier, paths) => {
   if (paths === void 0) return true;
-  const affecting = selectGatePaths(paths);
+  const affecting = tier === "final" && finalPassedHead.has(context.state) ? paths : selectGatePaths(paths);
   if (tier === "final" && context.isMaintainerRepo) {
     return affecting.some(
       (file2) => !MAINTAINER_NON_FRONTEND_PATTERN.test(file2)

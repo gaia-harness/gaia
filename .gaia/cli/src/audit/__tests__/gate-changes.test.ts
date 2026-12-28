@@ -84,6 +84,18 @@ describe('the fix tier', () => {
     }
   );
 
+  test.each(['src/__fixtures__/a.json', 'src/__fixtures__/a.md'])(
+    'a comment fix that also changes %s runs the steps that run code',
+    async (file) => {
+      const {context, world} = fixGate('add(1);\n');
+      world.changed = ['src/a.ts', file];
+
+      await runGate(context, 'fix', 'fix-1-1');
+
+      expect(ranGateSteps(world)).toContain('unit');
+    }
+  );
+
   test('a lint that rewrites its code brings back the steps that run code', async () => {
     const {context, effects, world} = fixGate('add(1);\n');
     const {files, runAsync} = effects;
@@ -109,6 +121,7 @@ describe('the final tier after an earlier run of it', () => {
     ['docs', {after: '', file: 'wiki/a.md'}, []],
     ['a comment', {after: 'add(1);\n', file: 'src/a.ts'}, []],
     ['code', {after: 'add(2);\n', file: 'src/a.ts'}, ALL],
+    ['a web manifest', {after: '', file: 'public/site.webmanifest'}, ALL],
     [
       'docs after a first run that failed',
       {after: '', file: 'wiki/a.md', firstExit: 1},

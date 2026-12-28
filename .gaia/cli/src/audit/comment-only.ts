@@ -9,7 +9,6 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import type {Ts} from '../util/load-typescript.js';
 import {loadTypescript} from '../util/load-typescript.js';
-import {selectGatePaths} from './gate-path-pattern.js';
 import {DIRECTIVE} from './prose-only.js';
 import type {FlowContext} from './state.js';
 import {git, showAt} from './step-helpers.js';
@@ -19,6 +18,11 @@ const JAVASCRIPT_FILE = /\.[cm]?jsx?$/;
 // Files a test can read as text.
 const DATA_FOLDER =
   /(?:^|\/)(?:[\w-]*fixtures?(?:__)?|(?:__)?snapshots?(?:__)?|testdata)\//i;
+// Not MDX, which compiles to code.
+const DOCUMENTATION_FILE = /\.(?:markdown|md)$/i;
+
+const isDocumentation = (file: string): boolean =>
+  DOCUMENTATION_FILE.test(file) && !DATA_FOLDER.test(file);
 
 // In JavaScript a JSDoc tag can state a type, which the typecheck reads.
 // Knip reads the others in any file.
@@ -116,15 +120,16 @@ export const isCommentOnly = (
 };
 
 /**
- * The gate paths among `paths` whose code changed since the commit `since`: in
- * the working tree, or up to the commit `until`.
+ * The paths among `paths` that are neither documentation nor a script proven to
+ * differ only in comments since the commit `since`: in the working tree, or up
+ * to the commit `until`.
  */
 export const selectCodeChanges = (
   context: FlowContext,
   paths: readonly string[],
   {since, until}: {since: string; until?: string}
 ): string[] => {
-  const selected = selectGatePaths(paths);
+  const selected = paths.filter((file) => !isDocumentation(file));
 
   if (selected.length === 0) return [];
 

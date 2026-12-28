@@ -66,7 +66,12 @@ export const isGateAffecting = (
 ): boolean => {
   if (paths === undefined) return true;
 
-  const affecting = selectGatePaths(paths);
+  // After a pass the final tier's paths are already only the code changed since
+  // it, and a file outside the gate pattern there can still change the build.
+  const affecting =
+    tier === 'final' && finalPassedHead.has(context.state) ?
+      paths
+    : selectGatePaths(paths);
 
   if (tier === 'final' && context.isMaintainerRepo) {
     return affecting.some(
