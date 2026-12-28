@@ -11,7 +11,6 @@ import {lineAt} from './line-shift.js';
 import {isAbsent, recordDirectory} from './record.js';
 import {comparableFile, statedProblem} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
-import {isSettled} from './state.js';
 import {git, parseJson} from './step-helpers.js';
 
 /** What the audit last said on a thread; `found` is its opening comment. */
@@ -203,6 +202,17 @@ const isSameLine = (
   finding.line !== undefined &&
   isInFile(thread, finding) &&
   lineAt(context, thread, finding.raisedAt) === finding.line;
+
+// subset of .gaia/cli/src/audit/state.ts#findingOutcomes
+const settledOutcomes: readonly Finding['outcome'][] = [
+  'disputed',
+  'fixed',
+  'refuted',
+];
+
+/** Whether nothing of a finding is left to repair. */
+export const isSettled = ({outcome}: Finding): boolean =>
+  settledOutcomes.includes(outcome);
 
 // While a holder is open, the same words on another line are a second defect.
 const isRaisedAgain = (

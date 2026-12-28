@@ -45,12 +45,14 @@ const takeFile = (
 
 /** What a review of an audit's own fix adds to a finding (`review-own-fix.md`). */
 export const ownFixFields = ({
+  from_fix: fromFix,
   rare_and_harmless: rareAndHarmless,
   worked_before: workedBefore,
 }: Record<string, unknown>): Pick<
   Finding,
-  'isRareAndHarmless' | 'workedBefore'
+  'isFromFix' | 'isRareAndHarmless' | 'workedBefore'
 > => ({
+  ...(fromFix === true ? {isFromFix: true} : {}),
   ...(rareAndHarmless === true ? {isRareAndHarmless: true} : {}),
   ...(typeof workedBefore === 'boolean' ? {workedBefore} : {}),
 });

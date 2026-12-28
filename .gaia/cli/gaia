@@ -24048,12 +24048,6 @@ var findingOutcomes = [
   "scope-exceeded",
   "deferred"
 ];
-var settledOutcomes = [
-  "disputed",
-  "fixed",
-  "refuted"
-];
-var isSettled = ({ outcome }) => settledOutcomes.includes(outcome);
 var captureKinds = ["answer", "message", "prompt"];
 var auditRoutes = ["default", "light", "loop", "specialist"];
 var recordRoutes = [...auditRoutes, "none"];
@@ -33993,9 +33987,11 @@ var takeFile = (finding, file2, trackedFile) => {
   if (trackedFile !== void 0) finding.trackedFile = trackedFile;
 };
 var ownFixFields = ({
+  from_fix: fromFix,
   rare_and_harmless: rareAndHarmless,
   worked_before: workedBefore
 }) => ({
+  ...fromFix === true ? { isFromFix: true } : {},
   ...rareAndHarmless === true ? { isRareAndHarmless: true } : {},
   ...typeof workedBefore === "boolean" ? { workedBefore } : {}
 });
@@ -44242,6 +44238,219 @@ var checkingWording = async (context, stage2) => {
   parkOnFalseWording(context);
 };
 
+// src/audit/finding-threads-store.ts
+import path83 from "node:path";
+var threadStatements = [
+  "accepted",
+  "disputed",
+  "fixed",
+  "found",
+  "gone",
+  "left",
+  "raised-again",
+  "refuted"
+];
+var threadSchema = external_exports.object({
+  /** The opening comment's REST id, once GitHub's threads were read. */
+  commentId: external_exports.number().int().optional(),
+  /** The problems the thread's text states besides `shownProblem`. */
+  earlierProblems: external_exports.array(external_exports.string()).optional(),
+  file: external_exports.string(),
+  isResolved: external_exports.boolean(),
+  /** Never unset: a finding marked security once gets no word on its thread again. */
+  isSecurity: external_exports.boolean(),
+  /** The random key the opening comment hides, which matches it to this entry. */
+  key: external_exports.string(),
+  line: external_exports.number().int(),
+  /** The problem as its finding last stated it, in the form findings compare (`statedProblem`). */
+  problem: external_exports.string(),
+  /** The commit `line` counts in. */
+  raisedAt: external_exports.string(),
+  /** The REST id of the review that opened it; none until GitHub is known to hold it. */
+  reviewId: external_exports.number().int().optional(),
+  said: external_exports.literal(threadStatements),
+  /** The problem as the thread's text last stated it. */
+  shownProblem: external_exports.string(),
+  /** The GraphQL id replies and resolving take, once GitHub's threads were read. */
+  threadId: external_exports.string().optional(),
+  /** A reply GitHub gave no answer to, held until its review is known to be sent or gone. */
+  unconfirmed: external_exports.object({ review: external_exports.string(), said: external_exports.literal(threadStatements) }).optional()
+});
+var threadFileSchema = external_exports.object({
+  schema: external_exports.literal(1),
+  threads: external_exports.array(threadSchema)
+});
+var lastSaved = /* @__PURE__ */ new WeakMap();
+var remember = (thread) => {
+  lastSaved.set(thread, structuredClone(thread));
+};
+var takeNewer = (thread, disk) => {
+  const base = lastSaved.get(thread);
+  if (base === void 0) return;
+  const isSecurity = thread.isSecurity || disk.isSecurity;
+  const isMoved = thread.line !== base.line || thread.raisedAt !== base.raisedAt;
+  const fields = new Set(
+    [thread, disk].flatMap(
+      (entry) => Object.keys(entry)
+    )
+  );
+  for (const field2 of fields) {
+    const isKeptPair = isMoved && (field2 === "line" || field2 === "raisedAt");
+    if (!isKeptPair && JSON.stringify(thread[field2]) === JSON.stringify(base[field2])) {
+      if (disk[field2] === void 0) delete thread[field2];
+      else Object.assign(thread, { [field2]: disk[field2] });
+    }
+  }
+  thread.isSecurity = isSecurity;
+};
+var threadsFile = ({
+  mainRoot,
+  pr
+}) => path83.join(recordDirectory(mainRoot), `threads-${pr}.json`);
+var readThreads = (context) => {
+  const file2 = threadsFile(context);
+  const text = context.effects.readFile(file2);
+  if (text === void 0) {
+    return isAbsent(context.effects, file2) ? [] : void 0;
+  }
+  const kept = threadFileSchema.safeParse(parseJson(text));
+  if (!kept.success) return void 0;
+  for (const thread of kept.data.threads) remember(thread);
+  return kept.data.threads;
+};
+var writeThreads = (context, threads, dropped = /* @__PURE__ */ new Set()) => {
+  const file2 = threadsFile(context);
+  context.effects.mkdir(recordDirectory(context.mainRoot));
+  context.effects.exclusively(`${file2}.lock`, () => {
+    const kept = readThreads(context);
+    if (kept === void 0) {
+      throw new Error("the local thread file cannot be read");
+    }
+    for (const thread of threads) {
+      const disk = kept.find(({ key }) => key === thread.key);
+      if (disk !== void 0) takeNewer(thread, disk);
+    }
+    const held = new Set(threads.map(({ key }) => key));
+    const others = kept.filter(
+      ({ key, reviewId }) => !held.has(key) && !(dropped.has(key) && reviewId === void 0)
+    );
+    context.effects.writeFile(
+      file2,
+      `${JSON.stringify({ schema: 1, threads: [...threads, ...others] }, null, 2)}
+`
+    );
+    for (const thread of threads) remember(thread);
+  });
+};
+var isInFile = ({ file: file2 }, { file: cited, trackedFile }) => trackedFile === void 0 ? cited === file2 || comparableFile(cited) === file2 : trackedFile === file2;
+var isAbout = (thread, finding) => isInFile(thread, finding) && thread.problem !== "" && thread.problem === statedProblem(finding.summary);
+var isSameLine2 = (context, thread, finding) => finding.line !== void 0 && isInFile(thread, finding) && lineAt(context, thread, finding.raisedAt) === finding.line;
+var settledOutcomes = [
+  "disputed",
+  "fixed",
+  "refuted"
+];
+var isSettled = ({ outcome }) => settledOutcomes.includes(outcome);
+var isRaisedAgain = (context, {
+  finding,
+  holders,
+  thread
+}) => {
+  if (holders.every(isSettled)) {
+    return isAbout(thread, finding) || isSameLine2(context, thread, finding);
+  }
+  return isAbout(thread, finding) && holders.some(
+    ({ line, raisedAt }) => line !== void 0 && raisedAt !== void 0 && isSameLine2(context, { ...thread, line, raisedAt }, finding)
+  );
+};
+var renamedTo = (context, { file: file2, from, to }) => {
+  const diff = git(
+    context,
+    "diff",
+    "--name-status",
+    "-z",
+    "--find-renames",
+    "-l1000",
+    "--no-relative",
+    "--diff-filter=R",
+    from,
+    to
+  );
+  if (diff.exitCode !== 0) return void 0;
+  const fields = splitZStream(diff.stdout);
+  const old = fields.findIndex(
+    (field2, index) => index % 3 === 1 && field2 === file2
+  );
+  return old === -1 ? void 0 : fields[old + 1];
+};
+var isMovedTo = (context, thread, { raisedAt, summary, trackedFile }) => {
+  const isMoved = raisedAt !== void 0 && trackedFile !== void 0 && thread.problem !== "" && thread.problem === statedProblem(summary) && thread.raisedAt !== raisedAt && renamedTo(context, {
+    file: thread.file,
+    from: thread.raisedAt,
+    to: raisedAt
+  }) === trackedFile;
+  if (isMoved) thread.file = trackedFile;
+  return isMoved;
+};
+var matchThreads = (context, {
+  findings,
+  known,
+  threads
+}) => {
+  const matched = /* @__PURE__ */ new Map();
+  const taken = /* @__PURE__ */ new Set();
+  const take2 = (finding, thread) => {
+    if (thread === void 0) return;
+    matched.set(finding, thread);
+    taken.add(thread);
+  };
+  for (const finding of findings) take2(finding, known.get(finding));
+  const passes = [
+    (thread, finding) => isAbout(thread, finding) && isSameLine2(context, thread, finding),
+    isAbout,
+    (thread, finding) => isSameLine2(context, thread, finding),
+    (thread, finding) => isMovedTo(context, thread, finding)
+  ];
+  for (const isMatch of passes) {
+    for (const finding of findings) {
+      if (!matched.has(finding)) {
+        take2(
+          finding,
+          threads.find(
+            (thread) => !taken.has(thread) && isMatch(thread, finding)
+          )
+        );
+      }
+    }
+  }
+  const bySettled = [
+    ...findings.filter((finding) => isSettled(finding)),
+    ...findings.filter((finding) => !isSettled(finding))
+  ];
+  for (const finding of bySettled) {
+    if (!matched.has(finding)) {
+      take2(
+        finding,
+        threads.find(
+          (thread) => taken.has(thread) && (!isSettled(finding) || thread.isResolved && isAbout(thread, finding)) && (thread.reviewId !== void 0 || isAbout(thread, finding)) && isRaisedAgain(context, {
+            finding,
+            holders: findings.filter(
+              (holder) => matched.get(holder) === thread
+            ),
+            thread
+          })
+        )
+      );
+    }
+  }
+  return new Map(
+    bySettled.flatMap((finding) => {
+      const thread = matched.get(finding);
+      return thread === void 0 ? [] : [[finding, thread]];
+    })
+  );
+};
+
 // src/audit/own-fix-review.ts
 var MAXIMUM_REVIEWS = 2;
 var startOwnFixReviews = (since) => ({
@@ -44258,6 +44467,7 @@ var record2 = (finding, note) => {
   finding.notes.push(note);
 };
 var isBreak = ({ workedBefore }, isNew) => isNew ? workedBefore !== false : workedBefore === true;
+var unrepairedReason = ({ isFromFix }) => isFromFix === true ? "the audit's fix wrote it and broke nothing with it: recorded, not repaired" : "nothing the audit's fix broke: recorded, not repaired";
 var isHarmless = (finding) => finding.isRareAndHarmless === true && !finding.isSecurity && !isCriticalOrMajor(finding);
 var reviewOwnFixes = async ({
   context,
@@ -44298,7 +44508,7 @@ var reviewOwnFixes = async ({
         toRepair.push(finding);
       }
     } else if (isNew && !unnamedRepairs.has(findingFile(finding))) {
-      record2(finding, "nothing the audit's fix broke: recorded, not repaired");
+      record2(finding, unrepairedReason(finding));
     } else {
       toRepair.push(finding);
     }
@@ -44497,7 +44707,7 @@ var carryWithheldDeferred = async (context, runStages) => {
 
 // src/schemas/finding-class.ts
 import { existsSync as existsSync5, readFileSync as readFileSync9 } from "node:fs";
-import path83 from "node:path";
+import path84 from "node:path";
 var FINDING_CLASS_PREFIXES = [
   "react-doctor",
   "axe",
@@ -44643,7 +44853,7 @@ var reportMalformed = (message) => {
   return { malformed: true, vocabulary: EMPTY_FINDING_CLASS_VOCABULARY };
 };
 var readProjectFindingClassesChecked = (repoRoot) => {
-  const filePath = path83.join(repoRoot, ".gaia", "finding-classes.json");
+  const filePath = path84.join(repoRoot, ".gaia", "finding-classes.json");
   if (!existsSync5(filePath)) {
     return { malformed: false, vocabulary: EMPTY_FINDING_CLASS_VOCABULARY };
   }
@@ -44830,10 +45040,10 @@ var runStagesAfterAcceptedPark = async (context, steps = flowSteps) => {
 };
 
 // src/audit/brief.ts
-import path86 from "node:path";
+import path87 from "node:path";
 
 // src/audit/brief-sources.ts
-import path84 from "node:path";
+import path85 from "node:path";
 
 // src/audit/closing-issues.ts
 var WRITE_PERMISSIONS = /* @__PURE__ */ new Set(["admin", "write"]);
@@ -44928,11 +45138,11 @@ var captureRow = (row) => {
   return { kind: row.kind, text: lines2.join("\n"), ts: row.ts, userTexts };
 };
 var readCaptureRows = (effects, mainRoot, runFolder) => {
-  const sessionIds = (effects.readFile(path84.join(runFolder, "captures.list")) ?? "").split("\n").filter((line) => /^[\w-]{1,128}$/.test(line));
+  const sessionIds = (effects.readFile(path85.join(runFolder, "captures.list")) ?? "").split("\n").filter((line) => /^[\w-]{1,128}$/.test(line));
   const sessions = new Set(sessionIds);
   const rows = [];
   for (const sessionId of sessions) {
-    const file2 = path84.join(
+    const file2 = path85.join(
       mainRoot,
       ".gaia/local/captures",
       `${sessionId}.jsonl`
@@ -44977,7 +45187,7 @@ var readPullRequest = (effects, root, pr) => {
 };
 
 // src/audit/redact-secrets.ts
-import path85 from "node:path";
+import path86 from "node:path";
 var SECRET_HOOK_TIMEOUT_SECONDS = 30;
 var REDACTED = "[redacted: held a secret]";
 var UNCHECKED_REDACTED = "[redacted: not checked for a secret]";
@@ -45009,7 +45219,7 @@ var redactSecrets = async (effects, {
   onQuoteRedacted,
   root
 }, requirements) => {
-  const hook = path85.join(machineryRoot, ".claude/hooks/block-secrets-write.sh");
+  const hook = path86.join(machineryRoot, ".claude/hooks/block-secrets-write.sh");
   const state = { hasTimedOut: false };
   const check2 = async (content) => {
     if (state.hasTimedOut) return "unchecked";
@@ -45151,13 +45361,13 @@ var buildBrief = async (input2, call) => {
     sessions,
     usedPrDescription: context.description !== ""
   };
-  const briefFile = path86.join(auditFolder, "brief.md");
+  const briefFile = path87.join(auditFolder, "brief.md");
   const hasSource = kept.length > 0 || sources.issues.length > 0 || sources.usedPrDescription;
   let requirements = [];
   if (hasSource) {
-    const inputFile = path86.join(auditFolder, "distiller-input.md");
+    const inputFile = path87.join(auditFolder, "distiller-input.md");
     const template = effects.readFile(
-      path86.join(machineryRoot, ".gaia/audit/prompts/distiller.md")
+      path87.join(machineryRoot, ".gaia/audit/prompts/distiller.md")
     );
     if (template === void 0) {
       throw new Error("cannot read .gaia/audit/prompts/distiller.md");
@@ -45207,7 +45417,7 @@ var buildBrief = async (input2, call) => {
   }
   effects.writeFile(briefFile, renderBrief(requirements, rulings));
   const writeSection = (name, heading) => {
-    const file2 = path86.join(auditFolder, name);
+    const file2 = path87.join(auditFolder, name);
     const section = bodySection(context.description, heading);
     effects.writeFile(file2, section === "" ? "" : `${section}
 `);
@@ -45389,7 +45599,7 @@ var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
 };
 
 // src/audit/judge-minors.ts
-import path87 from "node:path";
+import path88 from "node:path";
 var PROMPT3 = "judge-minors";
 var REVIEW_PROMPT = ".gaia/audit/prompts/review.md";
 var HEAD_READ_TIMEOUT_SECONDS = 30;
@@ -45414,7 +45624,7 @@ var minorRepliesSchema = external_exports.object({
 });
 var machineryLines = (context) => new Set(
   (context.effects.readFile(
-    path87.join(context.machineryRoot, REVIEW_PROMPT)
+    path88.join(context.machineryRoot, REVIEW_PROMPT)
   ) ?? "").split("\n").filter((line) => line.includes(THREAT_MODEL_PAGE))
 );
 var reviewPromptAtHead = (context) => {
@@ -45448,7 +45658,7 @@ var minorRefutation = (context, { evidence, reasoning }) => {
 var judgeMinors = async (context, findings) => {
   if (findings.length === 0) return [];
   if (context.effects.readFile(
-    path87.join(context.machineryRoot, ".gaia/audit/prompts", `${PROMPT3}.md`)
+    path88.join(context.machineryRoot, ".gaia/audit/prompts", `${PROMPT3}.md`)
   ) === void 0) {
     throw explainedPark(
       `the merge base has no ${PROMPT3} prompt, so no judge ruled on the Minors the fix round left unfixed`,
@@ -45878,7 +46088,7 @@ var auditFlow = async (session) => {
 };
 
 // src/audit/autonomy.ts
-import path88 from "node:path";
+import path89 from "node:path";
 var autonomyFacts = (context) => {
   const probe = context.effects.run(
     "bash",
@@ -45886,7 +46096,7 @@ var autonomyFacts = (context) => {
       "-c",
       '[ "$CLAUDE_CODE_ENTRYPOINT" = cli ] || printf "nonterminal "; . "$1" || exit 1; autonomy_active "$2" && printf active; autonomy_session_headless && printf " headless"; exit 0',
       "autonomy",
-      path88.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
+      path89.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
       context.root
     ],
     { cwd: context.root }
@@ -46027,213 +46237,6 @@ var publicCarried = (summary) => {
   const set2 = publishedSecuritySet(summary);
   return carriedFindings2(summary).filter(
     (prior) => !hasSecurityWords(set2, prior.summary)
-  );
-};
-
-// src/audit/finding-threads-store.ts
-import path89 from "node:path";
-var threadStatements = [
-  "accepted",
-  "disputed",
-  "fixed",
-  "found",
-  "gone",
-  "left",
-  "raised-again",
-  "refuted"
-];
-var threadSchema = external_exports.object({
-  /** The opening comment's REST id, once GitHub's threads were read. */
-  commentId: external_exports.number().int().optional(),
-  /** The problems the thread's text states besides `shownProblem`. */
-  earlierProblems: external_exports.array(external_exports.string()).optional(),
-  file: external_exports.string(),
-  isResolved: external_exports.boolean(),
-  /** Never unset: a finding marked security once gets no word on its thread again. */
-  isSecurity: external_exports.boolean(),
-  /** The random key the opening comment hides, which matches it to this entry. */
-  key: external_exports.string(),
-  line: external_exports.number().int(),
-  /** The problem as its finding last stated it, in the form findings compare (`statedProblem`). */
-  problem: external_exports.string(),
-  /** The commit `line` counts in. */
-  raisedAt: external_exports.string(),
-  /** The REST id of the review that opened it; none until GitHub is known to hold it. */
-  reviewId: external_exports.number().int().optional(),
-  said: external_exports.literal(threadStatements),
-  /** The problem as the thread's text last stated it. */
-  shownProblem: external_exports.string(),
-  /** The GraphQL id replies and resolving take, once GitHub's threads were read. */
-  threadId: external_exports.string().optional(),
-  /** A reply GitHub gave no answer to, held until its review is known to be sent or gone. */
-  unconfirmed: external_exports.object({ review: external_exports.string(), said: external_exports.literal(threadStatements) }).optional()
-});
-var threadFileSchema = external_exports.object({
-  schema: external_exports.literal(1),
-  threads: external_exports.array(threadSchema)
-});
-var lastSaved = /* @__PURE__ */ new WeakMap();
-var remember = (thread) => {
-  lastSaved.set(thread, structuredClone(thread));
-};
-var takeNewer = (thread, disk) => {
-  const base = lastSaved.get(thread);
-  if (base === void 0) return;
-  const isSecurity = thread.isSecurity || disk.isSecurity;
-  const isMoved = thread.line !== base.line || thread.raisedAt !== base.raisedAt;
-  const fields = new Set(
-    [thread, disk].flatMap(
-      (entry) => Object.keys(entry)
-    )
-  );
-  for (const field2 of fields) {
-    const isKeptPair = isMoved && (field2 === "line" || field2 === "raisedAt");
-    if (!isKeptPair && JSON.stringify(thread[field2]) === JSON.stringify(base[field2])) {
-      if (disk[field2] === void 0) delete thread[field2];
-      else Object.assign(thread, { [field2]: disk[field2] });
-    }
-  }
-  thread.isSecurity = isSecurity;
-};
-var threadsFile = ({
-  mainRoot,
-  pr
-}) => path89.join(recordDirectory(mainRoot), `threads-${pr}.json`);
-var readThreads = (context) => {
-  const file2 = threadsFile(context);
-  const text = context.effects.readFile(file2);
-  if (text === void 0) {
-    return isAbsent(context.effects, file2) ? [] : void 0;
-  }
-  const kept = threadFileSchema.safeParse(parseJson(text));
-  if (!kept.success) return void 0;
-  for (const thread of kept.data.threads) remember(thread);
-  return kept.data.threads;
-};
-var writeThreads = (context, threads, dropped = /* @__PURE__ */ new Set()) => {
-  const file2 = threadsFile(context);
-  context.effects.mkdir(recordDirectory(context.mainRoot));
-  context.effects.exclusively(`${file2}.lock`, () => {
-    const kept = readThreads(context);
-    if (kept === void 0) {
-      throw new Error("the local thread file cannot be read");
-    }
-    for (const thread of threads) {
-      const disk = kept.find(({ key }) => key === thread.key);
-      if (disk !== void 0) takeNewer(thread, disk);
-    }
-    const held = new Set(threads.map(({ key }) => key));
-    const others = kept.filter(
-      ({ key, reviewId }) => !held.has(key) && !(dropped.has(key) && reviewId === void 0)
-    );
-    context.effects.writeFile(
-      file2,
-      `${JSON.stringify({ schema: 1, threads: [...threads, ...others] }, null, 2)}
-`
-    );
-    for (const thread of threads) remember(thread);
-  });
-};
-var isInFile = ({ file: file2 }, { file: cited, trackedFile }) => trackedFile === void 0 ? cited === file2 || comparableFile(cited) === file2 : trackedFile === file2;
-var isAbout = (thread, finding) => isInFile(thread, finding) && thread.problem !== "" && thread.problem === statedProblem(finding.summary);
-var isSameLine2 = (context, thread, finding) => finding.line !== void 0 && isInFile(thread, finding) && lineAt(context, thread, finding.raisedAt) === finding.line;
-var isRaisedAgain = (context, {
-  finding,
-  holders,
-  thread
-}) => {
-  if (holders.every(isSettled)) {
-    return isAbout(thread, finding) || isSameLine2(context, thread, finding);
-  }
-  return isAbout(thread, finding) && holders.some(
-    ({ line, raisedAt }) => line !== void 0 && raisedAt !== void 0 && isSameLine2(context, { ...thread, line, raisedAt }, finding)
-  );
-};
-var renamedTo = (context, { file: file2, from, to }) => {
-  const diff = git(
-    context,
-    "diff",
-    "--name-status",
-    "-z",
-    "--find-renames",
-    "-l1000",
-    "--no-relative",
-    "--diff-filter=R",
-    from,
-    to
-  );
-  if (diff.exitCode !== 0) return void 0;
-  const fields = splitZStream(diff.stdout);
-  const old = fields.findIndex(
-    (field2, index) => index % 3 === 1 && field2 === file2
-  );
-  return old === -1 ? void 0 : fields[old + 1];
-};
-var isMovedTo = (context, thread, { raisedAt, summary, trackedFile }) => {
-  const isMoved = raisedAt !== void 0 && trackedFile !== void 0 && thread.problem !== "" && thread.problem === statedProblem(summary) && thread.raisedAt !== raisedAt && renamedTo(context, {
-    file: thread.file,
-    from: thread.raisedAt,
-    to: raisedAt
-  }) === trackedFile;
-  if (isMoved) thread.file = trackedFile;
-  return isMoved;
-};
-var matchThreads = (context, {
-  findings,
-  known,
-  threads
-}) => {
-  const matched = /* @__PURE__ */ new Map();
-  const taken = /* @__PURE__ */ new Set();
-  const take2 = (finding, thread) => {
-    if (thread === void 0) return;
-    matched.set(finding, thread);
-    taken.add(thread);
-  };
-  for (const finding of findings) take2(finding, known.get(finding));
-  const passes = [
-    (thread, finding) => isAbout(thread, finding) && isSameLine2(context, thread, finding),
-    isAbout,
-    (thread, finding) => isSameLine2(context, thread, finding),
-    (thread, finding) => isMovedTo(context, thread, finding)
-  ];
-  for (const isMatch of passes) {
-    for (const finding of findings) {
-      if (!matched.has(finding)) {
-        take2(
-          finding,
-          threads.find(
-            (thread) => !taken.has(thread) && isMatch(thread, finding)
-          )
-        );
-      }
-    }
-  }
-  const bySettled = [
-    ...findings.filter((finding) => isSettled(finding)),
-    ...findings.filter((finding) => !isSettled(finding))
-  ];
-  for (const finding of bySettled) {
-    if (!matched.has(finding)) {
-      take2(
-        finding,
-        threads.find(
-          (thread) => taken.has(thread) && (!isSettled(finding) || thread.isResolved && isAbout(thread, finding)) && (thread.reviewId !== void 0 || isAbout(thread, finding)) && isRaisedAgain(context, {
-            finding,
-            holders: findings.filter(
-              (holder) => matched.get(holder) === thread
-            ),
-            thread
-          })
-        )
-      );
-    }
-  }
-  return new Map(
-    bySettled.flatMap((finding) => {
-      const thread = matched.get(finding);
-      return thread === void 0 ? [] : [[finding, thread]];
-    })
   );
 };
 

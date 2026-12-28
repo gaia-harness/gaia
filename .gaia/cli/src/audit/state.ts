@@ -73,17 +73,6 @@ export const findingOutcomes = [
 
 type FindingOutcome = (typeof findingOutcomes)[number];
 
-// subset of .gaia/cli/src/audit/state.ts#findingOutcomes
-const settledOutcomes: readonly FindingOutcome[] = [
-  'disputed',
-  'fixed',
-  'refuted',
-];
-
-/** Whether nothing of a finding is left to repair. */
-export const isSettled = ({outcome}: {outcome: FindingOutcome}): boolean =>
-  settledOutcomes.includes(outcome);
-
 /** The rows a capture file holds (`.claude/hooks/prompt-capture.sh`). */
 export const captureKinds = ['answer', 'message', 'prompt'] as const;
 
@@ -143,6 +132,8 @@ export type Finding = {
    * as findings are added, when the leftovers settle, and again before publishing.
    */
   isFlaggedSecurity?: boolean;
+  /** The review of an audit's fix says that fix wrote the faulty thing and broke nothing with it. */
+  isFromFix?: boolean;
   /** Set when the judge directed a different repair of it. */
   isJudgeDirected?: boolean;
   /** Set when the judge redirected a requirement conflict's repair by the brief's quoted precedence. */

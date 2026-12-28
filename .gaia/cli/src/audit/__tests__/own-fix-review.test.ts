@@ -158,7 +158,7 @@ describe('the default audit', () => {
     expect(`${handed}${run.specs[0]?.prompt}`).not.toContain('the fixer says');
   });
 
-  test('records a rare and harmless break, and a defect older than the fix', async () => {
+  test('records a rare and harmless break, an older defect and what the fix wrote badly, each with a true reason', async () => {
     const run = ownFixRun({
       reviews: [
         [
@@ -168,6 +168,11 @@ describe('the default audit', () => {
             summary: 'an old defect',
             worked_before: false,
           }),
+          reported({
+            from_fix: true,
+            summary: 'a new test that proves nothing',
+            worked_before: false,
+          }),
         ],
       ],
     });
@@ -175,8 +180,20 @@ describe('the default audit', () => {
     await run.run();
 
     expect(fixesOf(run)).toHaveLength(1);
-    expect(byText(run, 'a rare flicker')?.outcome).toBe('recorded');
-    expect(byText(run, 'an old defect')?.outcome).toBe('recorded');
+    expect(byText(run, 'a rare flicker')).toMatchObject({
+      notes: ["an audit's fix broke it: rare and harmless, recorded"],
+      outcome: 'recorded',
+    });
+    expect(byText(run, 'an old defect')).toMatchObject({
+      notes: ["nothing the audit's fix broke: recorded, not repaired"],
+      outcome: 'recorded',
+    });
+    expect(byText(run, 'a new test that proves nothing')).toMatchObject({
+      notes: [
+        "the audit's fix wrote it and broke nothing with it: recorded, not repaired",
+      ],
+      outcome: 'recorded',
+    });
   });
 
   test('repairs what claims to be rare and harmless but is a Major', async () => {

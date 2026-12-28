@@ -6,6 +6,7 @@
 import {AuditStop} from './audit-stop.js';
 import {publicName} from './challenge.js';
 import {selectCodeChanges} from './comment-only.js';
+import {isSettled} from './finding-threads-store.js';
 import {changedPaths} from './path-classes.js';
 import {hasOwnFixPrompt} from './prompt-parts.js';
 import {withReopened} from './run-repair.js';
@@ -13,7 +14,7 @@ import type {runReview} from './run-review.js';
 import {findingFile, holdsSecurity} from './run-security.js';
 import {ownFixRange} from './scoped-review.js';
 import type {Finding, FlowContext} from './state.js';
-import {isCriticalOrMajor, isSettled, logEvent} from './state.js';
+import {isCriticalOrMajor, logEvent} from './state.js';
 import {gitText} from './step-helpers.js';
 
 /** The first review can lead to one repair, and the second reads that repair. */
@@ -57,6 +58,11 @@ const record = (finding: Finding, note: string): void => {
 const isBreak = ({workedBefore}: Finding, isNew: boolean): boolean =>
   isNew ? workedBefore !== false : workedBefore === true;
 
+const unrepairedReason = ({isFromFix}: Finding): string =>
+  isFromFix === true ?
+    "the audit's fix wrote it and broke nothing with it: recorded, not repaired"
+  : "nothing the audit's fix broke: recorded, not repaired";
+
 const isHarmless = (finding: Finding): boolean =>
   finding.isRareAndHarmless === true &&
   !finding.isSecurity &&
@@ -65,7 +71,8 @@ const isHarmless = (finding: Finding): boolean =>
 /**
  * Reviews what the audit committed since `reviews.reviewedTo`, and returns the
  * findings a repair takes: what the commits broke, and the earlier findings
- * they did not repair. It records any other defect, such as an older one, and a
+ * they did not repair. It records any other defect, such as an older one or a
+ * weak test the commits added, and a
  * break that is both rare and harmless. It makes no call when they changed only comments and
  * docs, or when the merge base has no prompt for this review. `reading` is the
  * context for a review that runs beside other calls.
@@ -129,7 +136,7 @@ export const reviewOwnFixes = async (
         toRepair.push(finding);
       }
     } else if (isNew && !unnamedRepairs.has(findingFile(finding))) {
-      record(finding, "nothing the audit's fix broke: recorded, not repaired");
+      record(finding, unrepairedReason(finding));
     } else {
       toRepair.push(finding);
     }
