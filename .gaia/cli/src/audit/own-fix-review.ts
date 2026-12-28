@@ -5,14 +5,19 @@
  */
 import {unfinishedPark} from './audit-stop.js';
 import {selectCodeChanges} from './comment-only.js';
-import {lineAt} from './line-shift.js';
+import {hunksBetween, lineAt} from './line-shift.js';
 import {changedPaths} from './path-classes.js';
 import {hasOwnFixPrompt} from './prompt-parts.js';
 import {REASON_TAGS} from './reason-tags.js';
 import type {ReasonTag} from './reason-tags.js';
 import {withReopened} from './run-repair.js';
 import type {runReview} from './run-review.js';
-import {findingFile, holdsSecurity, isFlagged} from './run-security.js';
+import {
+  findingFile,
+  holdsSecurity,
+  isFlagged,
+  statedProblem,
+} from './run-security.js';
 import {ownFixRange} from './scoped-review.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, logEvent} from './state.js';
@@ -126,11 +131,63 @@ const isHarmless = (finding: Finding): boolean =>
 const isBreakRepair = ({admittedAs}: Finding): boolean =>
   admittedAs === 'fix-break';
 
+const gitFile = ({file, trackedFile}: Finding): string | undefined =>
+  trackedFile ?? file;
+
+/**
+ * Whether `finding` may be `broken`, a repaired break of the same file, come
+ * back. The review that reads the repair calls a survivor wrong before its
+ * range, and may word it anew, so only a line that predates the audit, away
+ * from its edits and from the break, shows a different defect: doubt is a
+ * break. This does not catch a reworded report on an untouched line elsewhere
+ * in the file.
+ */
+const isSameBreak = (
+  context: FlowContext,
+  after: string,
+  {broken, finding}: {broken: Finding; finding: Finding}
+): boolean => {
+  const {line, summary} = finding;
+  const file = gitFile(finding);
+
+  if (
+    statedProblem(summary) === statedProblem(broken.summary) ||
+    line === undefined ||
+    broken.line === undefined ||
+    file === undefined ||
+    // The audit wrote the line, or git cannot say.
+    lineAt(context, {file, line, raisedAt: after}, context.preAuditHead) ===
+      undefined
+  ) {
+    return true;
+  }
+
+  const hunks = hunksBetween(context, {
+    file,
+    from: after,
+    to: context.preAuditHead,
+  });
+  // Nothing on the `after` side: the audit deleted code beside this line.
+  const isBesideDeletion = hunks?.some(
+    ({removed, start}) =>
+      removed === 0 && (line === start || line === start + 1)
+  );
+
+  return (
+    isBesideDeletion !== false ||
+    lineAt(
+      context,
+      {file: gitFile(broken), line: broken.line, raisedAt: broken.raisedAt},
+      after
+    ) === line
+  );
+};
+
 // A run that holds a security finding hands its reviews no earlier finding, so
 // a repair that did not hold comes back as a new one. Read before the review.
 const unnamedRepairs = (
   context: FlowContext,
-  {after, before}: {after: string; before: string}
+  after: string
 ): {
   isMissedBreakRepair: (finding: Finding) => boolean;
   mayBeMissedRepair: (finding: Finding) => boolean;
@@ -143,27 +200,15 @@ const unnamedRepairs = (
   const repairedFiles = new Set(
     fixed.filter((finding) => !isBreakRepair(finding)).map(findingFile)
   );
-  // A line with no place at `before` is one the range wrote.
-  const isWritten = ({file, line}: Finding): boolean =>
-    line !== undefined &&
-    lineAt(context, {file, line, raisedAt: after}, before) === undefined;
 
   return {
-    // The review calls such a one wrong before its range, so it is a break
-    // still there only when it states the repaired one's problem, or sits on a
-    // line the repair wrote.
-    isMissedBreakRepair: (finding) => {
-      const inFile = repairedBreaks.filter(
-        (broken) => findingFile(broken) === findingFile(finding)
-      );
-
-      return (
-        finding.isFromFix !== true &&
-        inFile.length > 0 &&
-        (inFile.some(({summary}) => summary === finding.summary) ||
-          isWritten(finding))
-      );
-    },
+    isMissedBreakRepair: (finding) =>
+      finding.isFromFix !== true &&
+      repairedBreaks.some(
+        (broken) =>
+          findingFile(broken) === findingFile(finding) &&
+          isSameBreak(context, after, {broken, finding})
+      ),
     // In the file it was to repair, or, for a hole only half closed, a
     // security finding in any file.
     mayBeMissedRepair: (finding) =>
@@ -211,10 +256,10 @@ export const reviewOwnFixes = async (
   const step = `own-fix-review-${reviews.spent}`;
   const {range, scope} = ownFixRange(context, step, {after, before});
   const earlier = new Set(context.state.findings);
-  const {isMissedBreakRepair, mayBeMissedRepair} = unnamedRepairs(context, {
-    after,
-    before,
-  });
+  const {isMissedBreakRepair, mayBeMissedRepair} = unnamedRepairs(
+    context,
+    after
+  );
 
   // So that only what this answer says is read below.
   for (const finding of earlier) delete finding.workedBefore;

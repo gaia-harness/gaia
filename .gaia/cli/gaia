@@ -43050,7 +43050,29 @@ var unrepairedReason = ({
 var isSeriousFixCode = (finding) => finding.isFromFix === true && (isFlagged(finding) || isCriticalOrMajor(finding)) && !isTestFile(finding.file) && !finding.file.endsWith(".md");
 var isHarmless = (finding) => finding.isRareAndHarmless === true && !finding.isSecurity && !isCriticalOrMajor(finding);
 var isBreakRepair = ({ admittedAs }) => admittedAs === "fix-break";
-var unnamedRepairs = (context, { after, before }) => {
+var gitFile = ({ file: file2, trackedFile }) => trackedFile ?? file2;
+var isSameBreak = (context, after, { broken, finding }) => {
+  const { line, summary } = finding;
+  const file2 = gitFile(finding);
+  if (statedProblem(summary) === statedProblem(broken.summary) || line === void 0 || broken.line === void 0 || file2 === void 0 || // The audit wrote the line, or git cannot say.
+  lineAt(context, { file: file2, line, raisedAt: after }, context.preAuditHead) === void 0) {
+    return true;
+  }
+  const hunks = hunksBetween(context, {
+    file: file2,
+    from: after,
+    to: context.preAuditHead
+  });
+  const isBesideDeletion = hunks?.some(
+    ({ removed, start }) => removed === 0 && (line === start || line === start + 1)
+  );
+  return isBesideDeletion !== false || lineAt(
+    context,
+    { file: gitFile(broken), line: broken.line, raisedAt: broken.raisedAt },
+    after
+  ) === line;
+};
+var unnamedRepairs = (context, after) => {
   const { findings } = context.state;
   const isSecurityRun2 = holdsSecurity(findings);
   const fixed = isSecurityRun2 ? findings.filter(({ outcome }) => outcome === "fixed") : [];
@@ -43058,17 +43080,10 @@ var unnamedRepairs = (context, { after, before }) => {
   const repairedFiles = new Set(
     fixed.filter((finding) => !isBreakRepair(finding)).map(findingFile)
   );
-  const isWritten2 = ({ file: file2, line }) => line !== void 0 && lineAt(context, { file: file2, line, raisedAt: after }, before) === void 0;
   return {
-    // The review calls such a one wrong before its range, so it is a break
-    // still there only when it states the repaired one's problem, or sits on a
-    // line the repair wrote.
-    isMissedBreakRepair: (finding) => {
-      const inFile = repairedBreaks.filter(
-        (broken) => findingFile(broken) === findingFile(finding)
-      );
-      return finding.isFromFix !== true && inFile.length > 0 && (inFile.some(({ summary }) => summary === finding.summary) || isWritten2(finding));
-    },
+    isMissedBreakRepair: (finding) => finding.isFromFix !== true && repairedBreaks.some(
+      (broken) => findingFile(broken) === findingFile(finding) && isSameBreak(context, after, { broken, finding })
+    ),
     // In the file it was to repair, or, for a hole only half closed, a
     // security finding in any file.
     mayBeMissedRepair: (finding) => repairedFiles.has(findingFile(finding)) || isSecurityRun2 && isFlagged(finding)
@@ -43091,10 +43106,10 @@ var reviewOwnFixes = async ({
   const step = `own-fix-review-${reviews.spent}`;
   const { range, scope } = ownFixRange(context, step, { after, before });
   const earlier = new Set(context.state.findings);
-  const { isMissedBreakRepair, mayBeMissedRepair } = unnamedRepairs(context, {
-    after,
-    before
-  });
+  const { isMissedBreakRepair, mayBeMissedRepair } = unnamedRepairs(
+    context,
+    after
+  );
   for (const finding of earlier) delete finding.workedBefore;
   const { found } = await withReopened(
     context,
