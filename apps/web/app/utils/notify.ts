@@ -45,3 +45,30 @@ export const notify = {
   warning: (payload: Partial<ToastMessage> | string): string =>
     showToast('warning', payload, {defaultDuration: DEFAULT_DURATION}),
 };
+
+type ErrorMessage = {close: () => void; show: (options: ToastOptions) => void};
+
+type ToastOptions = Parameters<typeof toast.add>[0];
+
+/** One error toast that stays up, updated in place, until it is closed. */
+export const createErrorMessage = (): ErrorMessage => {
+  let openId: string | undefined;
+
+  return {
+    close: () => {
+      if (openId !== undefined) toast.close(openId);
+    },
+    show: (options) => {
+      // A closed toast gets a new id: a reused one can keep its element.
+      openId = toast.add({
+        ...options,
+        id: openId,
+        onClose: () => {
+          openId = undefined;
+        },
+        timeout: 0,
+        type: 'error',
+      });
+    },
+  };
+};

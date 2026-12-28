@@ -9,6 +9,7 @@ import {http, HttpResponse} from 'msw';
 import {expect, waitFor} from 'storybook/test';
 import preview from '#.storybook/preview';
 import {ACTION_PATHS} from '~/action-paths';
+import {useKeepScroll} from '~/hooks/use-keep-scroll';
 import {useTrackSubmission} from '~/hooks/use-save-preference';
 import {DEFAULT_LOCALE} from '~/i18n';
 import LanguageSelect from '..';
@@ -42,6 +43,7 @@ const OtherPage = () => (
 
 /** Stays mounted across pages, as the app's root does. */
 const Layout = () => {
+  useKeepScroll();
   useTrackSubmission();
   // The scrolling `<ScrollRestoration>` does, without its `<script>`.
   useScrollRestoration();

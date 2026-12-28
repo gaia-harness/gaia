@@ -1,22 +1,29 @@
 import {useState} from 'react';
 import type {RouteObject} from 'react-router';
-import {createMemoryRouter, Outlet, useFetcher} from 'react-router';
+import {
+  createMemoryRouter,
+  Outlet,
+  useFetcher,
+  useRouteError,
+} from 'react-router';
 import {RouterProvider} from 'react-router/dom';
 import {describe, expect, onTestFinished, test, vi} from 'vitest';
 import {render} from 'vitest-browser-react';
+import RouteError from '~/components/errors/route-error';
 import {Toaster} from '~/components/ui/toast';
 import {useKeepPage} from '~/hooks/use-keep-page';
-import {useTrackSubmission} from '~/hooks/use-save-preference';
+import {useKeepScroll} from '~/hooks/use-keep-scroll';
 import {keepPageMiddleware} from '~/middleware/keep-page';
 
 // No language is loaded here, so each text shows as its key.
 const LOAD_FAILED = 'dataNotLoaded';
 const SEND_FAILED = 'notSent';
 const TRY_AGAIN = 'tryAgain';
+const PAGE_FAILED = 'pageNotLoaded';
 
 const App = () => {
   useKeepPage();
-  useTrackSubmission();
+  useKeepScroll();
 
   return (
     <>
@@ -57,6 +64,8 @@ const List = () => {
   );
 };
 
+const LayoutError = () => <RouteError error={useRouteError()} />;
+
 /** The app's middleware and hook on a real router, whose requests can fail. */
 const renderApp = async (
   rootRoute: Pick<RouteObject, 'shouldRevalidate'> = {}
@@ -65,6 +74,12 @@ const renderApp = async (
   let isFailing = false;
 
   const answer = (result: string) => async () => {
+    // A request takes time. React Router's error page clears on a retry only
+    // once it has rendered the retry under way, which an instant answer skips.
+    await new Promise((resolve) => {
+      setTimeout(resolve, 50);
+    });
+
     if (isFailing) throw new TypeError('Failed to fetch');
 
     return result;
@@ -89,7 +104,7 @@ const renderApp = async (
                 path: 'other',
               },
             ],
-            ErrorBoundary: () => <h1>Layout error</h1>,
+            ErrorBoundary: LayoutError,
           },
         ],
         Component: App,
@@ -166,17 +181,24 @@ describe('a failed request', () => {
     await expect.element(screen.getByText(LOAD_FAILED)).toBeVisible();
     await expect.element(screen.getByLabelText('Draft')).toHaveValue('typed');
     await router.navigate('/other');
-    await expect.element(screen.getByText('Layout error')).toBeVisible();
+    await expect.element(screen.getByText(PAGE_FAILED)).toBeVisible();
   });
 
-  test('shows the layout error page for a new page', async () => {
+  test('shows the layout error page for a new page, which can be tried again', async () => {
     const {router, screen, setFailing} = await renderApp();
     setFailing(true);
 
     await router.navigate('/other');
 
-    await expect.element(screen.getByText('Layout error')).toBeVisible();
+    await expect.element(screen.getByText(PAGE_FAILED)).toBeVisible();
     await expect.element(screen.getByText('Header')).toBeVisible();
+
+    setFailing(false);
+    await screen.getByRole('button', {name: TRY_AGAIN}).click();
+
+    await expect
+      .element(screen.getByRole('heading', {name: 'Other page'}))
+      .toBeVisible();
   });
 
   test('adds nothing to an endless list until it is tried again', async () => {

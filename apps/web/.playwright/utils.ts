@@ -31,3 +31,22 @@ export const hydration = async (page: Page): Promise<boolean> => {
 
   return !isHydrated;
 };
+
+export const errorToast = (page: Page): Locator =>
+  page.locator('[data-slot="toast-title"][data-type="error"]');
+
+/** Opens the home page with typed text in a field far enough down to scroll. */
+export const openPageWithDraft = async (page: Page): Promise<Locator> => {
+  await page.goto('/');
+  await hydration(page);
+  await page.evaluate(() => {
+    const draft = document.createElement('input');
+    draft.setAttribute('aria-label', 'Draft');
+    draft.style.marginTop = '200vh';
+    document.querySelector('main')?.append(draft);
+  });
+  const draft = page.getByRole('textbox', {name: 'Draft'});
+  await draft.fill('unsaved words');
+
+  return draft;
+};

@@ -32,7 +32,7 @@ For every match in `apps/web/app/` (excluding `apps/web/app/i18n.ts`, `apps/web/
 5. If the file used `<Trans>` from `react-i18next`, replace the JSX with the literal English markup.
 6. A call with a dynamic key, such as `t(LABEL_KEYS[mode])` in `apps/web/app/components/theme-switch/index.tsx`, has no single string. Replace each key in the map with its English string, rename the map for what it now holds (`LABELS`), and read it directly: `LABELS[mode]`.
 
-In `apps/web/app/hooks/tests/use-keep-page.test.tsx`, which finds each text by its key, set `LOAD_FAILED`, `SEND_FAILED` and `TRY_AGAIN` to the strings `dataNotLoaded`, `notSent` and `tryAgain` name in `errors.ts`, and delete the comment above them.
+In `apps/web/app/hooks/tests/use-keep-page.test.tsx`, which finds each text by its key, set `LOAD_FAILED`, `PAGE_FAILED`, `SEND_FAILED` and `TRY_AGAIN` to the strings `dataNotLoaded`, `pageNotLoaded`, `notSent` and `tryAgain` name in `errors.ts`, and delete the comment above them.
 
 In `apps/web/app/components/form/tests/composed-form.tsx`, also cut the comment above `FIXTURE_TEXT` to "Strings used only by this fixture.": the `common` namespace it names is gone.
 
@@ -131,7 +131,7 @@ dir="ltr"
 lang="en"
 ```
 
-Only the language select reads what the router is doing; `apps/web/app/middleware/keep-page.ts` still needs the scroll position. In `apps/web/app/hooks/use-save-preference.ts`, delete `isSubmissionPending`, `pendingPage`, `hasPendingSubmission` and `getPendingPage`, with their comments. In `useTrackSubmission`, delete the two effects that set them and the `useNavigation` call, then drop the `Location` and `useNavigation` imports and reword its comment for the scroll effect that is left. Leave its call in this file.
+Only the language select reads the submission tracker. In this file, delete the `import {useTrackSubmission} from '~/hooks/use-save-preference';` line and the `useTrackSubmission();` call. In `apps/web/app/hooks/use-save-preference.ts`, delete `isSubmissionPending`, `pendingPage`, `useTrackSubmission`, `hasPendingSubmission` and `getPendingPage`, with their comments, and drop the `useEffect`, `Location` and `useNavigation` imports they used.
 
 ### B2. `apps/web/app/entry.client.tsx`
 

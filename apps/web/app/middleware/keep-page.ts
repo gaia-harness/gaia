@@ -1,6 +1,6 @@
 import type {DataStrategyFunctionArgs, MiddlewareFunction} from 'react-router';
 import {data, isRouteErrorResponse, replace} from 'react-router';
-import {keepScroll} from '~/hooks/use-save-preference';
+import {keepScroll} from '~/hooks/use-keep-scroll';
 
 export type KeptPage = {
   /** The address on screen, with the router's `basename`. */
@@ -30,11 +30,6 @@ export const setKeptPage = (next: KeptPage | undefined): void => {
 // they failed in. The message stays up while one is left.
 const failedLoads = new Map<string, number>();
 let requestCount = 0;
-
-/** Before a retry, which fails again only for what is still on the page. */
-export const forgetFailedLoads = (): void => {
-  failedLoads.clear();
-};
 
 // A navigation reloads the page's fetchers too, and those requests look like the
 // page's own except for their address.

@@ -1,44 +1,12 @@
 import {useEffect} from 'react';
 import {useTranslation} from 'react-i18next';
 import {useHref, useLocation, useMatches, useRevalidator} from 'react-router';
-// eslint-disable-next-line import-x/no-restricted-paths -- these messages need an action and a close callback, which `notify` does not take
-import {toast} from '~/components/ui/toast';
-import {forgetFailedLoads, setKeptPage} from '~/middleware/keep-page';
-
-type ToastOptions = Parameters<typeof toast.add>[0];
-
-const createMessage = (name: string) => {
-  let count = 0;
-  let openId: string | undefined;
-
-  return {
-    close: () => {
-      if (openId !== undefined) toast.close(openId);
-    },
-    show: (options: ToastOptions) => {
-      if (openId === undefined) {
-        // A new id each time: a reused one can keep the closed toast's element.
-        count += 1;
-        openId = `${name}-${count}`;
-      }
-
-      toast.add({
-        ...options,
-        id: openId,
-        onClose: () => {
-          openId = undefined;
-        },
-        // The page on screen is out of date for as long as the message is true.
-        timeout: 0,
-        type: 'error',
-      });
-    },
-  };
-};
+import {setKeptPage} from '~/middleware/keep-page';
+import {createErrorMessage} from '~/utils/notify';
 
 // Each has its own toast: a form can fail to send and the page after it to load.
-const loadFailed = createMessage('load-failed');
-const sendFailed = createMessage('send-failed');
+const loadFailed = createErrorMessage();
+const sendFailed = createErrorMessage();
 
 /** Tells `keepPageMiddleware` what is on screen. Call it once, from the root. */
 export const useKeepPage = (): void => {
@@ -59,7 +27,6 @@ export const useKeepPage = (): void => {
             actionProps: {
               children: t('tryAgain'),
               onClick: () => {
-                forgetFailedLoads();
                 void revalidate();
               },
             },

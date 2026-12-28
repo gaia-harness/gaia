@@ -610,6 +610,7 @@
     "apps/web/app/env.server.ts": "owned",
     "apps/web/app/hooks/tests/use-keep-page.test.tsx": "owned",
     "apps/web/app/hooks/use-keep-page.ts": "owned",
+    "apps/web/app/hooks/use-keep-scroll.ts": "owned",
     "apps/web/app/hooks/use-save-preference.ts": "owned",
     "apps/web/app/hooks/use-theme.ts": "owned",
     "apps/web/app/i18n.ts": "owned",
@@ -883,7 +884,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-28T02:59:30.276Z",
+  "generated": "2026-12-28T03:04:47.637Z",
   "regions": [],
   "version": "2.4.3"
 }
