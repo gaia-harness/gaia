@@ -8,7 +8,7 @@ import path from 'node:path';
 
 // A failing git can write without end; its first lines name the failure.
 const MAXIMUM_STDERR_LENGTH = 64 * 1024;
-// History ledgers and generated files, never prose a change makes stale.
+// History ledgers, generated files and data.
 const EXCLUDED_PATHSPECS = [
   ':!wiki/meta/**',
   // Both CLI bundles; the glob avoids naming the maintainer one, which no

@@ -8,7 +8,7 @@ tags: [concept, services, routing, data-loading]
 
 # Data Loading
 
-How a route gets its data, and how the data layer behind it is wired. The rule text lives in `apps/web/.claude/skills/react-code/SKILL.md`; this page explains the decision logic and shows short excerpts. The scaffold templates under `.gaia/cli/templates/` (`route/`, `service/`, `data-layer/`) are the authoritative code, so a full listing is never repeated here.
+How a route gets its data, and how the data layer behind it is wired. The rule text lives in `apps/web/.claude/skills/react-code/SKILL.md`; this page gives the reasons and short excerpts. The scaffold templates under `.gaia/cli/templates/` (`route/`, `service/`, `data-layer/`) are the authoritative code, so a full listing is never repeated here.
 
 Related: [[API Service Pattern]], [[Services]], [[Thin Routes]], [[Routing]], [[Ky]], [[State]], [[Stories as Tests]], [[MSW Handlers]]
 
@@ -34,11 +34,13 @@ Scaffold: `--data client`. A route that also takes `--action` keeps a server `ac
 
 ## clientLoader + TanStack Query
 
-Opt-in. The `clientLoader` awaits `getQueryClient().query(...)` and returns nothing; the page reads the same key with `useSuspenseQuery`, so navigation fetches once. A `clientAction` mutates, awaits `invalidateQueries` on the service's `all` key, and then redirects, so the list the user lands on is already fresh.
+Opt-in. The `clientLoader` awaits `getQueryClient().query(...)` and returns `null`; the page reads the same key with `useSuspenseQuery`, so navigation fetches once. A `clientAction` mutates, awaits `invalidateQueries` on the service's `all` key, and then redirects, so the list the user lands on is already fresh.
 
 ```tsx
 export const clientLoader = async () => {
   await getQueryClient().query(itemsQuery());
+
+  return null;
 };
 ```
 
@@ -53,7 +55,7 @@ The imperative methods `ensureQueryData`, `fetchQuery`, and `prefetchQuery` (and
 The root's loader runs in the same request as a page's, so a request that gets no answer, or a 5xx from a proxy, fails the root too, and React Router would show the root's bare error page. When only the page's loader throws, it would show the nearest `ErrorBoundary`. `keepPageMiddleware` (`apps/web/app/middleware/keep-page.ts`, a client middleware on the root) answers for both:
 
 - **A load on the page already open** (search, paging, a reload) gets the data on screen back, and a message offers `Try again`.
-- **A fetcher's load** from another address gets no result, so the fetcher keeps what it had.
+- **A fetcher's load** gets no result, so the fetcher keeps what it had.
 - **A post** gets `null`, and a message asks the user to check before sending it again: the server may have acted on it. A form that posts to another address goes back to its page.
 - **A new page** keeps the root's data, so its error shows in the layout ([[Routing#Error pages]]).
 

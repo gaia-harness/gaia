@@ -22,7 +22,7 @@ Keep state in the URL, loader data, a cookie or `useState` when one of them fits
 ## Data Loading
 
 - A server `loader` is the default. Use a `clientLoader` with a `HydrateFallback` only when an empty first paint is acceptable.
-- Data a component owns, or that polls: `useQuery`. Data a route shows and a component keeps fresh: the `clientLoader` awaits `getQueryClient().query(options)` and the page reads `useSuspenseQuery(options)`. To turn Query on: `./.gaia/cli/gaia init configure-data-layer --query true`.
+- Data a component owns, or that polls: `useQuery`. Data a route shows and a component keeps fresh: the `clientLoader` awaits `getQueryClient().query(options)` and returns `null`, and the page reads `useSuspenseQuery(options)`. To turn Query on: `./.gaia/cli/gaia init configure-data-layer --query true`.
 - Never hold a `QueryClient` in a module: on the server it would share one user's data with another.
 - On sign-in, sign-out or account switch, call `queryClient.clear()` or load a full document.
 - Never return a token or secret from the root loader's `ENV`.
