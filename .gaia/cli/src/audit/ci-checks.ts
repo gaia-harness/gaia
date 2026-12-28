@@ -272,17 +272,22 @@ export const isAnyRowPending = (
   rows.some((row) => row.name === name && row.state === 'pending');
 
 /**
- * Whether a check has not finished at a head and still can. GitHub reports no
- * run for a job that waits on others until those end, so a check with no run
- * counts while any Actions job there runs, and not after: a path-filtered or
- * renamed check never starts.
+ * Whether a check has not finished at a head and still can: one of its runs is
+ * still to finish, whatever the others gave. GitHub reports no run for a job
+ * that waits on others until those end, so a check with no run counts while any
+ * Actions job there runs, and not after: a path-filtered or renamed check never
+ * starts.
  */
 export const isUnfinished = (
   rows: readonly CheckRow[],
   name: string
-): boolean =>
-  stateOf(rows, name) === 'pending' &&
-  rows.some((row) => row.name === name || row.isRunningAction === true);
+): boolean => {
+  const own = rows.filter((row) => row.name === name);
+
+  return own.length === 0 ?
+      rows.some((row) => row.isRunningAction === true)
+    : own.some((row) => row.state === 'pending');
+};
 
 /**
  * When checks ran on the head, from the first start to the last end of the

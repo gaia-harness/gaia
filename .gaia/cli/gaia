@@ -37504,7 +37504,10 @@ var stateOf = (rows, name) => {
   return own2.some((row) => row.state === "pass") ? "pass" : "pending";
 };
 var isAnyRowPending = (rows, name) => stateOf(rows, name) === "pending" || rows.some((row) => row.name === name && row.state === "pending");
-var isUnfinished = (rows, name) => stateOf(rows, name) === "pending" && rows.some((row) => row.name === name || row.isRunningAction === true);
+var isUnfinished = (rows, name) => {
+  const own2 = rows.filter((row) => row.name === name);
+  return own2.length === 0 ? rows.some((row) => row.isRunningAction === true) : own2.some((row) => row.state === "pending");
+};
 var ciSpansOf = (rows, required2, now) => {
   if (rows.length === 0) return [];
   const isAnyUnfinished = required2.some((name) => isUnfinished(rows, name));

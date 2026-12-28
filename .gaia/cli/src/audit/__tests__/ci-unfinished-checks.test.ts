@@ -88,6 +88,12 @@ const UNFINISHED_TABLE: readonly (readonly [
   ['green, nothing running', GREEN, NOTHING_RUNNING, MAY_START],
   ['green, Actions running', GREEN, ACTION_RUNNING, MAY_START],
   ['green, third-party status pending', GREEN, THIRD_PARTY_STATUS, MAY_START],
+  [
+    'green, a second run of it unfinished',
+    GREEN,
+    {runs: [PENDING]},
+    NOT_PASSED,
+  ],
   ['red, nothing running', FAILED, NOTHING_RUNNING, RED],
   ['red, Actions running', FAILED, ACTION_RUNNING, RED],
   ['red, third-party status pending', FAILED, THIRD_PARTY_STATUS, RED],
