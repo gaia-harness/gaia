@@ -51,6 +51,7 @@ A finding on lines the pull request itself wrote is never waived. This rubric di
   4. the pull request is otherwise ready to merge and the fix would cost an extra audit run, above all when other pull requests wait on it;
   5. it was raised on the fixes of an earlier finding after most of the run budget is used (the review-fix loop chasing its own output).
 - A deferred finding is tracked in one of the two places below, never waived. "It is only a Minor" is never the reason; one of the criteria must hold, and the record names which.
+- A Note ([[Audit Driver#Notes]]) needs none of this: it is listed in the audit's summary comment, and never fixed, filed or tracked.
 - A finding whose only trigger is outside the threat model (crafted input, races) is closed as out of model, not tracked.
 
 The threat model is [[Machinery Threat Model]], which covers GAIA's machinery only: a finding in application code keeps the full review, so crafted input never closes it as out of model.
