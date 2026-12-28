@@ -7,11 +7,7 @@ import type {AuditSummary} from './comment.js';
 import type {Effects} from './effects.js';
 import {exemptedFiles} from './exempted-files.js';
 import {createFindingThreads, finishThreads} from './finding-threads.js';
-import {
-  removeChildSettings,
-  writeChildIsolation,
-  writeReadOnlySettings,
-} from './isolation.js';
+import {removeChildSettings, writeChildFiles} from './isolation.js';
 import {acceptableStopping} from './leftover-settle.js';
 import type {ModelContext} from './model.js';
 import {reportedLeftovers} from './parked-minors.js';
@@ -188,18 +184,14 @@ export const auditInRoot = async (
     });
     Object.assign(
       model,
-      writeChildIsolation(effects, {
+      writeChildFiles(effects, {
         auditFolder: preflight.auditFolder,
         machineryRoot: preflight.machineryRoot,
         mainRoot: options.mainRoot,
+        range: `${preflight.base}..${preflight.preAuditHead}`,
+        root: options.root,
       })
     );
-    model.readOnlySettingsFile = writeReadOnlySettings(effects, {
-      auditFolder: preflight.auditFolder,
-      machineryRoot: preflight.machineryRoot,
-      mainRoot: options.mainRoot,
-      root: options.root,
-    });
     await runUntilSignal(session, flow);
   } catch (error: unknown) {
     stop = withLeftCancelled(stopFor(error), session.state);

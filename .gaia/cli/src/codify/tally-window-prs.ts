@@ -133,7 +133,7 @@ const postsOf = (value: unknown): (PrComment & PrReview)[] =>
 // none, the comments in order, which may hold a legacy block.
 //
 // Findings are posted under the auditing maintainer's own gh login, so the
-// write-access associations cover every real producer. On a public repository
+// trusted associations cover every real producer. On a public repository
 // anyone can comment, and the block's in-band `auditor` field is
 // self-declared, so any other association could supersede a real block or
 // fabricate a recurring class. Fails closed: a missing or unrecognized

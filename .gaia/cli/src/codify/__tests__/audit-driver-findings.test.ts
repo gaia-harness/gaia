@@ -303,7 +303,7 @@ describe('codify-tally run over a parked run and its clean rerun', () => {
     }
   );
 
-  test('a summary in a review by somebody without write access is not counted', () => {
+  test('a summary in a review by a stranger is not counted', () => {
     const {printed} = runTally({
       exitCode: 0,
       stderr: '',

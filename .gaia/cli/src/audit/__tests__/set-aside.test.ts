@@ -272,11 +272,9 @@ test('a file that is gone before its move does not count as one that could not b
   expect(setAsideCopies(scratch, 'kept.txt')).toEqual(['kept']);
 });
 
-// Each of these removes the driver's own temporary or report file or the CLI
-// bundle's intermediates, puts tracked files back, or is the `mv` of
-// `moveFilesAside` itself.
+// Each of these removes the driver's own temporary or report file, puts
+// tracked files back, or is the `mv` of `moveFilesAside` itself.
 const REMOVALS = {
-  'bundle-check.ts': 1,
   'commit-checks.ts': 1,
   'fix-commit.ts': 1,
   'fix-push.ts': 1,

@@ -128,7 +128,8 @@ gaia_usage_candidate_directories() {
 # One line per due file, oldest mtime first: "<size>\t<offset>\t<path>". A
 # truncated file reports its cached offset so the caller can reset. A file with
 # no cursor and no bytes is not due, so an empty transcript never pins the
-# unflushed marker.
+# unflushed marker. A file is not due either when its (session, role) was
+# recorded to exactly its size, whatever this path's cursor says: it only moved.
 gaia_usage_due_files() {
   local projects_root="${1%/}" main_root="$2" telemetry_directory="$3"
   local cache="$telemetry_directory/usage-cursors.json" project_directory
@@ -142,15 +143,19 @@ gaia_usage_due_files() {
   find ${project_directories[@]+"${project_directories[@]}"} -maxdepth 5 -type f -name '*.jsonl' -print0 2>/dev/null |
     xargs -0 stat "$stat_flag" "$stat_format" 2>/dev/null |
     jq -rRn --arg root "$projects_root/" --rawfile cursor_cache "$cache" '
-      (($cursor_cache | try fromjson catch null) | if type == "object" then .files else null end
-        | if type == "object" then . else {} end) as $files
+      ($cursor_cache | try fromjson catch null | if type == "object" then . else {} end) as $cache
+      | ($cache.files | if type == "object" then . else {} end) as $files
+      | ($cache.pairs | if type == "object" then . else {} end) as $pairs
       | [inputs
         | capture("^(?<size_text>[0-9]+) (?<modified_text>[0-9]+) (?<path_text>.*)$")?
         | {size: (.size_text | tonumber), modified_time: (.modified_text | tonumber), path: .path_text, relative_path: (.path_text | ltrimstr($root))}
         | select(.relative_path | test("\\A[^/]+/([^/]+\\.jsonl|[^/]+/subagents/(workflows/[^/]+/)?agent-[^/]*\\.jsonl)\\z"))
         | . as $file_entry
         | ($files[$file_entry.path] | if . == null then null else (try (.offset | tonumber) catch 0) end) as $cursor_offset
-        | select(($cursor_offset == null and $file_entry.size > 0) or ($cursor_offset != null and $file_entry.size != $cursor_offset))
+        | select(($cursor_offset != null or $file_entry.size > 0)
+              and $file_entry.size != $cursor_offset
+              and (($pairs[.relative_path | sub("^[^/]+/"; "") | if test("/subagents/") then sub("/subagents/"; "|subagents/") else sub("\\.jsonl$"; "|main") end]
+                | objects | .offset) // null) != $file_entry.size)
         | {size, modified_time, path, offset: ($cursor_offset // 0)}]
       | sort_by(.modified_time) | .[] | "\(.size)\t\(.offset)\t\(.path)"' 2>/dev/null
 }

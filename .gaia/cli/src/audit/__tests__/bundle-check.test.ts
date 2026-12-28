@@ -14,36 +14,12 @@ const SCRIPT = path.resolve(
 );
 const temporaryDirectory = registerTemporaryDirectories('gaia-bundle-check-');
 
-/**
- * Keeps an ambient repository (a git hook or `git rebase -x` exports one) and
- * the maintainer's git settings from every git this test runs, the ones inside
- * `isBundleRebuilt` included.
- */
-const isolateGit = (): void => {
-  for (const name of [
-    'GIT_DIR',
-    'GIT_WORK_TREE',
-    'GIT_COMMON_DIR',
-    'GIT_INDEX_FILE',
-  ]) {
-    vi.stubEnv(name, undefined);
-  }
-
-  vi.stubEnv('GIT_CONFIG_GLOBAL', '/dev/null');
-  vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
-  onTestFinished(() => {
-    vi.unstubAllEnvs();
-  });
-};
-
 const BUNDLE_COMMAND = ['gaia', 'gaia-maintainer']
   .map((bundle) => `cp source "\${GAIA_BUNDLE_DIRECTORY:-.}/${bundle}"`)
   .join(' && ');
 
 /** A workspace, not yet installed, holding two bundles and their source. */
 const bundleWorkspace = () => {
-  isolateGit();
-
   const root = temporaryDirectory();
   const cli = path.join(root, '.gaia/cli');
   const manifest = path.join(cli, 'package.json');
@@ -129,24 +105,6 @@ test(
     writeFileSync(script, 'pnpm -C .gaia/cli bundle\n');
     expect(run('pnpm', ['install', '--offline']).status).toBe(0);
 
-    for (const args of [
-      ['init', '-q'],
-      ['add', '.gaia/cli/gaia', '.gaia/cli/gaia-maintainer'],
-      [
-        '-c',
-        'user.name=test',
-        '-c',
-        'user.email=test@example.com',
-        '-c',
-        'commit.gpgsign=false',
-        'commit',
-        '-qm',
-        'bundles',
-      ],
-    ]) {
-      expect(run('git', args).status).toBe(0);
-    }
-
     const locked = readFileSync(lockfile, 'utf8');
 
     writeManifest({local: 'workspace:*'});
@@ -198,6 +156,9 @@ test.each<[string, string, string, string]>([
     expect(run('pnpm', ['install', '--offline']).status).toBe(0);
     writeFileSync(path.join(cli, 'source'), `${source}\n`);
     vi.stubEnv('TMPDIR', temporary);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
 
     const before = readdirSync(cli);
     const {status, stderr, stdout} = run('bash', [SCRIPT]);

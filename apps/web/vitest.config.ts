@@ -135,9 +135,6 @@ export default defineConfig({
     // leading `**/`. A file pattern takes no trailing `/**`, which picomatch
     // matches against the file itself for some patterns but not others.
     forceRerunTriggers: [
-      // `test/route-error-boundary.test.ts` imports the route files by a computed
-      // path, which `--changed` cannot follow.
-      '**/app/routes/**/*.{ts,tsx}',
       '**/package.json',
       '**/{vitest,vite}.config.*',
       '**/.storybook/**',

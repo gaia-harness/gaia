@@ -21,7 +21,7 @@ Everything lives under `.gaia/local/telemetry/` of the main checkout, resolved t
 | --- | --- |
 | `usage.jsonl` | `segment`, `binding` (start, close, research, declare), `cursor`, and `activity` rows. Segment and cursor rows carry the optional `act` field (activity facts); readers honor `activity` rows, and no writer ships. |
 | `links.jsonl` | `edge`, `unlink`, and `merge` rows |
-| `usage-cursors.json` | A regenerable cache of the latest cursor per transcript file. Only the flusher writes it, once per run. It is a hint for which files have nothing to parse; offsets and high-water marks come from the session's own cursor rows. |
+| `usage-cursors.json` | A regenerable cache of the latest cursor per transcript file and per session and role, so a recorded transcript that moved to another folder is still known. Only the flusher writes it, once per run that recorded something or found an entry missing or stale. It is a hint for which files have nothing to parse; offsets and high-water marks come from the session's own cursor rows. |
 | `token-rates.override.json` | The optional, hand-written price override; see [[Token Cost Readout]]. GAIA never writes it. |
 | `usage-branch-memo.json` | A regenerable cache of branch-name derivations, the segment model list, and per-store read offsets. The readouts write it without the ledger lock (temp file then rename). Deleting it only costs the next readout time; it never holds an attribution decision. |
 
@@ -156,7 +156,7 @@ Some usage is priced too low with no marker: a long-prompt call recorded without
 | --- | --- |
 | `usage tracking inactive: jq not found` | `jq` is absent; nothing is read or written |
 | `capture hooks not registered` | `usage-capture.sh` is not registered under both Stop and SessionStart |
-| `unflushed: <n> file(s), <bytes> bytes not yet recorded` | Some transcript has bytes the ledger has not folded in yet |
+| `unflushed: <n> file(s), <bytes> bytes not yet recorded` | Some transcript has bytes the ledger has not folded in yet. A per-PR readout names only transcripts of the sessions in its figure; the others name every session's |
 | `Some usage was still being saved, so these figures may be low. ...` | The merge hook's capped flush did not finish before the figure was read; the sentence names the command that reads the final numbers |
 | `merge not confirmed; boundary not recorded (record it: ...)` | No confirmed merge, or the merge row's write timed out; the marker carries the rerun command |
 | `lower bound: branch spend may predate coverage start` | The branch's earliest spend is within a day of coverage start |
@@ -168,6 +168,13 @@ Some usage is priced too low with no marker: a long-prompt call recorded without
 The merge hook bounds itself. `GAIA_USAGE_MERGE_CAP_SECONDS` caps the flush and the `gh` read, and `GAIA_USAGE_RENDER_CAP_SECONDS` caps the render; the defaults and their measurements are in the header of `.gaia/scripts/usage-merge.sh`. When `usage-merge.sh` exits non-zero the hook prints `[PR cost] unavailable: ...` with the rerun command rather than going quiet. `GAIA_USAGE_HOOKS_DISABLE=1` turns the merge hook's usage work off, which the suites that run the real hooks use.
 
 **Honest limits.** A merge that does not go through a Bash tool call (the CLI through `execFile`, an auto-merge that lands later, the web UI) prints no block. Its spend is still captured; `usage.sh link --merge` records the boundary afterward, and the marker above names the exact command. The per-PR window opens at the previous recorded merge of the same branch, so a missing boundary widens the next window rather than losing spend.
+
+## Design choices
+
+The `unflushed` marker of the per-PR readout names only sessions already in its figure, which leaves two accepted limits:
+
+- A session recorded so far only on another branch, now spending on this one, is not named until its next flush, so the figure can be low with no warning until then.
+- A session with no ledger row yet cannot be tied to a pull request, so `usage.sh pr` does not name its transcript.
 
 ## Privacy
 

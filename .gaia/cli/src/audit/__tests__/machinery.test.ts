@@ -485,6 +485,7 @@ describe('a branch that weakens the audit machinery', () => {
     const machineryRoot = machinery.ok ? machinery.machineryRoot : '';
     const isolation = writeChildIsolation(realEffects, {
       auditFolder: input.auditFolder,
+      changedFiles: [],
       machineryRoot,
       mainRoot,
     });
@@ -528,6 +529,7 @@ describe('a branch that weakens the audit machinery', () => {
     try {
       const {writeSettingsFile} = writeChildIsolation(realEffects, {
         auditFolder: input.auditFolder,
+        changedFiles: [],
         machineryRoot,
         mainRoot: input.root,
       });
@@ -613,6 +615,7 @@ describe('a branch that weakens the audit machinery', () => {
     const machineryRoot = machinery.ok ? machinery.machineryRoot : '';
     const {writeSettingsFile} = writeChildIsolation(realEffects, {
       auditFolder: input.auditFolder,
+      changedFiles: [],
       machineryRoot,
       mainRoot,
     });
@@ -682,6 +685,7 @@ describe('a branch that weakens the audit machinery', () => {
       const machineryRoot = machinery.ok ? machinery.machineryRoot : '';
       const isolation = writeChildIsolation(realEffects, {
         auditFolder: input.auditFolder,
+        changedFiles: [],
         machineryRoot,
         mainRoot,
       });
@@ -789,6 +793,7 @@ describe('a write-shaped child that edits what the driver alone writes', () => {
     const effects = fakeEffects();
     const {instructionsFile, writeSettingsFile} = writeChildIsolation(effects, {
       auditFolder,
+      changedFiles: [],
       machineryRoot: '/machinery',
       mainRoot: '/main',
     });
@@ -830,6 +835,7 @@ describe('a write-shaped child that edits what the driver alone writes', () => {
     'design-choices.md',
     'distiller-input.md',
     'dropped-fix-1-1.patch',
+    'instructions-root.md',
     'instructions.md',
     'write-settings.json',
     'read-only-settings.json',
@@ -888,6 +894,7 @@ describe("an audit child that reads other children's prompts and answers", () =>
     });
     const input = {
       auditFolder,
+      changedFiles: [],
       machineryRoot: REPOSITORY_ROOT,
       mainRoot: '/main',
     };

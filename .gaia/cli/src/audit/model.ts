@@ -10,6 +10,7 @@ import path from 'node:path';
 import {unfinishedPark} from './audit-stop.js';
 import {judgeExit, outputOf, parseChildOutput} from './child-output.js';
 import type {Effects} from './effects.js';
+import {instructionsFor} from './instructions.js';
 import {agentDefinitionArgument} from './machinery.js';
 import {recordedModel} from './model-name.js';
 import {ownSpend, usageBuckets} from './model-usage.js';
@@ -97,6 +98,7 @@ export type ChildFiles = Pick<
   | 'auditFolder'
   | 'instructionsFile'
   | 'readOnlySettingsFile'
+  | 'rootInstructionsFile'
   | 'writeSettingsFile'
 >;
 
@@ -104,7 +106,7 @@ export type ModelContext = {
   auditFolder: string;
   children: ChildRegistry;
   effects: Effects;
-  /** The merge base's CLAUDE.md and rules, appended to every child's prompt. */
+  /** The merge base's CLAUDE.md files and the rules that apply, appended to a child's prompt. */
   instructionsFile?: string;
   /** The merge-base copy of the trusted machinery, where agent definitions load from. */
   machineryRoot: string;
@@ -116,6 +118,8 @@ export type ModelContext = {
   readOnlySettingsFile: string;
   /** The audited worktree: every child's cwd. */
   root: string;
+  /** `instructionsFile` without any app's own, for the kinds `instructionsFor` picks. */
+  rootInstructionsFile?: string;
   /** The base's project settings, for the children that write. */
   writeSettingsFile: string;
 };
@@ -189,12 +193,8 @@ export const isVersionAtLeast = (version: string, floor: string): boolean => {
  * come in through `--settings` and the instructions file.
  */
 export const shapeArguments = (spec: CallSpec, files: ChildFiles): string[] => {
-  const {
-    auditFolder,
-    instructionsFile,
-    readOnlySettingsFile,
-    writeSettingsFile,
-  } = files;
+  const {auditFolder, readOnlySettingsFile, writeSettingsFile} = files;
+  const instructionsFile = instructionsFor(spec.kind, files);
   // The audit folder holds the brief and the distiller's input. It sits in
   // the main checkout, outside an audited worktree, and `--restricted` and
   // `dontAsk` confine file tools to the working directories, so without it a

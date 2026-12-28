@@ -15,7 +15,9 @@ import type {FixerEntry, FixSession} from './fix-session.js';
 import {readResult} from './fix-session.js';
 import {runBoundedAsync} from './gate.js';
 import {refuseMovedHead} from './head-check.js';
+import {writeInstructions} from './isolation.js';
 import {hunksBetween, shiftedLine} from './line-shift.js';
+import {changedPaths} from './path-classes.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
 import {isCriticalOrMajor, logEvent} from './state.js';
 import {git, gitText, lines} from './step-helpers.js';
@@ -379,6 +381,16 @@ export const commitAndPush = async (
   record.outcome = 'committed';
 
   owed?.name(record);
+
+  // A fix can change a kind of file whose rule was left out until now.
+  writeInstructions(session.context.effects, {
+    auditFolder: session.context.auditFolder,
+    changedFiles: changedPaths(
+      session.context,
+      `${session.context.base}..HEAD`
+    ),
+    machineryRoot: session.context.machineryRoot,
+  });
 
   try {
     await pushFix(session, findings, record);
