@@ -95,10 +95,10 @@ const isFailedPost = (outcome: Results[string]): boolean =>
 type Load = {
   /** Which fetcher asked: `undefined` for the page itself. */
   fetcherId: string | undefined;
-  href: string;
   isSamePage: boolean;
   /** The order the requests started in. */
   startedAt: number;
+  url: URL;
 };
 
 /** The page's own request asks for the address the router goes to, or is on. */
@@ -163,16 +163,16 @@ const closeMessagesAfterLoad = (
 const answerFailedLoad = (
   current: KeptPage,
   results: Results,
-  {fetcherId, href, isSamePage}: Load
+  {fetcherId, isSamePage, url}: Load
 ): Results => {
   const isPageLoad = fetcherId === undefined;
 
-  // The error page of a new page takes this one's place. Its Try again loads the
-  // same page, which answers neither for a post nor for a fetcher, so both end here.
+  // The error page of a new page takes this one's place. Its Try again loads that
+  // page, which answers for nothing that failed on this one, so it all ends here.
   if (isPageLoad && !isSamePage) {
-    forgetFetcherFailures();
+    failedLoads.clear();
     current.sendFailed.close();
-    if (failedLoads.size === 0) current.loadFailed.close();
+    current.loadFailed.close();
   }
 
   const answers = Object.entries(results).map(([id, outcome]) => {
@@ -182,7 +182,10 @@ const answerFailedLoad = (
     // this can also be the page, reloading after a fetcher's post, when the root
     // has a `shouldRevalidate` that left it out.
     if (!isPageLoad) {
-      const result = href === current.href ? current.loaderData[id] : undefined;
+      const result =
+        isSameAddress(url, new URL(current.href, url)) ?
+          current.loaderData[id]
+        : undefined;
 
       return [id, {result, type: 'data' as const}] as const;
     }
@@ -273,9 +276,9 @@ export const keepPageMiddleware: MiddlewareFunction<Results> = async (
       isPageLoad || isPost ? undefined : (
         getFetcherId(page, href, isFetcherCall)
       ),
-    href,
     isSamePage,
     startedAt,
+    url,
   };
   const failures = Object.values(results).filter((outcome) =>
     isPost ? isFailedPost(outcome) : isFailedLoad(outcome)

@@ -5,6 +5,7 @@ import {
   data,
   Outlet,
   useFetcher,
+  useLoaderData,
   useRouteError,
 } from 'react-router';
 import {RouterProvider} from 'react-router/dom';
@@ -45,6 +46,7 @@ const List = () => {
   const more = useFetcher<string>();
   const other = useFetcher<string>();
   const save = useFetcher<string>();
+  const loaded = useLoaderData<string>();
   const [items, setItems] = useState(['item 1']);
   const [lastItem, setLastItem] = useState<string>();
 
@@ -57,6 +59,7 @@ const List = () => {
     <main>
       <h1>List</h1>
       <input aria-label="Draft" />
+      <p>{`Loaded: ${loaded}`}</p>
       <p>{items.join(', ')}</p>
       <p>{`Save result: ${save.data ?? 'none'}`}</p>
       <button onClick={async () => more.load('/list?page=2')} type="button">
@@ -302,6 +305,29 @@ describe('a failed request', () => {
     await expect.element(screen.getByText(PAGE_FAILED)).toBeVisible();
   });
 
+  test('keeps a page with an encoded query when its reload after a post fails and the root leaves itself out', async () => {
+    // The router asks this after a post is answered and before the page's reload.
+    const afterPost = vi.fn();
+    const {screen, setFailing} = await renderApp(
+      {
+        shouldRevalidate: () => {
+          afterPost();
+
+          return false;
+        },
+      },
+      '/list?tags=a,b'
+    );
+    const save = screen.getByRole('button', {name: 'Save'});
+    afterPost.mockImplementation(() => setFailing(true));
+
+    await save.click();
+
+    await expect.element(screen.getByText(LOAD_FAILED)).toBeVisible();
+    await expect.element(screen.getByText('Loaded: item 1')).toBeVisible();
+    await expect.element(screen.getByLabelText('Draft')).toHaveValue('typed');
+  });
+
   test('shows the load error for a page a fetcher posted on, when the root leaves itself out', async () => {
     const {router, screen, setFailing} = await renderApp({
       shouldRevalidate: () => false,
@@ -319,6 +345,8 @@ describe('a failed request', () => {
   test('closes the message about a post when a new page fails to load', async () => {
     const {router, screen, setFailing} = await renderApp();
     setFailing(true);
+    await router.navigate('/list?page=2');
+    await expect.element(screen.getByText(LOAD_FAILED)).toBeVisible();
     await router.navigate('/list', {formData, formMethod: 'post'});
     await expect.element(screen.getByText(SEND_FAILED)).toBeVisible();
 
@@ -326,6 +354,7 @@ describe('a failed request', () => {
 
     await expect.element(screen.getByText(PAGE_FAILED)).toBeVisible();
     await expect.element(screen.getByText(SEND_FAILED)).not.toBeInTheDocument();
+    await expect.element(screen.getByText(LOAD_FAILED)).not.toBeInTheDocument();
   });
 
   test('keeps the message about a fetcher until it is tried again, across a search', async () => {
