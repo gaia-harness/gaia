@@ -7,7 +7,6 @@ import {leftRowLines} from '../residue/left-row.js';
 import type {RowLabel, RowLinks} from '../residue/left-row.js';
 import {DEFERRED_END, DEFERRED_START} from '../residue/leftovers.js';
 import {listText} from './comment-format.js';
-import {PAST_REACH_NOTE} from './minor-rubric.js';
 import {carriedDeferral, carriedRequirement} from './re-report.js';
 import {criterionTag, REASON_TAGS} from './reason-tags.js';
 import type {ReasonTag} from './reason-tags.js';
@@ -19,7 +18,7 @@ import type {Finding} from './state.js';
 // only another run settles it. Its row keeps the key either way, or it would
 // show nowhere.
 export const deferralTag = (finding: Finding): ReasonTag => {
-  const {deferral, notes, requirement} = finding;
+  const {deferral, requirement} = finding;
   const tag =
     deferral === undefined ?
       REASON_TAGS.anotherRun
@@ -29,7 +28,7 @@ export const deferralTag = (finding: Finding): ReasonTag => {
 
   // Criterion 3 is a fix past its budget or in a file no fixer may edit.
   if (tag === REASON_TAGS.outOfScope) {
-    return notes.includes(PAST_REACH_NOTE) ?
+    return deferral?.unreachable ?
         REASON_TAGS.requirementOutOfReach
       : REASON_TAGS.requirementTooLarge;
   }

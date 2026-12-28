@@ -62,10 +62,20 @@ const rerunText = {
   'without-undone': 'the fix that failed a check',
 } satisfies Record<RerunReason, string>;
 
-const noteOfRerun = ({guard}: FixAbandoned, rerun?: Rerun): string => {
+// The ones the guard names, and the ones an earlier repair of this attempt undid.
+const undoneFindingIds = (
+  {undoneIds = new Set<string>()}: FixSession,
+  {guard}: FixAbandoned
+): string[] => [
+  ...new Set([
+    ...undoneIds,
+    ...(guard?.kind === 'undone-fix' ? guard.findingIds : []),
+  ]),
+];
+
+const noteOfRerun = (undone: readonly string[], rerun?: Rerun): string => {
   if (rerun === undefined) return '';
 
-  const undone = guard?.kind === 'undone-fix' ? guard.findingIds : [];
   const isUndoneLeftOut =
     rerun.reason === 'without-minors' &&
     undone.length > 0 &&
@@ -184,7 +194,8 @@ export const settleAbandonedFix = async (
       })
     : [];
 
-  const rerunNote = noteOfRerun(error, rerun);
+  const undone = undoneFindingIds(session, error);
+  const rerunNote = noteOfRerun(undone, rerun);
 
   discardHeldOut(session, targets);
   context.state.tests.push(
@@ -199,19 +210,14 @@ export const settleAbandonedFix = async (
     finding.notes.push(`fix ${record.round} failed: ${error.shownReason}`);
   }
 
-  if (error.guard?.kind === 'undone-fix') {
-    const {findingIds} = error.guard;
-
-    settleLeftOut(
-      session,
-      targets.filter(
-        (target) =>
-          findingIds.includes(target.id) &&
-          rerun?.targets.includes(target) !== true
-      ),
-      error.shownReason
-    );
-  }
+  settleLeftOut(
+    session,
+    targets.filter(
+      (target) =>
+        undone.includes(target.id) && rerun?.targets.includes(target) !== true
+    ),
+    error.shownReason
+  );
 
   logEvent(context, {
     kind: 'fix-abandoned',

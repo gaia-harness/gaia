@@ -311,7 +311,13 @@ const toRecordFinding = ({
     : {challenged: true}),
     ...(deferral === undefined ?
       {}
-    : {deferral: {by: deferral.by, criterion: deferral.criterion}}),
+    : {
+        deferral: {
+          by: deferral.by,
+          criterion: deferral.criterion,
+          unreachable: deferral.unreachable,
+        },
+      }),
     ...(failureScenario === '' ? {} : {failure_scenario: failureScenario}),
     file,
     id,

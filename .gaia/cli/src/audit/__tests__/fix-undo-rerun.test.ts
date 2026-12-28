@@ -223,6 +223,52 @@ describe(
       ]);
     });
 
+    test('leaves a Major whose undo stood out of the last rerun a later failure forces', async () => {
+      const other = broken();
+      const minor = broken({
+        id: 'prose-check#1',
+        severity: 'Minor',
+        source: PROSE_SOURCE,
+      });
+      const second = fixedEntry('review#2', BROKEN);
+      const small = fixedEntry('prose-check#1', BROKEN);
+      const {outcome, state, target} = await fixRound(scratch, KEPT, {
+        harness: (root) =>
+          git(root, 'diff', 'HEAD').includes('breaks') ?
+            {exitCode: 1, stderr: 'a check\n', stdout: ''}
+          : ok(),
+        others: [other, minor],
+        steps: (repositoryRoot) => {
+          // The undo stands, and the other Major's fix still fails the step.
+          const undone = edits(repositoryRoot, {
+            entries: [undoneEntry('review#1'), second, small],
+            files: {[BROKEN]: BREAKS, [KEPT]: ORIGINAL},
+          });
+
+          return [
+            edits(repositoryRoot, {
+              entries: [fixedEntry('review#1', KEPT), second, small],
+              files: {[BROKEN]: BREAKS, [KEPT]: BREAKS},
+            }),
+            undone,
+            undone,
+            edits(repositoryRoot, {
+              entries: [second],
+              files: {[BROKEN]: FIXED},
+            }),
+          ];
+        },
+      });
+
+      expect(outcome.isCommitted).toBe(true);
+      expect(other.outcome).toBe('fixed');
+      expect(target.outcome).toBe('open');
+      expect(target.notes).toContain('cannot_fix: gate: it breaks a check');
+      expect(state.tests.join('\n')).toContain(
+        'without its smaller findings and the fix that failed a check'
+      );
+    });
+
     test('says that the last rerun left out an undone Major with the Minors', async () => {
       const others = [
         finding({file: KEPT, id: 'review#2', line: 30}),

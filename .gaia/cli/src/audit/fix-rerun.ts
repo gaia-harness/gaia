@@ -45,13 +45,14 @@ const withoutOverrun = (
  * ones a drop already left `scope-exceeded` or the ones the budget's own
  * refusal proves; then without the findings an `undone-fix` guard names, whatever
  * the others' severity; then with its Criticals and Majors alone, so nothing
- * smaller costs them their fix, again less the named ones unless no other is left. Undefined
+ * smaller costs them their fix, again less the named ones and those a repair
+ * undid (`undoneIds`) unless no other is left. Undefined
  * when none would leave anything new to try. What only a person may decide
  * (`isParkedByGuard`) takes the last alone: it parks when a Critical's or
  * Major's own fix does it again.
  */
 export const nextRerun = (
-  session: Pick<FixSession, 'isMinorsOnly'>,
+  session: Pick<FixSession, 'isMinorsOnly' | 'undoneIds'>,
   error: FixAbandoned,
   {targets, used}: {targets: readonly Finding[]; used: ReadonlySet<RerunReason>}
 ): Rerun | undefined => {
@@ -74,7 +75,8 @@ export const nextRerun = (
     return {reason: 'without-undone', targets: others};
   }
 
-  const major = (others.some(isCriticalOrMajor) ? others : left).filter(
+  const spared = others.filter(({id}) => session.undoneIds?.has(id) !== true);
+  const major = (spared.some(isCriticalOrMajor) ? spared : left).filter(
     isCriticalOrMajor
   );
 

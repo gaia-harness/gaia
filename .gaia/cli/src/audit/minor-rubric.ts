@@ -27,6 +27,8 @@ export type Deferral = {
   by: 'driver' | 'judge';
   criterion: DeferralCriterion;
   reason: string;
+  /** Set on a criterion 3 deferral whose fix needs a file the audit may not edit, not one past its scope budget. */
+  unreachable?: true;
 };
 
 export const deferralCriterionText = {
@@ -172,9 +174,16 @@ export const driverDeferral = (
 ): Deferral | undefined => {
   const criterion = driverCriterion(finding, raisedIn);
 
-  return criterion === undefined ? undefined : (
-      {by: 'driver', criterion, reason: deferralCriterionText[criterion]}
-    );
+  if (criterion === undefined) return undefined;
+
+  const isUnreachable = criterion === 3 && finding.outcome !== 'scope-exceeded';
+
+  return {
+    by: 'driver',
+    criterion,
+    reason: deferralCriterionText[criterion],
+    ...(isUnreachable ? {unreachable: true} : {}),
+  };
 };
 
 /**

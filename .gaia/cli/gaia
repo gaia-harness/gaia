@@ -24121,7 +24121,8 @@ var recordFindingSchema = external_exports.strictObject({
     ),
     criterion: external_exports.custom(
       (value) => typeof value === "number" && Object.hasOwn(recordedCriteria, value)
-    )
+    ),
+    unreachable: external_exports.literal(true).optional()
   }).optional(),
   failure_scenario: external_exports.string().optional(),
   file: external_exports.string(),
@@ -30916,7 +30917,13 @@ var toRecordFinding = ({
   return {
     category,
     ...isChallenged !== true && isCarriedChallenged !== true ? {} : { challenged: true },
-    ...deferral === void 0 ? {} : { deferral: { by: deferral.by, criterion: deferral.criterion } },
+    ...deferral === void 0 ? {} : {
+      deferral: {
+        by: deferral.by,
+        criterion: deferral.criterion,
+        unreachable: deferral.unreachable
+      }
+    },
     ...failureScenario === "" ? {} : { failure_scenario: failureScenario },
     file: file2,
     id,
@@ -30985,7 +30992,14 @@ var driverCriterion = (finding, raisedIn) => {
 };
 var driverDeferral = (finding, raisedIn) => {
   const criterion = driverCriterion(finding, raisedIn);
-  return criterion === void 0 ? void 0 : { by: "driver", criterion, reason: deferralCriterionText[criterion] };
+  if (criterion === void 0) return void 0;
+  const isUnreachable = criterion === 3 && finding.outcome !== "scope-exceeded";
+  return {
+    by: "driver",
+    criterion,
+    reason: deferralCriterionText[criterion],
+    ...isUnreachable ? { unreachable: true } : {}
+  };
 };
 var authoredOpenMinors = (context, findings) => {
   const unproven = new Set(
@@ -38855,8 +38869,10 @@ var settleUndone = (session, { entries, tree }) => {
     )
   );
   if (undoneClasses.size === 0) return;
+  const undoneIds = targets.filter((target) => undoneClasses.has(findingClass(target))).map(({ id }) => id);
+  session.undoneIds = /* @__PURE__ */ new Set([...session.undoneIds ?? [], ...undoneIds]);
   const abandon = (shownReason, message = shownReason) => new FixAbandoned(`gate: ${message}`, shownReason, {
-    findingIds: targets.filter((target) => undoneClasses.has(findingClass(target))).map(({ id }) => id),
+    findingIds: undoneIds,
     kind: "undone-fix"
   });
   if (hasSecurityWork === true || writers.size > 0) {
@@ -40759,7 +40775,8 @@ var nextRerun = (session, error62, { targets, used }) => {
   if (undone.length > 0 && others.length > 0 && !used.has("without-undone")) {
     return { reason: "without-undone", targets: others };
   }
-  const major = (others.some(isCriticalOrMajor) ? others : left).filter(
+  const spared = others.filter(({ id }) => session.undoneIds?.has(id) !== true);
+  const major = (spared.some(isCriticalOrMajor) ? spared : left).filter(
     isCriticalOrMajor
   );
   return major.length > 0 && !used.has("without-minors") && !targets.every(isCriticalOrMajor) ? { reason: "without-minors", targets: major } : void 0;
@@ -40784,9 +40801,14 @@ var rerunText = {
   "without-minors": "its smaller findings",
   "without-undone": "the fix that failed a check"
 };
-var noteOfRerun = ({ guard: guard2 }, rerun) => {
+var undoneFindingIds = ({ undoneIds = /* @__PURE__ */ new Set() }, { guard: guard2 }) => [
+  .../* @__PURE__ */ new Set([
+    ...undoneIds,
+    ...guard2?.kind === "undone-fix" ? guard2.findingIds : []
+  ])
+];
+var noteOfRerun = (undone, rerun) => {
   if (rerun === void 0) return "";
-  const undone = guard2?.kind === "undone-fix" ? guard2.findingIds : [];
   const isUndoneLeftOut = rerun.reason === "without-minors" && undone.length > 0 && !rerun.targets.some(({ id }) => undone.includes(id));
   const alsoLeftOut = isUndoneLeftOut ? ` and ${rerunText["without-undone"]}` : "";
   return `, and the round ran again without ${rerunText[rerun.reason]}${alsoLeftOut}`;
@@ -40834,7 +40856,8 @@ var settleAbandonedFix = async (session, { error: error62, record: record2, reru
     files: error62.lostFrom,
     lines: error62.guard.lines
   }) : [];
-  const rerunNote = noteOfRerun(error62, rerun);
+  const undone = undoneFindingIds(session, error62);
+  const rerunNote = noteOfRerun(undone, rerun);
   discardHeldOut(session, targets);
   context.state.tests.push(
     `Fix round ${record2.round} was abandoned (${error62.shownReason}); none of its fixes was committed${rerunNote}.`
@@ -40844,16 +40867,13 @@ var settleAbandonedFix = async (session, { error: error62, record: record2, reru
   )) {
     finding.notes.push(`fix ${record2.round} failed: ${error62.shownReason}`);
   }
-  if (error62.guard?.kind === "undone-fix") {
-    const { findingIds } = error62.guard;
-    settleLeftOut(
-      session,
-      targets.filter(
-        (target) => findingIds.includes(target.id) && rerun?.targets.includes(target) !== true
-      ),
-      error62.shownReason
-    );
-  }
+  settleLeftOut(
+    session,
+    targets.filter(
+      (target) => undone.includes(target.id) && rerun?.targets.includes(target) !== true
+    ),
+    error62.shownReason
+  );
   logEvent(context, {
     kind: "fix-abandoned",
     round: record2.round,
@@ -45992,11 +46012,11 @@ var renderLeftovers = (entries, { labelOf, links } = {}) => {
 
 // src/audit/comment-deferred.ts
 var deferralTag = (finding) => {
-  const { deferral, notes, requirement } = finding;
+  const { deferral, requirement } = finding;
   const tag = deferral === void 0 ? REASON_TAGS.anotherRun : criterionTag[deferral.criterion];
   if (requirement === void 0) return tag;
   if (tag === REASON_TAGS.outOfScope) {
-    return notes.includes(PAST_REACH_NOTE) ? REASON_TAGS.requirementOutOfReach : REASON_TAGS.requirementTooLarge;
+    return deferral?.unreachable ? REASON_TAGS.requirementOutOfReach : REASON_TAGS.requirementTooLarge;
   }
   return tag === REASON_TAGS.anotherRun ? REASON_TAGS.requirementLate : REASON_TAGS.requirementDeclined;
 };

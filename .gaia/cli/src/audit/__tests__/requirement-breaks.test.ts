@@ -1,13 +1,11 @@
 /** A Minor off the pull request's own lines that breaks a requirement it states: fixed in the run, once a second reading of the brief agrees. */
 import {describe, expect, test} from 'vitest';
-import {deferralTag} from '../comment-deferred.js';
+import {deferralTag, deferredSection} from '../comment-deferred.js';
 import {runDefaultFlow} from '../default-flow.js';
 import {runFix} from '../fix.js';
-import {unacceptedAuthored} from '../minor-rubric.js';
-import type {CallResult} from '../model.js';
+import {driverDeferral, unacceptedAuthored} from '../minor-rubric.js';
 import {dropReRaised} from '../re-raised-minors.js';
 import {brokenRequirementTag, REASON_TAGS} from '../reason-tags.js';
-import type {RecordFinding} from '../record.js';
 import {withCarriedRequirement} from '../requirement-claim.js';
 import {recheckFindings} from '../review-scope.js';
 import {addFindings} from '../review.js';
@@ -18,20 +16,10 @@ import {harness as defaultHarness} from './default-flow-harness.js';
 import {treeWorld} from './fix-drop-world.js';
 import {commits, fixer, flowContext} from './fix-world.js';
 import {breaking, contextWith, Q5, RAW} from './requirement-breaks-fixtures.js';
+import type {Run} from './requirement-breaks-run.js';
 import {harness as specialistHarness} from './run-harness.js';
 
 const REQUIRED = `BRIEF-REQUIRES: "${Q5.text}"`;
-
-type Run = {
-  briefReply?: Partial<CallResult>;
-  /** A finding an earlier run's record holds. */
-  carried?: RecordFinding;
-  changes?: string[];
-  flow: 'default' | 'specialist';
-  /** The challenger answers each finding with a downgrade to Minor. */
-  isDowngrading?: boolean;
-  raws: Record<string, unknown>[];
-};
 
 /** One audit whose first review raises `raws`; only src/d.ts holds the pull request's own lines. */
 const audit = async ({
@@ -328,6 +316,29 @@ test.each([1, 2] as const)(
         })
       )
     ).toBe(REASON_TAGS.requirementDeclined);
+  }
+);
+
+test.each([
+  ['protected', 'requirementOutOfReach'],
+  ['scope-exceeded', 'requirementTooLarge'],
+] as const)(
+  'a requirement break the loop deferred while %s keeps that reason in a later run',
+  (outcome, tag) => {
+    const finding = breaking({outcome});
+    const {effects} = treeWorld();
+    const context = flowContext(effects, async () => callResult({}));
+    const deferral = driverDeferral(finding, 'round');
+
+    context.state.findings.push({
+      ...finding,
+      deferral,
+      outcome: 'deferred',
+    });
+
+    const carried = recheckFindings(context.state.findings);
+
+    expect(deferredSection([], carried).join('\n')).toContain(REASON_TAGS[tag]);
   }
 );
 

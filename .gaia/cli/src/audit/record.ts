@@ -39,6 +39,7 @@ const recordFindingSchema = z.strictObject({
         (value) =>
           typeof value === 'number' && Object.hasOwn(recordedCriteria, value)
       ),
+      unreachable: z.literal(true).optional(),
     })
     .optional(),
   failure_scenario: z.string().optional(),

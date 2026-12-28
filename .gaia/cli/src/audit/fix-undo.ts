@@ -99,11 +99,16 @@ export const settleUndone = (
 
   if (undoneClasses.size === 0) return;
 
+  const undoneIds = targets
+    .filter((target) => undoneClasses.has(findingClass(target)))
+    .map(({id}) => id);
+
+  // A later step can abandon the round with no guard to name them.
+  session.undoneIds = new Set([...(session.undoneIds ?? []), ...undoneIds]);
+
   const abandon = (shownReason: string, message = shownReason): FixAbandoned =>
     new FixAbandoned(`gate: ${message}`, shownReason, {
-      findingIds: targets
-        .filter((target) => undoneClasses.has(findingClass(target)))
-        .map(({id}) => id),
+      findingIds: undoneIds,
       kind: 'undone-fix',
     });
 
