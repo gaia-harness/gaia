@@ -31,6 +31,10 @@ Both `actions.*` and `resources.*` hold no-UI server-side form endpoints. Use `a
 
 `apps/web/app/routes.ts` fails loudly at startup if a leftover `+`-suffixed folder still exists under `apps/web/app/routes/`, naming the offending folder and pointing at the flat dot-delimited rename.
 
+## Error pages
+
+`RouteError` (`apps/web/app/components/errors/route-error/`), the `ErrorBoundary` of every layout route, shows a failed page's error inside the layout. An error above every layout, such as a failed root loader or an address no route matches, shows the root's bare error page. `apps/web/test/route-error-boundary.test.ts` walks the route config and names each page with no `ErrorBoundary` between it and the root. A request that fails in the browser is handled first by [[Data Loading#When a request fails]].
+
 ## Thin Routes Convention
 
 > [!key-insight] Routes are thin

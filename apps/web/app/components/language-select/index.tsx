@@ -19,10 +19,10 @@ import {
 import {cn} from 'cn';
 import {ACTION_PATHS} from '~/action-paths';
 import {NativeSelect, NativeSelectOption} from '~/components/ui/native-select';
+import {keepScroll} from '~/hooks/use-keep-scroll';
 import {
   getPendingPage,
   hasPendingSubmission,
-  keepScroll,
   useSavePreference,
 } from '~/hooks/use-save-preference';
 import {LANGUAGES} from '~/languages';

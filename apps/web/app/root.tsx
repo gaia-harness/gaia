@@ -5,8 +5,11 @@ import {getToast} from 'remix-toast';
 import Document from '~/components/document';
 import RootErrorBoundary from '~/components/errors/root-error-boundary';
 import {Toaster} from '~/components/ui/toast';
+import {useKeepPage} from '~/hooks/use-keep-page';
+import {useKeepScroll} from '~/hooks/use-keep-scroll';
 import {useTrackSubmission} from '~/hooks/use-save-preference';
 import {getLanguage, i18nextMiddleware} from '~/middleware/i18next';
+import {keepPageMiddleware} from '~/middleware/keep-page';
 import {trailingSlashMiddleware} from '~/middleware/trailing-slash';
 import {languageCookie} from '~/sessions.server/language';
 import State from '~/state';
@@ -19,6 +22,8 @@ import {envClient} from './env.server';
 import './styles/tailwind.css';
 
 export const middleware = [trailingSlashMiddleware, i18nextMiddleware];
+
+export const clientMiddleware = [keepPageMiddleware];
 
 export const loader = async ({context, request, url}: Route.LoaderArgs) => {
   const isProduction = isProductionHost(request);
@@ -64,6 +69,8 @@ const App = () => {
 
   const {ENV, language, noIndex, toast} = loaderData;
 
+  useKeepPage();
+  useKeepScroll();
   useTrackSubmission();
 
   useEffect(() => {
