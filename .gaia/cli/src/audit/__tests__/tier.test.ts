@@ -20,13 +20,7 @@ import {fullAuditNeeds, instructionProseFor} from '../tier-paths.js';
 import {planTier} from '../tier.js';
 import type {TierPlan} from '../tier.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
-import {
-  argvOf,
-  fail,
-  fakeEffects,
-  ok,
-  protectionAnswer,
-} from './fake-effects.js';
+import {fail, fakeEffects, ok, protectionAnswer} from './fake-effects.js';
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../../../..');
 const temporaryDirectory = registerTemporaryDirectories('gaia-tier-');
@@ -44,13 +38,6 @@ const OTHER = 'e'.repeat(40);
 type World = {
   /** The bundle rebuild check's exit code; the merge base has none without it. */
   bundleCheckExit?: number;
-  /** The CLI bundles HEAD still holds; both when unset. */
-  bundlesAtHead?: string[];
-  /**
-   * The bundle files `git status` lists once they cannot be checked out; null
-   * when it cannot answer either.
-   */
-  bundlesLeftChanged?: null | string[];
   /** Paths the branch changed since the seed's reviewed head. */
   changed?: string[];
   enforcement?: string[];
@@ -158,23 +145,13 @@ const gitAnswer = (
   // Drops a leading `-c <setting>`, so the verb comes first.
   const rest = args[0] === '-c' ? args.slice(2) : args;
   const answers: Record<string, () => ProcessResult> = {
-    checkout: () => (world.bundlesLeftChanged === undefined ? ok() : fail()),
     grep: () =>
       world.mentions === undefined ? fail('', 1) : ok(world.mentions),
     'ls-files': () => ok((world.listed ?? []).join('\0')),
-    'ls-tree': () => ok(`${(world.bundlesAtHead ?? BUNDLES).join('\n')}\n`),
     'merge-base': () => (world.notAncestor === true ? fail('', 1) : ok()),
     'rev-list': () => ok(world.hasMerge === true ? 'm\n' : ''),
     'rev-parse': () => ok(`${HEAD}\n`),
     show: () => shown(world, rest[1]),
-    status: () =>
-      world.bundlesLeftChanged === null ?
-        fail()
-      : ok(
-          (world.bundlesLeftChanged ?? [])
-            .map((file) => ` M ${file}`)
-            .join('\0')
-        ),
   };
   const verb = answers[rest[0] ?? ''];
 
@@ -1220,37 +1197,6 @@ describe('a rerun over a branch reviewed in full, with a protected file changed'
     expect(plan(world)).toEqual({reason, tier: 'full'});
   });
 
-  const runsOf = (world: World): string[] => {
-    const effects = fakeEffects({onRun: answer(world)});
-
-    plan(world, {effects});
-
-    return effects.runs
-      .map((call) => argvOf(call).join(' '))
-      .filter((line) => /verify-cli-bundle|checkout|clean/.test(line));
-  };
-
-  test.each([
-    ['one bundle', BUNDLES.slice(0, 1), 1],
-    ['both bundles', [], 0],
-  ])(
-    'a branch that deleted %s is reviewed in full, and only a bundle it still holds is put back',
-    (_kind, bundlesAtHead, checkouts) => {
-      const world = changedProtected(BUNDLES, {
-        bundleCheckExit: 1,
-        bundlesAtHead,
-      });
-
-      expect(plan(world).tier).toBe('full');
-      expect(runsOf(world).filter((line) => line.includes('checkout'))).toEqual(
-        Array.from(
-          {length: checkouts},
-          () => `git -C /tree checkout HEAD -- ${bundlesAtHead.join(' ')}`
-        )
-      );
-    }
-  );
-
   test('the rebuild check runs under a 60-second deadline', () => {
     const world = changedProtected(BUNDLES, {bundleCheckExit: 0});
     const effects = fakeEffects({onRun: answer(world)});
@@ -1264,49 +1210,17 @@ describe('a rerun over a branch reviewed in full, with a protected file changed'
     ).toEqual(['bounded-run', '60', 'bash', BUNDLE_CHECK]);
   });
 
-  test('a stale bundle is put back for the review to read', () => {
-    const intermediates = BUNDLES.map((file) => `${file}.tmp`).join(' ');
-
-    expect(runsOf(changedProtected(BUNDLES, {bundleCheckExit: 1}))).toEqual([
-      `bash ${BUNDLE_CHECK}`,
-      `git -C /tree checkout HEAD -- ${BUNDLES.join(' ')}`,
-      `git -C /tree clean -fq -- ${intermediates}`,
-    ]);
-  });
-
-  test.each([
-    ['names what git lists', BUNDLES.slice(0, 1), BUNDLES.slice(0, 1)],
-    [
-      'names every output when git cannot list them',
-      null,
-      [...BUNDLES, ...BUNDLES.map((file) => `${file}.tmp`)],
-    ],
-  ])(
-    'a stale bundle git cannot put back stops the audit: %s',
-    (_kind, bundlesLeftChanged, named) => {
-      expect(() =>
-        plan(
-          changedProtected(BUNDLES, {bundleCheckExit: 1, bundlesLeftChanged})
-        )
-      ).toThrow(`may have left ${named.join(', ')} changed`);
-    }
-  );
-
-  test('a failed check that changed no bundle is reviewed in full, though git cannot check them out', () => {
-    expect(
-      plan(
-        changedProtected(BUNDLES, {bundleCheckExit: 1, bundlesLeftChanged: []})
-      ).tier
-    ).toBe('full');
-  });
-
   test('no rebuild runs when another file already needs the full audit', () => {
+    const world = changedProtected(
+      [...BUNDLES, '.gaia/scripts/autonomy-lib.sh'],
+      {bundleCheckExit: 0}
+    );
+    const effects = fakeEffects({onRun: answer(world)});
+
+    plan(world, {effects});
+
     expect(
-      runsOf(
-        changedProtected([...BUNDLES, '.gaia/scripts/autonomy-lib.sh'], {
-          bundleCheckExit: 0,
-        })
-      )
+      effects.runs.filter((call) => call.args.includes(BUNDLE_CHECK))
     ).toEqual([]);
   });
 });

@@ -34778,22 +34778,6 @@ var markSecuritySeen = ({
 // src/audit/bundle-check.ts
 import path46 from "node:path";
 
-// src/util/git-status.ts
-var porcelainZPaths = (out) => {
-  const paths = [];
-  let expectOriginPath = false;
-  splitZStream(out).forEach((record3) => {
-    if (expectOriginPath) {
-      expectOriginPath = false;
-      paths.push(record3);
-      return;
-    }
-    expectOriginPath = /[CR]/u.test(record3.slice(0, 2));
-    paths.push(record3.slice(3));
-  });
-  return paths;
-};
-
 // src/audit/gate-manifest.ts
 import path45 from "node:path";
 
@@ -35710,41 +35694,10 @@ ${repairNote(context.root, indexFile, manifestBaseline?.size !== 0)}
 
 // src/audit/bundle-check.ts
 var CLI_BUNDLES = [".gaia/cli/gaia", MANIFEST_CLI];
-var BUNDLE_INTERMEDIATES = CLI_BUNDLES.map((bundle) => `${bundle}.tmp`);
 var BUNDLE_CHECK_TIMEOUT_SECONDS = 60;
 var NO_INSTALL_ENVIRONMENT = {
   PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN: "error",
   pnpm_config_verify_deps_before_run: "error"
-};
-var isGitDone = (context, ...args) => git(context, ...args).exitCode === 0;
-var restoreBundles = (context) => {
-  const listed = git(
-    context,
-    "ls-tree",
-    "--name-only",
-    "HEAD",
-    "--",
-    ...CLI_BUNDLES
-  );
-  const held = lines(listed.stdout);
-  const isRestored = listed.exitCode === 0 && (held.length === 0 || isGitDone(context, "checkout", "HEAD", "--", ...held)) && // A build stopped part way leaves its intermediate file.
-  isGitDone(context, "clean", "-fq", "--", ...BUNDLE_INTERMEDIATES);
-  if (isRestored) return;
-  const outputs = [...CLI_BUNDLES, ...BUNDLE_INTERMEDIATES];
-  const status = git(
-    context,
-    "status",
-    "--porcelain",
-    "--untracked-files=all",
-    "-z",
-    "--",
-    ...outputs
-  );
-  const changed2 = status.exitCode === 0 ? porcelainZPaths(status.stdout) : outputs;
-  if (changed2.length === 0) return;
-  throw unfinishedPark(
-    `the CLI bundle check may have left ${changed2.join(", ")} changed in the audited checkout, and git could not put the committed files back: restore the bundles with \`git checkout HEAD -- <file>\`, delete any .tmp file, and run the audit again`
-  );
 };
 var isBundleRebuilt = (context) => {
   const script2 = path46.join(context.machineryRoot, CLI_BUNDLE_CHECK);
@@ -35759,7 +35712,6 @@ var isBundleRebuilt = (context) => {
     kind: "bundle-check-failed",
     output: `${checked.stdout}${checked.stderr}`.trim().slice(-500)
   });
-  restoreBundles(context);
   return false;
 };
 
@@ -40104,6 +40056,22 @@ var repairByFixer = async (session, {
 // src/audit/fix-guards.ts
 import { createHash as createHash4 } from "node:crypto";
 import path67 from "node:path";
+
+// src/util/git-status.ts
+var porcelainZPaths = (out) => {
+  const paths = [];
+  let expectOriginPath = false;
+  splitZStream(out).forEach((record3) => {
+    if (expectOriginPath) {
+      expectOriginPath = false;
+      paths.push(record3);
+      return;
+    }
+    expectOriginPath = /[CR]/u.test(record3.slice(0, 2));
+    paths.push(record3.slice(3));
+  });
+  return paths;
+};
 
 // src/audit/approved-wording.ts
 var APPROVED_WORDING_HEADING = "## Approved wording";

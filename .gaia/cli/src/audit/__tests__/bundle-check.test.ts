@@ -129,24 +129,6 @@ test(
     writeFileSync(script, 'pnpm -C .gaia/cli bundle\n');
     expect(run('pnpm', ['install', '--offline']).status).toBe(0);
 
-    for (const args of [
-      ['init', '-q'],
-      ['add', '.gaia/cli/gaia', '.gaia/cli/gaia-maintainer'],
-      [
-        '-c',
-        'user.name=test',
-        '-c',
-        'user.email=test@example.com',
-        '-c',
-        'commit.gpgsign=false',
-        'commit',
-        '-qm',
-        'bundles',
-      ],
-    ]) {
-      expect(run('git', args).status).toBe(0);
-    }
-
     const locked = readFileSync(lockfile, 'utf8');
 
     writeManifest({local: 'workspace:*'});
