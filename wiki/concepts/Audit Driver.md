@@ -94,7 +94,7 @@ The fix's commit then runs the commit hook, which skips the typecheck and the ch
 
 A default audit reviews every commit it makes, the final gate's repair and the CI fix included. The lighter specialist route does the same for its first fix. The reviewer is a new read-only session that never sees what the fixer said. It reads only those commits, the tests with the code, also when they changed a protected path. A run whose fixes changed only comments and docs, or that fixed nothing, makes no such call.
 
-- **Something that worked before the fix and no longer does** is repaired whatever its severity. Only a case that is both rare and harmless is not: it is listed as a note ([[#Notes]]) or only recorded.
+- **Something that worked before the fix and no longer does** is repaired whatever its severity. Only a Minor that is both rare and harmless is not: it is listed as a note ([[#Notes]]) or only recorded.
 - **A finding the fix did not repair** is open again and goes into the same repair. A test the finding asked for that proves nothing counts as not repaired, and a changed expectation nobody asked for counts as a break.
 - **Faulty code the fix wrote** that is Critical, Major or a security defect is repaired, also when nothing worked there before.
 - **Any other defect**, such as one older than the fix, or a weak test or false sentence the fix added, is normally only recorded.
