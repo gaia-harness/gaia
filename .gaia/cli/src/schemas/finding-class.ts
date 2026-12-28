@@ -10,7 +10,7 @@
  *   shape is accepted: `react-doctor/<rule-id>`, `axe/<rule-id>`, `knip/<issue-type>`,
  *   `cve/<advisory-id>`.
  * - The audit bucket is open too: `audit/<category>` carries the audit
- *   driver's finding category (`gaia audit run`'s summary comment). A reviewer
+ *   driver's finding category (`gaia audit run`'s posted summary). A reviewer
  *   puts a closed class there when one names the finding's root cause, and
  *   `resolveAuditClass` reads any closed class back; any other category (`defect` by
  *   default) says nothing about the cause, so the tally only counts it. It is

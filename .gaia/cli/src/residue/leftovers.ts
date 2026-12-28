@@ -1,5 +1,5 @@
 /**
- * The audit's leftovers block: a span in the audit's summary comment holding
+ * The audit's leftovers block: a span in the audit's posted summary holding
  * one keyed entry per leftover, in the `gaia-debt-key` grammar the PR-body
  * reader parses. The audit driver writes it; the residue tally appends it to
  * the body it attributes under the residuals heading, so a PR audited
@@ -11,12 +11,11 @@ import {CANON_DEFER, CANON_RESIDUALS} from './attribution.js';
 import {leftRowLines, oneLine} from './left-row.js';
 import type {LeftRow, RowLabel, RowLinks} from './left-row.js';
 
-/** The first line of the summary comment; the driver finds it by this. */
+/** The first line of the audit's posted summary; the driver finds it by this. */
 export const SUMMARY_MARKER = '<!-- gaia-audit-summary -->';
 
 /**
  * Authors who can write to the repository; a stranger's comment is not read.
- * The codify tally imports it too.
  */
 export const TRUSTED_AUTHOR_ASSOCIATIONS: ReadonlySet<string> = new Set([
   'COLLABORATOR',
@@ -49,7 +48,11 @@ export type LeftoverEntry = {
   test?: {fullName: string; signal: string};
 };
 
-export type PrComment = {
+export type PrComment = PrPost & {createdAt?: null | string};
+
+export type PrReview = PrPost & {submittedAt?: null | string};
+
+type PrPost = {
   authorAssociation?: null | string;
   body?: null | string;
 };
@@ -64,65 +67,96 @@ export const DEFERRED_END = '<!-- gaia-audit-deferred:end -->';
 const SPAN_HEADING = /^#{1,6}\s/;
 
 /**
- * The inner text of the span between `start` and `end` in every audit summary
- * comment that carries one, each under `heading` unless it opens with its own,
- * joined. Only a comment that opens with the summary marker and comes from a
- * repository writer counts: anyone can comment on a pull request, and a span
- * in their comment must not read as the audit's own record.
+ * The body of every audit summary on a pull request, newest first. A summary
+ * is an issue comment or the body of a review. Only one that opens with the
+ * summary marker and comes from a repository writer counts: anyone can comment
+ * on a pull request, and a span in their text must not read as the audit's own
+ * record.
+ */
+export const readAuditSummaries = (
+  comments: readonly PrComment[],
+  reviews: readonly PrReview[] = []
+): string[] => {
+  const posts = [
+    ...comments.map(({createdAt, ...post}) => ({...post, postedAt: createdAt})),
+    // A review with no submission time is a draft nobody has posted.
+    ...reviews.flatMap(({submittedAt, ...post}) =>
+      submittedAt ? [{...post, postedAt: submittedAt}] : []
+    ),
+  ];
+
+  return posts
+    .toSorted((a, b) => (b.postedAt ?? '').localeCompare(a.postedAt ?? ''))
+    .flatMap(({authorAssociation, body}) =>
+      (
+        body?.startsWith(SUMMARY_MARKER) &&
+        TRUSTED_AUTHOR_ASSOCIATIONS.has(authorAssociation ?? '')
+      ) ?
+        [body]
+      : []
+    );
+};
+
+/**
+ * The newest audit summary, or an empty text when there is none. It carries
+ * every finding still open from earlier runs, so an older one can only add a
+ * finding a later run fixed.
+ */
+const readNewestSummary = (
+  comments: readonly PrComment[],
+  reviews?: readonly PrReview[]
+): string => readAuditSummaries(comments, reviews)[0] ?? '';
+
+/**
+ * The inner text of a summary's span between `start` and `end`, under
+ * `heading` unless it opens with its own.
  */
 const extractSpan = (
-  comments: readonly PrComment[],
+  summary: string,
   {end, heading, start}: {end: string; heading: string; start: string}
+): string => {
+  // The last marker: the audit writes its spans after every section that
+  // renders model-written text, which could quote one.
+  const from = summary.lastIndexOf(start);
+  const to = summary.indexOf(end, from);
+
+  const inner =
+    from === -1 || to === -1 ?
+      ''
+    : summary.slice(from + start.length, to).trim();
+
+  if (inner === '') return '';
+
+  return SPAN_HEADING.test(inner) ? inner : `${heading}\n\n${inner}`;
+};
+
+/** The inner text of the leftovers span in the newest audit summary. */
+export const extractLeftovers = (
+  comments: readonly PrComment[],
+  reviews?: readonly PrReview[]
 ): string =>
-  comments
-    .flatMap(({authorAssociation, body}) => {
-      const text = body ?? '';
-
-      if (
-        !text.startsWith(SUMMARY_MARKER) ||
-        !TRUSTED_AUTHOR_ASSOCIATIONS.has(authorAssociation ?? '')
-      )
-        return [];
-
-      // The last marker: the audit writes its spans after every section that
-      // renders model-written text, which could quote one.
-      const from = text.lastIndexOf(start);
-      const to = text.indexOf(end, from);
-
-      const inner =
-        from === -1 || to === -1 ?
-          ''
-        : text.slice(from + start.length, to).trim();
-
-      if (inner === '') return [];
-
-      return [SPAN_HEADING.test(inner) ? inner : `${heading}\n\n${inner}`];
-    })
-    .join('\n\n');
-
-/** The leftovers span's inner text in every audit summary comment, joined. */
-export const extractLeftovers = (comments: readonly PrComment[]): string =>
-  extractSpan(comments, {
+  extractSpan(readNewestSummary(comments, reviews), {
     end: LEFTOVERS_END,
     heading: CANON_RESIDUALS,
     start: LEFTOVERS_START,
   });
 
 /**
- * The text the residue tally attributes: the body, then any deferred findings
- * under their own heading, then any leftovers.
+ * The text the residue tally attributes: the body, then the newest audit
+ * summary's deferred findings under their own heading, then its leftovers.
  */
 export const residueText = (
   body: string,
-  comments: readonly PrComment[] | undefined
+  comments: readonly PrComment[] | undefined,
+  reviews?: readonly PrReview[]
 ): string => {
   const spans = [
-    extractSpan(comments ?? [], {
+    extractSpan(readNewestSummary(comments ?? [], reviews), {
       end: DEFERRED_END,
       heading: CANON_DEFER,
       start: DEFERRED_START,
     }),
-    extractLeftovers(comments ?? []),
+    extractLeftovers(comments ?? [], reviews),
   ].filter((span) => span !== '');
 
   return spans.length === 0 ? body : `${body}\n\n${spans.join('\n\n')}\n`;

@@ -14,12 +14,18 @@
  * merged after that page's oldest merge, a PR left open across the boundary,
  * which lands in neither page. `sort:created-desc` pins that order rather
  * than relying on the search default.
+ *
+ * `gh pr list` also returns only a pull request's first `LISTED_REVIEWS_CEILING`
+ * reviews, the oldest, so one listed with that many is read again on its own:
+ * `gh pr view` returns them all.
  */
 import {runGh} from './run-process.js';
 
 export const MERGED_PR_PAGE_CEILING = 1000;
 
 export const MERGED_PR_WINDOW_MAX_PAGES = 20;
+
+export const LISTED_REVIEWS_CEILING = 100;
 
 export type MergedPrWindow<T> =
   {ok: false} | {ok: true; prs: T[]; truncated: boolean};
@@ -32,14 +38,26 @@ type ReadOptions = {
   sinceIso: null | string;
 };
 
-type WindowRecord = {createdAt: string; number: number};
+type WindowRecord = {createdAt: string; number: number; reviews?: unknown};
+
+const readJson = (cwd: string, args: readonly string[]): unknown => {
+  const result = runGh([...args], {cwd});
+
+  if (result.exitCode !== 0) return null;
+
+  try {
+    return JSON.parse(result.stdout);
+  } catch {
+    return null;
+  }
+};
 
 const readPage = <T>(
   cwd: string,
   json: string,
   searchClauses: readonly string[]
 ): null | T[] => {
-  const args = [
+  const parsed = readJson(cwd, [
     'pr',
     'list',
     '--state',
@@ -50,19 +68,7 @@ const readPage = <T>(
     String(MERGED_PR_PAGE_CEILING),
     '--search',
     searchClauses.join(' '),
-  ];
-
-  const result = runGh(args, {cwd});
-
-  if (result.exitCode !== 0) return null;
-
-  let parsed: unknown;
-
-  try {
-    parsed = JSON.parse(result.stdout);
-  } catch {
-    return null;
-  }
+  ]);
 
   return Array.isArray(parsed) ? (parsed as T[]) : null;
 };
@@ -77,6 +83,37 @@ const oldestCreatedAt = (page: readonly WindowRecord[]): string => {
   }
 
   return oldest;
+};
+
+// Null when any of the second reads fails, so a cut-off list never passes for
+// the whole one.
+const withEveryReview = <T extends WindowRecord>(
+  cwd: string,
+  json: string,
+  prs: readonly T[]
+): null | T[] => {
+  const complete: T[] = [];
+
+  for (const pr of prs) {
+    const isCutOff =
+      Array.isArray(pr.reviews) && pr.reviews.length >= LISTED_REVIEWS_CEILING;
+    const whole =
+      isCutOff ?
+        (readJson(cwd, [
+          'pr',
+          'view',
+          String(pr.number),
+          '--json',
+          json,
+        ]) as null | T)
+      : pr;
+
+    if (whole === null) return null;
+
+    complete.push(whole);
+  }
+
+  return complete;
 };
 
 /**
@@ -94,6 +131,12 @@ export const readMergedPrWindow = <T extends WindowRecord>({
     'sort:created-desc',
   ];
   const byNumber = new Map<number, T>();
+
+  const finish = (truncated: boolean): MergedPrWindow<T> => {
+    const prs = withEveryReview(cwd, json, [...byNumber.values()]);
+
+    return prs === null ? {ok: false} : {ok: true, prs, truncated};
+  };
   let upperBoundClause: null | string = null;
 
   for (let pages = 0; pages < MERGED_PR_WINDOW_MAX_PAGES; pages += 1) {
@@ -105,12 +148,10 @@ export const readMergedPrWindow = <T extends WindowRecord>({
 
     for (const pr of page) byNumber.set(pr.number, pr);
 
-    if (page.length < MERGED_PR_PAGE_CEILING) {
-      return {ok: true, prs: [...byNumber.values()], truncated: false};
-    }
+    if (page.length < MERGED_PR_PAGE_CEILING) return finish(false);
 
     upperBoundClause = `created:<=${oldestCreatedAt(page)}`;
   }
 
-  return {ok: true, prs: [...byNumber.values()], truncated: true};
+  return finish(true);
 };

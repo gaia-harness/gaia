@@ -1,5 +1,6 @@
 import {afterEach, describe, expect, test, vi} from 'vitest';
 import {
+  LISTED_REVIEWS_CEILING,
   MERGED_PR_PAGE_CEILING,
   MERGED_PR_WINDOW_MAX_PAGES,
   readMergedPrWindow,
@@ -34,6 +35,9 @@ const page = (count: number, topNumber: number, oldestMinute: number): Row[] =>
       number: topNumber - index,
     };
   });
+
+const reviewsOf = (count: number) =>
+  Array.from({length: count}, (_, index) => ({id: `PRR_${index}`}));
 
 describe('readMergedPrWindow', () => {
   afterEach(() => {
@@ -126,6 +130,46 @@ describe('readMergedPrWindow', () => {
     readMergedPrWindow<Row>({cwd: '/repo', fields: [], sinceIso: null});
 
     expect(searchOf(gh.mock.calls[0]?.[0] ?? [])).toBe('sort:created-desc');
+  });
+
+  test('reads a pull request listed with the most reviews gh lists again on its own', () => {
+    const [cutOff, complete] = page(2, 30, 0);
+    const listed = {...cutOff, reviews: reviewsOf(LISTED_REVIEWS_CEILING)};
+    const whole = {...cutOff, reviews: reviewsOf(LISTED_REVIEWS_CEILING + 5)};
+    const other = {...complete, reviews: reviewsOf(LISTED_REVIEWS_CEILING - 1)};
+    const gh = vi
+      .spyOn(runProcess, 'runGh')
+      .mockReturnValueOnce(ok([listed, other]))
+      .mockReturnValueOnce(ok(whole));
+
+    const result = readMergedPrWindow<Row>({
+      cwd: '/repo',
+      fields: ['reviews'],
+      sinceIso: null,
+    });
+
+    expect(result).toEqual({ok: true, prs: [whole, other], truncated: false});
+    expect(gh.mock.calls.slice(1).map(([args]) => args)).toEqual([
+      ['pr', 'view', '30', '--json', 'createdAt,number,reviews'],
+    ]);
+  });
+
+  test('reports a failed read when that second read fails', () => {
+    const [cutOff] = page(1, 30, 0);
+
+    vi.spyOn(runProcess, 'runGh')
+      .mockReturnValueOnce(
+        ok([{...cutOff, reviews: reviewsOf(LISTED_REVIEWS_CEILING)}])
+      )
+      .mockReturnValueOnce({exitCode: 1, stderr: 'HTTP 502', stdout: ''});
+
+    expect(
+      readMergedPrWindow<Row>({
+        cwd: '/repo',
+        fields: ['reviews'],
+        sinceIso: null,
+      })
+    ).toEqual({ok: false});
   });
 
   test.each([

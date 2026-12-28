@@ -5,17 +5,16 @@
 import {isResidualsHeading} from '../residue/attribution.js';
 import {KEY_PATTERN, parseKey} from '../residue/key.js';
 import {
-  SUMMARY_MARKER,
+  readAuditSummaries,
   TRUSTED_AUTHOR_ASSOCIATIONS,
 } from '../residue/leftovers.js';
+import type {PrComment, PrReview} from '../residue/leftovers.js';
 import {structuredError} from '../stderr.js';
 import {
   MERGED_PR_PAGE_CEILING,
   MERGED_PR_WINDOW_MAX_PAGES,
   readMergedPrWindow,
 } from '../util/merged-pr-window.js';
-import {readCommentRevisions} from './comment-history.js';
-import type {CommentRevision} from './comment-history.js';
 import type {TallyPrRecord} from './compute-tally-types.js';
 import {parsePrFindings} from './parse-findings-block.js';
 import type {ParsedFindingsBlock} from './parse-findings-block.js';
@@ -41,15 +40,9 @@ const windowStartDate = (now: Date): string => {
 /** A finding the PR body records as not needing a fix. */
 type DisposedFinding = {areaTag: string; findingClass: string};
 
-/**
- * A trusted comment. `editedId`, its GraphQL node id, is kept only for a
- * comment gh reports as edited (`includesCreatedEdit`), the only kind with
- * earlier bodies to read.
- */
-type GhComment = {body: string; createdAt: string; editedId?: string};
-
 type GhPr = {
-  comments: GhComment[];
+  /** The trusted texts to parse (see `trustedBodies`). */
+  bodies: string[];
   disposed: DisposedFinding[];
   number: number;
 };
@@ -128,33 +121,39 @@ const disposedFindings = (body: string): DisposedFinding[] => {
   return disposed;
 };
 
-const trustedComment = (comment: unknown): GhComment | null => {
-  if (typeof comment !== 'object' || comment === null) return null;
-  const {authorAssociation, body, createdAt, id, includesCreatedEdit} =
-    comment as Record<string, unknown>;
+const postsOf = (value: unknown): (PrComment & PrReview)[] =>
+  Array.isArray(value) ?
+    value.filter(
+      (post: unknown): post is PrComment & PrReview =>
+        typeof post === 'object' && post !== null
+    )
+  : [];
 
-  // Findings comments are posted under the auditing maintainer's own gh
-  // login, so the write-access associations cover every real producer.
-  // On a public repository anyone can comment, and the block's in-band
-  // `auditor` field is self-declared, so any other association could
-  // supersede a real block or fabricate a recurring class. Fails closed:
-  // a missing or unrecognized association is untrusted.
-  if (
-    typeof body !== 'string' ||
-    typeof authorAssociation !== 'string' ||
-    !TRUSTED_AUTHOR_ASSOCIATIONS.has(authorAssociation)
-  ) {
-    return null;
-  }
+// The bodies to parse: every audit summary, newest first, or, on a PR with
+// none, the comments in order, which may hold a legacy block.
+//
+// Findings are posted under the auditing maintainer's own gh login, so the
+// write-access associations cover every real producer. On a public repository
+// anyone can comment, and the block's in-band `auditor` field is
+// self-declared, so any other association could supersede a real block or
+// fabricate a recurring class. Fails closed: a missing or unrecognized
+// association is untrusted.
+const trustedBodies = (
+  comments: readonly PrComment[],
+  reviews: readonly PrReview[]
+): string[] => {
+  const summaries = readAuditSummaries(comments, reviews);
 
-  const trusted = {
-    body,
-    createdAt: typeof createdAt === 'string' ? createdAt : '',
-  };
+  if (summaries.length > 0) return summaries;
 
-  return typeof id === 'string' && includesCreatedEdit === true ?
-      {...trusted, editedId: id}
-    : trusted;
+  return comments.flatMap(({authorAssociation, body}) =>
+    (
+      typeof body === 'string' &&
+      TRUSTED_AUTHOR_ASSOCIATIONS.has(authorAssociation ?? '')
+    ) ?
+      [body]
+    : []
+  );
 };
 
 const parseGhPr = (value: unknown): GhPr | null => {
@@ -165,9 +164,7 @@ const parseGhPr = (value: unknown): GhPr | null => {
   if (!Array.isArray(v.comments)) return null;
 
   return {
-    comments: v.comments
-      .map(trustedComment)
-      .filter((comment): comment is GhComment => comment !== null),
+    bodies: trustedBodies(postsOf(v.comments), postsOf(v.reviews)),
     // Only the entries are kept: the whole window's bodies are several times
     // the size of its comments, and nothing else reads them.
     disposed: typeof v.body === 'string' ? disposedFindings(v.body) : [],
@@ -237,40 +234,9 @@ const driverFindings = (
   });
 };
 
-// The bodies to parse. A PR with summary comments yields every body they have
-// held, newest first across all of them: each GitHub account that audits posts
-// its own comment, so comment order is not run order. A comment's current body
-// dates from its last edit. A legacy PR keeps comment order.
-const commentBodies = (
-  comments: readonly GhComment[],
-  revisions: ReadonlyMap<string, readonly CommentRevision[]>
-): string[] => {
-  const summaries = comments
-    .filter((comment) => comment.body.startsWith(SUMMARY_MARKER))
-    .flatMap(({body, createdAt, editedId}) => {
-      const history =
-        editedId === undefined ? [] : (revisions.get(editedId) ?? []);
-      let lastEditedAt = createdAt;
-
-      for (const {editedAt} of history) {
-        if (editedAt > lastEditedAt) lastEditedAt = editedAt;
-      }
-
-      return [
-        {body, editedAt: lastEditedAt},
-        // The newest revision is the current body, listed above.
-        ...history.filter((revision) => revision.body !== body),
-      ];
-    })
-    .toSorted((a, b) => b.editedAt.localeCompare(a.editedAt));
-
-  return (summaries.length > 0 ? summaries : comments).map(({body}) => body);
-};
-
-// Builds a tally record from a parsed gh PR and the revisions of its summary
-// comments (`revisions`, keyed by comment id). A driver PR keeps every
-// block's findings: every audit run leaves a revision, so a run that parked and
-// a clean rerun both count. A finding raised again by a later run is not
+// Builds a tally record from a parsed gh PR. A driver PR keeps every summary's
+// findings, so a run that parked and a clean rerun with a summary of its own
+// both count. A finding raised again by a later run is not
 // counted twice, because `computeTally` counts each class once per PR.
 // A legacy PR merges PER AUDITOR instead: the block's `auditor` field
 // (normalized to `''` for a missing/empty/non-string auditor by the parser)
@@ -279,14 +245,9 @@ const commentBodies = (
 // findings the PR body disposes of. A PR with at least one parseable block
 // (even one with an empty findings array, or one a legacy PR's body empties)
 // is "audited": this is the predicate `audited_pr_count` counts. Returns null
-// when no comment carries a parseable block.
-const recordFromGhPr = (
-  pr: GhPr,
-  revisions: ReadonlyMap<string, readonly CommentRevision[]>
-): null | TallyPrRecord => {
-  const {blocks, isLegacy} = parsePrFindings(
-    commentBodies(pr.comments, revisions)
-  );
+// when no comment or review carries a parseable block.
+const recordFromGhPr = (pr: GhPr): null | TallyPrRecord => {
+  const {blocks, isLegacy} = parsePrFindings(pr.bodies);
 
   if (blocks.length === 0) return null;
 
@@ -309,25 +270,11 @@ const recordFromGhPr = (
   };
 };
 
-// The ids of the driver's edited summary comments, whose earlier bodies hold the
-// findings of every run before the last.
-const summaryCommentIds = (prs: readonly GhPr[]): string[] =>
-  prs.flatMap((pr) =>
-    pr.comments.flatMap((comment) =>
-      (
-        comment.editedId !== undefined &&
-        comment.body.startsWith(SUMMARY_MARKER)
-      ) ?
-        [comment.editedId]
-      : []
-    )
-  );
-
 /**
- * Reads the merged-PR window via gh, then the edit history of its summary
- * comments. Returns one record per PR that carries a parseable findings block
+ * Reads the merged-PR window via gh. Returns one record per PR that carries a
+ * parseable findings block
  * (see `recordFromGhPr` for how blocks merge), alongside `ghOk`.
- * `ghOk` is `false` on any read failure of either (non-zero exit, unparseable
+ * `ghOk` is `false` on any read failure (non-zero exit, unparseable
  * JSON, a well-formed response of the wrong shape) and on a window the paged
  * read could not finish, and `true` otherwise, including a genuinely empty
  * window. The
@@ -337,7 +284,7 @@ const summaryCommentIds = (prs: readonly GhPr[]): string[] =>
 export const fetchWindowPrs = (cwd: string, now: Date): WindowPrs => {
   const window = readMergedPrWindow<{createdAt: string; number: number}>({
     cwd,
-    fields: ['body', 'comments'],
+    fields: ['body', 'comments', 'reviews'],
     sinceIso: windowStartDate(now),
   });
 
@@ -357,17 +304,10 @@ export const fetchWindowPrs = (cwd: string, now: Date): WindowPrs => {
   }
 
   const prs = window.prs.map(parseGhPr).filter((pr): pr is GhPr => pr !== null);
-  const ids = summaryCommentIds(prs);
-  const revisions = readCommentRevisions(cwd, ids);
-
-  // Without the history only the last run of each PR would count, the
-  // undercount this read exists to prevent, so it fails like the window.
-  if (revisions === null) return {ghOk: false, prs: []};
-
   const records: TallyPrRecord[] = [];
 
   for (const pr of prs) {
-    const record = recordFromGhPr(pr, revisions);
+    const record = recordFromGhPr(pr);
 
     if (record !== null) records.push(record);
   }

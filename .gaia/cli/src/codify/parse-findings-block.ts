@@ -1,13 +1,13 @@
 /**
- * Deterministic parsers for the findings a PR's comments carry, behind one
+ * Deterministic parsers for the findings a PR's comments and reviews carry, behind one
  * entry point, `parsePrFindings`, which the tally calls per PR:
  *
- * - the audit driver's summary comment (`gaia audit run`): a keyed findings
+ * - the audit driver's posted summary (`gaia audit run`): a keyed findings
  *   span of one `gaia-audit-finding: v1` line per visible finding
  *   (`renderFindingsBlock` in `audit/comment.ts`);
  * - the legacy `gaia-codify:findings` block, read only from PRs merged before
  *   the audit driver replaced the old audit loop, so only from a PR with no
- *   driver summary comment.
+ *   driver summary.
  *
  * Legacy shape:
  *
@@ -318,7 +318,7 @@ const refutedPlace = (line: string): null | RefutedPlace => {
 };
 
 /**
- * The driver's findings from its summary comment, or `null` when `body` is
+ * The driver's findings from its posted summary, or `null` when `body` is
  * not one (no leading summary marker, or no complete findings span).
  * `onReject` fires once per malformed finding line it drops; a refuted
  * finding's line is dropped from `findings` silently and named in `refuted`.
@@ -364,18 +364,18 @@ const isParsedBlock = (
 ): block is ParsedFindingsBlock => block !== null;
 
 /**
- * The findings blocks a PR's comments carry, in the order of `commentBodies`. A PR
- * with a driver summary comment yields only those, even when its findings span is
+ * The findings blocks a PR's comments and reviews carry, in the order of `bodies`. A PR
+ * with a driver summary yields only those, even when its findings span is
  * missing or cut short; the legacy reader, and the PR-body dispositions that
- * went with it (`isLegacy`), apply only to a PR with no summary comment.
+ * went with it (`isLegacy`), apply only to a PR with no summary.
  */
 export const parsePrFindings = (
-  commentBodies: readonly string[],
+  bodies: readonly string[],
   onReject: OnReject = defaultOnReject
 ): {blocks: ParsedFindingsBlock[]; isLegacy: boolean} => {
-  if (commentBodies.some((body) => body.startsWith(SUMMARY_MARKER))) {
+  if (bodies.some((body) => body.startsWith(SUMMARY_MARKER))) {
     return {
-      blocks: commentBodies
+      blocks: bodies
         .map((body) => parseAuditFindings(body, onReject))
         .filter(isParsedBlock),
       isLegacy: false,
@@ -383,7 +383,7 @@ export const parsePrFindings = (
   }
 
   return {
-    blocks: commentBodies
+    blocks: bodies
       .map((body) => parseFindingsBlock(body, onReject))
       .filter(isParsedBlock),
     isLegacy: true,

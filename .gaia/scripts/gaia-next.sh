@@ -51,8 +51,9 @@
 # comments prints
 #   {"pr":<n>,"comments":[{kind,author,permission,created_at,url,body}],
 #    "withheld":[{author,permission,count}]}
-# over the PR's conversation comments, review comments and review bodies, less
-# what the audit wrote on its own finding threads, oldest first. permission is the author's repository permission
+# over the PR's conversation comments, review comments and review bodies, oldest
+# first, less what the audit wrote on its own finding threads and every audit
+# summary but the newest. permission is the author's repository permission
 # (`gh api repos/{owner}/{repo}/collaborators/<login>/permission`), `none` when
 # the lookup fails. In an unattended run a comment whose author's permission is not
 # admin or write is withheld: counted by author, its body never printed.
@@ -398,8 +399,14 @@ debt() {
 # opens. A copy of the CLI's THREAD_MARKER; a CLI test holds the two equal.
 audit_thread_marker='<!-- gaia-audit-thread'
 
-# The audit posts under the developer's own account, so only the marker tells its
-# threads from a person's feedback.
+# How each audit run's summary opens, as a comment or a review body. A copy of the
+# CLI's SUMMARY_MARKER; a CLI test holds the two equal.
+audit_summary_marker='<!-- gaia-audit-summary -->'
+
+# The audit posts under the developer's own account, so only the markers tell its
+# texts from a person's feedback. The newest summary carries every finding still
+# open, so an older one could only hand on a finding already fixed. A summary
+# from somebody without write access is feedback like any other.
 comments() {
   local raw logins login permission permissions='{}'
   command -v gh >/dev/null 2>&1 || next_fail "gh is required and was not found on PATH"
@@ -423,12 +430,14 @@ comments() {
     [ -n "$permission" ] || permission=none
     permissions="$(jq -cn --argjson map "$permissions" --arg login "$login" --arg permission "$permission" '$map + {($login): $permission}')"
   done <<<"$logins"
-  printf '%s' "$raw" | jq -c --argjson pr "$pr" --argjson permissions "$permissions" --argjson autonomous "$autonomous" '
+  printf '%s' "$raw" | jq -c --argjson pr "$pr" --argjson permissions "$permissions" --argjson autonomous "$autonomous" --arg summary "$audit_summary_marker" '
+    def can_write: .permission == "admin" or .permission == "write";
     map(. + {permission: ($permissions[.author // ""] // "none")})
-    | (if $autonomous == 1 then map(select(.permission == "admin" or .permission == "write")) else . end) as $kept
+    | . - (map(select(can_write and ((.body // "") | startswith($summary)))) | .[:-1])
+    | (if $autonomous == 1 then map(select(can_write)) else . end) as $kept
     | {pr: $pr, comments: $kept,
        withheld: (if $autonomous == 1
-         then map(select(.permission != "admin" and .permission != "write"))
+         then map(select(can_write | not))
            | group_by(.author) | map({author: .[0].author, permission: .[0].permission, count: length})
          else [] end)}'
 }

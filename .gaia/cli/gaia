@@ -47402,31 +47402,41 @@ var LEFTOVERS_END = "<!-- gaia-audit-leftovers:end -->";
 var DEFERRED_START = "<!-- gaia-audit-deferred:start -->";
 var DEFERRED_END = "<!-- gaia-audit-deferred:end -->";
 var SPAN_HEADING = /^#{1,6}\s/;
-var extractSpan = (comments, { end, heading, start }) => comments.flatMap(({ authorAssociation, body }) => {
-  const text = body ?? "";
-  if (!text.startsWith(SUMMARY_MARKER) || !TRUSTED_AUTHOR_ASSOCIATIONS.has(authorAssociation ?? ""))
-    return [];
-  const from = text.lastIndexOf(start);
-  const to = text.indexOf(end, from);
-  const inner = from === -1 || to === -1 ? "" : text.slice(from + start.length, to).trim();
-  if (inner === "") return [];
-  return [SPAN_HEADING.test(inner) ? inner : `${heading}
+var readAuditSummaries = (comments, reviews = []) => {
+  const posts = [
+    ...comments.map(({ createdAt, ...post }) => ({ ...post, postedAt: createdAt })),
+    // A review with no submission time is a draft nobody has posted.
+    ...reviews.flatMap(
+      ({ submittedAt, ...post }) => submittedAt ? [{ ...post, postedAt: submittedAt }] : []
+    )
+  ];
+  return posts.toSorted((a, b) => (b.postedAt ?? "").localeCompare(a.postedAt ?? "")).flatMap(
+    ({ authorAssociation, body }) => body?.startsWith(SUMMARY_MARKER) && TRUSTED_AUTHOR_ASSOCIATIONS.has(authorAssociation ?? "") ? [body] : []
+  );
+};
+var readNewestSummary = (comments, reviews) => readAuditSummaries(comments, reviews)[0] ?? "";
+var extractSpan = (summary, { end, heading, start }) => {
+  const from = summary.lastIndexOf(start);
+  const to = summary.indexOf(end, from);
+  const inner = from === -1 || to === -1 ? "" : summary.slice(from + start.length, to).trim();
+  if (inner === "") return "";
+  return SPAN_HEADING.test(inner) ? inner : `${heading}
 
-${inner}`];
-}).join("\n\n");
-var extractLeftovers = (comments) => extractSpan(comments, {
+${inner}`;
+};
+var extractLeftovers = (comments, reviews) => extractSpan(readNewestSummary(comments, reviews), {
   end: LEFTOVERS_END,
   heading: CANON_RESIDUALS,
   start: LEFTOVERS_START
 });
-var residueText = (body, comments) => {
+var residueText = (body, comments, reviews) => {
   const spans = [
-    extractSpan(comments ?? [], {
+    extractSpan(readNewestSummary(comments ?? [], reviews), {
       end: DEFERRED_END,
       heading: CANON_DEFER,
       start: DEFERRED_START
     }),
-    extractLeftovers(comments ?? [])
+    extractLeftovers(comments ?? [], reviews)
   ].filter((span) => span !== "");
   return spans.length === 0 ? body : `${body}
 
@@ -52043,8 +52053,18 @@ var loadDeclineSources = ({
 // src/util/merged-pr-window.ts
 var MERGED_PR_PAGE_CEILING = 1e3;
 var MERGED_PR_WINDOW_MAX_PAGES = 20;
+var LISTED_REVIEWS_CEILING = 100;
+var readJson2 = (cwd, args) => {
+  const result = runGh([...args], { cwd });
+  if (result.exitCode !== 0) return null;
+  try {
+    return JSON.parse(result.stdout);
+  } catch {
+    return null;
+  }
+};
 var readPage = (cwd, json2, searchClauses) => {
-  const args = [
+  const parsed2 = readJson2(cwd, [
     "pr",
     "list",
     "--state",
@@ -52055,15 +52075,7 @@ var readPage = (cwd, json2, searchClauses) => {
     String(MERGED_PR_PAGE_CEILING),
     "--search",
     searchClauses.join(" ")
-  ];
-  const result = runGh(args, { cwd });
-  if (result.exitCode !== 0) return null;
-  let parsed2;
-  try {
-    parsed2 = JSON.parse(result.stdout);
-  } catch {
-    return null;
-  }
+  ]);
   return Array.isArray(parsed2) ? parsed2 : null;
 };
 var oldestCreatedAt = (page) => {
@@ -52072,6 +52084,22 @@ var oldestCreatedAt = (page) => {
     if (pr.createdAt < oldest) oldest = pr.createdAt;
   }
   return oldest;
+};
+var withEveryReview = (cwd, json2, prs) => {
+  const complete = [];
+  for (const pr of prs) {
+    const isCutOff = Array.isArray(pr.reviews) && pr.reviews.length >= LISTED_REVIEWS_CEILING;
+    const whole = isCutOff ? readJson2(cwd, [
+      "pr",
+      "view",
+      String(pr.number),
+      "--json",
+      json2
+    ]) : pr;
+    if (whole === null) return null;
+    complete.push(whole);
+  }
+  return complete;
 };
 var readMergedPrWindow = ({
   cwd,
@@ -52084,82 +52112,20 @@ var readMergedPrWindow = ({
     "sort:created-desc"
   ];
   const byNumber = /* @__PURE__ */ new Map();
+  const finish2 = (truncated) => {
+    const prs = withEveryReview(cwd, json2, [...byNumber.values()]);
+    return prs === null ? { ok: false } : { ok: true, prs, truncated };
+  };
   let upperBoundClause = null;
   for (let pages = 0; pages < MERGED_PR_WINDOW_MAX_PAGES; pages += 1) {
     const clauses = upperBoundClause === null ? ordered : [...ordered, upperBoundClause];
     const page = readPage(cwd, json2, clauses);
     if (page === null) return { ok: false };
     for (const pr of page) byNumber.set(pr.number, pr);
-    if (page.length < MERGED_PR_PAGE_CEILING) {
-      return { ok: true, prs: [...byNumber.values()], truncated: false };
-    }
+    if (page.length < MERGED_PR_PAGE_CEILING) return finish2(false);
     upperBoundClause = `created:<=${oldestCreatedAt(page)}`;
   }
-  return { ok: true, prs: [...byNumber.values()], truncated: true };
-};
-
-// src/codify/comment-history.ts
-var IDS_PER_QUERY = 8;
-var HISTORY_TIMEOUT_SECONDS = 60;
-var REVISIONS_PER_COMMENT = 100;
-var HISTORY_QUERY = `query($ids: [ID!]!) {
-  nodes(ids: $ids) {
-    ... on IssueComment {
-      id
-      userContentEdits(first: ${REVISIONS_PER_COMMENT}) { nodes { editedAt diff } }
-    }
-  }
-}`;
-var revisionsOf = (node2) => {
-  if (typeof node2 !== "object" || node2 === null) return null;
-  const { id, userContentEdits } = node2;
-  const edits = userContentEdits?.nodes;
-  if (typeof id !== "string" || !Array.isArray(edits)) return null;
-  const revisions = [];
-  for (const edit of edits) {
-    const { diff, editedAt } = edit ?? {};
-    if (typeof diff === "string") {
-      revisions.push({
-        body: diff,
-        editedAt: typeof editedAt === "string" ? editedAt : ""
-      });
-    }
-  }
-  return [id, revisions];
-};
-var readBatch = (cwd, ids, revisions) => {
-  const result = runGh(
-    [
-      "api",
-      "graphql",
-      "-f",
-      `query=${HISTORY_QUERY}`,
-      ...ids.flatMap((id) => ["-f", `ids[]=${id}`])
-    ],
-    { cwd, timeoutSeconds: HISTORY_TIMEOUT_SECONDS }
-  );
-  if (result.exitCode !== 0) return false;
-  let nodes;
-  try {
-    nodes = JSON.parse(result.stdout).data?.nodes;
-  } catch {
-    return false;
-  }
-  if (!Array.isArray(nodes)) return false;
-  for (const node2 of nodes) {
-    const entry = revisionsOf(node2);
-    if (entry !== null) revisions.set(...entry);
-  }
-  return true;
-};
-var readCommentRevisions = (cwd, ids) => {
-  const revisions = /* @__PURE__ */ new Map();
-  for (let start = 0; start < ids.length; start += IDS_PER_QUERY) {
-    if (!readBatch(cwd, ids.slice(start, start + IDS_PER_QUERY), revisions)) {
-      return null;
-    }
-  }
-  return revisions;
+  return finish2(true);
 };
 
 // src/update/crossing-shared.ts
@@ -52413,15 +52379,15 @@ var parseAuditFindings = (body, onReject = defaultOnReject) => {
   return { auditor: AUDIT_DRIVER_AUDITOR, findings, refuted };
 };
 var isParsedBlock = (block3) => block3 !== null;
-var parsePrFindings = (commentBodies2, onReject = defaultOnReject) => {
-  if (commentBodies2.some((body) => body.startsWith(SUMMARY_MARKER))) {
+var parsePrFindings = (bodies, onReject = defaultOnReject) => {
+  if (bodies.some((body) => body.startsWith(SUMMARY_MARKER))) {
     return {
-      blocks: commentBodies2.map((body) => parseAuditFindings(body, onReject)).filter(isParsedBlock),
+      blocks: bodies.map((body) => parseAuditFindings(body, onReject)).filter(isParsedBlock),
       isLegacy: false
     };
   }
   return {
-    blocks: commentBodies2.map((body) => parseFindingsBlock(body, onReject)).filter(isParsedBlock),
+    blocks: bodies.map((body) => parseFindingsBlock(body, onReject)).filter(isParsedBlock),
     isLegacy: true
   };
 };
@@ -52472,17 +52438,15 @@ var disposedFindings = (body) => {
   }
   return disposed;
 };
-var trustedComment = (comment) => {
-  if (typeof comment !== "object" || comment === null) return null;
-  const { authorAssociation, body, createdAt, id, includesCreatedEdit } = comment;
-  if (typeof body !== "string" || typeof authorAssociation !== "string" || !TRUSTED_AUTHOR_ASSOCIATIONS.has(authorAssociation)) {
-    return null;
-  }
-  const trusted = {
-    body,
-    createdAt: typeof createdAt === "string" ? createdAt : ""
-  };
-  return typeof id === "string" && includesCreatedEdit === true ? { ...trusted, editedId: id } : trusted;
+var postsOf = (value) => Array.isArray(value) ? value.filter(
+  (post) => typeof post === "object" && post !== null
+) : [];
+var trustedBodies = (comments, reviews) => {
+  const summaries = readAuditSummaries(comments, reviews);
+  if (summaries.length > 0) return summaries;
+  return comments.flatMap(
+    ({ authorAssociation, body }) => typeof body === "string" && TRUSTED_AUTHOR_ASSOCIATIONS.has(authorAssociation ?? "") ? [body] : []
+  );
 };
 var parseGhPr = (value) => {
   if (typeof value !== "object" || value === null) return null;
@@ -52490,7 +52454,7 @@ var parseGhPr = (value) => {
   if (typeof v.number !== "number" || !Number.isFinite(v.number)) return null;
   if (!Array.isArray(v.comments)) return null;
   return {
-    comments: v.comments.map(trustedComment).filter((comment) => comment !== null),
+    bodies: trustedBodies(postsOf(v.comments), postsOf(v.reviews)),
     // Only the entries are kept: the whole window's bodies are several times
     // the size of its comments, and nothing else reads them.
     disposed: typeof v.body === "string" ? disposedFindings(v.body) : [],
@@ -52529,25 +52493,8 @@ var driverFindings = (blocks) => {
     return kept;
   });
 };
-var commentBodies = (comments, revisions) => {
-  const summaries = comments.filter((comment) => comment.body.startsWith(SUMMARY_MARKER)).flatMap(({ body, createdAt, editedId }) => {
-    const history = editedId === void 0 ? [] : revisions.get(editedId) ?? [];
-    let lastEditedAt = createdAt;
-    for (const { editedAt } of history) {
-      if (editedAt > lastEditedAt) lastEditedAt = editedAt;
-    }
-    return [
-      { body, editedAt: lastEditedAt },
-      // The newest revision is the current body, listed above.
-      ...history.filter((revision) => revision.body !== body)
-    ];
-  }).toSorted((a, b) => b.editedAt.localeCompare(a.editedAt));
-  return (summaries.length > 0 ? summaries : comments).map(({ body }) => body);
-};
-var recordFromGhPr = (pr, revisions) => {
-  const { blocks, isLegacy } = parsePrFindings(
-    commentBodies(pr.comments, revisions)
-  );
+var recordFromGhPr = (pr) => {
+  const { blocks, isLegacy } = parsePrFindings(pr.bodies);
   if (blocks.length === 0) return null;
   if (!isLegacy) {
     return {
@@ -52564,15 +52511,10 @@ var recordFromGhPr = (pr, revisions) => {
     pr_number: pr.number
   };
 };
-var summaryCommentIds = (prs) => prs.flatMap(
-  (pr) => pr.comments.flatMap(
-    (comment) => comment.editedId !== void 0 && comment.body.startsWith(SUMMARY_MARKER) ? [comment.editedId] : []
-  )
-);
 var fetchWindowPrs = (cwd, now) => {
   const window = readMergedPrWindow({
     cwd,
-    fields: ["body", "comments"],
+    fields: ["body", "comments", "reviews"],
     sinceIso: windowStartDate(now)
   });
   if (!window.ok) return { ghOk: false, prs: [] };
@@ -52585,12 +52527,9 @@ var fetchWindowPrs = (cwd, now) => {
     return { ghOk: false, prs: [] };
   }
   const prs = window.prs.map(parseGhPr).filter((pr) => pr !== null);
-  const ids = summaryCommentIds(prs);
-  const revisions = readCommentRevisions(cwd, ids);
-  if (revisions === null) return { ghOk: false, prs: [] };
   const records = [];
   for (const pr of prs) {
-    const record3 = recordFromGhPr(pr, revisions);
+    const record3 = recordFromGhPr(pr);
     if (record3 !== null) records.push(record3);
   }
   return { ghOk: true, prs: records };
@@ -63320,9 +63259,13 @@ import { readFileSync as readFileSync51 } from "node:fs";
 // src/residue/corpus.ts
 import { readFileSync as readFileSync49 } from "node:fs";
 import path158 from "node:path";
-var withAuditLeftovers = ({ comments, ...pr }) => ({
+var withAuditLeftovers = ({
+  comments,
+  reviews,
+  ...pr
+}) => ({
   ...pr,
-  body: residueText(pr.body, comments)
+  body: residueText(pr.body, comments, reviews)
 });
 var readJsonFile = (filePath) => {
   try {
@@ -63357,7 +63300,7 @@ var ISSUE_JSON_FIELDS = "number,body,labels,state,stateReason";
 var mergedPrsLive = (cwd, sinceIso) => {
   const window = readMergedPrWindow({
     cwd,
-    fields: ["body", "comments", "headRefOid", "mergedAt"],
+    fields: ["body", "comments", "headRefOid", "mergedAt", "reviews"],
     sinceIso
   });
   return window.ok ? { ...window, prs: window.prs.map(withAuditLeftovers) } : window;
