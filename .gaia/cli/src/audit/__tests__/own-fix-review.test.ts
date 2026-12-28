@@ -1,3 +1,4 @@
+// gaia-line-limit: exempt until this file is split
 import {describe, expect, test} from 'vitest';
 import {readFileSync, rmSync} from 'node:fs';
 import path from 'node:path';
@@ -64,6 +65,22 @@ describe.each<Route>(['default', 'light'])(
       );
       expect(run.specs).toHaveLength(2);
       expect(fixesOf(run)).toHaveLength(2);
+      // Only the default audit has run every stage by its second review.
+      expect(run.context.state.isEveryStageRun).toBe(route === 'default');
+    });
+
+    test('parks on a Major break its one repair leaves open, with no judge', async () => {
+      const run = ownFixRun({
+        leaves: {'fix-review': {outcome: 'open'}},
+        reviews: [[broken({severity: 'Major'})], []],
+        route,
+      });
+
+      await expect(run.run()).rejects.toMatchObject(
+        parkedOn(/still broken: .*own-fix-review-1#1/)
+      );
+      expect(fixesOf(run)).toHaveLength(2);
+      expect(run.specs).toHaveLength(1);
     });
 
     test.each(['recorded', 'polish', 'open'] as const)(
@@ -194,6 +211,128 @@ describe('the default audit', () => {
       ],
       outcome: 'recorded',
     });
+    expect(
+      Object.fromEntries(
+        run.context.state.leftovers.map(({summary, tag}) => [summary, tag])
+      )
+    ).toEqual({
+      'a new test that proves nothing': "Written by the audit's fix",
+      'an old defect': "Older than the audit's fix",
+      'a rare flicker': 'Rare and harmless',
+    });
+  });
+
+  test('hands the reviewer the weak test its fix was asked to tighten', async () => {
+    const run = ownFixRun({
+      findings: [
+        {
+          severity: 'Minor',
+          source: 'test-value',
+          summary: 'Weak test: it reads one row',
+        },
+      ],
+      reviews: [[]],
+    });
+
+    await run.run();
+
+    expect(
+      readFileSync(
+        path.join(
+          run.context.auditFolder,
+          'own-fix-review-1-prior-findings.json'
+        ),
+        'utf8'
+      )
+    ).toContain('Weak test: it reads one row');
+  });
+
+  test('repairs faulty code the fix wrote when it is Critical', async () => {
+    const run = ownFixRun({
+      reviews: [
+        [
+          reported({
+            from_fix: true,
+            severity: 'Critical',
+            worked_before: false,
+          }),
+        ],
+        [],
+      ],
+    });
+
+    await run.run();
+
+    expect(fixesOf(run)).toHaveLength(2);
+  });
+
+  test('records what a security run is told the fix wrote badly', async () => {
+    const run = ownFixRun({
+      findings: [{isSecurity: true, severity: 'Minor'}],
+      reviews: [[reported({from_fix: true, worked_before: false})]],
+    });
+
+    await run.run();
+
+    expect(fixesOf(run)).toHaveLength(1);
+  });
+
+  test('parks on a break reported for a finding an earlier answer called harmless', async () => {
+    const again = {id: 'first-review#1', summary: 'still wrong'};
+    const run = ownFixRun({
+      reviews: [
+        [reported({...again, rare_and_harmless: true, worked_before: false})],
+        [broken(again)],
+      ],
+    });
+
+    await expect(run.run()).rejects.toMatchObject(
+      parkedOn(/still broken: .*first-review#1/)
+    );
+  });
+
+  test('ends clean when the second review calls a break rare and harmless', async () => {
+    const run = ownFixRun({
+      reviews: [
+        [broken()],
+        [broken({id: 'own-fix-review-1#1', rare_and_harmless: true})],
+      ],
+    });
+
+    await run.run();
+
+    expect(fixesOf(run)).toHaveLength(2);
+    expect(byText(run, 'the last row is gone')?.outcome).toBe('recorded');
+  });
+
+  test('publishes no requirement claim that no check of the brief read', async () => {
+    const text = 'The list shows every row the person saved.';
+    const run = ownFixRun({
+      reviews: [
+        [reported({requirement: {id: 'Q1', text}, worked_before: false})],
+      ],
+    });
+
+    run.context.state.requirements = [{id: 'Q1', source: 'message', text}];
+    await run.run();
+
+    expect(run.context.state.leftovers).toMatchObject([
+      {summary: 'the last row is gone'},
+    ]);
+    expect(run.context.state.leftovers[0]?.requirement).toBeUndefined();
+  });
+
+  test('names the red check when the CI fix leaves its finding open', async () => {
+    const run = ownFixRun({
+      ci: [RED],
+      findings: [],
+      leaves: {ci: {outcome: 'open'}},
+      reviews: [[]],
+    });
+
+    await expect(run.run()).rejects.toMatchObject(
+      parkedOn(/CI red: check x fails/)
+    );
   });
 
   test('repairs what claims to be rare and harmless but is a Major', async () => {

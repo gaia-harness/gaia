@@ -14,6 +14,7 @@ import type {Deferral} from './minor-rubric.js';
 import type {Beside, CallResult, CallSpec} from './model.js';
 import type {PreexistingProof} from './preexisting-check.js';
 import type {ProseBudget} from './prose-check.js';
+import type {ReasonTag} from './reason-tags.js';
 import type {SpecialistAuditSignal} from './signal.js';
 import type {SuiteState} from './suite.js';
 import type {TierPlan} from './tier.js';
@@ -164,6 +165,8 @@ export type Finding = {
   question?: string;
   /** HEAD when it was raised: the commit `line` counts in. */
   raisedAt?: string;
+  /** Why the review of an audit's fix recorded it, as its row's reason tag. */
+  recordedTag?: ReasonTag;
   /** Who refuted it and why, set with a `refuted` or `disputed` outcome. */
   refutation?: {by: 'Challenger' | 'Judge' | 'Requirements'; reason: string};
   /** The stated requirement it breaks, in the brief's own words (`requirement-claim.ts`). */

@@ -74,9 +74,11 @@ export const readDeclaredNames = (
 /**
  * Whether gh shows no required check but the audit's own status failing on the
  * pull request now, by the read the wait script fails on. gh does not list the
- * checks of a workflow a ruleset requires. False when gh gives no count.
+ * checks of a workflow a ruleset requires. Undefined when gh gives no count.
  */
-export const isNoneFailingNow = (context: CiReadContext): boolean => {
+export const isNoneFailingNow = (
+  context: CiReadContext
+): boolean | undefined => {
   const read = context.effects.run(
     'gh',
     [
@@ -92,7 +94,13 @@ export const isNoneFailingNow = (context: CiReadContext): boolean => {
     {cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS}
   );
 
-  return read.exitCode === 0 && read.stdout.trim() === '0';
+  const count = read.stdout.trim();
+
+  if (!/^\d+$/.test(count)) return undefined;
+
+  if (count !== '0') return false;
+
+  return read.exitCode === 0 ? true : undefined;
 };
 
 /** The declared contexts CI answers for. */

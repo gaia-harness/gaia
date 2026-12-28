@@ -395,6 +395,18 @@ export const recheckFindings = (
 export const heldRunFindings = (findings: readonly Finding[]): PriorFinding[] =>
   findings.filter(isHandedOn).map(toRecordFinding);
 
+/**
+ * The weak tests a fix marked fixed, which only the review of that fix is
+ * handed: it reads whether each change was asked for and now proves something.
+ */
+export const fixedWeakTests = (findings: readonly Finding[]): PriorFinding[] =>
+  findings
+    .filter(
+      ({isSecurity, outcome, source}) =>
+        !isSecurity && source === TEST_VALUE_SOURCE && outcome === 'fixed'
+    )
+    .map(toRecordFinding);
+
 /** The findings a scoped review in this run re-checks, with their ids. */
 export const recheckRunFindings = (
   findings: readonly Finding[]

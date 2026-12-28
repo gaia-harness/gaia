@@ -134,14 +134,20 @@ const parkOnRuling = async (
 
 // Every confirmed Critical or Major left at the cap goes to the judge, who
 // can refute it with evidence, redirect the repair once, or park; never
-// accept it. `raisedIn` places a redirect's fix review in the loop.
+// accept it. `raisedIn` places a redirect's fix review in the loop. A flow with
+// `isSecurityTestsOnly` has it rule on failing security tests alone and leaves
+// any other finding to park.
 export const judgeStanding = async (
   flow: Flow,
   why: string,
   raisedIn: RaisedIn
 ): Promise<void> => {
-  const {context, heldOut, isParkHeld, steps} = flow;
-  const candidates = [...new Set([...context.state.findings, ...heldOut])];
+  const {context, heldOut, isParkHeld, isSecurityTestsOnly, steps} = flow;
+  const inScope =
+    isSecurityTestsOnly === true ?
+      standingSecurityTests(context)
+    : context.state.findings;
+  const candidates = [...new Set([...inScope, ...heldOut])];
 
   heldOut.length = 0;
   parkProtectedCritical(

@@ -88,6 +88,27 @@ describe('waitForCi, after the wait script reports a failure', () => {
     await expect(waitForCi(context)).resolves.toEqual({kind: 'green'});
   });
 
+  test('reads again, then says gh could not be read, when gh gives no count', async () => {
+    const {context, effects} = setup({
+      failingNow: '',
+      heads: {
+        [NEW_HEAD]: {
+          runs: [checkRun('success')],
+          statuses: [staleAuditStatus],
+        },
+      },
+      wait: {exitCode: 4},
+    });
+
+    await expect(waitForCi(context)).rejects.toMatchObject({
+      message: expect.stringContaining('gh could not be read') as string,
+      verdict: 'parked',
+    });
+    expect(
+      effects.runs.filter(({args}) => args[0]?.endsWith('pr-wait-merge.sh'))
+    ).toHaveLength(2);
+  });
+
   test('waits again only once for a failure it cannot find', async () => {
     const {context, effects} = setup({
       failingNow: '0\n',

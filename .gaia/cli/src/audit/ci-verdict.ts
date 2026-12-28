@@ -33,6 +33,15 @@ export type FinishedChecks = {
 export const unreadable = (): AuditStop =>
   new AuditStop('parked', 'CI failed and its checks could not be read');
 
+/** The wait failed and no check of the commit shows why. */
+export const unnamedFailure = (isNoneFailing: boolean | undefined): AuditStop =>
+  new AuditStop(
+    'parked',
+    isNoneFailing === undefined ?
+      'gh could not be read to tell whether a required check is failing; run the audit again'
+    : 'a required check failed that the audit could not name. Find it with gh pr checks --required, fix the cause or rerun it, then run the audit again'
+  );
+
 /** The `required` checks that failed on the base branch when each last finished there. */
 export const readRedOnBase = (
   context: FlowContext,

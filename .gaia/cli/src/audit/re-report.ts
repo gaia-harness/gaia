@@ -411,7 +411,13 @@ export const absorbReReport = (
   }
 
   takeFlags(original, entry);
+  // Each answer stands alone: a field this one leaves out does not hold.
+  delete original.isFromFix;
+  delete original.isRareAndHarmless;
+  delete original.workedBefore;
   Object.assign(original, ownFixFields(entry));
+
+  if (original.outcome === 'open') delete original.recordedTag;
 
   return {isAdopted, isElsewhere, original};
 };

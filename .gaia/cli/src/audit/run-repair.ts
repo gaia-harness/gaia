@@ -49,6 +49,8 @@ export type Flow = {
   heldOut: Finding[];
   /** Set for a bound whose discarded security test a later fix round retries. */
   isParkHeld?: boolean;
+  /** Set for a bound whose judge rules on failing security tests alone. */
+  isSecurityTestsOnly?: boolean;
   steps: FlowSteps;
 };
 

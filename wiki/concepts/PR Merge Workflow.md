@@ -128,7 +128,7 @@ Then read the log's last line, `audit <verdict> head <sha>`:
 **Fix these first.** The merge question offers this only when the summary comment's `Residuals (found, not fixed)` list has one of these rows:
 
 - one whose tag starts `Breaks a stated requirement:`
-- a **Critical** or **Major** one tagged `Would need another audit run`
+- a **Critical** or **Major** one tagged `Would need another audit run`, `Older than the audit's fix` or `Written by the audit's fix`
 
 No other row counts. It fixes those rows, commits, and runs the audit again. Its description says that it costs another audit, gives the estimate from **The cost so far**, and says that a rerun which reads only what changed can cost less. Recommend it only when such a row is **Critical** or **Major**.
 

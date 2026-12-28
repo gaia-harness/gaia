@@ -30917,6 +30917,9 @@ var recheckFindings = (findings) => findings.filter(isHandedOn).filter(
   (finding) => isRecheckable(finding) || LEFT_STANDING.includes(finding.outcome) || finding.outcome === "deferred"
 ).map(toRecordFinding);
 var heldRunFindings = (findings) => findings.filter(isHandedOn).map(toRecordFinding);
+var fixedWeakTests = (findings) => findings.filter(
+  ({ isSecurity, outcome, source }) => !isSecurity && source === TEST_VALUE_SOURCE && outcome === "fixed"
+).map(toRecordFinding);
 var recheckRunFindings = (findings) => findings.filter(isRecheckable).map((finding) => toRecordFinding(finding));
 
 // src/audit/minor-rubric.ts
@@ -34155,7 +34158,11 @@ var absorbReReport = (context, entry, tracked2) => {
     }
   }
   takeFlags(original, entry);
+  delete original.isFromFix;
+  delete original.isRareAndHarmless;
+  delete original.workedBefore;
   Object.assign(original, ownFixFields(entry));
+  if (original.outcome === "open") delete original.recordedTag;
   return { isAdopted, isElsewhere, original };
 };
 
@@ -35351,13 +35358,16 @@ var REASON_TAGS = {
   designDecision: "Needs a design decision",
   edgeCase: "Edge case",
   kept: "Kept by decision",
+  olderThanFix: "Older than the audit's fix",
   outOfScope: "Out of scope: needs its own issue",
+  rareAndHarmless: "Rare and harmless",
   requirementDeclined: "Breaks a stated requirement: the fixer declined it",
   requirementFailed: "Breaks a stated requirement: its fix did not land",
   requirementLate: "Breaks a stated requirement: raised after the last fix round",
   requirementNotTried: "Breaks a stated requirement: the run stopped before its fix",
   requirementOutOfReach: "Breaks a stated requirement: the audit may not edit a file its fix needs",
-  requirementTooLarge: "Breaks a stated requirement: its fix was too large"
+  requirementTooLarge: "Breaks a stated requirement: its fix was too large",
+  writtenByFix: "Written by the audit's fix"
 };
 var isTriagedTag = (tag) => tag !== REASON_TAGS.kept;
 var criterionTag = {
@@ -35387,7 +35397,11 @@ var brokenRequirementTag = (finding) => {
   }
   return finding.outcome === "open" ? REASON_TAGS.requirementNotTried : REASON_TAGS.requirementLate;
 };
-var leftStandingTag = (finding, isAuthored) => finding.requirement === void 0 ? finding.outcome === "scope-exceeded" || mayNotEdit(finding) || !isAuthored(finding) ? REASON_TAGS.outOfScope : REASON_TAGS.anotherRun : brokenRequirementTag(finding);
+var leftStandingTag = (finding, isAuthored) => {
+  if (finding.requirement !== void 0) return brokenRequirementTag(finding);
+  if (finding.recordedTag !== void 0) return finding.recordedTag;
+  return finding.outcome === "scope-exceeded" || mayNotEdit(finding) || !isAuthored(finding) ? REASON_TAGS.outOfScope : REASON_TAGS.anotherRun;
+};
 
 // src/audit/fix-routing.ts
 var ENFORCEMENT_LIST_TIMEOUT_SECONDS = 30;
@@ -37624,7 +37638,10 @@ var isNoneFailingNow = (context) => {
     ],
     { cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS }
   );
-  return read.exitCode === 0 && read.stdout.trim() === "0";
+  const count = read.stdout.trim();
+  if (!/^\d+$/.test(count)) return void 0;
+  if (count !== "0") return false;
+  return read.exitCode === 0 ? true : void 0;
 };
 var readRequiredNames = (context) => readDeclaredNames(context)?.filter((name) => name !== AUDIT_STATUS);
 
@@ -37816,6 +37833,10 @@ var tailPerJob = (lines2, {
 
 // src/audit/ci-verdict.ts
 var unreadable = () => new AuditStop("parked", "CI failed and its checks could not be read");
+var unnamedFailure = (isNoneFailing) => new AuditStop(
+  "parked",
+  isNoneFailing === void 0 ? "gh could not be read to tell whether a required check is failing; run the audit again" : "a required check failed that the audit could not name. Find it with gh pr checks --required, fix the cause or rerun it, then run the audit again"
+);
 var readRedOnBase = (context, required2) => {
   const branch = readBaseBranch(context);
   if (branch === void 0) throw unreadable();
@@ -38093,18 +38114,15 @@ var settleFailure = async (context, head, spent) => {
   if (failingOf(checks).length === 0) {
     context.state.ciNotOurs = [];
     const isNoneFailing = isNoneFailingNow(context);
-    if (isNoneFailing && stateOf(checks.rows, AUDIT_STATUS) === "fail") {
+    if (isNoneFailing === true && stateOf(checks.rows, AUDIT_STATUS) === "fail") {
       await requireMergeable(context);
       return { kind: "green" };
     }
-    if (isNoneFailing && !spent.unnamed) {
+    if (isNoneFailing !== false && !spent.unnamed) {
       spent.unnamed = true;
       return "rerun";
     }
-    throw new AuditStop(
-      "parked",
-      "a required check failed that the audit could not name. Find it with gh pr checks --required, fix the cause or rerun it, then run the audit again"
-    );
+    throw unnamedFailure(isNoneFailing);
   }
   const redOnBase = readRedOnBase(context, checks.required);
   const failed = rerunnableFailures(checks, redOnBase);
@@ -42068,7 +42086,7 @@ var planFixReview = (context, fix) => {
 var narrowFixRange = (context, step, {
   fix,
   fullFiles,
-  isNeverWidened = false,
+  isOwnFix = false,
   paths
 }) => {
   const range = `${fix.before}...${fix.after}`;
@@ -42084,7 +42102,10 @@ var narrowFixRange = (context, step, {
       { label: step, priorFindings: heldInFullFiles }
     );
   }
-  const recheck = fixRecheckFindings(context);
+  const recheck = [
+    ...fixRecheckFindings(context),
+    ...isOwnFix ? fixedWeakTests(context.state.findings) : []
+  ];
   const recheckIds = new Set(recheck.map(({ id }) => id));
   const priorFindings = [
     ...recheck,
@@ -42100,7 +42121,7 @@ var narrowFixRange = (context, step, {
   if (scope !== void 0) return { range, scope };
   logEvent(context, { kind: "scope-unreadable", step });
   const plan = context.state.tier;
-  if (!isNeverWidened && plan !== void 0 && plan.tier !== "full") {
+  if (!isOwnFix && plan !== void 0 && plan.tier !== "full") {
     return withPriorFindings(context, wholeBranch(context), {
       label: step,
       priorFindings
@@ -42136,7 +42157,7 @@ var fixReviewRange = (context, step, fix) => {
 var ownFixRange = (context, step, fix) => narrowFixRange(context, step, {
   fix,
   fullFiles: [],
-  isNeverWidened: true,
+  isOwnFix: true,
   paths: changedPaths3(context, `${fix.before}..${fix.after}`)
 });
 
@@ -42548,8 +42569,9 @@ var parkOnRuling = async ({ context, steps }, finding, reasoning) => {
   );
 };
 var judgeStanding = async (flow, why, raisedIn) => {
-  const { context, heldOut, isParkHeld, steps } = flow;
-  const candidates = [.../* @__PURE__ */ new Set([...context.state.findings, ...heldOut])];
+  const { context, heldOut, isParkHeld, isSecurityTestsOnly, steps } = flow;
+  const inScope = isSecurityTestsOnly === true ? standingSecurityTests(context) : context.state.findings;
+  const candidates = [.../* @__PURE__ */ new Set([...inScope, ...heldOut])];
   heldOut.length = 0;
   parkProtectedCritical(
     await steps.recordPreexisting(
@@ -44462,12 +44484,23 @@ var hasCode = (context, { after, before }) => {
   const paths = changedPaths3(context, `${before}..${after}`);
   return paths === void 0 || selectCodeChanges(context, paths, { since: before, until: after }).length > 0;
 };
-var record2 = (finding, note) => {
+var record2 = (finding, { note, tag }) => {
   finding.outcome = "recorded";
+  finding.recordedTag = tag;
   finding.notes.push(note);
+  if (finding.admittedAs === "fix-break") delete finding.admittedAs;
 };
 var isBreak = ({ workedBefore }, isNew) => isNew ? workedBefore !== false : workedBefore === true;
-var unrepairedReason = ({ isFromFix }) => isFromFix === true ? "the audit's fix wrote it and broke nothing with it: recorded, not repaired" : "nothing the audit's fix broke: recorded, not repaired";
+var unrepairedReason = ({
+  isFromFix
+}) => isFromFix === true ? {
+  note: "the audit's fix wrote it and broke nothing with it: recorded, not repaired",
+  tag: REASON_TAGS.writtenByFix
+} : {
+  note: "nothing the audit's fix broke: recorded, not repaired",
+  tag: REASON_TAGS.olderThanFix
+};
+var isSeriousFixCode = (finding) => finding.isFromFix === true && (isFlagged(finding) || isCriticalOrMajor(finding)) && !isTestFile(finding.file) && !finding.file.endsWith(".md");
 var isHarmless = (finding) => finding.isRareAndHarmless === true && !finding.isSecurity && !isCriticalOrMajor(finding);
 var reviewOwnFixes = async ({
   context,
@@ -44500,14 +44533,18 @@ var reviewOwnFixes = async ({
   const toRepair = [];
   for (const finding of found) {
     const isNew = !earlier.has(finding);
-    if (isBreak(finding, isNew)) {
+    if (isNew) delete finding.requirement;
+    if (isBreak(finding, isNew) || isSeriousFixCode(finding)) {
       if (isHarmless(finding)) {
-        record2(finding, "an audit's fix broke it: rare and harmless, recorded");
+        record2(finding, {
+          note: "an audit's fix broke it: rare and harmless, recorded",
+          tag: REASON_TAGS.rareAndHarmless
+        });
       } else {
         finding.admittedAs = "fix-break";
         toRepair.push(finding);
       }
-    } else if (isNew && !unnamedRepairs.has(findingFile(finding))) {
+    } else if (isNew && (finding.isFromFix === true || !unnamedRepairs.has(findingFile(finding)))) {
       record2(finding, unrepairedReason(finding));
     } else {
       toRepair.push(finding);
@@ -44522,12 +44559,13 @@ var reviewOwnFixes = async ({
   });
   return toRepair;
 };
-var parkOnFixBreaks = ({ state }) => {
+var parkOnFixBreaks = ({ state }, { isEveryStageRun = false } = {}) => {
   const broken = state.findings.filter(
     (finding) => finding.admittedAs === "fix-break" && !isSettled(finding)
   );
   const [first] = broken;
   if (first === void 0) return;
+  if (isEveryStageRun) state.isEveryStageRun = true;
   throw new AuditStop(
     "parked",
     `the audit's own fix broke something that is still broken: ${publicName(first)}`,
@@ -44542,12 +44580,12 @@ var lightFixes = async (flow, findings) => {
   const reviews = startOwnFixReviews(context.preAuditHead);
   const fix = async (label, targets) => {
     await fixAndHold(flow, label, openFindings(targets));
+    parkOnFixBreaks(context);
     await judgeStanding(
-      flow,
+      { ...flow, isSecurityTestsOnly: label === "fix-review" },
       "a security test still failing after its fix",
       "last-fix-review"
     );
-    parkOnFixBreaks(context);
     return reviewOwnFixes(flow, reviews);
   };
   const toRepair = await fix("review", findings);
@@ -45494,6 +45532,14 @@ var checkHead = async (context, steps, { fix, reviews }) => {
     toRepair
   };
 };
+var parkOnOpenCi = ({ state }) => {
+  const red = state.findings.find(
+    ({ outcome, source }) => source === "ci" && outcome === "open"
+  );
+  if (red !== void 0) {
+    throw new AuditStop("parked", `CI red: ${red.summary}`);
+  }
+};
 var settleHead = async (context, steps) => {
   const reviews = startOwnFixReviews(context.preAuditHead);
   let fix;
@@ -45504,7 +45550,7 @@ var settleHead = async (context, steps) => {
       reviews
     });
     const isLast = areReviewsSpent(reviews);
-    if (isLast) parkOnFixBreaks(context);
+    if (isLast) parkOnFixBreaks(context, { isEveryStageRun: true });
     if (failures.length > 0 && (isCiFixSpent || isLast)) {
       throw new AuditStop(
         "parked",
@@ -45514,6 +45560,7 @@ var settleHead = async (context, steps) => {
     const targets = [...isLast ? [] : toRepair, ...failures];
     if (targets.length === 0) {
       if (!isCiSkipped) return;
+      parkOnOpenCi(context);
       parkOnLeftovers(context);
     }
     isCiFixSpent ||= failures.length > 0;

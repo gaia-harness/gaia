@@ -121,7 +121,7 @@ export const ownFixRun = ({
       log.push(`fix ${label} ${targets.map(({id}) => id).join(',')}`);
 
       for (const target of targets) {
-        target.notes.push('the fixer says it is all good now');
+        target.notes.push('dispute: the fixer says it is all good now');
         Object.assign(target, {outcome: 'fixed', ...leaves[label]});
       }
 

@@ -72,12 +72,13 @@ const lightFixes = async (
     targets: readonly Finding[]
   ): Promise<Finding[]> => {
     await fixAndHold(flow, label, openFindings(targets));
+    // Before the judge, whose redirect would buy a second repair.
+    parkOnFixBreaks(context);
     await judgeStanding(
-      flow,
+      {...flow, isSecurityTestsOnly: label === 'fix-review'},
       'a security test still failing after its fix',
       'last-fix-review'
     );
-    parkOnFixBreaks(context);
 
     return reviewOwnFixes(flow, reviews);
   };

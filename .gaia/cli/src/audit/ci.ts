@@ -27,6 +27,7 @@ import {
   judgeFailures,
   readRedOnBase,
   rerunnableFailures,
+  unnamedFailure,
   unreadable,
 } from './ci-verdict.js';
 import type {CiVerdict, FinishedChecks} from './ci-verdict.js';
@@ -305,24 +306,25 @@ const settleFailure = async (
 
     const isNoneFailing = isNoneFailingNow(context);
 
-    if (isNoneFailing && stateOf(checks.rows, AUDIT_STATUS) === 'fail') {
+    if (
+      isNoneFailing === true &&
+      stateOf(checks.rows, AUDIT_STATUS) === 'fail'
+    ) {
       // The wait can fail on that status before GitHub has judged the merge.
       await requireMergeable(context);
 
       return {kind: 'green'};
     }
 
-    // A person can rerun a flaky check while its siblings are still running.
-    if (isNoneFailing && !spent.unnamed) {
+    // A person can rerun a flaky check while its siblings are still running,
+    // and a read gh gave no count for says nothing either way.
+    if (isNoneFailing !== false && !spent.unnamed) {
       spent.unnamed = true;
 
       return 'rerun';
     }
 
-    throw new AuditStop(
-      'parked',
-      'a required check failed that the audit could not name. Find it with gh pr checks --required, fix the cause or rerun it, then run the audit again'
-    );
+    throw unnamedFailure(isNoneFailing);
   }
 
   const redOnBase = readRedOnBase(context, checks.required);

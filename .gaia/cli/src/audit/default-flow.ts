@@ -161,6 +161,17 @@ const checkHead = async (
   };
 };
 
+// A CI failure the fix left open skipped the wait, so name its check here.
+const parkOnOpenCi = ({state}: FlowContext): void => {
+  const red = state.findings.find(
+    ({outcome, source}) => source === 'ci' && outcome === 'open'
+  );
+
+  if (red !== undefined) {
+    throw new AuditStop('parked', `CI red: ${red.summary}`);
+  }
+};
+
 // Checks the head until nothing is left to fix. What the first review of the
 // audit's own commits and CI found takes one fix; CI gets one in all, and none
 // that no review is left to read.
@@ -181,7 +192,8 @@ const settleHead = async (
     });
     const isLast = areReviewsSpent(reviews);
 
-    if (isLast) parkOnFixBreaks(context);
+    // The gate, the test check and the CI wait have all ended by here.
+    if (isLast) parkOnFixBreaks(context, {isEveryStageRun: true});
 
     if (failures.length > 0 && (isCiFixSpent || isLast)) {
       throw new AuditStop(
@@ -197,6 +209,7 @@ const settleHead = async (
       // on what is left. No run may reach it with its CI wait skipped.
       if (!isCiSkipped) return;
 
+      parkOnOpenCi(context);
       parkOnLeftovers(context);
     }
 

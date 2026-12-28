@@ -96,6 +96,7 @@ A default audit reviews every commit it makes, the final gate's repair and the C
 
 - **Something that worked before the fix and no longer does** is repaired whatever its severity. Only a case that is both rare and harmless is recorded instead.
 - **A finding the fix did not repair** is open again and goes into the same repair. A test the finding asked for that proves nothing counts as not repaired, and a changed expectation nobody asked for counts as a break.
+- **Faulty code the fix wrote** that is Critical, Major or a security defect is repaired, also when nothing worked there before.
 - **Any other defect**, such as one older than the fix, or a weak test or false sentence the fix added, is normally only recorded.
 
 A run makes at most two of these reviews, with one repair between them. A break the second review finds, one in a CI fix included, is not repaired: it parks the run and is named. In a default audit, a CI failure found in the wait at the end gets one fix, in that repair when both are known; the run parks when CI is still red after it, or red once both reviews are spent. A finding still unrepaired after the second review parks the run when it is Critical or Major, and is recorded when it is a Minor.

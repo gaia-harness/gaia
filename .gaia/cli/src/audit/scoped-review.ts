@@ -8,6 +8,7 @@ import {CLI_BUNDLES} from './bundle-check.js';
 import {changedByFixes} from './fix-siblings.js';
 import {changedPaths} from './path-classes.js';
 import {
+  fixedWeakTests,
   heldRunFindings,
   recheckRunFindings,
   writeReviewScope,
@@ -228,12 +229,13 @@ const narrowFixRange = (
   {
     fix,
     fullFiles,
-    isNeverWidened = false,
+    isOwnFix = false,
     paths,
   }: {
     fix: FixSpan;
     fullFiles: readonly string[];
-    isNeverWidened?: boolean;
+    /** A review of the audit's own fix, which is never widened. */
+    isOwnFix?: boolean;
     paths: readonly string[] | undefined;
   }
 ): ScopedRange => {
@@ -253,7 +255,10 @@ const narrowFixRange = (
     );
   }
 
-  const recheck = fixRecheckFindings(context);
+  const recheck = [
+    ...fixRecheckFindings(context),
+    ...(isOwnFix ? fixedWeakTests(context.state.findings) : []),
+  ];
   const recheckIds = new Set(recheck.map(({id}) => id));
   const priorFindings = [
     ...recheck,
@@ -276,7 +281,7 @@ const narrowFixRange = (
 
   const plan = context.state.tier;
 
-  if (!isNeverWidened && plan !== undefined && plan.tier !== 'full') {
+  if (!isOwnFix && plan !== undefined && plan.tier !== 'full') {
     return withPriorFindings(context, wholeBranch(context), {
       label: step,
       priorFindings,
@@ -346,6 +351,6 @@ export const ownFixRange = (
   narrowFixRange(context, step, {
     fix,
     fullFiles: [],
-    isNeverWidened: true,
+    isOwnFix: true,
     paths: changedPaths(context, `${fix.before}..${fix.after}`),
   });

@@ -17,7 +17,9 @@ export const REASON_TAGS = {
   designDecision: 'Needs a design decision',
   edgeCase: 'Edge case',
   kept: 'Kept by decision',
+  olderThanFix: "Older than the audit's fix",
   outOfScope: 'Out of scope: needs its own issue',
+  rareAndHarmless: 'Rare and harmless',
   requirementDeclined: 'Breaks a stated requirement: the fixer declined it',
   requirementFailed: 'Breaks a stated requirement: its fix did not land',
   requirementLate:
@@ -27,6 +29,7 @@ export const REASON_TAGS = {
   requirementOutOfReach:
     'Breaks a stated requirement: the audit may not edit a file its fix needs',
   requirementTooLarge: 'Breaks a stated requirement: its fix was too large',
+  writtenByFix: "Written by the audit's fix",
 } as const;
 
 export type ReasonTag = (typeof REASON_TAGS)[keyof typeof REASON_TAGS];
@@ -102,24 +105,31 @@ export const brokenRequirementTag = (
 };
 
 /**
- * The tag of a finding the run left standing and nobody accepted. One whose
+ * The tag of a finding the run left standing and nobody accepted. One the
+ * review of an audit's fix recorded keeps that review's reason. Else one whose
  * fix the run may not make (a protected path, past its scope budget, a file no
  * fixer may edit), or that sits outside the lines the pull request wrote, needs its own issue; any
  * other one only a further fix and audit run would settle. One that breaks a
  * stated requirement says so, with why it was not fixed.
  */
 export const leftStandingTag = <
-  Standing extends Pick<Finding, 'notes' | 'outcome' | 'requirement'>,
+  Standing extends Pick<
+    Finding,
+    'notes' | 'outcome' | 'recordedTag' | 'requirement'
+  >,
 >(
   finding: Standing,
   isAuthored: (finding: Standing) => boolean
-): ReasonTag =>
-  finding.requirement === undefined ?
-    (
+): ReasonTag => {
+  if (finding.requirement !== undefined) return brokenRequirementTag(finding);
+
+  if (finding.recordedTag !== undefined) return finding.recordedTag;
+
+  return (
       finding.outcome === 'scope-exceeded' ||
-      mayNotEdit(finding) ||
-      !isAuthored(finding)
+        mayNotEdit(finding) ||
+        !isAuthored(finding)
     ) ?
       REASON_TAGS.outOfScope
-    : REASON_TAGS.anotherRun
-  : brokenRequirementTag(finding);
+    : REASON_TAGS.anotherRun;
+};
