@@ -54,7 +54,7 @@ export const summary = (
 ): AuditSummary => ({
   accepted: [],
   calls: [call('Brief', 12), call('Review', 211), call('Test value check', 27)],
-  ciPreexisting: [],
+  ciNotOurs: [],
   findings: [],
   head: '4e7beff99'.padEnd(40, '0'),
   isEveryStageRun: true,

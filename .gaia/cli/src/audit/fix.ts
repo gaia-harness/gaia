@@ -3,7 +3,7 @@
  * gate with its repairs, then the commit and the dispositions read back.
  */
 import {settleAcceptedOverBudget, settlingAccepts} from './accept-settle.js';
-import {settlePreAuditCi} from './ci.js';
+import {collectCi} from './ci.js';
 import {clearReprovenTests} from './discarded-test.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {
@@ -142,8 +142,6 @@ const fixAndCommit = async (
     refuseRemadeDrops(session);
     checkFixBudget(session, committing, {isAboutToCommit: true});
   }
-
-  await settlePreAuditCi(session.context);
 
   const committedPaths = await commitAndPush(session, findings, {
     label,
@@ -287,7 +285,9 @@ type FixHooks = {
  * without its Minors (`nextRerun`). When no rerun is left, it parks when a Critical or Major is
  * past its budget. Neither parks on a security finding the merge base is
  * proven to have already (`recordPreexisting`). `beforeFixer` sees the findings a fixer will get, before
- * any is paid for; what it throws stops the fix with nothing started.
+ * any is paid for; what it throws stops the fix with nothing started. The first
+ * fix of a reviewed head waits for its required checks and takes the ones that
+ * failed too (`collectCi`).
  * `earlierPathsOf` gives the files a repair by the round's earlier fixes may be claimed on.
  */
 const fixFindings = async (
@@ -316,15 +316,20 @@ const fixFindings = async (
   }
 
   const enforcementPaths = readEnforcementPaths(context);
-  const targets = routeUnfixable(
+  const reviewed = routeUnfixable(
     context,
     open.filter((finding) => finding.file !== PR_BODY_FILE),
     enforcementPaths
   );
 
-  if (targets.length === 0) {
+  if (reviewed.length === 0) {
     return {after: before, before, heldOut: [], isCommitted: false};
   }
+
+  // Before the wait for CI, which a moved HEAD makes pointless.
+  parkOnMovedHead(context, 'no further fix could start');
+
+  const targets = [...new Set([...reviewed, ...(await collectCi(context))])];
 
   await beforeFixer?.(targets);
 

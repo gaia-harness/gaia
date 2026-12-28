@@ -121,10 +121,11 @@ describe('runDefaultFlow', () => {
     const {context, log, steps} = harness({ci: [failure, failure]});
 
     await expect(runDefaultFlow(context, steps)).rejects.toThrow(AuditStop);
-    expect(log.slice(-4)).toEqual([
+    expect(log.slice(-5)).toEqual([
       'ci',
       'fix ci ci#1',
       'prose since c0',
+      'worthiness after ci',
       'ci',
     ]);
   });

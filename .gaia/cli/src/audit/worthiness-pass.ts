@@ -1,5 +1,6 @@
 /**
- * The last worthiness pass, after the final gate and before the CI wait. The
+ * The last worthiness pass, after the final gate and before the CI wait, and
+ * once more when a fix of a CI failure followed that wait. The
  * test judge beside the first review (`test-judge.ts`) has judged most tests by
  * then, so this one asks only about those with no verdict at their current
  * content, and about those whose stored complaint a later change may have met.
@@ -50,6 +51,20 @@ const askAgain = (
       ?.failureScenario ??
     state.judgedTests?.find((judged) => testOf(judged) === testOf(element))
       ?.complaint;
+
+  return complaint === undefined ? element : (
+      {...element, complaint, route: 'evaluate'}
+    );
+};
+
+// For the pass after a CI fix: only what the pass before it got no new verdict on.
+const askUnanswered = (
+  {state}: FlowContext,
+  element: RouteElement
+): RouteElement => {
+  const complaint = state.judgedTests?.find(
+    (judged) => testOf(judged) === testOf(element)
+  )?.complaint;
 
   return complaint === undefined ? element : (
       {...element, complaint, route: 'evaluate'}
@@ -134,9 +149,10 @@ const settleAsLeftover = (
 /** Whether every asked test has a recorded verdict. */
 const evaluateAndRecord = async (
   context: FlowContext,
-  elements: readonly RouteElement[]
+  elements: readonly RouteElement[],
+  step: string
 ): Promise<boolean> => {
-  const asked = await evaluate(context, elements, 'worthiness');
+  const asked = await evaluate(context, elements, step);
   const recordExit = recordVerdicts(context, asked);
 
   if (!asked.isOk || recordExit !== 0) {
@@ -148,25 +164,26 @@ const evaluateAndRecord = async (
   return recordExit === 0;
 };
 
-/** Asks about the tests in `routed` that need it, and routes again; `outdated` holds those asked about again that got no new verdict. */
+/** Asks about the tests in `routed` that need it, and routes again; `outdated` holds those asked about again that got no new verdict, each with its complaint. */
 const askEvaluator = async (
   context: FlowContext,
-  routed: readonly RouteElement[]
+  routed: readonly RouteElement[],
+  step: string
 ): Promise<
   | undefined
   | {
       asked: ReadonlySet<string>;
       elements: readonly RouteElement[];
-      outdated: ReadonlySet<string>;
+      outdated: ReadonlyMap<string, string>;
     }
 > => {
   const toAsk = routed.filter(({route}) => route === 'evaluate');
 
   if (toAsk.length === 0) {
-    return {asked: new Set(), elements: routed, outdated: new Set()};
+    return {asked: new Set(), elements: routed, outdated: new Map()};
   }
 
-  const isRecorded = await evaluateAndRecord(context, routed);
+  const isRecorded = await evaluateAndRecord(context, routed, step);
   const elements = routeOnce(context);
 
   // routeOnce has recorded the failure; overwriting it with a count would
@@ -176,15 +193,20 @@ const askEvaluator = async (
   return {
     asked: new Set(toAsk.map(testOf)),
     elements,
-    outdated: new Set(
-      toAsk
-        .filter(({complaint}) => !isRecorded && complaint !== undefined)
-        .map(testOf)
+    outdated: new Map(
+      toAsk.flatMap((element) =>
+        isRecorded || element.complaint === undefined ?
+          []
+        : [[testOf(element), element.complaint] as const]
+      )
     ),
   };
 };
 
-const judgeTests = async (context: FlowContext): Promise<void> => {
+const judgeTests = async (
+  context: FlowContext,
+  {isAfterCiFix}: {isAfterCiFix: boolean}
+): Promise<void> => {
   const routed =
     context.state.judgedTests === undefined ?
       routeFirst(context)
@@ -194,14 +216,28 @@ const judgeTests = async (context: FlowContext): Promise<void> => {
 
   const answer = await askEvaluator(
     context,
-    routed.map((element) => askAgain(context, element))
+    routed.map((element) =>
+      isAfterCiFix ?
+        askUnanswered(context, element)
+      : askAgain(context, element)
+    ),
+    // Its own files, so no verdict of the pass before it is read as new.
+    isAfterCiFix ? 'worthiness-after-ci' : 'worthiness'
   );
 
   if (answer === undefined) return;
 
   const {asked, elements, outdated} = answer;
 
-  keepJudgedTests(context, elements, asked);
+  keepJudgedTests(
+    context,
+    elements.map((element) => {
+      const complaint = outdated.get(testOf(element));
+
+      return complaint === undefined ? element : {...element, complaint};
+    }),
+    asked
+  );
 
   const weak = elements.filter(({route}) => !QUIET_ROUTES.has(route));
   const pending = weak.filter((element) => !outdated.has(testOf(element)));
@@ -217,9 +253,15 @@ const judgeTests = async (context: FlowContext): Promise<void> => {
 
   for (const element of pending) settleAsLeftover(context, element, raisedAt);
 
+  const earlier = context.state.testValue;
+  const recordedEarlier =
+    isAfterCiFix && earlier !== undefined && 'recorded' in earlier ?
+      earlier.recorded
+    : 0;
+
   context.state.testValue = {
     checked: elements.length - unjudged - notJudgedAgain,
-    recorded: pending.length,
+    recorded: recordedEarlier + pending.length,
     ...(notJudgedAgain > 0 ? {notJudgedAgain} : {}),
     ...(unjudged > 0 ? {unjudged} : {}),
   };
@@ -230,10 +272,18 @@ const judgeTests = async (context: FlowContext): Promise<void> => {
   });
 };
 
-/** Runs the last worthiness pass; a script that cannot answer is recorded, never parked. */
-export const runWorthiness = async (context: FlowContext): Promise<void> => {
+/**
+ * Runs the last worthiness pass; a script that cannot answer is recorded, never
+ * parked. `isAfterCiFix` is the pass after the fix of a CI failure, which asks
+ * only about tests with no verdict on their current content and those the pass
+ * before it asked about again with no new verdict recorded.
+ */
+export const runWorthiness = async (
+  context: FlowContext,
+  {isAfterCiFix = false}: {isAfterCiFix?: boolean} = {}
+): Promise<void> => {
   // First, so each row sits at its test's current line before settle writes
   // beside it; the rows themselves are read back as the run publishes.
   pruneRecordedTests(context);
-  await judgeTests(context);
+  await judgeTests(context, {isAfterCiFix});
 };

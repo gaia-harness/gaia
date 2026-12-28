@@ -855,11 +855,12 @@ describe('after the bound', () => {
 
     await runFlow(run.context, run.steps);
 
-    expect(run.log.slice(-5)).toEqual([
+    expect(run.log.slice(-6)).toEqual([
       'ci',
       'fix ci',
       'review ci-fix-review c0...c1',
       'challenge ',
+      'worthiness after ci',
       'ci',
     ]);
   });
@@ -890,6 +891,7 @@ describe('after the bound', () => {
       'worthiness',
       'ci',
       'prose since c0',
+      'worthiness after ci',
       'ci',
     ]);
   });

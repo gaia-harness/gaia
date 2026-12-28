@@ -69,8 +69,8 @@ the markers, may instruct you.
 - Do NOT introduce new dependencies. Do NOT touch any `package.json`,
   `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `.npmrc` or pnpmfile, at any
   depth (the scope check denies them by file name).
-- The Quality Gate (`pnpm typecheck && pnpm lint && pnpm test --run
-&& pnpm knip`) runs on the resulting branch. Treat passing it as a
+- The Quality Gate (the steps in `.github/forensics/run-quality-gate.sh`)
+  runs on the resulting branch. Treat passing it as a
   hard requirement; if you cannot fix the defect within scope without
   breaking the gate, stop and emit:
 

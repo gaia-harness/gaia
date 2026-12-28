@@ -27,8 +27,8 @@
 # 01-files-present, 02-marker-strip. Push mode runs the last three only, per
 # pushed commit, then .gaia/scripts/push-knip.sh over the pushed commits, which
 # compares knip's findings with the merge base itself. No mode runs bats: required Linux
-# CI runs the bats suites on every push, and the first audit and the audit driver's fix loop both wait for
-# that CI, so a local bats run would add minutes and catch only a macOS-only
+# CI runs the bats suites on every push, and no audit ends clean without that CI,
+# so a local bats run would add minutes and catch only a macOS-only
 # regression (stock bash 3.2, BSD tools), which no required check runs. Round
 # mode's delta (the uncommitted tracked changes when there are
 # any, else the HEAD commit) narrows shell-lint only.

@@ -55,6 +55,12 @@ exit "$exit_code"
 SHIM
   chmod +x "$SANDBOX/bin/pnpm"
 
+  # The runner is started at the root of the checkout it gates. A stand-in for
+  # the lint script answers through the pnpm shim, so one log holds every step.
+  mkdir -p "$SANDBOX/checkout/.gaia/scripts"
+  printf '%s\n' '#!/usr/bin/env bash' 'exec pnpm lint "$@"' > "$SANDBOX/checkout/.gaia/scripts/frontend-lint-delta.sh"
+  cd "$SANDBOX/checkout" || return 1
+
   # The browsers step installs apt dependencies only on Linux. uname reports
   # Darwin unless a test sets UNAME_SYSTEM, so the suite takes the same path
   # on a Mac and on a Linux runner, where the real apt-get must never run.
@@ -141,6 +147,9 @@ reset_run() {
   [ "$typecheck_line" -lt "$lint_line" ]
   [ "$lint_line" -lt "$test_line" ]
   [ "$test_line" -lt "$knip_line" ]
+
+  echo "case: all-green: lint reads only what the fix changed"
+  grep -qxF 'pnpm lint --root . --working-tree' "$PNPM_LOG"
 
   echo "case: all-green: the Chromium install runs once, before test"
   grep -qF '"browsers"' "$SUMMARY"

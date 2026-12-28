@@ -1,13 +1,14 @@
 import {describe, expect, test, vi} from 'vitest';
-import {readStartChecks, settlePreAuditCi, waitForCi} from '../ci.js';
+import {collectCi, readStartChecks, waitForCi} from '../ci.js';
 import {
+  BASE_TIP,
   instantSleeps,
+  MERGE_BASE,
   MOVED_HEAD,
   NEW_HEAD,
   OLD_HEAD,
   setup,
 } from './ci-fixture.js';
-import type {FakeEffects} from './fake-effects.js';
 import {fail} from './fake-effects.js';
 
 vi.mock('../review.js', () => ({
@@ -68,11 +69,11 @@ describe('waitForCi', () => {
     expect(effects.runs[0]?.options?.timeoutSeconds).toBeGreaterThan(45 * 60);
   });
 
-  test('blames a check that passed before and fails now', async () => {
+  test('blames a check that fails here and passes on the base branch', async () => {
     const {context, effects} = setup({
       heads: {
+        [BASE_TIP]: {runs: [checkRun('success', '1')]},
         [NEW_HEAD]: {runs: [checkRun('failure')]},
-        [OLD_HEAD]: {runs: [checkRun('success', '1')]},
       },
       wait: {exitCode: 4},
     });
@@ -120,8 +121,8 @@ describe('waitForCi', () => {
       const gatherer = logOf('test', 50);
       const {context} = setup({
         heads: {
+          [BASE_TIP]: {runs: [checkRun('success', '1')]},
           [NEW_HEAD]: {runs: [checkRun('failure')]},
-          [OLD_HEAD]: {runs: [checkRun('success', '1')]},
         },
         log: [
           ...jobs.flatMap(({count, name}) => logOf(name, count)),
@@ -154,7 +155,13 @@ describe('waitForCi', () => {
     async (name, kept) => {
       const row = {...checkRun('failure'), name};
       const {context} = setup({
-        heads: {[NEW_HEAD]: {runs: [row]}},
+        heads: {
+          [NEW_HEAD]: {
+            runs: ['value sets', 'test', 'other required'].map((check) =>
+              check === name ? row : {...checkRun('success'), name: check}
+            ),
+          },
+        },
         jobs: [
           times('value sets', '00:00', '01:00'),
           times('leg', '00:00', '05:00'),
@@ -187,8 +194,8 @@ describe('waitForCi', () => {
       const {context, effects} = setup({
         headNow: MOVED_HEAD,
         heads: {
+          [BASE_TIP]: {runs: [checkRun('success', '1')]},
           [MOVED_HEAD]: {runs: [checkRun('failure')]},
-          [OLD_HEAD]: {runs: [checkRun('success', '1')]},
         },
         wait: {exitCode},
       });
@@ -225,7 +232,7 @@ describe('waitForCi', () => {
         const {context} = setup({
           annotations: {10: 'Cancelled legs'},
           headNow: MOVED_HEAD,
-          heads: {[NEW_HEAD]: {runs: [run]}, [OLD_HEAD]: passedBefore},
+          heads: {[BASE_TIP]: passedBefore, [NEW_HEAD]: {runs: [run]}},
           wait: {exitCode: 4},
         });
 
@@ -240,8 +247,8 @@ describe('waitForCi', () => {
       const {context} = setup({
         headNow: MOVED_HEAD,
         heads: {
+          [BASE_TIP]: passedBefore,
           [NEW_HEAD]: {runs: [checkRun('cancelled'), build('failure')]},
-          [OLD_HEAD]: passedBefore,
         },
         required: ['test', 'build'],
         wait: {exitCode: 4},
@@ -256,8 +263,8 @@ describe('waitForCi', () => {
     test('is blamed while HEAD has not moved', async () => {
       const {context} = setup({
         heads: {
+          [BASE_TIP]: passedBefore,
           [NEW_HEAD]: {runs: [checkRun('cancelled')]},
-          [OLD_HEAD]: passedBefore,
         },
         wait: {exitCode: 4},
       });
@@ -269,22 +276,86 @@ describe('waitForCi', () => {
     });
   });
 
-  test('lists a check already red before the audit and returns green', async () => {
+  test('judges by the merge base when the base branch tip skipped the check', async () => {
     const {context} = setup({
       heads: {
+        [BASE_TIP]: {runs: [checkRun('skipped', '2')]},
+        [MERGE_BASE]: {runs: [checkRun('failure', '1')]},
         [NEW_HEAD]: {runs: [checkRun('failure')]},
-        [OLD_HEAD]: {runs: [checkRun('failure', '1')]},
       },
       wait: {exitCode: 4},
     });
 
-    await expect(waitForCi(context)).resolves.toEqual({kind: 'green'});
-    expect(context.state.ciPreexisting).toEqual(['test']);
+    await expect(waitForCi(context)).rejects.toThrow(
+      'it also fails on the base branch'
+    );
   });
 
-  describe('a check already red before the audit, with another still running', () => {
-    const redBefore = {
-      [OLD_HEAD]: {
+  test('parks on a check that also fails on the base branch, without blaming or rerunning it', async () => {
+    const {context, effects} = setup({
+      heads: {
+        [BASE_TIP]: {runs: [checkRun('failure', '1')]},
+        [NEW_HEAD]: {runs: [checkRun('failure')]},
+      },
+      wait: {exitCode: 4},
+    });
+
+    await expect(waitForCi(context)).rejects.toMatchObject({
+      message: expect.stringMatching(
+        /the pull request did not cause.*test: it also fails on the base branch/
+      ) as string,
+      verdict: 'parked',
+    });
+    expect(context.state.ciNotOurs).toEqual([
+      'test: it also fails on the base branch',
+    ]);
+    expect(effects.runs.some(({args}) => args.includes('rerun'))).toBe(false);
+  });
+
+  // GitHub lists a lost runner as a failed job with no failed step.
+  test.each([
+    ['the job itself', ['test\t\t\tfailure\t0']],
+    [
+      'a job it gathers',
+      [
+        'leg\t2026-01-01T00:00:00Z\t2026-01-01T00:01:00Z\tfailure\t0',
+        'test\t2026-01-01T00:02:00Z\t2026-01-01T00:03:00Z\tfailure\t1',
+      ],
+    ],
+  ])('does not blame a check the CI service broke: %s', async (_, jobs) => {
+    const {context} = setup({
+      heads: {[NEW_HEAD]: {runs: [checkRun('failure')]}},
+      jobs: jobs.join('\n'),
+      wait: {exitCode: 4},
+    });
+
+    await expect(waitForCi(context)).rejects.toMatchObject({
+      message: expect.stringContaining(
+        'test: the CI service broke before a step failed'
+      ) as string,
+      verdict: 'parked',
+    });
+  });
+
+  test('blames a check when one of the failed jobs it gathers failed in a step', async () => {
+    const {context} = setup({
+      heads: {[NEW_HEAD]: {runs: [checkRun('failure')]}},
+      jobs: [
+        `${times('leg', '00:00', '01:00')}\tfailure\t0`,
+        `${times('other', '00:00', '01:00')}\tfailure\t1`,
+        `${times('test', '02:00', '03:00')}\tfailure\t1`,
+      ].join('\n'),
+      wait: {exitCode: 4},
+    });
+
+    await expect(waitForCi(context)).resolves.toMatchObject({
+      findings: [{file: 'test'}],
+    });
+  });
+
+  describe('a check that fails with another still running', () => {
+    const redOnBase = {
+      [BASE_TIP]: {
         runs: [
           checkRun('failure', '1'),
           {...checkRun('success', '1'), name: 'build'},
@@ -292,10 +363,10 @@ describe('waitForCi', () => {
       },
     };
 
-    test('waits for the running check and blames it when it fails', async () => {
+    test('waits for the running one and takes every failure at once', async () => {
       const {context, effects} = setup({
         heads: {
-          ...redBefore,
+          ...redOnBase,
           [NEW_HEAD]: {runs: [checkRun('failure'), build(null)]},
         },
         laterRuns: {
@@ -314,50 +385,51 @@ describe('waitForCi', () => {
       expect(
         result.kind === 'new-failures' ? result.findings : []
       ).toMatchObject([{file: 'build'}]);
-      expect(context.state.ciPreexisting).toEqual(['test']);
-    });
-
-    test('returns green only once the running check passes', async () => {
-      const {context, effects} = setup({
-        heads: {
-          ...redBefore,
-          [NEW_HEAD]: {runs: [checkRun('failure'), build(null)]},
-        },
-        laterRuns: {[NEW_HEAD]: [[checkRun('failure'), build('success')]]},
-        required: ['test', 'build'],
-        wait: {exitCode: 4},
-      });
-      const slept = instantSleeps(effects);
-
-      await expect(waitForCi(context)).resolves.toEqual({kind: 'green'});
-      expect(slept).toHaveLength(1);
+      expect(context.state.ciNotOurs).toEqual([
+        'test: it also fails on the base branch',
+      ]);
     });
 
     test('parks when the running check never finishes within the bound', async () => {
       const {context, effects} = setup({
         heads: {
-          ...redBefore,
+          ...redOnBase,
           [NEW_HEAD]: {runs: [checkRun('failure'), build(null)]},
         },
         required: ['test', 'build'],
         wait: {exitCode: 4},
       });
-      const slept = instantSleeps(effects);
+
+      instantSleeps(effects);
 
       await expect(waitForCi(context)).rejects.toMatchObject({
         isUnfinishedOnly: true,
         message: 'CI did not finish',
         verdict: 'parked',
       });
-      expect(slept.length * 30).toBe(45 * 60);
     });
   });
 
-  test('blames a check that was only cancelled before the audit', async () => {
+  test("judges by the merge base while the base branch's own check still runs", async () => {
     const {context} = setup({
       heads: {
+        [BASE_TIP]: {runs: [{...checkRun('', '2'), state: null}]},
+        [MERGE_BASE]: {runs: [checkRun('failure', '1')]},
         [NEW_HEAD]: {runs: [checkRun('failure')]},
-        [OLD_HEAD]: {runs: [checkRun('cancelled', '1')]},
+      },
+      wait: {exitCode: 4},
+    });
+
+    await expect(waitForCi(context)).rejects.toThrow(
+      'it also fails on the base branch'
+    );
+  });
+
+  test('blames a check that was only cancelled on the base branch', async () => {
+    const {context} = setup({
+      heads: {
+        [BASE_TIP]: {runs: [checkRun('cancelled', '1')]},
+        [NEW_HEAD]: {runs: [checkRun('failure')]},
       },
       wait: {exitCode: 4},
     });
@@ -365,43 +437,36 @@ describe('waitForCi', () => {
     await expect(waitForCi(context)).resolves.toMatchObject({
       kind: 'new-failures',
     });
-    expect(context.state.ciPreexisting).toEqual([]);
+    expect(context.state.ciNotOurs).toEqual([]);
   });
 
-  test.each([
-    ['Cancelled legs', 'new-failures', []],
-    ['', 'green', ['test']],
-  ])(
-    'reads a failure before the audit annotated "%s" as %s',
-    async (title, kind, preexisting) => {
-      const {context} = setup({
-        annotations: {10: title},
-        heads: {
-          [NEW_HEAD]: {runs: [checkRun('failure')]},
-          [OLD_HEAD]: {
-            runs: [
-              {...checkRun('failure', '1'), app: 'github-actions', id: 10},
-            ],
-          },
+  test('blames a check whose failure on the base branch only reports cancelled legs', async () => {
+    const {context} = setup({
+      annotations: {10: 'Cancelled legs'},
+      heads: {
+        [BASE_TIP]: {
+          runs: [{...checkRun('failure', '1'), app: 'github-actions', id: 10}],
         },
-        wait: {exitCode: 4},
-      });
+        [NEW_HEAD]: {runs: [checkRun('failure')]},
+      },
+      wait: {exitCode: 4},
+    });
 
-      await expect(waitForCi(context)).resolves.toMatchObject({kind});
-      expect(context.state.ciPreexisting).toEqual(preexisting);
-    }
-  );
+    await expect(waitForCi(context)).resolves.toMatchObject({
+      kind: 'new-failures',
+    });
+  });
 
-  test('blames a check that failed then passed on a rerun before the audit', async () => {
+  test('blames a check that failed then passed on a rerun on the base branch', async () => {
     const {context} = setup({
       heads: {
-        [NEW_HEAD]: {runs: [checkRun('failure')]},
-        [OLD_HEAD]: {
+        [BASE_TIP]: {
           runs: [
             {...checkRun('success', '2'), id: 20},
             {...checkRun('failure', '1'), id: 10},
           ],
         },
+        [NEW_HEAD]: {runs: [checkRun('failure')]},
       },
       wait: {exitCode: 4},
     });
@@ -414,8 +479,8 @@ describe('waitForCi', () => {
   test('reads a failing commit status too', async () => {
     const {context} = setup({
       heads: {
+        [BASE_TIP]: {statuses: [{name: 'test', state: 'success', url: ''}]},
         [NEW_HEAD]: {statuses: [{name: 'test', state: 'failure', url: ''}]},
-        [OLD_HEAD]: {statuses: [{name: 'test', state: 'success', url: ''}]},
       },
       wait: {exitCode: 4},
     });
@@ -499,13 +564,6 @@ describe('waitForCi', () => {
     });
   });
 });
-
-const preAuditReads = (effects: FakeEffects): number =>
-  effects.runs.filter(
-    ({args, command}) =>
-      command === 'gh' &&
-      (args[2] ?? '').includes(`commits/${OLD_HEAD}/check-runs`)
-  ).length;
 
 const timed = (name: string, startedAt: string, completedAt: string) => ({
   completed_at: `2026-12-06T${completedAt}:00Z`,
@@ -600,42 +658,83 @@ describe('readStartChecks', () => {
   });
 });
 
-describe('settlePreAuditCi', () => {
-  test('waits for a required check still running at the pre-audit head, once', async () => {
-    const {context, effects} = setup({
-      heads: {[OLD_HEAD]: {runs: [build(null)]}},
-      laterRuns: {[OLD_HEAD]: [[build(null)], [build('failure')]]},
-      required: ['build'],
-      wait: {exitCode: 0},
-    });
-    const slept = instantSleeps(effects);
+describe('collectCi', () => {
+  const failing = {
+    heads: {[OLD_HEAD]: {runs: [checkRun('failure')]}},
+    isUnfixed: true,
+    wait: {exitCode: 4},
+  };
 
-    await settlePreAuditCi(context);
-    await settlePreAuditCi(context);
+  test('gives the first fix what failed on the reviewed head, and no later fix', async () => {
+    const {context} = setup(failing);
 
-    expect(slept).toEqual([30_000, 30_000]);
-    expect(preAuditReads(effects)).toBe(3);
+    expect(await collectCi(context)).toMatchObject([
+      {file: 'test', severity: 'Critical'},
+    ]);
+    expect(await collectCi(context)).toEqual([]);
   });
 
-  test('times the pre-audit wait under the same row as the final CI wait', async () => {
-    const {context, effects} = setup({wait: {exitCode: 0}});
+  test.each([
+    ['green on the reviewed head', 0, 'green'],
+    ['red there', 4, 'new-failures'],
+  ])(
+    'the last wait answers from the first when nothing was committed: %s',
+    async (_, exitCode, kind) => {
+      const {context, effects} = setup({...failing, wait: {exitCode}});
 
-    await settlePreAuditCi(context);
+      await collectCi(context);
+
+      await expect(waitForCi(context)).resolves.toMatchObject({kind});
+      expect(
+        effects.runs.filter(({args}) => args.includes('--until-green'))
+      ).toHaveLength(1);
+      expect(stageNames(effects.files, context.auditFolder)).toEqual([
+        'Waiting for CI',
+      ]);
+    }
+  );
+
+  test('a green reviewed head does not answer for the commit a fix left', async () => {
+    const {context, effects} = setup({isUnfixed: true, wait: {exitCode: 0}});
+
+    await collectCi(context);
+    context.state.fixes.push({
+      after: NEW_HEAD,
+      before: OLD_HEAD,
+      isCommitted: true,
+      label: 'review',
+      outcome: 'committed',
+      round: 1,
+    });
     await waitForCi(context);
 
-    expect(stageNames(effects.files, context.auditFolder)).toEqual([
-      'Waiting for CI',
-      'Waiting for CI',
-    ]);
+    expect(
+      effects.runs.filter(({args}) => args.includes('--until-green'))
+    ).toHaveLength(2);
   });
 
-  test('does not wait for a required check with no run when nothing runs at the pre-audit head', async () => {
-    const {context, effects} = setup({wait: {exitCode: 0}});
-    const slept = instantSleeps(effects);
+  test('hands a fix no failure the pull request did not cause', async () => {
+    const {context} = setup({
+      ...failing,
+      heads: {...failing.heads, [BASE_TIP]: {runs: [checkRun('failure', '1')]}},
+    });
 
-    await settlePreAuditCi(context);
+    expect(await collectCi(context)).toEqual([]);
+    await expect(waitForCi(context)).rejects.toThrow(
+      'the pull request did not cause'
+    );
+  });
 
-    expect(slept).toEqual([]);
-    expect(preAuditReads(effects)).toBe(1);
+  test('collects nothing where the base branch requires no check, and the last wait parks', async () => {
+    const {context} = setup({
+      declared: [],
+      isUnfixed: true,
+      wait: {exitCode: 5},
+    });
+
+    expect(await collectCi(context)).toEqual([]);
+    await expect(waitForCi(context)).rejects.toThrow(
+      'the base branch requires no check'
+    );
   });
 });

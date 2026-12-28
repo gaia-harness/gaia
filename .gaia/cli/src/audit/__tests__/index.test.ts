@@ -85,22 +85,6 @@ describe('runAudit', () => {
       'push or pull first',
     ],
     [
-      'red required check',
-      (call) =>
-        isCheckRunsRead(call) ?
-          ok(JSON.stringify({id: 1, name: 'test', state: 'failure', url: ''}))
-        : undefined,
-      'required check test is red or cancelled on the head',
-    ],
-    [
-      'pending required check',
-      (call) =>
-        isCheckRunsRead(call) ?
-          ok(JSON.stringify({id: 1, name: 'test', state: null, url: ''}))
-        : undefined,
-      'required check test has not passed on the head yet',
-    ],
-    [
       'head whose checks gh cannot read',
       (call) => (isCheckRunsRead(call) ? fail('', 1) : undefined),
       "cannot read PR 12's required checks with gh",
@@ -110,6 +94,19 @@ describe('runAudit', () => {
 
     await expect(runAudit(effects, OPTIONS, async () => {})).resolves.toBe(2);
     expect(output.stderr).toContain(message);
+  });
+
+  test.each([
+    ['red', 'failure'],
+    ['still running', null],
+  ])('starts on a head whose required check is %s', async (_title, state) => {
+    const effects = passingEffects((call) =>
+      isCheckRunsRead(call) ?
+        ok(JSON.stringify({id: 1, name: 'test', state, url: ''}))
+      : undefined
+    );
+
+    await expect(runAudit(effects, OPTIONS, async () => {})).resolves.toBe(0);
   });
 
   test.each(['{not json', JSON.stringify({specialist: ['a/**']})])(

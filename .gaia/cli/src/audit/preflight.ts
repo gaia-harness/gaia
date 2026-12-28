@@ -6,9 +6,8 @@ import {z} from 'zod';
  * bundle the default branch's committed one (fetching that branch), and the
  * trusted machinery copied from the base; then, read from that copy, a
  * same-repo PR, a recent enough claude, a valid path-classes file or none (default
- * audit only) and no required check red, cancelled or unfinished on the head;
- * one with no run there refuses while a GitHub Actions job still runs there,
- * and otherwise only when an accepted park would end the run.
+ * audit only) and required checks that can be read on the head. Their results
+ * refuse only a run an accepted park would end: every one must have passed.
  */
 import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
@@ -62,13 +61,13 @@ export type Preflight = {
   ciBefore?: CiSpan[];
   /**
    * An accepted park ends this run, so every required check was held to have
-   * a run. The flow ends on an accept only then: one recorded after this read
+   * passed. The flow ends on an accept only then: one recorded after this read
    * has had no such check.
    */
   isEndedByAccept: boolean;
   /** The trusted machinery copy taken from the merge base (machinery.ts). */
   machineryRoot: string;
-  /** The head when the audit started, for telling new CI failures apart. */
+  /** The head when the audit started. */
   preAuditHead: string;
   /** The pull request's GraphQL id. */
   pullRequestId: string;

@@ -5,6 +5,7 @@
 import path from 'node:path';
 import {splitZStream} from '../util/git-z.js';
 import {settleDispute} from './brief-dispute.js';
+import {recordCommitChecks} from './commit-checks.js';
 import {isPolishReason} from './finding-notes.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {commitPaths} from './fix-declared.js';
@@ -344,6 +345,7 @@ export const commitAndPush = async (
     session.context.suite === undefined ?
       undefined
     : markSuiteOwed(session.context);
+  const removeCommitChecks = recordCommitChecks(session.context);
   const commit = await runBoundedAsync(
     session.context,
     COMMIT_TIMEOUT_SECONDS,
@@ -362,7 +364,7 @@ export const commitAndPush = async (
           .replaceAll('-', ' ')
       ),
     ]
-  );
+  ).finally(removeCommitChecks);
 
   if (commit.exitCode !== 0) {
     const output = (commit.stdout + commit.stderr).trim().slice(-300);

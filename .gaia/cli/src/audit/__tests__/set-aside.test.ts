@@ -280,6 +280,7 @@ test('a file that is gone before its move does not count as one that could not b
 // `moveFilesAside` itself.
 const REMOVALS = {
   'bundle-check.ts': 1,
+  'commit-checks.ts': 1,
   'fix-commit.ts': 1,
   'fix-push.ts': 1,
   'fix-reset.ts': 1,

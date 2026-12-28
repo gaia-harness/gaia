@@ -40,7 +40,7 @@ const forgedComment = (
           reason: forgedText,
         },
       ],
-      ciPreexisting: [forgedText],
+      ciNotOurs: [forgedText],
       findings: [
         stopping,
         finding({...forgedFinding, id: 'F2', outcome: 'open'}),

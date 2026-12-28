@@ -9,7 +9,22 @@ export const OLD_HEAD = 'a'.repeat(40);
 
 export const MOVED_HEAD = 'c'.repeat(40);
 
+/** The tip of the base branch, as the checks read names it. */
+export const BASE_TIP = 'heads/main';
+
+/** The commit the pull request starts from. */
+export const MERGE_BASE = 'base';
+
 const BRANCH = 'feat/x';
+
+const COMMITTED_FIX: FlowContext['state']['fixes'][number] = {
+  after: NEW_HEAD,
+  before: OLD_HEAD,
+  isCommitted: true,
+  label: 'round-1',
+  outcome: 'committed',
+  round: 1,
+};
 
 type Heads = Record<string, {runs?: object[]; statuses?: object[]}>;
 
@@ -31,7 +46,8 @@ const checkRowReader = (
   const reads = new Map<string, number>();
 
   return (endpoint) => {
-    const sha = /commits\/([0-9a-f]+)\//.exec(endpoint)?.[1] ?? '';
+    const sha =
+      /commits\/(.+)\/(?:check-runs|statuses)$/.exec(endpoint)?.[1] ?? '';
 
     if (!endpoint.endsWith('check-runs')) return heads[sha]?.statuses;
 
@@ -43,37 +59,64 @@ const checkRowReader = (
   };
 };
 
+// Answers a `gh pr` read: the failing count, its mergeability in turn, else the
+// base branch.
+const prReader = (
+  mergeable: readonly string[] = ['MERGEABLE'],
+  failingNow = ''
+): ((args: readonly string[]) => string) => {
+  const answers = [...mergeable];
+
+  return (args) => {
+    if (args[1] === 'checks') return failingNow;
+
+    if (!args.includes('mergeable')) return 'main';
+
+    return (answers.length > 1 ? answers.shift() : answers[0]) ?? '';
+  };
+};
+
 export const setup = (options: {
   /** Annotation titles by check run id. */
   annotations?: Record<number, string>;
   /** Every context the base branch declares; else `required` and GAIA-Audit. */
   declared?: string[];
+  /** What the failing count from `gh pr checks --required` prints. */
+  failingNow?: string;
   /** Where HEAD is, when not where the run's last fix left it. */
   headNow?: string;
   heads?: Heads;
+  /** The run made no fix, so it leaves the head it started on. */
+  isUnfixed?: boolean;
   /** What `gh run view --json jobs` prints. */
   jobs?: string;
   laterRuns?: LaterRuns;
   /** What `gh run view --log-failed` prints. */
   log?: string;
+  /** What `gh pr view --json mergeable` reads, in turn; the last one repeats. */
+  mergeable?: string[];
   required?: string[];
-  wait: {exitCode: number; stderr?: string};
+  /** `laterExitCode` answers every wait after the first. */
+  wait: {exitCode: number; laterExitCode?: number; stderr?: string};
 }): {context: FlowContext; effects: FakeEffects} => {
+  let waits = 0;
   const readCheckRows = checkRowReader(
     options.heads ?? {},
     options.laterRuns ?? {}
   );
+  const headNow = options.headNow ?? (options.isUnfixed ? OLD_HEAD : NEW_HEAD);
+  const readPr = prReader(options.mergeable, options.failingNow);
   const effects = fakeEffects({
     onRun: (call: RunCall) => {
       if (call.command === 'git') {
         return ok(
-          call.args.includes('--show-current') ?
-            `${BRANCH}\n`
-          : `${options.headNow ?? NEW_HEAD}\n`
+          call.args.includes('--show-current') ? `${BRANCH}\n` : `${headNow}\n`
         );
       }
 
-      if (call.command === 'gh' && call.args[0] === 'pr') return ok('main\n');
+      if (call.command === 'gh' && call.args[0] === 'pr') {
+        return ok(`${readPr(call.args)}\n`);
+      }
 
       if (call.command === 'gh' && call.args[0] === 'run') {
         if (call.args.includes('--json')) return ok(options.jobs ?? '');
@@ -104,18 +147,22 @@ export const setup = (options: {
         );
       }
 
-      return call.args[0]?.endsWith('pr-wait-merge.sh') ?
-          {
-            exitCode: options.wait.exitCode,
-            stderr: options.wait.stderr ?? '',
-            stdout: '',
-          }
-        : ok();
+      if (!call.args[0]?.endsWith('pr-wait-merge.sh')) return ok();
+
+      waits += 1;
+
+      const {exitCode, laterExitCode = exitCode, stderr = ''} = options.wait;
+
+      return {
+        exitCode: waits === 1 ? exitCode : laterExitCode,
+        stderr,
+        stdout: '',
+      };
     },
   });
   const context: FlowContext = {
     auditFolder: '/audit',
-    base: 'base',
+    base: MERGE_BASE,
     branch: BRANCH,
     briefFile: '/brief.md',
     call: async () => {
@@ -133,16 +180,7 @@ export const setup = (options: {
     runFolder: '/run',
     state: {
       ...emptyAuditState(),
-      fixes: [
-        {
-          after: NEW_HEAD,
-          before: OLD_HEAD,
-          isCommitted: true,
-          label: 'round-1',
-          outcome: 'committed',
-          round: 1,
-        },
-      ],
+      fixes: options.isUnfixed ? [] : [COMMITTED_FIX],
     },
     temporaryRoot: '/tmp-root',
   };

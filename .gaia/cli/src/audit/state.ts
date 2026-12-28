@@ -7,6 +7,7 @@ import path from 'node:path';
 import type {LeftoverEntry} from '../residue/leftovers.js';
 import type {Acceptance} from './accept.js';
 import type {BriefSources} from './brief.js';
+import type {CiResult} from './ci.js';
 import type {Effects} from './effects.js';
 import type {DroppedFix} from './fix-patch.js';
 import type {Deferral} from './minor-rubric.js';
@@ -236,7 +237,12 @@ export type AuditState = {
   accepted: Acceptance[];
   /** The GitHub Actions runs the CI wait cancelled and has not started again. */
   ciLeftCancelled?: string[];
-  ciPreexisting: string[];
+  /** The required checks that fail for a reason the pull request did not cause, each with it. */
+  ciNotOurs: string[];
+  /** What CI said on the commit it was last read on. */
+  ciRead?: {head: string; result: CiResult | {kind: 'not-ours'}};
+  /** Whether the run converted the pull request to draft; unset before its first push. */
+  draft?: 'converted' | 'unchanged';
   /** The fixes the run dropped, each saved as a local patch. */
   droppedFixes?: readonly DroppedFix[];
   /**
@@ -262,6 +268,8 @@ export type AuditState = {
   headAccepts?: Acceptance[];
   /** The branch changes what records an accept, so no accept counts for it (`withheldAccepts`). */
   isAcceptUnavailable?: boolean;
+  /** Whether what CI found on the reviewed head was collected for a fix (`collectCi`). */
+  isCiCollected: boolean;
   /**
    * A requirement conflict parked the run from a challenge step, or on the
    * direction of its ruling's redirect, so its stopping list holds only the conflicts.
@@ -276,8 +284,6 @@ export type AuditState = {
    * Unset when HEAD moved during the run (`withMovedHead`).
    */
   isEveryStageRun: boolean;
-  /** Whether the pre-audit head's CI was waited out before the first push. */
-  isPreAuditCiSettled: boolean;
   /**
    * The autonomy switch is on, the session is not the terminal CLI, or a plain
    * shell started the run. No session is then counted on to ask a person, so
@@ -401,11 +407,11 @@ export type TestValueRecord =
 
 export const emptyAuditState = (): AuditState => ({
   accepted: [],
-  ciPreexisting: [],
+  ciNotOurs: [],
   findings: [],
   fixes: [],
+  isCiCollected: false,
   isEveryStageRun: false,
-  isPreAuditCiSettled: false,
   isUnattended: false,
   isUnattendedAutonomy: false,
   leftovers: [],
@@ -461,7 +467,7 @@ export type FlowContext = {
   /** A prose fix's neighbours list, for the fixer to read; absent otherwise. */
   neighboursFile?: string;
   pr: number;
-  /** The head when the audit started, for telling new CI failures apart. */
+  /** The head when the audit started. */
   preAuditHead: string;
   /** The prose checks left to the loops sharing it; absent gives each its own. */
   proseBudget?: ProseBudget;

@@ -60,6 +60,7 @@ describe('runAudit', () => {
           effects: session.effects,
           machineryRoot: session.preflight.machineryRoot,
           pr: session.options.pr,
+          preAuditHead: session.preflight.preAuditHead,
           root: session.options.root,
           state: session.state,
         } as FlowContext);

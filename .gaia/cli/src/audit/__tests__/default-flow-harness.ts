@@ -114,8 +114,8 @@ export const harness = (
 
       log.push(`specialist ${routed?.route}: ${routed?.reason}`);
     },
-    runWorthiness: async () => {
-      log.push('worthiness');
+    runWorthiness: async (_context, {isAfterCiFix = false} = {}) => {
+      log.push(isAfterCiFix ? 'worthiness after ci' : 'worthiness');
     },
     // A reduced signal.ts: a non-security Critical or Major not fixed,
     // refuted or settled by the brief's precedence fires the offer, so a

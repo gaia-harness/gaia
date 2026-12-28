@@ -71,7 +71,7 @@ export type AuditSummary = {
   /** A person's accepts that settled this head's park. */
   accepted: readonly Acceptance[];
   calls: readonly ModelCallRecord[];
-  ciPreexisting: readonly string[];
+  ciNotOurs: readonly string[];
   /** Every head's accepts a rerun read as rulings; see `AuditState`. */
   everyAccept?: readonly Acceptance[];
   /** The files the branch newly exempts from a length limit; see `exemptedFiles`. */
@@ -242,8 +242,8 @@ export const renderComment = (
       ]),
     ...echoedAcceptSection(summary),
     ...bulletSection(
-      '### Checks already red before the audit',
-      summary.ciPreexisting.map(listText)
+      '### Required checks that fail for a reason the pull request did not cause',
+      summary.ciNotOurs.map(listText)
     ),
     ...exemptedSection(summary),
     ...block(testsLines(summary)),

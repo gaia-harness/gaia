@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-04-20
-updated: 2026-12-03
+updated: 2026-12-28
 tags: [concept, ci, quality]
 ---
 
@@ -21,6 +21,14 @@ Any non-empty `CI`, including `CI=false` or `CI=0`, skips hook setup. A shell th
 ## What it runs
 
 The hook decides which package a staged path belongs to from the registry and descriptors in [[Package Descriptor]], and refuses to commit when that registry cannot be read. A package is affected when a staged path matches its `preCommitSource` globs, or sits anywhere in it when that list is empty. For each affected package it runs typecheck, lint-staged, and `test:lint-staged`, each only if the package defines it, so a library with just `typecheck` does not fail on a missing script. It also guards generated settings drift, retired root frontend paths, and duplicate react-doctor configs. The hook file is the source of truth for the arms.
+
+## What the audit already checked
+
+`gaia audit run` commits its fixes through this hook. For such a commit the hook skips a package's typecheck or its `test:lint-staged` when the audit just passed that check itself, and prints a line saying so. Everything else always runs. A specialist audit runs the test suite only after the commit, so there the hook still runs the tests.
+
+- **The skip rests on proof, never on a flag or an environment variable.** Just before its commit, the audit writes the git tree it is about to commit and the checks that passed on it to a file in its protected folder, which Claude's own tools cannot write, and removes it after. The hook works out the tree being committed and skips a check only when the file names both. One changed byte is another tree, so every check runs.
+- **A comment-only or docs-only change since the checks passed keeps the proof**, because it cannot change their answer.
+- **A check the audit cannot prove it covered runs in the hook.** The audit runs the root `typecheck` and `test:ci` scripts, so they must still run in every workspace member as GAIA ships them, and the package's `test:ci` and `test:lint-staged` must be plain `vitest --run` commands with none but the usual flags. `.gaia/scripts/audited-commit-check.sh` is the hook's side of this.
 
 ## Machine-local references
 

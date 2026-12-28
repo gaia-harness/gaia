@@ -340,7 +340,7 @@ export const auditInRoot = async (
   const closing = closingLines(
     {effects, mainRoot: options.mainRoot, pr: options.pr, root: options.root},
     session.state,
-    {movedAside, securityRecord, summary}
+    {movedAside, securityRecord, summary, verdict}
   );
 
   for (const line of closing) process.stdout.write(`${line}\n`);

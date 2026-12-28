@@ -152,8 +152,6 @@ describe('runFix', () => {
     expect(specs[0]?.prompt).not.toContain('protected_path');
     expect(commits(world)[0]).toContain('fix(audit): address round 1 findings');
     expect(commits(world)[0]).not.toContain('--no-verify');
-    // The pre-audit CI is waited out before the first push cancels it.
-    expect(context.state.isPreAuditCiSettled).toBe(true);
     expect(world.runs).toContainEqual([
       'git',
       '-C',

@@ -6,7 +6,7 @@ import {GH_TIMEOUT_SECONDS} from './step-helpers.js';
 
 // The audit's own status is not a CI check: the driver's publish step posts
 // it after the flow ends.
-const AUDIT_STATUS = 'GAIA-Audit';
+export const AUDIT_STATUS = 'GAIA-Audit';
 
 /** What the CI reads need, which the preflight has before any flow starts. */
 export type CiReadContext = Pick<
@@ -14,13 +14,8 @@ export type CiReadContext = Pick<
   'effects' | 'machineryRoot' | 'pr' | 'root'
 >;
 
-/**
- * Every required context the base branch declares, the audit's own included,
- * read by the wait script's own library so the set has one reader.
- */
-export const readDeclaredNames = (
-  context: CiReadContext
-): string[] | undefined => {
+/** The branch the pull request merges into; undefined when it cannot be read. */
+export const readBaseBranch = (context: CiReadContext): string | undefined => {
   const base = context.effects.run(
     'gh',
     [
@@ -34,9 +29,21 @@ export const readDeclaredNames = (
     ],
     {cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS}
   );
-  const baseBranch = base.stdout.trim();
+  const branch = base.stdout.trim();
 
-  if (base.exitCode !== 0 || baseBranch === '') return undefined;
+  return base.exitCode !== 0 || branch === '' ? undefined : branch;
+};
+
+/**
+ * Every required context the base branch declares, the audit's own included,
+ * read by the wait script's own library so the set has one reader.
+ */
+export const readDeclaredNames = (
+  context: CiReadContext
+): string[] | undefined => {
+  const baseBranch = readBaseBranch(context);
+
+  if (baseBranch === undefined) return undefined;
 
   // The script's gh runs as a grandchild, so only a group stop bounds it.
   const declared = runBounded(context, GH_TIMEOUT_SECONDS, [
@@ -62,6 +69,31 @@ export const readDeclaredNames = (
   } catch {
     return undefined;
   }
+};
+
+/**
+ * Whether gh shows no required check failing on the pull request now, by the
+ * read the wait script fails on. It also lists a check GitHub requires by a rule
+ * the declared names do not come from, such as a ruleset's required workflow.
+ * False when gh gives no count.
+ */
+export const isNoneFailingNow = (context: CiReadContext): boolean => {
+  const read = context.effects.run(
+    'gh',
+    [
+      'pr',
+      'checks',
+      String(context.pr),
+      '--required',
+      '--json',
+      'bucket',
+      '--jq',
+      'map(select(.bucket == "fail" or .bucket == "cancel")) | length',
+    ],
+    {cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS}
+  );
+
+  return read.exitCode === 0 && read.stdout.trim() === '0';
 };
 
 /** The declared contexts CI answers for. */
