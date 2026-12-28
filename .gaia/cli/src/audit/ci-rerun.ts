@@ -231,9 +231,15 @@ export type CiRerun = {
   isFinished: boolean;
   /** The runs it cancelled and could not start again. */
   leftCancelled: readonly string[];
+  /** The runs it started again in which a required check had already failed. */
+  rerunOfFailed: readonly string[];
 };
 
-const notRerun: CiRerun = {isFinished: false, leftCancelled: []};
+const notRerun: CiRerun = {
+  isFinished: false,
+  leftCancelled: [],
+  rerunOfFailed: [],
+};
 
 /**
  * Cancels and reruns the GitHub Actions runs behind the `required` checks still
@@ -257,7 +263,9 @@ export const rerunStuckChecks = async (
   const stuck = required.filter((name) => isAnyRowPending(rows, name));
 
   // The last one finished as the wait gave up.
-  if (stuck.length === 0) return {isFinished: true, leftCancelled: []};
+  if (stuck.length === 0) {
+    return {isFinished: true, leftCancelled: [], rerunOfFailed: []};
+  }
 
   const runs = stuckRuns(rows, stuck);
   const restarts = await Promise.all(
@@ -274,7 +282,17 @@ export const rerunStuckChecks = async (
 
   logEvent(context, {isRerun, kind: 'ci-rerun', leftCancelled, runs, stuck});
 
-  return {isFinished: isRerun, leftCancelled};
+  // From the rows of before the cancel, which can itself fail a gathering job.
+  const failedRuns = new Set(
+    rows
+      .filter((row) => row.state === 'fail' && required.includes(row.name))
+      .map((row) => runIdOf(row.url))
+  );
+  const rerunOfFailed = started
+    .filter(({number, run}) => number !== undefined && failedRuns.has(run))
+    .map(({run}) => run);
+
+  return {isFinished: isRerun, leftCancelled, rerunOfFailed};
 };
 
 /**

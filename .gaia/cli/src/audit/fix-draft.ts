@@ -49,7 +49,11 @@ export const draftBeforePush = (context: FlowContext): void => {
 export const draftLine = (
   {draft}: Pick<AuditState, 'draft'>,
   verdict: 'publish-failed' | RecordVerdict
-): string | undefined =>
-  draft === 'converted' && verdict !== 'clean' ?
-    'the pull request is now a draft: the audit converted it before its first push, and a clean verdict marks it ready again'
-  : undefined;
+): string | undefined => {
+  if (draft !== 'converted' || verdict === 'clean') return undefined;
+
+  // Publishing can fail after `gh pr ready` took effect.
+  return verdict === 'publish-failed' ?
+      'the pull request may still be a draft: the audit converted it before its first push, and publishing the verdict failed; check on GitHub whether it is now a draft or marked ready'
+    : 'the pull request is now a draft: the audit converted it before its first push, and a clean verdict marks it ready again';
+};

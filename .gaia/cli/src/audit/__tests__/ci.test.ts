@@ -290,6 +290,35 @@ describe('waitForCi', () => {
     await expect(waitForCi(context)).resolves.toEqual({kind: 'green'});
   });
 
+  test.each([
+    [
+      'it conflicts once GitHub has judged it',
+      ['UNKNOWN', 'CONFLICTING'],
+      'the base branch conflicts with the pull request',
+    ],
+    [
+      'GitHub never judges it',
+      ['UNKNOWN'],
+      'GitHub did not say whether the pull request conflicts',
+    ],
+  ])(
+    'parks, not green, on an old failed GAIA-Audit status when %s',
+    async (_, mergeable, message) => {
+      const {context, effects} = setup({
+        heads: {[NEW_HEAD]: {runs: [checkRun('success')]}},
+        mergeable,
+        wait: {exitCode: 4},
+      });
+
+      instantSleeps(effects);
+
+      await expect(waitForCi(context)).rejects.toMatchObject({
+        message: expect.stringContaining(message) as string,
+        verdict: 'parked',
+      });
+    }
+  );
+
   test('judges by the merge base when the base branch tip skipped the check', async () => {
     const {context} = setup({
       heads: {

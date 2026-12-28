@@ -117,6 +117,9 @@ describe('the draft state before a push', () => {
         verdict: 'publish-failed',
       }).join('\n')
     ).toContain('is now a draft');
+    expect(draftLine(context.state, 'publish-failed')).toContain(
+      'may still be a draft'
+    );
   });
 
   test('a run that commits nothing drafts nothing', async () => {

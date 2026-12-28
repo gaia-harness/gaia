@@ -12,6 +12,7 @@ import {
   isUnfinished,
   readRows,
   readSettledRows,
+  runIdOf,
   stateOf,
 } from './ci-checks.js';
 import type {CiReadContext} from './ci-required.js';
@@ -29,7 +30,7 @@ import {TIMED_OUT_EXIT} from './effects.js';
 import {isHeadMoved, leftHead} from './head-check.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
-import {sleep} from './step-helpers.js';
+import {GH_TIMEOUT_SECONDS, sleep} from './step-helpers.js';
 
 export type CiResult =
   {findings: Finding[]; kind: 'new-failures'} | {kind: 'green'};
@@ -44,6 +45,11 @@ const WAIT_ATTEMPTS = (WAIT_BOUND_MINUTES * 60) / WAIT_INTERVAL_SECONDS + 1;
 // The script bounds its attempts but not a gh call hung inside one, so the
 // whole wait gets a deadline: its sleeps plus room for the reads themselves.
 const WAIT_DEADLINE_SECONDS = (WAIT_BOUND_MINUTES + 15) * 60;
+
+const MERGEABLE_ATTEMPTS = 10;
+
+const conflictPark = (): AuditStop =>
+  new AuditStop('parked', 'the base branch conflicts with the pull request');
 
 // Both waits take this stage name, so progress and the stage-time events show them as one stage.
 export const CI_WAIT_STAGE = 'Waiting for CI';
@@ -181,12 +187,8 @@ const waitOnce = async (
     throw unfinishedPark('the CI wait was refused');
   }
 
-  if (waited.exitCode === 3) {
-    throw new AuditStop(
-      'parked',
-      'the base branch conflicts with the pull request'
-    );
-  }
+  if (waited.exitCode === 3) throw conflictPark();
+
   if (waited.exitCode === 4) return 'failed';
 
   const isUnfinishedWait =
@@ -214,11 +216,14 @@ const waitOnce = async (
   );
 };
 
-// Reruns what never finished. Parks when that gives no result either.
+/**
+ * Reruns what never finished. Parks when that gives no result either. Returns
+ * the runs it started again that held a failed required check.
+ */
 const rerunStuck = async (
   context: FlowContext,
   head: string
-): Promise<void> => {
+): Promise<readonly string[]> => {
   const required = readRequiredNames(context);
   const rerun =
     required === undefined ? undefined : (
@@ -232,15 +237,52 @@ const rerunStuck = async (
   }
 
   if (rerun?.isFinished !== true) throw unfinishedPark('CI did not finish');
+
+  return rerun.rerunOfFailed;
+};
+
+// GitHub answers UNKNOWN while it recomputes, shortly after a push to the pull
+// request or its base branch.
+const requireMergeable = async (context: FlowContext): Promise<void> => {
+  for (let attempt = 1; attempt <= MERGEABLE_ATTEMPTS; attempt += 1) {
+    const read = context.effects.run(
+      'gh',
+      [
+        'pr',
+        'view',
+        String(context.pr),
+        '--json',
+        'mergeable',
+        '--jq',
+        '.mergeable',
+      ],
+      {cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS}
+    );
+    const mergeable = read.exitCode === 0 ? read.stdout.trim() : '';
+
+    if (mergeable === 'MERGEABLE') return;
+
+    if (mergeable === 'CONFLICTING') throw conflictPark();
+
+    if (attempt < MERGEABLE_ATTEMPTS) {
+      // eslint-disable-next-line no-await-in-loop -- each read waits out the interval after the one before it
+      await sleep(context, WAIT_INTERVAL_SECONDS * 1000);
+    }
+  }
+
+  throw unfinishedPark(
+    'GitHub did not say whether the pull request conflicts with the base branch'
+  );
 };
 
 // One failed read: `rerun` when the failed checks finished again, so CI is read
 // once more, `unfinished` when some check has not ended, else the verdict.
-// `spent.failed` is set once the failed checks were asked to run again.
+// `spent.failed` is set once the failed checks were asked to run again, and
+// `spent.runs` holds those already run again whole with a failure in them.
 const settleFailure = async (
   context: FlowContext,
   head: string,
-  spent: {failed: boolean}
+  spent: {failed: boolean; runs: readonly string[]}
 ): Promise<'rerun' | 'unfinished' | CiVerdict | {kind: 'green'}> => {
   const checks = await finishedChecks(context, head);
 
@@ -249,13 +291,17 @@ const settleFailure = async (
   // The wait also fails on the GAIA-Audit status an earlier run left on the
   // commit, which is no CI check.
   if (failingOf(checks).length === 0) {
+    // The wait can fail on that status before GitHub has judged the merge.
+    await requireMergeable(context);
     context.state.ciNotOurs = [];
 
     return {kind: 'green'};
   }
 
   const redOnBase = readRedOnBase(context, checks.required);
-  const failed = rerunnableFailures(checks, redOnBase);
+  const failed = rerunnableFailures(checks, redOnBase).filter(
+    ({url}) => !spent.runs.includes(runIdOf(url) ?? '')
+  );
 
   // A person's push to the branch makes a rerun of the commit before it pointless.
   if (!spent.failed && failed.length > 0 && !isHeadMoved(context)) {
@@ -276,7 +322,7 @@ const readCi = async (
   context: FlowContext,
   head: string
 ): Promise<'nothing-required' | CiVerdict | {kind: 'green'}> => {
-  const spent = {failed: false, stuck: false};
+  const spent = {failed: false, runs: [] as readonly string[], stuck: false};
 
   for (;;) {
     // eslint-disable-next-line no-await-in-loop -- each wait follows the rerun before it
@@ -301,7 +347,7 @@ const readCi = async (
 
       spent.stuck = true;
       // eslint-disable-next-line no-await-in-loop -- as above
-      await rerunStuck(context, head);
+      spent.runs = await rerunStuck(context, head);
     } else if (waited !== 'rerun') {
       return waited;
     }

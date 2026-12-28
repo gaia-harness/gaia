@@ -32300,7 +32300,10 @@ var draftBeforePush = (context) => {
 `
   );
 };
-var draftLine = ({ draft }, verdict) => draft === "converted" && verdict !== "clean" ? "the pull request is now a draft: the audit converted it before its first push, and a clean verdict marks it ready again" : void 0;
+var draftLine = ({ draft }, verdict) => {
+  if (draft !== "converted" || verdict === "clean") return void 0;
+  return verdict === "publish-failed" ? "the pull request may still be a draft: the audit converted it before its first push, and publishing the verdict failed; check on GitHub whether it is now a draft or marked ready" : "the pull request is now a draft: the audit converted it before its first push, and a clean verdict marks it ready again";
+};
 
 // src/audit/fix-patch.ts
 import path28 from "node:path";
@@ -37682,13 +37685,19 @@ var waitForReruns = async (context, restarts, waited) => (
     return attempts.every((attempt) => attempt?.isCompleted === true) || hasNewResults(context, restarts, waited);
   })
 );
-var notRerun = { isFinished: false, leftCancelled: [] };
+var notRerun = {
+  isFinished: false,
+  leftCancelled: [],
+  rerunOfFailed: []
+};
 var rerunStuckChecks = async (context, { head, required: required2 }) => {
   if (required2.length === 0 || isStopped(context)) return notRerun;
   const rows = readRows(context, head);
   if (rows === void 0) return notRerun;
   const stuck = required2.filter((name) => isAnyRowPending(rows, name));
-  if (stuck.length === 0) return { isFinished: true, leftCancelled: [] };
+  if (stuck.length === 0) {
+    return { isFinished: true, leftCancelled: [], rerunOfFailed: [] };
+  }
   const runs = stuckRuns(rows, stuck);
   const restarts = await Promise.all(
     runs.map(async (run84) => restart(context, run84, head))
@@ -37697,7 +37706,11 @@ var rerunStuckChecks = async (context, { head, required: required2 }) => {
   const isRerun = restarts.length > 0 && started.every(({ number: number4 }) => number4 !== void 0) && await waitForReruns(context, started, { head, required: required2, rows });
   const leftCancelled = restarts.filter(({ isLeftCancelled }) => isLeftCancelled).map(({ run: run84 }) => run84);
   logEvent(context, { isRerun, kind: "ci-rerun", leftCancelled, runs, stuck });
-  return { isFinished: isRerun, leftCancelled };
+  const failedRuns = new Set(
+    rows.filter((row) => row.state === "fail" && required2.includes(row.name)).map((row) => runIdOf(row.url))
+  );
+  const rerunOfFailed = started.filter(({ number: number4, run: run84 }) => number4 !== void 0 && failedRuns.has(run84)).map(({ run: run84 }) => run84);
+  return { isFinished: isRerun, leftCancelled, rerunOfFailed };
 };
 var rerunFailedChecks = async (context, failed) => {
   const runs = [...new Set(failed.flatMap(({ url: url2 }) => runIdOf(url2) ?? []))];
@@ -37915,6 +37928,8 @@ var WAIT_BOUND_MINUTES = 45;
 var WAIT_INTERVAL_SECONDS = 30;
 var WAIT_ATTEMPTS = WAIT_BOUND_MINUTES * 60 / WAIT_INTERVAL_SECONDS + 1;
 var WAIT_DEADLINE_SECONDS = (WAIT_BOUND_MINUTES + 15) * 60;
+var MERGEABLE_ATTEMPTS = 10;
+var conflictPark = () => new AuditStop("parked", "the base branch conflicts with the pull request");
 var CI_WAIT_STAGE = "Waiting for CI";
 var readStartChecks = (context, head, { isEveryRowRequired = false } = {}) => {
   const required2 = readRequiredNames(context);
@@ -37985,12 +38000,7 @@ var waitOnce = async (context) => {
     });
     throw unfinishedPark("the CI wait was refused");
   }
-  if (waited.exitCode === 3) {
-    throw new AuditStop(
-      "parked",
-      "the base branch conflicts with the pull request"
-    );
-  }
+  if (waited.exitCode === 3) throw conflictPark();
   if (waited.exitCode === 4) return "failed";
   const isUnfinishedWait = waited.exitCode === 5 || waited.exitCode === TIMED_OUT_EXIT2;
   if (isUnfinishedWait && readDeclaredNames(context)?.length === 0) {
@@ -38017,16 +38027,46 @@ var rerunStuck = async (context, head) => {
     );
   }
   if (rerun?.isFinished !== true) throw unfinishedPark("CI did not finish");
+  return rerun.rerunOfFailed;
+};
+var requireMergeable = async (context) => {
+  for (let attempt = 1; attempt <= MERGEABLE_ATTEMPTS; attempt += 1) {
+    const read = context.effects.run(
+      "gh",
+      [
+        "pr",
+        "view",
+        String(context.pr),
+        "--json",
+        "mergeable",
+        "--jq",
+        ".mergeable"
+      ],
+      { cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS }
+    );
+    const mergeable = read.exitCode === 0 ? read.stdout.trim() : "";
+    if (mergeable === "MERGEABLE") return;
+    if (mergeable === "CONFLICTING") throw conflictPark();
+    if (attempt < MERGEABLE_ATTEMPTS) {
+      await sleep(context, WAIT_INTERVAL_SECONDS * 1e3);
+    }
+  }
+  throw unfinishedPark(
+    "GitHub did not say whether the pull request conflicts with the base branch"
+  );
 };
 var settleFailure = async (context, head, spent) => {
   const checks = await finishedChecks(context, head);
   if (checks === void 0) return "unfinished";
   if (failingOf(checks).length === 0) {
+    await requireMergeable(context);
     context.state.ciNotOurs = [];
     return { kind: "green" };
   }
   const redOnBase = readRedOnBase(context, checks.required);
-  const failed = rerunnableFailures(checks, redOnBase);
+  const failed = rerunnableFailures(checks, redOnBase).filter(
+    ({ url: url2 }) => !spent.runs.includes(runIdOf(url2) ?? "")
+  );
   if (!spent.failed && failed.length > 0 && !isHeadMoved(context)) {
     spent.failed = true;
     const rerun = await rerunFailedChecks(context, failed);
@@ -38035,7 +38075,7 @@ var settleFailure = async (context, head, spent) => {
   return judgeFailures(context, checks, redOnBase);
 };
 var readCi = async (context, head) => {
-  const spent = { failed: false, stuck: false };
+  const spent = { failed: false, runs: [], stuck: false };
   for (; ; ) {
     const first = await waitOnce(context);
     let waited = first;
@@ -38049,7 +38089,7 @@ var readCi = async (context, head) => {
     if (waited === "unfinished") {
       if (spent.stuck) throw unfinishedPark("CI did not finish");
       spent.stuck = true;
-      await rerunStuck(context, head);
+      spent.runs = await rerunStuck(context, head);
     } else if (waited !== "rerun") {
       return waited;
     }

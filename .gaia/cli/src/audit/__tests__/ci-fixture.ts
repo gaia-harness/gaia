@@ -59,6 +59,19 @@ const checkRowReader = (
   };
 };
 
+// Answers a `gh pr` read: its mergeability in turn, else the base branch.
+const prReader = (
+  mergeable: readonly string[] = ['MERGEABLE']
+): ((args: readonly string[]) => string) => {
+  const answers = [...mergeable];
+
+  return (args) => {
+    if (!args.includes('mergeable')) return 'main';
+
+    return (answers.length > 1 ? answers.shift() : answers[0]) ?? '';
+  };
+};
+
 export const setup = (options: {
   /** Annotation titles by check run id. */
   annotations?: Record<number, string>;
@@ -74,6 +87,8 @@ export const setup = (options: {
   laterRuns?: LaterRuns;
   /** What `gh run view --log-failed` prints. */
   log?: string;
+  /** What `gh pr view --json mergeable` reads, in turn; the last one repeats. */
+  mergeable?: string[];
   required?: string[];
   wait: {exitCode: number; stderr?: string};
 }): {context: FlowContext; effects: FakeEffects} => {
@@ -82,6 +97,7 @@ export const setup = (options: {
     options.laterRuns ?? {}
   );
   const headNow = options.headNow ?? (options.isUnfixed ? OLD_HEAD : NEW_HEAD);
+  const readPr = prReader(options.mergeable);
   const effects = fakeEffects({
     onRun: (call: RunCall) => {
       if (call.command === 'git') {
@@ -90,7 +106,9 @@ export const setup = (options: {
         );
       }
 
-      if (call.command === 'gh' && call.args[0] === 'pr') return ok('main\n');
+      if (call.command === 'gh' && call.args[0] === 'pr') {
+        return ok(`${readPr(call.args)}\n`);
+      }
 
       if (call.command === 'gh' && call.args[0] === 'run') {
         if (call.args.includes('--json')) return ok(options.jobs ?? '');
