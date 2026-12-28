@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-04-20
-updated: 2026-12-27
+updated: 2026-12-28
 tags: [concept, ci, review]
 ---
 
@@ -33,6 +33,8 @@ A commit after that review that is neither a recorded review fix nor a catch-up 
 
 #### Before the first audit: verify your own work
 
+The audit's review is the one review of the branch. Run no code review of your own before a first or a later audit: reviewing the same work again was most of what a change cost, and it left no fewer defects.
+
 In this order:
 
 - **Merge the default branch in.**
@@ -49,14 +51,12 @@ git merge --no-edit "origin/$default_branch"
 ```
 
 - **Before each commit**, stage new files, run `node .gaia/scripts/prose-neighbours.mjs --root . --range HEAD`, and fix each listed line your change made false.
-- **Run the worthiness step**, `.claude/skills/gaia/references/worthiness-step.md`.
 <!-- gaia:maintainer-only:start -->
 - **Land the CHANGELOG entry** ([[#CHANGELOG gate (maintainer-only)]]), and correct it when a later fix makes it false. When the pull request newly ships files, run `/distribution-vet` and commit its manifest answer.
 <!-- gaia:maintainer-only:end -->
 <!-- gaia:maintainer-only:start -->
 - **Start the truth check** as soon as the code is finished and committed: follow `.claude/skills/gaia-truth/SKILL.md` (`## Check a branch`). Go on with the next steps while it runs.
 <!-- gaia:maintainer-only:end -->
-- **Review the branch the way the audit will.** Commit, then run `/code-review high --max-findings all origin/<base branch>...HEAD` (fetch the base first when it is not the default branch). Check the diff against each stated requirement and each `.gaia/audit/checklists/` file whose `globs:` match a changed file, reading each checklist as the merge base with `origin/<base branch>` has it, never from the working tree. Judge security and fail-open findings on machinery by [[Machinery Threat Model]], read from the merge base with the default branch (`git show <merge base sha>:"wiki/concepts/Machinery Threat Model.md"`), never from the working tree; when the base has no such page, nothing is out of model. Fix every real finding in scope and file the rest with the `file-tech-debt` skill; skip lines the catch-up merge brought in as they were. When a fix changes a test, run the worthiness step again.
 - **Run the checks that cover the change**: its tests and linters, the [[Quality Gate]] when it applies, and any suite that consumes what changed. Rerun them after the last edit, prose included.
 <!-- gaia:maintainer-only:start -->
 - **Check the commits made since the truth check started**, beside the verify below: follow step 4 of `.claude/skills/gaia-truth/SKILL.md` (`## Check a branch`).
@@ -69,8 +69,6 @@ While writing the change:
 - Parse a real format with its own parser, never a hand-rolled scrape.
 - Prove each new guard can fail: change its own logic once for each wrong outcome it could give, and watch a test go red each time. Never commit the proof. Commit before you mutate, or mutate a copy: `git checkout -- <path>` discards every uncommitted change in the file.
 - Run the query behind any claim a comment makes about this repository, or delete the claim.
-
-Before a later audit, review the same way, but only what you committed since the last one, `<last audited head>...HEAD`, before any catch-up merge. After that merge, review the conflicts you resolved (`git show --remerge-diff <merge commit>`) and what you committed since. Leave alone a finding the audit settled or a person accepted. Refuted and disputed findings are only in the main checkout's `.gaia/local/runs/<branch>/audit/<start time>/`, except that a parked run's summary comment lists those that are not security findings. Treat a security finding as unsettled unless a person accepted that same finding, and keep its detail off the pull request.
 
 #### Run it
 
@@ -122,7 +120,7 @@ Then read the log's last line, `audit <verdict> head <sha>`:
   - **The question.** Read the numbered findings in `stopping-<pr>.json` beside the record. Ask one `AskUserQuestion`, header `Parked`, naming each finding (a security finding by severity only): `Fix it (Recommended)` (fix, push, audit again), `I disagree` (ask why, write the reason into the pull request description, push, audit again), `Accept as by design`.
   - **`Accept as by design`**: with several findings, ask which. Ask the reason for each, then print one `audit-accept <pr> <n>: <reason>` line per reason, each in its own fence, for the user to type as the whole prompt. For findings that share a reason, `<n>` is a list or a range ([[Audit Driver#Accepting a parked finding]]). Never type or schedule it yourself. Leave this option out, and say why, when the pull request changes the files that record an accept or the park lists over 99 findings.
   - **No finding listed** (a failed model call, red CI, a gate, a moved head): report the reason and offer to run the audit again.
-  - Run again only after the user picks, with the same `--loop` or `--specialist` flag. Give the estimate for that audit with every option that leads to another run; for `Accept as by design`, say that a rerun on accepts can cost far less. Never edit a finding or the stopping file.
+  - Run again only after the user picks, with the same `--loop`, `--specialist` and `--wording` flags. Give the estimate for that audit with every option that leads to another run; for `Accept as by design`, say that a rerun on accepts can cost far less. Never edit a finding or the stopping file.
 - **Exit 2**: fix what stderr names and run again.
 - **Exit 1**: report the stderr line. Offer another run on a driver error. On `audit publish-failed`, do not merge.
 
@@ -130,7 +128,12 @@ Then read the log's last line, `audit <verdict> head <sha>`:
 
 **The oracle results.** After a `--specialist` or `--loop` audit, whatever its verdict, read `oracles/results.md` in the record's `audit_folder` when it exists. Tell the user each high or critical advisory, and each oracle that failed or did not finish.
 
-**Fix these first.** The merge question offers this when the summary comment's `Residuals (found, not fixed)` list has a row tagged `Would need another audit run` whose `gaia-debt-key` class is `audit-recorded`, `audit-polish` or `audit-deferred`. No other row counts. It fixes those rows, commits, and runs the audit again. Its description gives the estimate from **The cost so far** for the audit it runs again, and says that a rerun which reads only what changed can cost less. Recommend it only when such a row is **Critical** or **Major**.
+**Fix these first.** The merge question offers this only when the summary comment's `Residuals (found, not fixed)` list has one of these rows:
+
+- one whose tag starts `Breaks a stated requirement:`
+- a **Critical** or **Major** one tagged `Would need another audit run`
+
+No other row counts. It fixes those rows, commits, and runs the audit again. Its description says that it costs another audit, gives the estimate from **The cost so far**, and says that a rerun which reads only what changed can cost less. Recommend it only when such a row is **Critical** or **Major**.
 
 ### 4. Merge
 
@@ -150,7 +153,7 @@ First, in this order (a commit from either needs a new audit):
 
 Merge once the audit is clean on the current head, or the review above is complete on a pull request that takes no audit.
 
-**The interactive merge question.** With a person present and a **Fix these first** row in the summary comment, ask before any merge, whether or not a merge was asked for. First show the lines of **The cost so far** (`#### Run it`). One `AskUserQuestion`, header `Merge`, the recommended option first: `Merge it`, `Hold` (report the pull request URL and stop), `Fix these first`. When `Fix these first` is not the recommended one, recommend `Merge it`, or `Hold` while a leftover still waits on a person's decision (one `.claude/skills/gaia/references/worthiness-step.md` asks about, or one with no usable file or line), and name that leftover. Whichever is recommended, name each leftover that waits, and run `Merge it` only after the person has answered them. A leftover recorded for a follow-up does not wait. `/gaia-debt`, `/update-deps`, `/gaia-cleanse` and `/gaia-fitness` never ask it.
+**The interactive merge question.** With a person present and a **Fix these first** row in the summary comment, ask before any merge, whether or not a merge was asked for. First show the lines of **The cost so far** (`#### Run it`). One `AskUserQuestion`, header `Merge`, the recommended option first: `Merge it`, `Hold` (report the pull request URL and stop), `Fix these first`. When `Fix these first` is not the recommended one, recommend `Merge it`, or `Hold` while a leftover still waits on a person's decision (one with no usable file or line), and name that leftover. Whichever is recommended, name each leftover that waits, and run `Merge it` only after the person has answered them. A leftover recorded for a follow-up does not wait. `/gaia-debt`, `/update-deps`, `/gaia-cleanse` and `/gaia-fitness` never ask it.
 
 Without such a row, or with nobody present, merge if asked to; otherwise report the pull request as ready, with the lines of **The cost so far** when a person is present, and stop. Do either only once no leftover waits on a person's decision, as above.
 
@@ -197,7 +200,7 @@ bash .gaia/scripts/pr-wait-merge.sh --pr <N>
 
 ### Conflict found mid-wait
 
-1. Merge the default branch in again, resolve, review the hunks you resolved (`git show --remerge-diff <merge commit>`), run the checks that cover the change, and push. On a pull request that takes no audit, do the review and the checks before committing the merge; with no merge commit yet, review the resolved files against each side (`git diff HEAD -- <files>` and `git diff MERGE_HEAD -- <files>`).
+1. Merge the default branch in again, resolve, check that each hunk you resolved keeps both sides' changes (`git show --remerge-diff <merge commit>`), which is no code review, run the checks that cover the change, and push. On a pull request that takes no audit, check the hunks and run the checks before committing the merge; with no merge commit yet, compare the resolved files with each side (`git diff HEAD -- <files>` and `git diff MERGE_HEAD -- <files>`).
 2. Run the audit on the new head, unless the pull request takes none.
 3. When `gh pr view <N> --json autoMergeRequest` shows no queued merge, run `gh pr merge` again, with the new head's sha when it takes `--auto`. Then wait again.
 

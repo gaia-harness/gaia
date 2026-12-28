@@ -13,6 +13,7 @@ import type {FixOutcome} from './fix.js';
 import {runGate} from './gate.js';
 import {readPrompt} from './model.js';
 import {listNeighbours} from './neighbours.js';
+import {withWordingRepair} from './prompt-parts.js';
 import {
   FIX_COMMITTED_NOTHING,
   foldRepeats,
@@ -52,7 +53,11 @@ export const proseBudget = (): ProseBudget => ({
 // A prose finding is the wrong sentence itself, not polish the fixer may
 // decline, and its repair is that sentence alone.
 const proseDirection = (fix: string): string =>
-  `A prose finding: the sentence is the defect. Make this replacement, editing only that text or the neighbouring prose it contradicts; change no code: ${fix}`;
+  `A prose finding: the sentence is the defect. ${
+    fix.trim() === '' ?
+      'Delete that text, and nothing else but what the deletion leaves dangling; change no code.'
+    : `Make this replacement, editing only that text or the neighbouring prose it contradicts; change no code: ${fix}`
+  }`;
 
 /** The steps the check orders; vitest swaps in fakes. */
 type ProseCheckSteps = {runFix: typeof runFix; runGate: typeof runGate};
@@ -180,10 +185,13 @@ export const readProse = async (
     kind: 'prose-check',
     label: 'Prose check',
     model: 'opus',
-    prompt: readPrompt(context, 'prose-check', {
-      NEIGHBOURS_FILE: neighboursFile,
-      RANGE: range,
-    }),
+    prompt: withWordingRepair(
+      context,
+      readPrompt(context, 'prose-check', {
+        NEIGHBOURS_FILE: neighboursFile,
+        RANGE: range,
+      })
+    ),
     shape: 'readOnly',
     step,
   });
@@ -368,16 +376,29 @@ const proseLoop = async (
 };
 
 /**
+ * Whether this run checks wording apart from its review: a person asked for it,
+ * or that check is the run's only review.
+ */
+export const isWordingChecked = ({
+  isWordingAsked,
+  state,
+}: Pick<FlowContext, 'isWordingAsked' | 'state'>): boolean =>
+  isWordingAsked === true || state.tier?.tier === 'prose';
+
+/**
  * The in-run prose loop over the commits since `since`, the driver's own or, on
  * the prose tier, the pull request's, gated by the final tier, since a prose
  * fix can reword text an end-to-end test or the build reads. Returns the fixes'
- * span; `proseCheck` sends it to a fix review.
+ * span; `proseCheck` sends it to a fix review. Does nothing in a run that
+ * checks no wording (`isWordingChecked`).
  */
 export const runProseCheck = async (
   context: FlowContext,
   since: string,
   steps: ProseCheckSteps = proseCheckSteps
 ): Promise<FixOutcome | undefined> => {
+  if (!isWordingChecked(context)) return undefined;
+
   const head = gitText(context, 'rev-parse', 'HEAD');
 
   if (head === since) return undefined;

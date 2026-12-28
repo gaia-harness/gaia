@@ -1,16 +1,24 @@
 /**
  * The audit's quality gate tiers: the fix tier after every fix and the final
  * tier once before worthiness, plus the advisory oracles. The steps and the
- * skip logic follow `wiki/decisions/Quality Gate.md`; this module owns which
- * steps each audit tier runs.
+ * skip logic follow `wiki/decisions/Quality Gate.md`, with two exceptions for
+ * files its Quick check skips: a fix to a data file still runs the steps that
+ * run code, and a final tier that already passed runs again for any later
+ * change that could affect the build (`isGateAffecting`). This module owns
+ * which steps each audit tier runs.
  */
 import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import type {ProcessResult} from '../util/run-process.js';
 import {runBoundedAsync} from './bounded-run.js';
 import {isCliBundleInput} from './fix-generated.js';
+import {
+  changedPaths,
+  hasCodeChange,
+  isGateAffecting,
+  recordFinalPass,
+} from './gate-changes.js';
 import {undeclaredFilesStep, withNewFilesMarked} from './gate-new-files.js';
-import {selectGatePaths} from './gate-path-pattern.js';
 import {runSteps} from './gate-steps.js';
 import type {
   GateResult,
@@ -21,17 +29,11 @@ import type {
 import {oracleOutcome} from './oracle-notice.js';
 import type {FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
-import {git, lines} from './step-helpers.js';
+import {git} from './step-helpers.js';
 
 export {runBounded} from './bounded-run.js';
 
 export {runBoundedAsync} from './bounded-run.js';
-
-/**
- * The page's maintainer frontend filter: a path under these folders is not
- * the web app, so it never selects the final tier's web steps.
- */
-const MAINTAINER_NON_FRONTEND_PATTERN = /^\.gaia\/(?:cli|tests|scripts)\//;
 
 // Each step's bound is generous against its slowest healthy run seen on this
 // repo (the unit suite runs many minutes); a step past
@@ -184,53 +186,6 @@ export const finalTierSteps: readonly GateStep[] = [
 
 const ORACLES_TIMEOUT_SECONDS = 1200;
 
-/**
- * The paths the tier judges: for the fix tier, the uncommitted delta
- * (tracked changes and new files); for the final tier, the whole audited
- * change. Undefined when git cannot say, which runs every step.
- */
-const changedPaths = (
-  context: FlowContext,
-  tier: GateTier
-): string[] | undefined => {
-  if (tier === 'final') {
-    const diff = git(
-      context,
-      'diff',
-      '--name-only',
-      '--no-renames',
-      `${context.base}...HEAD`
-    );
-
-    return diff.exitCode === 0 ? lines(diff.stdout) : undefined;
-  }
-
-  const tracked = git(context, 'diff', '--name-only', '--no-renames', 'HEAD');
-  const untracked = git(context, 'ls-files', '--others', '--exclude-standard');
-
-  if (tracked.exitCode !== 0 || untracked.exitCode !== 0) return undefined;
-
-  return [...lines(tracked.stdout), ...lines(untracked.stdout)];
-};
-
-const isGateAffecting = (
-  context: FlowContext,
-  tier: GateTier,
-  paths: readonly string[] | undefined
-): boolean => {
-  if (paths === undefined) return true;
-
-  const affecting = selectGatePaths(paths);
-
-  if (tier === 'final' && context.isMaintainerRepo) {
-    return affecting.some(
-      (file) => !MAINTAINER_NON_FRONTEND_PATTERN.test(file)
-    );
-  }
-
-  return affecting.length > 0;
-};
-
 /** The steps a tier runs for what changed, in order. */
 const tierSteps = (
   context: FlowContext,
@@ -268,10 +223,14 @@ const tierSteps = (
     (paths === undefined || paths.some(isCliBundleInput));
   // The harness round covers shell and hook files no frontend pattern
   // selects, so it runs on any non-empty maintainer delta.
-  const readingSteps = [
-    ...(isAffecting ? [typecheckStep, knipStep] : []),
-    ...(isMaintainerDelta ? harnessSteps : []),
-  ];
+  const readingSteps = (): {sideBySide: readonly GateStep[]} => ({
+    sideBySide: [
+      ...(hasCodeChange(context, {isAffecting}) ?
+        [typecheckStep, knipStep]
+      : []),
+      ...(isMaintainerDelta ? harnessSteps : []),
+    ],
+  });
 
   return [
     // The steps that write files come before the ones that read them, and the
@@ -286,9 +245,16 @@ const tierSteps = (
     // failure to stage must not pre-empt an earlier step's failure, which a
     // repair can fix.
     ...(isMaintainerDelta && manifestStep ? [manifestStep] : []),
-    ...(readingSteps.length > 0 ? [{sideBySide: readingSteps}] : []),
+    readingSteps,
     // A flow that carries a suite state runs the suite beside the fix review.
-    ...(isAffecting && context.suite === undefined ? [unitStep] : []),
+    // A data file the gate pattern does not match can still fail a test.
+    ...(context.suite === undefined ?
+      [
+        () => ({
+          sideBySide: hasCodeChange(context, {isAffecting}) ? [unitStep] : [],
+        }),
+      ]
+    : []),
   ];
 };
 
@@ -319,10 +285,15 @@ const runTier = async (
 
   context.stage?.('Checks');
 
-  const run = async (): Promise<GateResult> =>
-    timeStage(context, 'Checks', async () =>
+  const run = async (): Promise<GateResult> => {
+    const result = await timeStage(context, 'Checks', async () =>
       runSteps(context, {label, logFile, steps, tier})
     );
+
+    if (tier === 'final' && result.isPassing) recordFinalPass(context);
+
+    return result;
+  };
 
   return withNewFilesMarked(context, newFiles ?? [], run);
 };

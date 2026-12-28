@@ -6,16 +6,18 @@ import {AuditStop} from './audit-stop.js';
 import {discardHeldOut} from './discarded-test.js';
 import type {FixAbandoned, FixGuardFailure} from './fix-abandoned.js';
 import {isPathWithheld} from './fix-budget.js';
+import {applyCannotFix} from './fix-commit.js';
 import {findingClass} from './fix-entry.js';
 import {askAboutApprovedWording} from './fix-guards.js';
 import {isParkedByGuard} from './fix-rerun.js';
+import type {Rerun, RerunReason} from './fix-rerun.js';
 import {readResult} from './fix-session.js';
 import type {FixSession} from './fix-session.js';
 import {parkOnScopeExceeded} from './leftover-settle.js';
 import {isFixableMinor} from './minor-rubric.js';
 import {recordPreexisting} from './preexisting-settle.js';
 import type {Finding, FixRecord} from './state.js';
-import {logEvent} from './state.js';
+import {isCriticalOrMajor, logEvent} from './state.js';
 
 // A finding's repair touched a file when it cites it or the fixer's own entry
 // says it changed it.
@@ -54,18 +56,57 @@ const unclaimedNote = (
 ): string =>
   `fix ${round} changed a path no finding claims${context.loop === undefined ? '' : ': left open to retry'}`;
 
+const rerunText = {
+  'over-budget': 'the fix past its scope budget',
+  'without-minors': 'its smaller findings',
+  'without-undone': 'the fix that failed a check',
+} satisfies Record<RerunReason, string>;
+
+// The ones the guard names, and the ones an earlier repair of this attempt undid.
+const undoneFindingIds = (
+  {undoneIds = new Set<string>()}: FixSession,
+  {guard}: FixAbandoned
+): string[] => [
+  ...new Set([
+    ...undoneIds,
+    ...(guard?.kind === 'undone-fix' ? guard.findingIds : []),
+  ]),
+];
+
+const noteOfRerun = (
+  undone: readonly string[],
+  targets: readonly Finding[],
+  rerun?: Rerun
+): string => {
+  if (rerun === undefined) return '';
+
+  // With no smaller finding, the last resort left out only the undone one.
+  const reason =
+    rerun.reason === 'without-minors' && targets.every(isCriticalOrMajor) ?
+      'without-undone'
+    : rerun.reason;
+  const isUndoneLeftOut =
+    reason !== 'without-undone' &&
+    undone.length > 0 &&
+    !rerun.targets.some(({id}) => undone.includes(id));
+  const alsoLeftOut =
+    isUndoneLeftOut ? ` and ${rerunText['without-undone']}` : '';
+
+  return `, and the round ran again without ${rerunText[reason]}${alsoLeftOut}`;
+};
+
 type Abandoned = {
   error: FixAbandoned;
-  /** Whether the round runs again without the findings that overran. */
-  isRerunning: boolean;
   record: FixRecord;
+  /** The round's next attempt, when it runs again. */
+  rerun?: Rerun;
   targets: readonly Finding[];
 };
 
 const markOverrun = (
   session: FixSession,
   guard: Extract<FixGuardFailure, {kind: 'fix-budget'}>,
-  {isRerunning, record, targets}: Omit<Abandoned, 'error'>
+  {record, rerun, targets}: Omit<Abandoned, 'error'>
 ): void => {
   const {context, isMinorsOnly} = session;
   const {findingIds: ids, unclaimedIds = []} = guard;
@@ -80,12 +121,35 @@ const markOverrun = (
     // again.
     if (
       unclaimedIds.includes(finding.id) &&
-      (isRerunning || isMinorsOnly || isFixableMinor(context, finding))
+      (rerun !== undefined || isMinorsOnly || isFixableMinor(context, finding))
     ) {
       finding.notes.push(unclaimedNote(session, record));
     } else {
       finding.outcome = 'scope-exceeded';
     }
+  }
+};
+
+// No rerun takes these again, so each is settled here, as after an undo that
+// stood. A weak test's fix that the verifier refused still says `fixed`.
+const settleLeftOut = (
+  session: FixSession,
+  findings: readonly Finding[],
+  shownReason: string
+): void => {
+  const entries = readResult(session)?.entries ?? [];
+
+  for (const finding of findings) {
+    const entry = entries.find(
+      ({disposition, findingClass: name}) =>
+        name === findingClass(finding) && disposition === 'cannot_fix'
+    );
+
+    applyCannotFix(
+      session.context,
+      finding,
+      entry ?? {protectedPath: '', reason: shownReason}
+    );
   }
 };
 
@@ -119,25 +183,32 @@ const parkPastBudget = async (
  */
 export const settleAbandonedFix = async (
   session: FixSession,
-  {error, isRerunning, record, targets}: Abandoned
+  {error, record, rerun, targets}: Abandoned
 ): Promise<void> => {
   const {context} = session;
+  const isRerunning = rerun !== undefined;
+  // A rerun without the smaller findings shows whose fix it was, so no one is
+  // asked before it.
+  const isParked = !isRerunning && isParkedByGuard(session, error);
 
   // The raw output can name a diverted security finding's files, so it stays
   // in the local event below.
   record.outcome = `not committed: ${error.shownReason}`;
 
   const asked =
-    error.guard?.kind === 'approved-wording' ?
+    !isRerunning && error.guard?.kind === 'approved-wording' ?
       askedFindings(session, targets, {
         files: error.lostFrom,
         lines: error.guard.lines,
       })
     : [];
 
+  const undone = undoneFindingIds(session, error);
+  const rerunNote = noteOfRerun(undone, targets, rerun);
+
   discardHeldOut(session, targets);
   context.state.tests.push(
-    `Fix round ${record.round} was abandoned (${error.shownReason}); none of its fixes was committed${isRerunning ? ', and the round ran again without the fix past its scope budget' : ''}.`
+    `Fix round ${record.round} was abandoned (${error.shownReason}); none of its fixes was committed${rerunNote}.`
   );
 
   for (const finding of targets.filter(
@@ -148,13 +219,20 @@ export const settleAbandonedFix = async (
     finding.notes.push(`fix ${record.round} failed: ${error.shownReason}`);
   }
 
+  settleLeftOut(
+    session,
+    targets.filter(
+      (target) =>
+        undone.includes(target.id) && rerun?.targets.includes(target) !== true
+    ),
+    error.shownReason
+  );
+
   logEvent(context, {
     kind: 'fix-abandoned',
     round: record.round,
     why: error.message,
   });
-
-  const isParked = isParkedByGuard(session, error);
 
   if (isParked && error.guard?.kind === 'approved-wording') {
     throw new AuditStop(
@@ -165,7 +243,7 @@ export const settleAbandonedFix = async (
   }
 
   if (error.guard?.kind === 'fix-budget') {
-    markOverrun(session, error.guard, {isRerunning, record, targets});
+    markOverrun(session, error.guard, {record, rerun, targets});
 
     // The rerun may still fix the others; the leftover park holds the ones
     // that overran.

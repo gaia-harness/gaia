@@ -104,6 +104,7 @@ export const openSession = async (
     round,
     scratch,
     securityPaths: [],
+    targets: findings,
     verifierScript: path.join(
       folder,
       `verifier-bin-${round}`,

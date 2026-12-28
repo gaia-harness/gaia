@@ -111,8 +111,8 @@ describe('an authored Minor in the full loop', () => {
   }>([
     {
       expected: {outcome: 'fixed'},
-      logged: ['fix review review#1', 'fix review-minors review#2'],
-      name: "raised by the review is fixed after the round's Critical and Major, in its own fix",
+      logged: ['fix review review#1,review#2'],
+      name: "raised by the review is fixed with the round's Critical and Major",
       script: {reviews: {review: [MAJOR, MINOR]}},
       target: 'review#2',
     },
@@ -264,7 +264,7 @@ describe('an authored Minor in the full loop', () => {
 
     expect(stopped).toBeInstanceOf(AuditStop);
     expect((stopped as AuditStop).message).toMatch(
-      "a finding on the pull request's own lines was neither fixed nor deferred"
+      'a finding this run had to fix or defer was neither fixed nor deferred'
     );
   });
 

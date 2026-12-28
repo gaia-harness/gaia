@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-12-07
-updated: 2026-12-27
+updated: 2026-12-28
 tags: [concept, audit, review]
 ---
 
@@ -12,9 +12,10 @@ tags: [concept, audit, review]
 
 ## Routes
 
-- **Default**: one review, one fix of its Critical and Major findings and of the Minors on the pull request's own lines, the final gate, one pass over changed tests, and the CI wait. Other Minors are only recorded.
+- **Default**: one review with the test judge beside it, one fix round, the final gate, a judgment of each test a fix changed or was meant to tighten, and the CI wait. The round takes the Critical and Major findings, the Minors and weak tests on the pull request's own lines, and a Minor on any line that breaks a stated requirement of the pull request. Other Minors are only recorded. The run can end clean with a Minor that breaks a requirement and could not be fixed: the summary comment quotes the requirement and says why.
 - **`--specialist`**: adds challengers, fix reviews, a PR review and the advisory tools (react-doctor, knip, the dependency advisories). A small change wholly inside the web app may take a lighter route without the challengers, the fix review of its first fix and the PR review. An unattended run with the autonomy switch on starts this route by itself when the specialist-audit signal fires. With a person present, the session asks before the run when the changed paths alone fire it ([[PR Merge Workflow#Run it]]).
 - **`--loop`**: for evaluating the audit only. Never use it as a pull request's merge gate.
+- **`--wording`**, beside any of these: also checks the wording the audit's own fixes wrote, and fixes what it finds. Add it only when a person asks for it.
 
 When the whole branch changes only wiki wording, a default run, the first one included, checks the wording instead of running the code review. It runs the final gate, checks every change since the merge base, then waits for CI. Anything it cannot prove gets the usual audit:
 
@@ -125,7 +126,7 @@ A run writes `record-<head>.json` in `.gaia/local/protected/audit/` in the main 
 
 A run may take one of its own fixes back out of the tree, because the gate kept failing or the fix reached past its finding's scope budget, for example.
 
-- **The fix is kept as a patch.** Before it goes, it is saved as `dropped-fix-<round>-<n>.patch` in the run's audit folder. The end of the run prints the path of each one whose finding nothing fixed later or that is recorded for no finding, and the commit to apply it on with `git apply`. The pull request never shows the path.
+- **The fix is kept as a patch.** Before it goes, it is saved as `dropped-fix-<round>-<n>.patch` in the run's audit folder. The end of the run prints the path of each one whose finding nothing fixed later or that is recorded for no finding, and the commit to apply it on with `git apply`. The pull request never shows the path. A fix that the fixer itself took back after a failed check has no patch.
 - **One fix past its budget does not cost the others.** When it separates cleanly, only that fix goes, with any fix that lists a file it changed, and the rest go on to the gate and the commit. When it does not, no fix would be left, or the round then fails in any way that does not park the run, the whole round is reset, and runs once more without that finding if another is left to fix. A finding left out this way still parks the run at its end when it is Critical or Major.
 
 <!-- gaia:maintainer-only:start -->

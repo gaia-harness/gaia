@@ -1,7 +1,5 @@
 /** Reads the verdict line out of a challenger's or a dispute's reply. */
 
-// A verdict line may carry list or emphasis markup around its text.
-const LEADING_MARKUP = new Set([' ', '\t', '*', '-', '>', '`']);
 const TRAILING_MARKUP = new Set([' ', '\t', '\r', '*', '`']);
 
 // A path-like token, absolute or `~/` allowed. Not preceded by a word or path
@@ -181,76 +179,67 @@ export const namedPaths = (text: string): string[] =>
 export const citesFileLine = (text: string): boolean =>
   citedFileLines(text).length > 0;
 
-const stripMarkup = (text: string): string => {
-  let start = 0;
-  let end = text.length;
+type Verdict<Keyword extends string> = {keyword: Keyword; line: string};
 
-  while (start < end && LEADING_MARKUP.has(text.charAt(start))) start += 1;
-  while (end > start && TRAILING_MARKUP.has(text.charAt(end - 1))) end -= 1;
-
-  const stripped = text.slice(start, end);
-  const trailing = text.slice(end).trimEnd();
-  const closer = trailing.indexOf('`');
-
-  // A keyword written as code (`REFUTED`:) closes its own backtick right after
-  // the word, which is not a span of the detail.
-  const keywordCloser =
-    text.slice(0, start).includes('`') && /^[\w-]+`/.test(stripped) ? 1 : 0;
-  const detailBackticks = (stripped.match(/`/g) ?? []).length - keywordCloser;
-
-  // A reply ending in a code span keeps the backtick that closes it, and
-  // nothing after it: only a backtick that closed nothing was markup around
-  // the whole line.
-  return detailBackticks % 2 === 1 && closer !== -1 ?
-      `${stripped}${trailing.slice(0, closer + 1)}`
-    : stripped;
-};
+// A capitalized word, the tier only `DOWNGRADE` takes, and the colon. Markup
+// may stand around each.
+const VERDICT =
+  /(?<![\w-])([A-Z]+(?:-[A-Z]+)*)((?<=DOWNGRADE)[*`]*\s[*`]*(?:[Cc]ritical|[Mm]ajor|[Mm]inor))?[*`]*:/g;
 
 // A reply that echoes the option list before answering carries lines like
 // `REFUTED: <evidence>`; the placeholder is not a verdict.
-const PLACEHOLDER_DETAIL = /^<[^<>]*>$/;
+const PLACEHOLDER = /^\s*<[^<>]*>[\s*`]*(?::|$)/;
 
-/** The first line of `reply` that opens with a keyword, and that keyword. */
-export const findVerdict = <Keyword extends string>(
-  reply: string,
-  keywords: readonly Keyword[]
-): undefined | {keyword: Keyword; line: string} => {
-  for (const line of reply.split('\n').map(stripMarkup)) {
-    const keyword = keywords.find(
-      (candidate) =>
-        line.startsWith(candidate) &&
-        !/[\w-]/.test(line.charAt(candidate.length))
-    );
+/** What a verdict line says after its colon. The result reaches the PR, so the keyword itself never does. */
+export const verdictDetail = (line: string): string =>
+  line
+    .slice(line.indexOf(':') + 1)
+    // The markup that closes a keyword written with its colon inside it.
+    .replace(/^[*`]+(?=\s)/, '')
+    .trim();
 
-    if (
-      keyword !== undefined &&
-      !PLACEHOLDER_DETAIL.test(
-        line
-          .slice(keyword.length)
-          .replace(/^\s*:?\s*/, '')
-          .trim()
-      )
-    ) {
-      return {keyword, line};
-    }
-  }
+// Drops the markup that ends a verdict line, but not a backtick that closes a
+// code span of its detail.
+const withoutClosingMarkup = (line: string): string => {
+  let end = line.length;
 
-  return undefined;
+  while (end > 0 && TRAILING_MARKUP.has(line.charAt(end - 1))) end -= 1;
+
+  const stripped = line.slice(0, end);
+  const closer = line.indexOf('`', end);
+  const backticks = verdictDetail(stripped).split('`').length - 1;
+
+  return backticks % 2 === 1 && closer !== -1 ?
+      line.slice(0, closer + 1)
+    : stripped;
 };
 
 /**
- * The text after a verdict line's keyword and the separator that follows it;
- * empty when the line says nothing more. The result reaches the PR, so the
- * keyword itself never does.
+ * The verdict of `reply`: a keyword, for `DOWNGRADE` with its tier, followed by a
+ * colon, wherever it stands, with the rest of its line. Different keywords are
+ * no verdict, as none at all is: the finding then stays as it was.
  */
-export const verdictDetail = (keyword: string, line: string): string =>
-  // Only a separator right after the keyword goes: a later colon belongs to
-  // a `file:line` the reply cites. A backtick goes only when it closes a
-  // keyword written as code (`REFUTED`:), so with no space before it, never
-  // when it opens a cited span. A dot or hyphen separates only when a space
-  // follows, since a cited path or flag can start with one.
-  line
-    .slice(keyword.length)
-    .replace(/^\**(?:`+(?=[\s*:–—,;]|[-.]+(?:\s|$)|$))?/, '')
-    .replace(/^[\s*]*(?:[:–—,;]|[-.]+(?=\s|$))?\s*/, '')
-    .trim();
+export const findVerdict = <Keyword extends string>(
+  reply: string,
+  keywords: readonly Keyword[]
+): undefined | Verdict<Keyword> => {
+  const verdicts = reply.split('\n').flatMap((line) =>
+    [...line.matchAll(VERDICT)].flatMap((match) => {
+      const [matched, word, tier] = match;
+      const keyword = keywords.find((candidate) => candidate === word);
+      const isRead =
+        keyword !== undefined &&
+        (word !== 'DOWNGRADE' || tier !== undefined) &&
+        !PLACEHOLDER.test(line.slice(match.index + matched.length));
+
+      return isRead ?
+          [{keyword, line: withoutClosingMarkup(line.slice(match.index))}]
+        : [];
+    })
+  );
+  const [first] = verdicts;
+
+  return verdicts.every(({keyword}) => keyword === first?.keyword) ? first : (
+      undefined
+    );
+};

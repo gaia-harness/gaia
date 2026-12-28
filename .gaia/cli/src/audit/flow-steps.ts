@@ -12,7 +12,7 @@ import {runReviewPair} from './review-pair.js';
 import {routeAudit} from './route.js';
 import {runReview} from './run-review.js';
 import {runSuite} from './suite.js';
-import {runWorthiness} from './worthiness.js';
+import {runWorthiness} from './worthiness-pass.js';
 
 /** The steps the specialist flow orders; vitest swaps in fakes. */
 export type FlowSteps = {

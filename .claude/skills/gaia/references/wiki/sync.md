@@ -30,7 +30,7 @@ Take its `suggestion` for each commit: `WORTHY` or `SKIP`.
 
 ## Step 3, Change the pages
 
-Read `.claude/rules/wiki-style.md` first. Then, for each `WORTHY` commit, in the order printed, read `git show <sha>` and edit the pages that describe what it changed. When the diff turns out to need no wiki change, count the commit as skipped.
+Read `.claude/rules/wiki-style.md` first. Then, for each `WORTHY` commit, in the order printed, read `git show <sha>` and edit the pages it makes false or incomplete, adding only what that rule lets a page hold. Delete a description of behavior that the commit made false instead of rewriting it. When the diff turns out to need no wiki change, count the commit as skipped.
 
 - A service: `wiki/modules/Services.md`. A hook: `wiki/modules/Hooks.md`. A route group: `wiki/decisions/Thin Routes.md` or `wiki/modules/Pages.md`.
 - A dependency: `wiki/dependencies/<name>.md`, created when missing. A pattern: its page in `wiki/concepts/`.

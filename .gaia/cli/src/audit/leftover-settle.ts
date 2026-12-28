@@ -6,6 +6,7 @@ import type {Acceptance} from './accept.js';
 import {AuditStop} from './audit-stop.js';
 import {authoredLines} from './authored-lines.js';
 import {NOT_CHALLENGED_TEXT, publicName} from './challenge.js';
+import {isTestRowOf} from './comment-format.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
 import {unsettledQuestion} from './finding-notes.js';
 import {
@@ -221,15 +222,13 @@ export const parkOnLeftovers = (context: FlowContext): void => {
   }
 };
 
-// The full loop's settle of the findings on the pull request's own lines: a
+// The full loop's settle of the findings `unacceptedAuthored` holds for: a
 // Minor raised after the last fix round, or whose fix reaches past the pull
-// request, is deferred; any other one still standing parks, since the loop
-// leaves none untracked. One the security handling holds (`isSecurityHeld`) is
-// neither deferred nor parked on here. A finding a person accepted stays
-// settled. Before it marks the last round, the loop parks on the standing
-// authored Minors its fix rounds own, so once marked, one standing here (raised
-// or reopened since, say, or carried from a parked run's prose check) has no
-// fix round left. No mark reads every finding as raised in a round.
+// request, is deferred; any other `authoredLeftStanding` gives parks, since the
+// loop leaves none untracked. Before it marks the last round, the loop parks on
+// the standing authored Minors its fix rounds own, so once marked, one standing
+// here (raised or reopened since, say, or carried from a parked run's prose
+// check) has no fix round left. No mark reads every finding as raised in a round.
 const settleAuthored = (context: FlowContext, loop: LoopContext): void => {
   const isAuthored = loop.isUnacceptedAuthored;
 
@@ -254,6 +253,9 @@ const leftoverOf = (finding: Finding, tag: ReasonTag): Leftover => {
     path: finding.file || '-',
     ...(question === undefined ? {} : {question}),
     ...(finding.raisedAt === undefined ? {} : {raisedAt: finding.raisedAt}),
+    ...(finding.requirement === undefined ?
+      {}
+    : {requirement: finding.requirement.text}),
     severity: finding.severity,
     summary: finding.summary,
     tag,
@@ -292,6 +294,7 @@ export const settleLeftovers = (context: FlowContext): void => {
     if (
       !finding.isSecurity &&
       finding.file !== PR_BODY_FILE &&
+      !leftovers.some((leftover) => isTestRowOf(leftover, finding)) &&
       LEFT_STANDING.includes(finding.outcome)
     ) {
       leftovers.push(
@@ -356,7 +359,8 @@ export const settleCarriedLeftovers = (
           finding,
           isAcceptedFinding(accepts, finding) ?
             REASON_TAGS.kept
-          : leftStandingTag(finding, () => isCarriedAuthored)
+            // `finding` no longer says that the earlier run left it open; `carried` does.
+          : leftStandingTag(carried, () => isCarriedAuthored)
         )
       );
     } else {

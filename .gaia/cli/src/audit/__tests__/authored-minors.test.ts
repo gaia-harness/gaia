@@ -126,18 +126,19 @@ test('a Minor whose fix the gate abandons is recorded as needing another audit r
   expect(minor.outcome).toBe('recorded');
 });
 
+const APPROVED_LINE = 'The wording a person approved.';
+
 /** Approves a line that only src/d.ts holds at HEAD. */
 const approveLine = (context: FlowContext): void => {
-  const approved = 'The wording a person approved.';
   const {effects} = context;
   const {run} = effects;
 
   const approvedFile = '/audit/approved.md';
 
   context.approvedFile = approvedFile;
-  effects.writeFile(approvedFile, `${approved}\n`);
+  effects.writeFile(approvedFile, `${APPROVED_LINE}\n`);
 
-  // HEAD holds the line until the Minors' fix takes it out of src/d.ts.
+  // HEAD holds the line until a fix takes it out of src/d.ts.
   effects.run = (command, args, options) => {
     const isGrep = command === 'git' && args.includes('grep');
 
@@ -145,11 +146,11 @@ const approveLine = (context: FlowContext): void => {
         {
           exitCode: 0,
           stderr: '',
-          stdout: isGrep ? 'HEAD:src/d.ts\0' : `${approved}\n`,
+          stdout: isGrep ? 'HEAD:src/d.ts\0' : `${APPROVED_LINE}\n`,
         }
       : run(command, args, options);
   };
-  effects.writeFile('/tree/src/d.ts', `${approved}\n`);
+  effects.writeFile('/tree/src/d.ts', `${APPROVED_LINE}\n`);
 };
 
 // What a fix may not do without a person, and the repository in which the
@@ -175,8 +176,8 @@ const humanOnlyChecks = [
 ] as const;
 
 describe.each(humanOnlyChecks)(
-  "a Minors' fix that would change %s",
-  (name, arrange, reason) => {
+  "a Minor's fix that would change %s, beside a Major",
+  (name, arrange) => {
     const isMachinery = name !== 'approved wording';
     const file = isMachinery ? '.gaia/audit/prompts/review.md' : 'src/d.ts';
 
@@ -184,7 +185,6 @@ describe.each(humanOnlyChecks)(
       const {effects, world} = treeWorld();
       const resets: string[][] = [];
       const {call} = scriptedCalls([
-        fixer(world, effects),
         (spec) => {
           effects.files.set('/tree/src/d.ts', 'export const reworded = 4;\n');
 
@@ -192,6 +192,12 @@ describe.each(humanOnlyChecks)(
             changes: [file],
             entries: [{...ENTRY, changed_paths: [file]}],
           })(spec);
+        },
+        (spec) => {
+          effects.files.set('/tree/src/d.ts', `${APPROVED_LINE}\n`);
+          world.changed = [];
+
+          return fixer(world, effects)(spec);
         },
       ]);
       const context = flowContext(effects, call);
@@ -213,38 +219,19 @@ describe.each(humanOnlyChecks)(
       return {context, major, minor, resets, world};
     };
 
-    test('is reset and recorded with the reason, and the Major fix before it stays committed', async () => {
-      const {context, major, minor, resets, world} = round();
+    test.each([
+      ['the default flow', undefined],
+      [
+        'the full loop',
+        {isAuthored: () => true, isUnacceptedAuthored: () => true},
+      ],
+    ])(
+      'is taken back, and the Major is fixed alone, in %s',
+      async (_flow, loop) => {
+        const {context, major, minor, resets, world} = round();
 
-      await fixRound(
-        {context, heldOut: [], steps: {checkDirection: async () => {}, runFix}},
-        'review',
-        [major, minor]
-      );
-
-      expect(major.outcome).toBe('fixed');
-      expect(commits(world)).toHaveLength(1);
-      expect(context.state.fixes.map(({isCommitted}) => isCommitted)).toEqual([
-        true,
-        false,
-      ]);
-      // Reset to the Major fix's own commit, never past it.
-      expect(resets.map((args) => [args[0], args.at(-1)])).toEqual([
-        ['head-2', 'HEAD'],
-      ]);
-      expect(minor.notes.join('\n')).toMatch(/^fix 2 failed: /m);
-
-      settleLeftovers(context);
-      expect(minor.outcome).toBe('recorded');
-    });
-
-    test('still parks in the full loop', async () => {
-      const {context, major, minor} = round();
-
-      context.loop = {isAuthored: () => true, isUnacceptedAuthored: () => true};
-
-      await expect(
-        fixRound(
+        context.loop = loop;
+        await fixRound(
           {
             context,
             heldOut: [],
@@ -252,9 +239,20 @@ describe.each(humanOnlyChecks)(
           },
           'review',
           [major, minor]
-        )
-      ).rejects.toThrow(reason);
-    });
+        );
+
+        expect(major.outcome).toBe('fixed');
+        expect(commits(world)).toHaveLength(1);
+        expect(context.state.fixes.map(({isCommitted}) => isCommitted)).toEqual(
+          [false, true]
+        );
+        expect(resets.map((args) => [args[0], args.at(-1)])).toEqual([
+          ['head-1', 'HEAD'],
+        ]);
+        expect(minor.outcome).toBe('open');
+        expect(minor.notes.join('\n')).toMatch(/^fix 1 failed: /m);
+      }
+    );
   }
 );
 
@@ -292,61 +290,18 @@ test("a Minors' fix whose own red security test shares the Minor's file is still
   expect(minor.notes.join('\n')).toMatch(/approved wording/);
 });
 
-test.each([
-  ['takes its own fix', undefined, ['review', 'review-minors']],
-  [
-    'shares one fix in the full loop',
-    {isAuthored: () => true, isUnacceptedAuthored: () => true},
-    ['review'],
-  ],
-])(
-  'an authored Minor beside an open prose-check finding %s',
-  async (_name, loop, expected) => {
-    const labels: string[] = [];
-    const context = flowContext(
-      treeWorld().effects,
-      async () => {
-        throw new Error('no model call expected');
-      },
-      {isUnacceptedAuthored: () => true, loop}
-    );
-
-    await fixRound(
-      {
-        context,
-        heldOut: [],
-        steps: {
-          checkDirection: async () => {},
-          runFix: async (_context, label) => {
-            labels.push(label);
-
-            return {after: 'c', before: 'c', heldOut: [], isCommitted: false};
-          },
-        },
-      },
-      'review',
-      [
-        minorAt('a.md', {id: 'prose-check#1', source: PROSE_SOURCE}),
-        minorAt('src/d.ts'),
-      ]
-    );
-
-    expect(labels).toEqual(expected);
-  }
-);
-
-test('a fix of a Major and an authored Minor together still parks on approved wording', async () => {
+test('a Major whose own fix changes approved wording parks once the round ran again without its Minor', async () => {
   const {effects, world} = treeWorld();
-  const {call} = scriptedCalls([
-    (spec) => {
-      effects.files.set('/tree/src/d.ts', 'export const reworded = 4;\n');
 
-      return fixer(world, effects, {
-        changes: ['src/d.ts'],
-        entries: [{...ENTRY, changed_paths: ['src/d.ts']}],
-      })(spec);
-    },
-  ]);
+  const rewords: ScriptedCall = (spec) => {
+    effects.files.set('/tree/src/d.ts', 'export const reworded = 4;\n');
+
+    return fixer(world, effects, {
+      changes: ['src/d.ts'],
+      entries: [{...ENTRY, changed_paths: ['src/d.ts']}],
+    })(spec);
+  };
+  const {call, specs} = scriptedCalls([rewords, rewords]);
   const context = flowContext(effects, call, {
     isUnacceptedAuthored: () => true,
   });
@@ -354,8 +309,12 @@ test('a fix of a Major and an authored Minor together still parks on approved wo
   approveLine(context);
 
   await expect(
-    runFix(context, 'ci', [finding(), minorAt('src/d.ts')])
+    runFix(context, 'ci', [
+      finding({file: 'src/d.ts'}),
+      minorAt('src/d.ts', {id: 'review#2'}),
+    ])
   ).rejects.toThrow('a fix would change maintainer-approved wording');
+  expect(specs).toHaveLength(2);
 });
 
 test('the fixer is handed why an earlier one declined an authored Minor', async () => {

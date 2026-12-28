@@ -35,12 +35,14 @@ export type GateStep = {
 export type GateTier = 'final' | 'fix';
 
 /**
- * A step, a function that builds it when `runSteps` reaches it, for a step
- * whose building has effects the steps before it must precede, or steps that
- * run at the same time, none of which changes a tracked file.
+ * A step, steps that run at the same time, none of which changes a tracked
+ * file, or a function that gives either when `runSteps` reaches it: for a step
+ * whose building has effects the steps before it must precede, or whose choice
+ * depends on what they wrote.
  */
-export type PlannedGateStep =
-  (() => GateStep) | GateStep | {sideBySide: readonly GateStep[]};
+export type PlannedGateStep = (() => ReadyGateStep) | ReadyGateStep;
+
+type ReadyGateStep = GateStep | {sideBySide: readonly GateStep[]};
 
 const LOG_TAIL_CHARACTERS = 20_000;
 
@@ -125,9 +127,9 @@ const runStep = async (
 };
 
 const readySteps = (planned: PlannedGateStep): readonly GateStep[] => {
-  if (typeof planned === 'function') return [planned()];
+  const ready = typeof planned === 'function' ? planned() : planned;
 
-  return 'sideBySide' in planned ? planned.sideBySide : [planned];
+  return 'sideBySide' in ready ? ready.sideBySide : [ready];
 };
 
 // The results come back in planned order. The log ends with the first failing

@@ -21,6 +21,7 @@ export const findingRow = (
     | 'id'
     | 'line'
     | 'raisedAt'
+    | 'requirement'
     | 'severity'
     | 'summary'
   >,
@@ -37,6 +38,9 @@ export const findingRow = (
       ...(label === undefined ? {} : {label}),
       lines: [finding.line ?? 0],
       ...(finding.raisedAt === undefined ? {} : {raisedAt: finding.raisedAt}),
+      ...(finding.requirement === undefined ?
+        {}
+      : {requirement: finding.requirement.text}),
       severity: finding.severity,
       summary: finding.summary,
       ...extra,

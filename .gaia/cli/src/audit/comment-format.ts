@@ -42,12 +42,21 @@ export const rowLocation = ({
   line,
 }: Pick<Finding, 'file' | 'line'>): string => `${file || '-'}:${line ?? 0}`;
 
+/** Whether `leftover` is the last worthiness pass's row of the weak test `finding` is about. */
+export const isTestRowOf = (
+  {path, test}: Leftover,
+  {file, testName}: Pick<Finding, 'file' | 'testName'>
+): boolean =>
+  testName !== undefined && test?.fullName === testName && path === file;
+
 /** Whether `leftover` is the row recorded for `finding`. */
 export const isLeftoverOf = (
-  {line, path, summary}: Leftover,
-  finding: Pick<Finding, 'file' | 'line' | 'summary'>
+  leftover: Leftover,
+  finding: Pick<Finding, 'file' | 'line' | 'summary' | 'testName'>
 ): boolean =>
-  `${path}:${line}` === rowLocation(finding) && summary === finding.summary;
+  isTestRowOf(leftover, finding) ||
+  (`${leftover.path}:${leftover.line}` === rowLocation(finding) &&
+    leftover.summary === finding.summary);
 
 /** Text safe inside one list item: no pipe escape, which a code span would show. */
 export const listText = (text: string): string =>

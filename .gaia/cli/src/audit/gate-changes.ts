@@ -1,0 +1,124 @@
+/** What changed for each tier of the audit's gate, and whether it can affect a step. */
+import {gitZArgs, splitZStream} from '../util/git-z.js';
+import {DATA_FOLDER, selectCodeChanges} from './comment-only.js';
+import {selectGatePaths} from './gate-path-pattern.js';
+import type {GateTier} from './gate-steps.js';
+import type {FlowContext} from './state.js';
+import {git} from './step-helpers.js';
+
+/**
+ * The maintainer frontend filter of `wiki/decisions/Quality Gate.md`: a path
+ * under these folders is not the web app, so it never selects the final tier's web steps.
+ */
+const MAINTAINER_NON_FRONTEND_PATTERN = /^\.gaia\/(?:cli|tests|scripts)\//;
+
+// Harness folders, which hold nothing the web app is built from. `.gaia/scripts`
+// and `.claude/hooks/lib` stay outside the match: the web steps run shell from
+// both, such as the dev smoke test and the libraries it sources.
+const HARNESS_PATTERN =
+  /(?:^|\/)\.(?:claude(?!\/hooks\/lib\/)|gaia(?!\/scripts\/)|githooks|github)\//;
+
+// Data a test can read outside a data folder, though the gate pattern does not
+// match it.
+const DATA_EXTENSION = /\.(?:csv|jsonc?|toml|ya?ml)$/i;
+
+// The head each run's final tier last passed on.
+const finalPassedHead = new WeakMap<FlowContext['state'], string>();
+
+/**
+ * The paths the tier judges: for the fix tier, the uncommitted delta
+ * (tracked changes and new files); for the final tier, the whole audited
+ * change, or after a pass the code changed since it. Undefined when git cannot
+ * say, which runs every step.
+ */
+export const changedPaths = (
+  context: FlowContext,
+  tier: GateTier
+): string[] | undefined => {
+  if (tier === 'final') {
+    const passed = finalPassedHead.get(context.state);
+    const diff = git(
+      context,
+      ...gitZArgs('diff', [
+        '--name-only',
+        '--no-renames',
+        passed === undefined ? `${context.base}...HEAD` : `${passed}..HEAD`,
+      ])
+    );
+
+    if (diff.exitCode !== 0) return undefined;
+
+    const paths = splitZStream(diff.stdout);
+
+    return passed === undefined ? paths : (
+        selectCodeChanges(context, paths, {since: passed, until: 'HEAD'})
+      );
+  }
+
+  const tracked = git(
+    context,
+    ...gitZArgs('diff', ['--name-only', '--no-renames', 'HEAD'])
+  );
+  const untracked = git(
+    context,
+    ...gitZArgs('ls-files', ['--others', '--exclude-standard'])
+  );
+
+  if (tracked.exitCode !== 0 || untracked.exitCode !== 0) return undefined;
+
+  return [...splitZStream(tracked.stdout), ...splitZStream(untracked.stdout)];
+};
+
+export const isGateAffecting = (
+  context: FlowContext,
+  tier: GateTier,
+  paths: readonly string[] | undefined
+): boolean => {
+  if (paths === undefined) return true;
+
+  // After a pass the final tier's paths are already only the code changed since
+  // it, and a file outside the gate pattern there can still change the build,
+  // unless it sits in a harness folder.
+  const affecting =
+    tier === 'final' && finalPassedHead.has(context.state) ?
+      paths.filter(
+        (file) =>
+          !HARNESS_PATTERN.test(file) || selectGatePaths([file]).length > 0
+      )
+    : selectGatePaths(paths);
+
+  if (tier === 'final' && context.isMaintainerRepo) {
+    return affecting.some(
+      (file) => !MAINTAINER_NON_FRONTEND_PATTERN.test(file)
+    );
+  }
+
+  return affecting.length > 0;
+};
+
+/**
+ * Whether the uncommitted fix changed code. Ask it at a step's turn, since the
+ * lint before can rewrite some. For a fix the gate pattern does not match
+ * (`isAffecting` false), only a change to data a test reads counts.
+ */
+export const hasCodeChange = (
+  context: FlowContext,
+  {isAffecting = true}: {isAffecting?: boolean} = {}
+): boolean => {
+  const paths = changedPaths(context, 'fix');
+
+  return (
+    paths === undefined ||
+    selectCodeChanges(context, paths, {since: 'HEAD'}).some(
+      (file) =>
+        isAffecting || DATA_FOLDER.test(file) || DATA_EXTENSION.test(file)
+    )
+  );
+};
+
+/** Records that the final tier passed on the head as it stands. */
+export const recordFinalPass = (context: FlowContext): void => {
+  const head = git(context, 'rev-parse', 'HEAD').stdout.trim();
+
+  if (head !== '') finalPassedHead.set(context.state, head);
+};

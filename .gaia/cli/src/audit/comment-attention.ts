@@ -15,6 +15,7 @@ import {
   asSentenceEnd,
   capitalized,
   isLeftoverOf,
+  isTestRowOf,
   listText,
 } from './comment-format.js';
 import {publicCarried} from './comment-withheld.js';
@@ -76,8 +77,9 @@ export const standingUnfixed = (summary: AuditSummary): Finding[] =>
 const isListedResidual = (summary: AuditSummary, finding: Finding): boolean =>
   summary.leftovers.some(
     (leftover) =>
-      leftover.class === `audit-${finding.outcome}` &&
-      isLeftoverOf(leftover, finding)
+      isTestRowOf(leftover, finding) ||
+      (leftover.class === `audit-${finding.outcome}` &&
+        isLeftoverOf(leftover, finding))
   );
 
 // A requirement conflict still open on a Critical or Major blocks the merge

@@ -12,8 +12,8 @@ import {unfinishedPark} from './audit-stop.js';
 import {lastFindingNumber} from './finding-numbers.js';
 import {setFixFiles} from './fix-files.js';
 import {threatModelFile} from './machinery.js';
-import {minorLimits} from './minor-limits.js';
 import {readPrompt} from './model.js';
+import {minorLimits, wordingRepair} from './prompt-parts.js';
 import {absorbReReport, citedLine, namedSeverity} from './re-report.js';
 import {
   branchFiles,
@@ -23,6 +23,7 @@ import {
   trackedPath,
 } from './repo-relative.js';
 import type {TrackedIndex} from './repo-relative.js';
+import {claimRequirement} from './requirement-claim.js';
 import type {ReviewScope} from './review-scope.js';
 import {markRunSecurity, runSecuritySet} from './run-security.js';
 import {scopePrompt} from './scope-prompt.js';
@@ -150,6 +151,7 @@ export const reviewPrompt = (
       THREAT_MODEL_FILE: threatModelFile(machineryRoot),
     }).trim(),
     ...minorLimits(context),
+    ...wordingRepair(context),
     ...(scope === undefined ? [] : [scopePrompt(context, scope)]),
     ...checklists.map(({body}) => body),
   ].join('\n\n');
@@ -325,6 +327,7 @@ export const addFindings = (
       };
 
       setFixFiles(finding, entry.fix_files);
+      claimRequirement(context, finding, entry.requirement);
 
       return finding;
     });

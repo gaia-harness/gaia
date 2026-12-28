@@ -28,6 +28,8 @@ const threadStatements = [
 const threadSchema = z.object({
   /** The opening comment's REST id, once GitHub's threads were read. */
   commentId: z.number().int().optional(),
+  /** The problems the thread's text states besides `shownProblem`. */
+  earlierProblems: z.array(z.string()).optional(),
   file: z.string(),
   isResolved: z.boolean(),
   /** Never unset: a finding marked security once gets no word on its thread again. */
@@ -42,7 +44,7 @@ const threadSchema = z.object({
   /** The REST id of the review that opened it; none until GitHub is known to hold it. */
   reviewId: z.number().int().optional(),
   said: z.literal(threadStatements),
-  /** The problem as the thread's own text states it. */
+  /** The problem as the thread's text last stated it. */
   shownProblem: z.string(),
   /** The GraphQL id replies and resolving take, once GitHub's threads were read. */
   threadId: z.string().optional(),
@@ -211,12 +213,7 @@ const settledOutcomes: readonly Finding['outcome'][] = [
 const isSettled = ({outcome}: Finding): boolean =>
   settledOutcomes.includes(outcome);
 
-/**
- * Whether `finding` is the defect of a thread that `holders` already have,
- * raised again. Once all of them are settled, its words or its line say so.
- * While one is open it takes both, on that holder's line: the same words on
- * another line are a second defect.
- */
+// While a holder is open, the same words on another line are a second defect.
 const isRaisedAgain = (
   context: Pick<FlowContext, 'effects' | 'root'>,
   {

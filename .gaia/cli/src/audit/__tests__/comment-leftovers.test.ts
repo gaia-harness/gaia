@@ -10,6 +10,7 @@ import {
   residueText,
 } from '../../residue/leftovers.js';
 import {renderComment, SUMMARY_MARKER} from '../comment.js';
+import {REASON_TAGS} from '../reason-tags.js';
 import {summary} from './comment-fixtures.js';
 
 // The reader trusts only an audit summary comment from a repository
@@ -129,6 +130,30 @@ describe('leftovers round trip', () => {
     ).toEqual([
       'First part. Unsettled: which wins. Impact: A caller crashes. Suggested fix: guard `a.b`.',
     ]);
+  });
+
+  test('a row that breaks a requirement quotes it before the impact', () => {
+    const text = renderLeftovers([
+      {
+        class: 'audit-recorded',
+        impact: 'A caller crashes.',
+        line: 2,
+        path: 'src/c.ts',
+        requirement: 'Every text exists in Japanese.',
+        summary: 'A defect. Fix: guard it.',
+        tag: REASON_TAGS.requirementTooLarge,
+      },
+    ]);
+    const [entry] = attributeBody(
+      residueText('Body.', [
+        {authorAssociation: 'OWNER', body: `${SUMMARY_MARKER}\n${text}`},
+      ])
+    ).entries;
+
+    expect(text).toContain(REASON_TAGS.requirementTooLarge);
+    expect(entry?.failure_mode).toBe(
+      'A defect. Requirement: "Every text exists in Japanese." Impact: A caller crashes. Suggested fix: guard it.'
+    );
   });
 
   test('a Major row reads back without its severity, as a Minor row does', () => {

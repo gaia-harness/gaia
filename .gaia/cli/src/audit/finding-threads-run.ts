@@ -97,10 +97,16 @@ export const refreshThreads = (
   }
 
   for (const thread of threads) {
-    const {file, isSecurity, problem, shownProblem} = thread;
+    const {
+      earlierProblems = [],
+      file,
+      isSecurity,
+      problem,
+      shownProblem,
+    } = thread;
 
-    thread.isSecurity = [problem, shownProblem].some((summary) =>
-      isSecurityNow({file, isSecurity, summary, trackedFile: file})
+    thread.isSecurity = [problem, shownProblem, ...earlierProblems].some(
+      (summary) => isSecurityNow({file, isSecurity, summary, trackedFile: file})
     );
   }
 

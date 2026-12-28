@@ -6,7 +6,7 @@ import {FixAbandoned} from './fix-abandoned.js';
 import {changelogScopeCheck} from './fix-companions.js';
 import {stageablePaths} from './fix-declared.js';
 import {removeLintExemptions, removeStaleMarkers} from './fix-exempt.js';
-import {repairByFixer} from './fix-gate-fixer.js';
+import {canAskUndo, repairByFixer} from './fix-gate-fixer.js';
 import {fixTreeChecks} from './fix-guards.js';
 import type {LengthFailure} from './fix-length.js';
 import {readLengthFailure} from './fix-length.js';
@@ -20,7 +20,8 @@ import type {GateResult} from './gate-steps.js';
 import {runFixGate} from './gate.js';
 
 // One repair per failing step, two per fix across steps: a third failure is
-// a fix that does not converge, and the judge rules on its findings instead.
+// a fix that does not converge: the fixer undoes it alone when it can, or the
+// round is abandoned.
 // The release manifest step's repairs are not counted: every fix that adds or
 // deletes a shipped file fails it, since the fixer answers only after. Another
 // step's repair may add or delete one too, so each earns the manifest one more.
@@ -128,10 +129,24 @@ const answerFailure = async (
 
   const isManifest = failedStep === MANIFEST_STEP_NAME;
 
-  const isSpent = isRepairSpent(repaired, failedStep, isManifestRepaired);
+  // The undo gets one gate run: only a step outside the count is repaired after it.
+  const isSpent =
+    isRepairSpent(repaired, failedStep, isManifestRepaired) ||
+    (session.isUndoAsked === true && !UNCOUNTED_STEPS.includes(failedStep));
 
   if (session.split !== undefined && (!isManifest || isSpent)) {
     undoSplits(session, `the gate failed at ${failedStep} after a split`);
+
+    return false;
+  }
+
+  if (isSpent && canAskUndo(session)) {
+    session.isUndoAsked = true;
+    await repairByFixer(session, {
+      isUndoOnly: true,
+      logFile,
+      step: failedStep,
+    });
 
     return false;
   }
@@ -181,7 +196,9 @@ const answerFailure = async (
  * of those gates, once more after each other step's repair or split, and never
  * twice in a row within one. The undeclared-files step's one repair is outside
  * that count too. After a split, a failure that needs any repair but the
- * manifest's undoes the split, and so does a failed tree check. `pass` keeps the
+ * manifest's undoes the split, and so does a failed tree check. Once the
+ * repairs are spent the fixer gets one more turn, which may only undo the fix
+ * that breaks the step (`canAskUndo`). `pass` keeps the
  * rerun's logs apart from the first gate's.
  */
 export const gateWithRepairs = async (

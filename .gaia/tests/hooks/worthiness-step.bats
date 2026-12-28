@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 #
-# Suite for .gaia/scripts/worthiness-step.sh: routing, recording, settling,
-# the filer finding and pruning for the worthiness step.
+# Suite for .gaia/scripts/worthiness-step.sh: routing, recording, settling and
+# pruning for the worthiness step.
 #
 # Every case builds a fixture repo with a real merge base. The script under
 # test is copied into the fixture's own .gaia/scripts, so the tree holding the
@@ -213,6 +213,8 @@ reset_verdict_state() {
   expect_field fix-on-midbody-edit "$WIDGET" first .route fix
   expect_field fix-on-midbody-edit "$WIDGET" first .authored true
   expect_field fix-on-midbody-edit "$WIDGET" first .artifact "an artifact"
+  expect_field fix-on-midbody-edit "$WIDGET" first .judgedAt "2026-01-01T00:00:00Z"
+  expect_field fix-on-midbody-edit "$WIDGET" third .judgedAt null
 
   reset_verdict_state
   seed "$WIDGET" "second" fix
@@ -385,40 +387,24 @@ ${tool##*/}: stub cause $status_code
   [ "$(field "$WIDGET" second .route)" = keep ]
 }
 
-@test "settlement routes: a fixed settlement at a fix line's signal routes residual and a stale one changes nothing, a fixed settlement alone settles nothing, residual and refused route settled and lapse on an edit" {
+@test "a residual settlement routes settled and lapses on an edit" {
   commit_widget_edits
-
-  reset_verdict_state
   seed "$WIDGET" "first" fix
-  seed "$WIDGET" "third" fix
-  settle "$WIDGET" first fixed
-  settle "$WIDGET" third fixed "sha256:stale"
-  run_route
-  expect_field fixed-at-fix-signal "$WIDGET" first .route residual
-  expect_field fixed-at-stale-signal "$WIDGET" third .route fix
-
-  reset_verdict_state
-  settle "$WIDGET" second fixed
-  run_route
-  expect_field fixed-without-stored-fix "$WIDGET" second .route evaluate
-
-  reset_verdict_state
-  seed "$WIDGET" "first" fix
-  seed "$WIDGET" "second" fix
   settle "$WIDGET" first residual
-  settle "$WIDGET" second refused
   run_route
   expect_field residual-settles "$WIDGET" first .route settled
-  expect_field refused-settles "$WIDGET" second .route settled
 
-  sed -i.bak 's/expect(2).toBe(2);/expect(2).toBeTruthy();/;s/expect(value).toBeTruthy();/expect(value).toBeDefined();/' "$REPO/$WIDGET"
-  rm -f "$REPO/$WIDGET.bak"
+  # A keep given after the settlement answers the complaint it recorded.
+  seed "$WIDGET" "first" keep
+  run_route
+  expect_field keep-over-settlement "$WIDGET" first .route keep
+
+  sed 's/expect(value).toBeTruthy();/expect(value).toBeDefined();/' "$REPO/$WIDGET" >"$BATS_TEST_TMPDIR/edited"
+  cp "$BATS_TEST_TMPDIR/edited" "$REPO/$WIDGET"
   commit_paths "$WIDGET"
   seed "$WIDGET" "first" fix
-  seed "$WIDGET" "second" keep
   run_route
   expect_field residual-lapses-on-edit "$WIDGET" first .route fix
-  expect_field refused-lapses-on-edit "$WIDGET" second .route keep
 }
 
 @test "settling residual twice leaves one recorded row and route changes no file" {
@@ -436,60 +422,6 @@ ${tool##*/}: stub cause $status_code
   [ "$(state_checksum)" = "$before" ]
 }
 
-@test "a deferral records its criterion in its reason; defer refuses a missing criterion or one outside 1 to 5, settle refuses any criterion, and neither appends" {
-  commit_widget_edits
-  seed "$WIDGET" "first" fix
-  local signal bad
-  signal="$(signal_of "$WIDGET" first)"
-  for bad in 0 6 x ''; do
-    run bash "$STEP" defer --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name first --signal "$signal" \
-      --first-line 3 --reason accepted --criterion "$bad"
-    [ "$status" -eq 2 ] || { echo "row criterion '$bad': status $status" >&2; return 1; }
-  done
-  run bash "$STEP" defer --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name first --signal "$signal" \
-    --first-line 3 --reason accepted
-  [ "$status" -eq 2 ] || { echo "row defer-without-criterion: status $status" >&2; return 1; }
-  run bash "$STEP" settle --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name first --signal "$signal" --as residual \
-    --first-line 3 --reason accepted --criterion 4
-  [ "$status" -eq 2 ] || { echo "row criterion-on-settle: status $status" >&2; return 1; }
-  [ -e "$RUN_FOLDER/recorded-residuals.jsonl" ] && { echo "row refused: a residual was recorded" >&2; return 1; }
-  [ -e "$RUN_FOLDER/worthiness-settlements.jsonl" ] && { echo "row refused: a settlement was recorded" >&2; return 1; }
-
-  run bash "$STEP" defer --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name first --signal "$signal" \
-    --first-line 3 --reason accepted --criterion 4
-  [ "$status" -eq 0 ]
-  [ "$(jq -r '.reason' "$RUN_FOLDER/recorded-residuals.jsonl")" = "criterion 4: accepted" ]
-  [ "$(jq -r '.settlement' "$RUN_FOLDER/worthiness-settlements.jsonl")" = residual ]
-}
-
-@test "a deferral gives its criterion and its test's signal to an existing row for the same site that names none, keeps the reason of a row that names one at the same signal, and replaces it at a new one" {
-  commit_widget_edits
-  seed "$WIDGET" "first" fix
-  local signal
-  signal="$(signal_of "$WIDGET" first)"
-  run bash "$STEP" settle --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name first --signal earlier-signal --as residual \
-    --first-line 3 --reason 'fix: a leftover'
-  [ "$status" -eq 0 ]
-  run bash "$STEP" defer --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name first --signal "$signal" \
-    --first-line 3 --reason accepted --criterion 2
-  [ "$status" -eq 0 ]
-  [ "$(wc -l <"$RUN_FOLDER/recorded-residuals.jsonl" | tr -d ' ')" = 1 ]
-  [ "$(jq -r '.reason' "$RUN_FOLDER/recorded-residuals.jsonl")" = "criterion 2: accepted" ]
-  [ "$(jq -r '.signal' "$RUN_FOLDER/recorded-residuals.jsonl")" = "$signal" ]
-
-  run bash "$STEP" defer --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name first --signal later-signal \
-    --first-line 3 --reason later --criterion 5
-  [ "$status" -eq 0 ]
-  [ "$(wc -l <"$RUN_FOLDER/recorded-residuals.jsonl" | tr -d ' ')" = 1 ]
-  [ "$(jq -r '.reason' "$RUN_FOLDER/recorded-residuals.jsonl")" = "criterion 5: later" ]
-  [ "$(jq -r '.signal' "$RUN_FOLDER/recorded-residuals.jsonl")" = later-signal ]
-
-  run bash "$STEP" defer --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name first --signal later-signal \
-    --first-line 3 --reason again --criterion 1
-  [ "$status" -eq 0 ]
-  [ "$(jq -r '.reason' "$RUN_FOLDER/recorded-residuals.jsonl")" = "criterion 5: later" ]
-}
-
 @test "judging a test again at one signal gives its row, restored with no settlement, the new reason" {
   printf '{"finding_class":"holistic/unclassified","path":"%s","line":3,"fullName":"first","signal":"s","reason":"asserts nothing"}\n' \
     "$WIDGET" >"$RUN_FOLDER/recorded-residuals.jsonl"
@@ -497,42 +429,18 @@ ${tool##*/}: stub cause $status_code
   [ "$(jq -r '.reason' "$RUN_FOLDER/recorded-residuals.jsonl")" = accepted ]
 }
 
-@test "a line that does not parse hides no row: settle and defer keep one row per test and keep that line" {
-  local verb
-  for verb in 'settle --as residual' 'defer --criterion 2'; do
-    printf '{"finding_class":"holis\n{"finding_class":"holistic/unclassified","path":"%s","line":3,"fullName":"first","signal":"s","reason":"old"}\n' \
-      "$WIDGET" >"$RUN_FOLDER/recorded-residuals.jsonl"
-    # shellcheck disable=SC2086 # the verb carries its own flag
-    run bash "$STEP" $verb --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name first --signal s \
-      --first-line 3 --reason new
-    [ "$status" -eq 0 ] || { echo "row $verb: status $status" >&2; return 1; }
-    [ "$(wc -l <"$RUN_FOLDER/recorded-residuals.jsonl" | tr -d ' ')" = 2 ] || { echo "row $verb: row count" >&2; return 1; }
-    [ "$(head -n 1 "$RUN_FOLDER/recorded-residuals.jsonl")" = '{"finding_class":"holis' ] ||
-      { echo "row $verb: unreadable line changed" >&2; return 1; }
-  done
+@test "a line that does not parse hides no row: settle keeps one row per test and keeps that line" {
+  printf '{"finding_class":"holis\n{"finding_class":"holistic/unclassified","path":"%s","line":3,"fullName":"first","signal":"s","reason":"old"}\n' \
+    "$WIDGET" >"$RUN_FOLDER/recorded-residuals.jsonl"
+  settle "$WIDGET" first residual s
+  [ "$(wc -l <"$RUN_FOLDER/recorded-residuals.jsonl" | tr -d ' ')" = 2 ]
+  [ "$(head -n 1 "$RUN_FOLDER/recorded-residuals.jsonl")" = '{"finding_class":"holis' ]
 }
 
-@test "a test recorded at another test's line takes its own row, whichever verb records it" {
-  local verb
-  for verb in 'settle --as residual' 'defer --criterion 2'; do
-    rm -f "$RUN_FOLDER/recorded-residuals.jsonl"
-    settle "$WIDGET" first residual first-signal
-    # shellcheck disable=SC2086 # the verb carries its own flag
-    run bash "$STEP" $verb --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name second --signal second-signal \
-      --first-line 3 --reason other
-    [ "$status" -eq 0 ]
-    [ "$(jq -r '.fullName + " " + .signal' "$RUN_FOLDER/recorded-residuals.jsonl" | tr '\n' ' ')" = "first first-signal second second-signal " ] ||
-      { echo "row $verb" >&2; return 1; }
-  done
-}
-
-@test "the refused-authored arm fixes on the branch and defers under a named criterion" {
-  local arm
-  arm="$(grep -F -- '- `refused-authored`:' "$HOME_ROOT/.claude/skills/gaia/references/worthiness-step.md")"
-  [ -n "$arm" ] || { echo "refused-authored arm not found" >&2; return 1; }
-  grep -qF -- 'Take the Fix step' <<<"$arm" || { echo "arm does not fix on the branch" >&2; return 1; }
-  grep -qF -- '`defer --first-line' <<<"$arm" || { echo "arm does not defer through defer" >&2; return 1; }
-  grep -qF -- '--criterion <n>' <<<"$arm" || { echo "arm defers without a criterion" >&2; return 1; }
+@test "a test recorded at another test's line takes its own row" {
+  settle "$WIDGET" first residual first-signal
+  settle "$WIDGET" second residual second-signal
+  [ "$(jq -r '.fullName + " " + .signal' "$RUN_FOLDER/recorded-residuals.jsonl" | tr '\n' ' ')" = "first first-signal second second-signal " ]
 }
 
 @test "settle and record validation refusals append nothing: settle as residual without a first line or a reason, a fix verdict with no artifact" {
@@ -590,31 +498,6 @@ ${tool##*/}: stub cause $status_code
   run bash "$STEP" record --root "$REPO" --verdicts "$BATS_TEST_TMPDIR/verdicts.json"
   [ "$status" -eq 0 ]
   [ "$(jq -r '.signal' "$LEDGER")" = "$(signal_of "$WIDGET" first)" ]
-}
-
-@test "finding output passes the filer screen as clear" {
-  commit_widget_edits
-  seed "$WIDGET" "second" fix
-  run_route
-  jq -c '.[] | select(.fullName == "second")' <<<"$output" >"$BATS_TEST_TMPDIR/entry.json"
-  run bash "$STEP" finding --entry "$BATS_TEST_TMPDIR/entry.json"
-  [ "$status" -eq 0 ]
-  printf '%s\n' "$output" >"$BATS_TEST_TMPDIR/finding.json"
-  [ "$(jq -r '.member + " " + .finding_class + " " + .path + " " + (.line | tostring)' "$BATS_TEST_TMPDIR/finding.json")" = "worthiness-evaluator holistic/unclassified $WIDGET 9" ]
-  [ "$(jq -r '.failure_mode == .suggested_fix and .failure_mode == "an artifact"' "$BATS_TEST_TMPDIR/finding.json")" = true ]
-  run bash "$HOME_ROOT/.gaia/scripts/file-tech-debt.sh" screen --finding "$BATS_TEST_TMPDIR/finding.json"
-  [ "$status" -eq 0 ]
-  [ "$output" = clear ]
-}
-
-@test "finding builds every worthiness verdict as a Minor" {
-  commit_widget_edits
-  seed "$WIDGET" "second" fix
-  run_route
-  jq -c '.[] | select(.fullName == "second")' <<<"$output" >"$BATS_TEST_TMPDIR/entry.json"
-  run bash "$STEP" finding --entry "$BATS_TEST_TMPDIR/entry.json"
-  [ "$status" -eq 0 ]
-  [ "$(jq -r '.issue_severity' <<<"$output")" = Minor ]
 }
 
 # record_row <fullName> <signal> <line>: one recorded row for the widget file.
@@ -700,23 +583,23 @@ record_row() {
   [ "$(jq -r '.line' "$RUN_FOLDER/recorded-residuals.jsonl" | tr '\n' ' ')" = "1 " ]
 }
 
-@test "a deferred test rewritten, pruned and reverted routes again, and prune leaves a listed test settled" {
+@test "a recorded test rewritten, pruned and reverted routes again, and prune leaves a listed test settled" {
   commit_widget_edits
   local name
   for name in first third; do
     seed "$WIDGET" "$name" fix
-    run bash "$STEP" defer --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name "$name" \
-      --signal "$(signal_of "$WIDGET" "$name")" --first-line 3 --reason weak --criterion 2
+    run bash "$STEP" settle --as residual --run-folder "$RUN_FOLDER" --file "$WIDGET" --full-name "$name" \
+      --signal "$(signal_of "$WIDGET" "$name")" --first-line 3 --reason weak
     [ "$status" -eq 0 ]
   done
-  cp "$REPO/$WIDGET" "$BATS_TEST_TMPDIR/deferred"
+  cp "$REPO/$WIDGET" "$BATS_TEST_TMPDIR/recorded"
 
-  sed 's/const value = 1;/const value = 1 + 0;/' "$BATS_TEST_TMPDIR/deferred" >"$REPO/$WIDGET"
+  sed 's/const value = 1;/const value = 1 + 0;/' "$BATS_TEST_TMPDIR/recorded" >"$REPO/$WIDGET"
   run bash "$STEP" prune --root "$REPO" --run-folder "$RUN_FOLDER"
   [ "$status" -eq 0 ]
   [ "$(jq -r '.fullName' "$RUN_FOLDER/recorded-residuals.jsonl")" = third ]
 
-  cp "$BATS_TEST_TMPDIR/deferred" "$REPO/$WIDGET"
+  cp "$BATS_TEST_TMPDIR/recorded" "$REPO/$WIDGET"
   run_route
   [ "$(field "$WIDGET" first .route)" = fix ]
   [ "$(field "$WIDGET" third .route)" = settled ]

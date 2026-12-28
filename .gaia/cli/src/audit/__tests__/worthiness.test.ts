@@ -1,11 +1,8 @@
 import {describe, expect, test, vi} from 'vitest';
-import type {CallResult, CallSpec} from '../model.js';
 import type {AuditFlow} from '../session.js';
-import type {FlowContext} from '../state.js';
-import {emptyAuditState} from '../state.js';
-import {runWorthiness} from '../worthiness.js';
-import type {FakeEffects, RunCall} from './fake-effects.js';
-import {fail, fakeEffects, ok} from './fake-effects.js';
+import {TEST_VALUE_SOURCE} from '../state.js';
+import {runWorthiness} from '../worthiness-pass.js';
+import {finding} from './comment-fixtures.js';
 import {
   audit,
   codeTest,
@@ -20,101 +17,26 @@ import {
   worthinessPass,
 } from './test-rows-world.js';
 import type {World} from './test-rows-world.js';
+import {element, setup} from './worthiness-flow-world.js';
 
-const element = (route: string, extra: object = {}): object => ({
-  artifact: null,
-  file: 'a.test.ts',
-  firstLine: 5,
-  fullName: 'does a thing',
-  route,
-  signal: 'test',
-  ...extra,
-});
+const OLD = element('fix', {artifact: 'no test\nasserts the focus'});
 
-const setup = (options: {
-  /** The evaluator commits, moving HEAD. */
-  isCommitting?: boolean;
-  recordExit?: number;
-  /** An exit code fails the step; a string is its raw stdout. */
-  routes: (number | object[] | string)[];
-}): {
-  calls: Omit<CallSpec, 'deadlineSeconds'>[];
-  context: FlowContext;
-  effects: FakeEffects;
-  verbs: string[];
-} => {
-  const verbs: string[] = [];
-  const routes = [...options.routes];
-  let head = 'a'.repeat(40);
-  const effects = fakeEffects({
-    onRun: (call: RunCall) => {
-      if (call.command === 'git') {
-        if (call.args.includes('--show-current')) return ok('feat/x\n');
+const tightened = (
+  options: Parameters<typeof setup>[0]
+): ReturnType<typeof setup> => {
+  const fixture = setup(options);
 
-        return call.args.includes('HEAD') ? ok(`${head}\n`) : ok();
-      }
+  fixture.context.state.findings = [
+    finding({
+      failureScenario: 'no test\nasserts the focus',
+      file: 'a.test.ts',
+      outcome: 'fixed',
+      source: TEST_VALUE_SOURCE,
+      testName: 'does a thing',
+    }),
+  ];
 
-      const verb = call.args[1] ?? '';
-
-      verbs.push(verb);
-
-      if (verb === 'route') {
-        const next = routes.shift() ?? [];
-
-        if (typeof next === 'string') return ok(next);
-
-        return typeof next === 'number' ?
-            fail('extractor refused', next)
-          : ok(JSON.stringify(next));
-      }
-
-      if (verb === 'record' && options.recordExit !== undefined) {
-        return fail('missing verdict', options.recordExit);
-      }
-
-      return ok();
-    },
-  });
-  const calls: Omit<CallSpec, 'deadlineSeconds'>[] = [];
-
-  effects.files.set(
-    '/machinery/.gaia/audit/prompts/worthiness.md',
-    'Verdict file: {{VERDICT_FILE}} (a JSON file)\n{{TESTS}}\n'
-  );
-
-  const context: FlowContext = {
-    auditFolder: '/audit',
-    base: 'base',
-    branch: 'feat/x',
-    briefFile: '/brief.md',
-    call: async (spec) => {
-      calls.push(spec);
-
-      if (options.isCommitting) head = 'b'.repeat(40);
-
-      return {
-        isOk: true,
-        isRateLimited: false,
-        record: {} as CallResult['record'],
-        result: '',
-        structured: undefined,
-      };
-    },
-    effects,
-    hasRequirements: true,
-    isMaintainerRepo: true,
-    isUnattendedAutonomy: false,
-    machineryRoot: '/machinery',
-    mainRoot: '/main',
-    pr: 7,
-    preAuditHead: 'a'.repeat(40),
-    root: '/tree',
-    runFolder: '/run',
-    state: emptyAuditState(),
-    temporaryRoot: '/tmp-root',
-  };
-
-  return {calls, context, effects, verbs};
+  return fixture;
 };
 
 describe('runWorthiness', () => {
@@ -233,6 +155,91 @@ describe('runWorthiness', () => {
     );
   });
 
+  describe('a weak test marked fixed, its own content unchanged', () => {
+    test('is asked about again, with the earlier complaint', async () => {
+      const {calls, context} = tightened({routes: [[OLD], [element('keep')]]});
+
+      await runWorthiness(context);
+
+      expect(calls[0]?.prompt).toContain(
+        'Test: a.test.ts › does a thing\nEarlier complaint: no test asserts the focus\n'
+      );
+      expect(context.state.testValue).toEqual({checked: 1, recorded: 0});
+    });
+
+    test('is not published on the old verdict when no new one is recorded', async () => {
+      const {context, verbs} = tightened({
+        recordExit: 1,
+        routes: [[OLD], [OLD]],
+      });
+
+      await runWorthiness(context);
+
+      expect(context.state.findings[0]?.outcome).toBe('fixed');
+      expect(context.state.leftovers).toEqual([]);
+      expect(verbs).not.toContain('settle');
+      expect(context.state.testValue).toEqual({
+        checked: 0,
+        notJudgedAgain: 1,
+        recorded: 0,
+      });
+    });
+  });
+
+  test('asks again about a weak verdict older than its file when no review of the run did', async () => {
+    const {calls, context} = setup({
+      routes: [
+        [
+          element('delete', {
+            artifact: 'a copy',
+            judgedAt: '2026-01-02T00:00:00Z',
+          }),
+        ],
+        [element('keep')],
+      ],
+    });
+
+    await runWorthiness(context);
+
+    expect(calls[0]?.prompt).toContain('Earlier complaint: a copy\n');
+    expect(context.state.leftovers).toEqual([]);
+  });
+
+  test('does not ask again about a settled test with a verdict older than its file', async () => {
+    const {calls, context, verbs} = setup({
+      routes: [
+        [
+          element('settled', {
+            artifact: 'asserts nothing',
+            judgedAt: '2026-01-02T00:00:00Z',
+          }),
+        ],
+      ],
+    });
+
+    await runWorthiness(context);
+
+    expect(calls).toHaveLength(0);
+    expect(verbs).not.toContain('settle');
+    expect(context.state.leftovers).toEqual([]);
+  });
+
+  test.each(['open', 'recorded', 'scope-exceeded'] as const)(
+    'closes a weak test left %s and now judged a keep, naming the commit its thread is answered with',
+    async (outcome) => {
+      const {context} = tightened({
+        routes: [[element('evaluate')], [element('keep')]],
+      });
+
+      for (const one of context.state.findings) one.outcome = outcome;
+
+      await runWorthiness(context);
+
+      expect(context.state.findings[0]?.outcome).toBe('fixed');
+      expect(context.state.findings[0]?.fixCommit).toBeTruthy();
+    }
+  );
+
   test('records a route failure and does not park', async () => {
     const {calls, context} = setup({routes: [3]});
 
@@ -347,7 +354,7 @@ describe('a recorded row’s class', () => {
     });
   });
 
-  test('goes when a later deferral gives the row another reason', async () => {
+  test('goes when a later record gives the row another reason', async () => {
     vi.spyOn(process.stdout, 'write').mockReturnValue(true);
     const state = await recordedOnce();
 

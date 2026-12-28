@@ -4,7 +4,7 @@
  */
 import path from 'node:path';
 import {splitZStream} from '../util/git-z.js';
-import {settleDispute} from './challenge.js';
+import {settleDispute} from './brief-dispute.js';
 import {isPolishReason} from './finding-notes.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {commitPaths} from './fix-declared.js';

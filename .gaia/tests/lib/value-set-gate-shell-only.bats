@@ -37,7 +37,7 @@ page_value_set_command() {
   # shellcheck disable=SC2016 # the sed program holds literal backticks, nothing to expand
   awk '
     /^## Steps$/ { in_steps = 1; next }
-    in_steps && /^\*\*Value sets\*\*/ { print; exit }
+    in_steps && /^[0-9]+\. \*\*Value sets\*\*/ { print; exit }
   ' "$PAGE" | sed -n 's/^[^`]*`\([^`]*\)`.*/\1/p'
 }
 

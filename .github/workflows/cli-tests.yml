@@ -151,6 +151,9 @@ jobs:
               # drops. Without this line such a pull request resolves
               # `code=false` and skips the replay.
               - '.gaia/audit/**'
+              # src/audit/__tests__/gate.test.ts reads the lint command this page
+              # names.
+              - 'wiki/decisions/Quality Gate.md'
               # The Vitest steps run under this temp-dir leak check, so an edit
               # to it alone must re-run them.
               - '.gaia/tests/tmpdir-leak-check.sh'

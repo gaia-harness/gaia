@@ -9,7 +9,7 @@ import type {AuditSummary} from './comment.js';
 import {citedPath} from './repo-relative.js';
 import {comparableFile} from './run-security.js';
 import type {Finding} from './state.js';
-import {PR_BODY_FILE, SUITE_SOURCE} from './state.js';
+import {PR_BODY_FILE, SUITE_SOURCE, TEST_VALUE_SOURCE} from './state.js';
 
 // A finding stores no file as `''`, a leftover as `-`; one file can be cited
 // under several spellings.
@@ -115,6 +115,7 @@ export const sourceLabel = (source: string): string => {
   if (source === 'ci') return 'CI';
   if (source === 'final-gate') return 'Final gate';
   if (source === SUITE_SOURCE) return 'Test suite';
+  if (source === TEST_VALUE_SOURCE) return 'Test value check';
   if (source.startsWith('security-test')) return 'Security test';
   if (source.endsWith('review')) return 'Review';
 

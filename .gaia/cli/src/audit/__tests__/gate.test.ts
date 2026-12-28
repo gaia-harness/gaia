@@ -300,11 +300,11 @@ describe('runGate fix tier', () => {
   });
 
   test.each([
-    ['unknown argument: --working-tree', true],
-    ['could not read the diff', false],
+    ['is replaced by a full lint', 'unknown argument: --working-tree', true],
+    ['fails the gate', 'could not read the diff', false],
   ])(
-    'a lint script that exits 2 saying %s passes: %s',
-    async (stderr, isPassing) => {
+    'a lint script that exits 2 %s when it says: %s',
+    async (_outcome, stderr, isPassing) => {
       const {context, effects} = gateIn(['src/a.ts']);
       const {runAsync} = effects;
 

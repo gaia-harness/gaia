@@ -1,7 +1,4 @@
-/**
- * The same defect in code the pull request did not change: recorded for
- * follow-up, never fixed in the run.
- */
+/** The same defect in code the pull request did not change. */
 import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {AUDIT_COMMIT_PATTERN} from './fix-commit.js';
@@ -99,31 +96,35 @@ export const withoutReportedSiblings = (
   );
 
 /**
- * Records an open sibling, marked by a review or reported by a fixer of this or
- * an earlier run, in a file the pull request did not change: the run leaves
- * that file alone.
+ * The open siblings among `findings` in a file the pull request did not change,
+ * less those a fix takes for the requirement they break. With no listing of its
+ * files, none is known to be outside its own code.
  */
+export const unchangedSiblings = (
+  context: FlowContext,
+  findings: readonly Finding[]
+): Finding[] => {
+  const siblings = findings.filter(
+    (finding) =>
+      finding.outcome === 'open' &&
+      finding.admittedAs === undefined &&
+      (finding.isSibling === true || finding.source === 'sibling')
+  );
+  const changed = siblings.length === 0 ? undefined : changedByBranch(context);
+
+  return changed === undefined ?
+      []
+    : siblings.filter(
+        (finding) => !changed.has(finding.trackedFile ?? finding.file)
+      );
+};
+
+/** Records each of `unchangedSiblings`: the run leaves its file alone. */
 export const recordUnchangedSiblings = (
   context: FlowContext,
   findings: readonly Finding[]
 ): void => {
-  const siblings = findings.filter(
-    (finding) =>
-      finding.outcome === 'open' &&
-      (finding.isSibling === true || finding.source === 'sibling')
-  );
-
-  if (siblings.length === 0) return;
-
-  // With no listing, no sibling is known to be outside the pull request's own
-  // code, so each stays open for the fixer.
-  const changed = changedByBranch(context);
-
-  if (changed === undefined) return;
-
-  for (const finding of siblings.filter(
-    (candidate) => !changed.has(candidate.trackedFile ?? candidate.file)
-  )) {
+  for (const finding of unchangedSiblings(context, findings)) {
     finding.outcome = 'recorded';
     finding.notes.push(
       'the same defect in code the pull request did not change: recorded, not fixed in the run'

@@ -3,7 +3,7 @@ type: concept
 title: Claude Integration Conventions
 status: active
 created: 2026-04-21
-updated: 2026-12-23
+updated: 2026-12-28
 tags: [claude, meta, configuration]
 ---
 
@@ -104,7 +104,7 @@ Multiple gates coexist via path scoping:
 - `.claude/rules/quality-gate.md`: shared/default gate (always loaded; not stack-neutral, since its gate's steps 6 to 8 check only `apps/web/`)
 - `.claude/rules/quality-gate-{stack}.md`: stack-specific gate with `paths:` frontmatter
 
-**How the two coexist.** The stack gate adds to the shared gate and replaces none of it. It loads when a `{PKG}` file is in scope and owns that package's checks; the shared gate stays loaded and keeps its own skip check, which reads file extensions rather than packages, so a commit staging TypeScript under `{PKG}` selects both and runs both. The stack gate never restates the shared steps (simplify, localization, the stop-and-report step); it points at them. A stack gate is new and adopter-owned, so `/update-gaia` never touches it, while the shared gate is `owned`: change it only by adding a stack gate.
+**How the two coexist.** The stack gate adds to the shared gate and replaces none of it. It loads when a `{PKG}` file is in scope and owns that package's checks; the shared gate stays loaded and keeps its own skip check, which reads file extensions rather than packages, so a commit staging TypeScript under `{PKG}` selects both and runs both. The stack gate never restates the shared steps (localization, the stop-and-report step); it points at them. A stack gate is new and adopter-owned, so `/update-gaia` never touches it, while the shared gate is `owned`: change it only by adding a stack gate.
 
 **The contract.** A stack gate names its trigger (the staged paths that select it), its checks in order with the exact commands, the pass condition (zero errors and zero warnings), and where it hands back to the shared gate. Skeleton, with `{PKG}` and `{stack}` filled in:
 
@@ -123,7 +123,7 @@ Before any `git commit` that stages a file under `{PKG}/`, run these in order. F
 3. `pnpm -C {PKG} test`
 4. The package's build or smoke command.
 
-This gate adds to `.claude/rules/quality-gate.md`. Run its simplify and stop-and-report steps (`wiki/decisions/Quality Gate.md`) once for the whole commit, not once per gate.
+This gate adds to `.claude/rules/quality-gate.md`. Run its stop-and-report step (`wiki/decisions/Quality Gate.md`) once for the whole commit, not once per gate.
 ```
 
 Steps 1 and 2 are the member scripts the root gate's `typecheck` and `lint` already run, and its `test:ci` runs the member's suites ([[Package Descriptor#Adding an app or package]]). Cross-link: [[Quality Gate]].

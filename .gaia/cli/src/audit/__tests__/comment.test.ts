@@ -362,6 +362,16 @@ describe('renderComment', () => {
     );
   });
 
+  test('a weak test with no new verdict after its fix is reported', () => {
+    const text = renderComment(
+      summary({testValue: {checked: 0, notJudgedAgain: 1, recorded: 0}})
+    );
+
+    expect(text).toContain(
+      'Test value check: 1 weak test that may have been tightened not judged again, because no new verdict was recorded.'
+    );
+  });
+
   test('a clean run whose every finding was diverted shows only their count', () => {
     const text = renderComment(
       summary({
