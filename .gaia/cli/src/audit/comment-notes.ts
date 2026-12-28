@@ -1,6 +1,7 @@
 /** The summary comment's section on the notes: true findings nobody has to act on. */
 import {z} from 'zod';
 import path from 'node:path';
+import {recordedAccepts} from './accept-settle.js';
 import {
   asSentenceEnd,
   codeSpan,
@@ -12,7 +13,7 @@ import {keptRowSecuritySet} from './comment-withheld.js';
 import type {AuditSummary} from './comment.js';
 import type {NoteFinding} from './note-finding.js';
 import {citedPath} from './repo-relative.js';
-import {comparableFile, isCoveredBy} from './run-security.js';
+import {comparableFile, findingFile, isCoveredBy} from './run-security.js';
 import type {RunSecuritySet} from './run-security.js';
 import {PR_BODY_FILE} from './state.js';
 import {parseJson} from './step-helpers.js';
@@ -68,6 +69,23 @@ const noteSecuritySet = (summary: AuditSummary): RunSecuritySet | undefined => {
   };
 };
 
+// Whether a security finding a person accepted cites `note`'s file among other
+// text. An accept keeps its file as cited, with no tracked file, and
+// `comparableFile` cuts some real paths short.
+const isCitedByAccept = (summary: AuditSummary, note: NoteFinding): boolean => {
+  const file = findingFile(note);
+
+  return (
+    file !== '' &&
+    recordedAccepts(summary).some(
+      ({finding}) =>
+        finding.isSecurity &&
+        finding.isSecurityByWords !== true &&
+        path.posix.normalize(finding.file).includes(file)
+    )
+  );
+};
+
 /**
  * Up to `MAXIMUM_LISTED` notes, one line each, and a count of the rest. One the
  * run's or an accepted park's security findings cover is only counted.
@@ -85,6 +103,7 @@ export const notesSection = (summary: AuditSummary): string[] => {
         .filter(
           (note) =>
             !isCoveredBy(set, note) &&
+            !isCitedByAccept(summary, note) &&
             !(note.isUnlisted === true && set.files.size > 0)
         )
         .slice(0, MAXIMUM_LISTED);

@@ -217,32 +217,20 @@ describe('the summary comment', () => {
     expect(text).toContain('1 more note not listed.');
   });
 
-  test.each(['a park withheld', 'a person accepted'])(
-    'only counts one in a spaced file of a finding %s',
-    (how) => {
-      const file = 'wiki/decisions/Stories as Tests.md';
-      const held = finding({file, isSecurity: true, trackedFile: file});
-      const text = renderComment(
-        summary({
-          noteFindings: [{...kept({file}), trackedFile: file}],
-          ...(how === 'a park withheld' ?
-            {withheldDeferred: 1, withheldProblems: [problemKey(held) ?? '']}
-          : {accepted: [{finding: {...held, number: 1}, reason: 'known'}]}),
-        })
-      );
-
-      expect(text).not.toContain(NOTE.summary);
-      expect(text).toContain('1 note not listed.');
-    }
-  );
-
   test.each([
     ['a park withheld', 'src/a.ts'],
     ['a park withheld', 'wiki/decisions/Stories as Tests.md'],
     ['a person accepted', 'src/a.ts'],
     ['a person accepted', 'wiki/decisions/Stories as Tests.md'],
-  ])('only counts one in the file of a finding %s: %s', (how, file) => {
-    const held = finding({file, isSecurity: true, trackedFile: file});
+    ['a person accepted', 'wiki/decisions/Stories as Tests.md:12'],
+  ])('only counts one in the file of a finding %s: %s', (how, cited) => {
+    const file = cited.replace(/:\d+$/, '');
+    // A citation with location text names no tracked file.
+    const held = finding({
+      file: cited,
+      isSecurity: true,
+      ...(cited === file && {trackedFile: file}),
+    });
     const note = {...kept({file}), trackedFile: file};
     const text = renderComment(
       summary({
@@ -253,7 +241,6 @@ describe('the summary comment', () => {
       })
     );
 
-    expect(note.summary).toBe(NOTE.summary);
     expect(text).not.toContain(NOTE.summary);
     expect(text).toContain('elsewhere');
     expect(text).toContain('1 more note not listed.');
@@ -307,6 +294,15 @@ describe('who reads the summary comment', () => {
     const without = readersOf([]);
 
     expect(JSON.stringify(without.residue)).toContain('a real leftover');
+    expect(without.codify).toMatchObject({
+      ghOk: true,
+      prs: [
+        {
+          findings: [{location: {path: 'src/a.ts'}}],
+          pr_number: 7,
+        },
+      ],
+    });
     expect(readersOf([kept(), kept({summary: '### Residuals'})])).toEqual(
       without
     );

@@ -48055,12 +48055,18 @@ var noteSecuritySet = (summary) => {
     words: /* @__PURE__ */ new Set([...set2.words, ...withheld.map(([, problem]) => problem)])
   };
 };
+var isCitedByAccept = (summary, note) => {
+  const file2 = findingFile(note);
+  return file2 !== "" && recordedAccepts(summary).some(
+    ({ finding }) => finding.isSecurity && finding.isSecurityByWords !== true && path93.posix.normalize(finding.file).includes(file2)
+  );
+};
 var notesSection = (summary) => {
   const notes = summary.noteFindings ?? [];
   if (notes.length === 0) return [];
   const set2 = noteSecuritySet(summary);
   const listed = set2 === void 0 ? [] : notes.filter(
-    (note) => !isCoveredBy(set2, note) && !(note.isUnlisted === true && set2.files.size > 0)
+    (note) => !isCoveredBy(set2, note) && !isCitedByAccept(summary, note) && !(note.isUnlisted === true && set2.files.size > 0)
   ).slice(0, MAXIMUM_LISTED);
   const rest = notes.length - listed.length;
   return [
