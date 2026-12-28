@@ -50,6 +50,8 @@ type Run = {
   flow: 'default' | 'specialist';
   /** Each gate step's exit codes, in order. */
   gate?: Record<string, number[]>;
+  /** The merge base's fix verifier has no weak-test check. */
+  isBaseUnguarded?: boolean;
   /** The first judgment commits, moving HEAD. */
   isCommitting?: boolean;
   /** The judge's verdicts cannot be recorded. */
@@ -67,6 +69,7 @@ export const audit = async ({
   disposition = 'fixed',
   flow,
   gate = {},
+  isBaseUnguarded = false,
   isCommitting = false,
   isRecordFailing = false,
   judgment = {},
@@ -101,6 +104,10 @@ export const audit = async ({
   files.set(
     '/machinery/.gaia/audit/prompts/worthiness.md',
     '{{VERDICT_FILE}} {{TESTS}}'
+  );
+  files.set(
+    '/machinery/.gaia/scripts/audit-fix-verify-tests-lib.sh',
+    isBaseUnguarded ? '' : 'add_error weak-test-lost'
   );
   Object.assign(
     context,

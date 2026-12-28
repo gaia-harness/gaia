@@ -28,7 +28,7 @@ const claimedPaths = (session: FixSession, entry: FixerEntry): string[] =>
     entry.changedPaths
   : session.targets
       .filter((target) => findingClass(target) === entry.findingClass)
-      .map(({file}) => file);
+      .map(({file, trackedFile}) => trackedFile ?? file);
 
 /** The entries of the round's fixes that no drop has taken out. */
 export const standingFixes = (session: FixSession): FixerEntry[] => {
@@ -190,7 +190,7 @@ export const settleUndone = (
     const keptClasses = new Set(kept.map((entry) => entry.findingClass));
     const cited = targets
       .filter((target) => keptClasses.has(findingClass(target)))
-      .map(({file}) => file);
+      .map(({file, trackedFile}) => trackedFile ?? file);
 
     if (
       undo.paths.some((file) => keptPaths.has(file) || cited.includes(file))

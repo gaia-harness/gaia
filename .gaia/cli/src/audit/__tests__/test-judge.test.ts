@@ -151,6 +151,18 @@ describe.each(['default', 'specialist'] as const)('in the %s audit', (flow) => {
     });
   });
 
+  test('a merge base with no weak-test check hands no weak test to the fixer, and records it', async () => {
+    const {context, stop} = await audit({
+      flow,
+      isBaseUnguarded: true,
+      routes: [[WEAK], [WEAK]],
+    });
+
+    expect(stop).toBeUndefined();
+    expect(outcomes(context)).toEqual(['src/d.ts fixed']);
+    expect(rows(context)).toEqual([`worthiness/fix saves a row: ${ARTIFACT}`]);
+  });
+
   test('a judge that changes the tree parks the run, and its head is not reviewed', async () => {
     const {context, stop} = await audit({
       flow,

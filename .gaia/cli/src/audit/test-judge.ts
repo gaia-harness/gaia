@@ -5,6 +5,7 @@
  * which records it. A judge that gives no verdict costs the review nothing: its
  * tests stay unjudged, never kept.
  */
+import path from 'node:path';
 import {AuditStop} from './audit-stop.js';
 import {addFindings} from './review.js';
 import {reviewCallSteps} from './run-review.js';
@@ -30,6 +31,16 @@ const STEP = 'test-judge';
 const isEvaluatorTreeChange = (failure: unknown): boolean =>
   failure instanceof AuditStop && failure.message === EVALUATOR_CHANGED_TREE;
 
+// The verifier comes from the merge base. One without this check lets a fix
+// for a weak test delete it, so such a branch raises none and the last pass
+// records the verdict.
+const canGuardWeakTests = ({effects, machineryRoot}: FlowContext): boolean =>
+  effects
+    .readFile(
+      path.join(machineryRoot, '.gaia/scripts/audit-fix-verify-tests-lib.sh')
+    )
+    ?.includes('weak-test-lost') === true;
+
 const weakTestFindings = (
   context: FlowContext,
   elements: readonly RouteElement[]
@@ -37,7 +48,7 @@ const weakTestFindings = (
   // The step routes `fix` only to a test the pull request wrote.
   const weak = elements.filter(({route}) => route === 'fix');
 
-  if (weak.length === 0) return [];
+  if (weak.length === 0 || !canGuardWeakTests(context)) return [];
 
   const added = addFindings(
     context,

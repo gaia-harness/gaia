@@ -1,3 +1,4 @@
+// gaia-line-limit: exempt until this file is split
 /** Whether an undo that changed a file of a kept fix costs the round: it runs again without the undone finding, and once without its Minors. */
 import {afterEach, beforeEach, describe, expect, test} from 'vitest';
 import {mkdtempSync, rmSync} from 'node:fs';
@@ -7,9 +8,10 @@ import type {ProcessResult} from '../../util/run-process.js';
 import type {FixSession} from '../fix-session.js';
 import {restorePointOf, undoSplit} from '../fix-split-undo.js';
 import {settleUndone} from '../fix-undo.js';
+import type {BeforeRepair} from '../fix-undo.js';
 import {emptyAuditState, PROSE_SOURCE} from '../state.js';
 import type {Finding} from '../state.js';
-import {fakeEffects, ok} from './fake-effects.js';
+import {fail, fakeEffects, ok} from './fake-effects.js';
 import {committedFiles, fixRound} from './fix-round-repo.js';
 import {
   BREAKS,
@@ -70,6 +72,47 @@ test('a fix that stands again is no longer counted as undone', () => {
 
   expect([...session.undoneIds]).toEqual([]);
 });
+
+test.each(['write-tree', 'diff-tree'])(
+  'abandons the round when git %s cannot show what an undo changed',
+  (failing) => {
+    const effects = fakeEffects({
+      onRun: ({args}) => (args.includes(failing) ? fail() : undefined),
+    });
+    const session = {
+      attempts: 1,
+      context: {
+        auditFolder: '/audit',
+        effects,
+        root: '/repo',
+        state: emptyAuditState(),
+      },
+      folder: '/audit/fix-1',
+      resultFile: '/result.json',
+      targets: [finding(), finding({id: 'review#2'})],
+      writers: new Set(),
+    } as unknown as FixSession;
+    const entries = ['review#1', 'review#2'].map((findingClass) => ({
+      changedPaths: [KEPT],
+      disposition: 'fixed',
+      findingClass: `defect/${findingClass}`,
+    }));
+
+    effects.files.set(
+      '/result.json',
+      JSON.stringify({
+        results: [fixedEntry('review#1', KEPT), undoneEntry('review#2')],
+      })
+    );
+
+    expect(() => {
+      settleUndone(session, {
+        entries: entries as unknown as BeforeRepair['entries'],
+        tree: 'before',
+      });
+    }).toThrow('git could not show what an undone fix took with it');
+  }
+);
 
 const commitLongFile = (root: string): void => {
   write(root, KEPT, longFile({}));
@@ -152,14 +195,16 @@ describe(
 
     // The undone fix changed the file its neighbour cites, or took back a change
     // its neighbour made in a file that neighbour does not cite.
-    test.each<[string, string, string, string[]]>([
+    test.each<[string, string, string, string[], string?]>([
       ['cites', KEPT, OTHER, [BROKEN, KEPT]],
+      ['cites with a note', KEPT, OTHER, [BROKEN, KEPT], ' (the guard)'],
       ['claims', OTHER, KEPT, [BROKEN]],
     ])(
       'reruns the round when the undo changed a file that another finding only %s',
-      async (_name, citedFile, claimedFile, undoneFiles) => {
+      async (_name, citedFile, claimedFile, undoneFiles, note) => {
         const second = finding({
-          file: citedFile,
+          file: `${citedFile}${note ?? ''}`,
+          ...(note === undefined ? {} : {trackedFile: citedFile}),
           fixFiles: [claimedFile],
           id: 'review#3',
           line: 1,
