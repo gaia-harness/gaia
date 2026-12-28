@@ -19,7 +19,7 @@ const CANCEL_POLLS = (7 * 60) / POLL_SECONDS;
 const RERUN_POLLS = (45 * 60) / POLL_SECONDS;
 
 // A stopped audit's flow is not cancelled, and a pending wait keeps the process up.
-const isStopped = (context: FlowContext): boolean =>
+export const isStopped = (context: FlowContext): boolean =>
   context.effects.isStopped?.() === true;
 
 const pollUntil = async (
@@ -231,15 +231,9 @@ export type CiRerun = {
   isFinished: boolean;
   /** The runs it cancelled and could not start again. */
   leftCancelled: readonly string[];
-  /** The runs it started again in which a required check had already failed. */
-  rerunOfFailed: readonly string[];
 };
 
-const notRerun: CiRerun = {
-  isFinished: false,
-  leftCancelled: [],
-  rerunOfFailed: [],
-};
+const notRerun: CiRerun = {isFinished: false, leftCancelled: []};
 
 /**
  * Cancels and reruns the GitHub Actions runs behind the `required` checks still
@@ -263,9 +257,7 @@ export const rerunStuckChecks = async (
   const stuck = required.filter((name) => isAnyRowPending(rows, name));
 
   // The last one finished as the wait gave up.
-  if (stuck.length === 0) {
-    return {isFinished: true, leftCancelled: [], rerunOfFailed: []};
-  }
+  if (stuck.length === 0) return {isFinished: true, leftCancelled: []};
 
   const runs = stuckRuns(rows, stuck);
   const restarts = await Promise.all(
@@ -282,17 +274,7 @@ export const rerunStuckChecks = async (
 
   logEvent(context, {isRerun, kind: 'ci-rerun', leftCancelled, runs, stuck});
 
-  // From the rows of before the cancel, which can itself fail a gathering job.
-  const failedRuns = new Set(
-    rows
-      .filter((row) => row.state === 'fail' && required.includes(row.name))
-      .map((row) => runIdOf(row.url))
-  );
-  const rerunOfFailed = started
-    .filter(({number, run}) => number !== undefined && failedRuns.has(run))
-    .map(({run}) => run);
-
-  return {isFinished: isRerun, leftCancelled, rerunOfFailed};
+  return {isFinished: isRerun, leftCancelled};
 };
 
 /**

@@ -278,40 +278,6 @@ describe('waitForCi on a check that failed', () => {
     expect(context.state.findings).toEqual([]);
   });
 
-  test('gets no second rerun after its run was started again for a hung check', async () => {
-    const hung = {...running('build', '99'), id: 20};
-    const {context, effects, ghRuns} = stuckOn(
-      [{...failed, id: 10}, hung],
-      [4, 4, 0],
-      {required: ['test', 'build']}
-    );
-    const {run} = effects;
-    let isRerun = false;
-
-    effects.run = (command, args, options) => {
-      const answer = run(command, args, options);
-
-      if (args[1] === 'rerun') isRerun = true;
-
-      return isRerun && args[2]?.endsWith(`${NEW_HEAD}/check-runs`) ?
-          ok(
-            [
-              {...failed, id: 11},
-              {...hung, id: 21, state: 'success', status: 'completed'},
-            ]
-              .map((row) => JSON.stringify(row))
-              .join('\n')
-          )
-        : answer;
-    };
-
-    await expect(waitForCi(context)).resolves.toMatchObject({
-      findings: [{file: 'test'}],
-      kind: 'new-failures',
-    });
-    expect(ghRuns()).toEqual(['cancel 99', 'rerun 99']);
-  });
-
   test('is a Critical finding when it fails again, with no second rerun', async () => {
     const {context, ghRuns} = stuckOn([failed], [4, 4, 0], {
       isEnded: true,

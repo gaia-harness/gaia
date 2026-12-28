@@ -37685,19 +37685,13 @@ var waitForReruns = async (context, restarts, waited) => (
     return attempts.every((attempt) => attempt?.isCompleted === true) || hasNewResults(context, restarts, waited);
   })
 );
-var notRerun = {
-  isFinished: false,
-  leftCancelled: [],
-  rerunOfFailed: []
-};
+var notRerun = { isFinished: false, leftCancelled: [] };
 var rerunStuckChecks = async (context, { head, required: required2 }) => {
   if (required2.length === 0 || isStopped(context)) return notRerun;
   const rows = readRows(context, head);
   if (rows === void 0) return notRerun;
   const stuck = required2.filter((name) => isAnyRowPending(rows, name));
-  if (stuck.length === 0) {
-    return { isFinished: true, leftCancelled: [], rerunOfFailed: [] };
-  }
+  if (stuck.length === 0) return { isFinished: true, leftCancelled: [] };
   const runs = stuckRuns(rows, stuck);
   const restarts = await Promise.all(
     runs.map(async (run84) => restart(context, run84, head))
@@ -37706,11 +37700,7 @@ var rerunStuckChecks = async (context, { head, required: required2 }) => {
   const isRerun = restarts.length > 0 && started.every(({ number: number4 }) => number4 !== void 0) && await waitForReruns(context, started, { head, required: required2, rows });
   const leftCancelled = restarts.filter(({ isLeftCancelled }) => isLeftCancelled).map(({ run: run84 }) => run84);
   logEvent(context, { isRerun, kind: "ci-rerun", leftCancelled, runs, stuck });
-  const failedRuns = new Set(
-    rows.filter((row) => row.state === "fail" && required2.includes(row.name)).map((row) => runIdOf(row.url))
-  );
-  const rerunOfFailed = started.filter(({ number: number4, run: run84 }) => number4 !== void 0 && failedRuns.has(run84)).map(({ run: run84 }) => run84);
-  return { isFinished: isRerun, leftCancelled, rerunOfFailed };
+  return { isFinished: isRerun, leftCancelled };
 };
 var rerunFailedChecks = async (context, failed) => {
   const runs = [...new Set(failed.flatMap(({ url: url2 }) => runIdOf(url2) ?? []))];
@@ -37959,6 +37949,12 @@ var readStartChecks = (context, head, { isEveryRowRequired = false } = {}) => {
     problem: `required check ${unstarted} has no run on the head; start one there (workflow_dispatch where its workflow allows it) before an accepted park can end. If nothing can start it, an accept cannot end an audit of this pull request: delete .gaia/local/protected/audit/accept-${head}.json and run the audit again for a full audit`
   };
 };
+var waitToReadAgain = async (context) => {
+  await sleep(context, WAIT_INTERVAL_SECONDS * 1e3);
+  if (isStopped(context)) {
+    throw new AuditStop("interrupted", "the CI wait was stopped");
+  }
+};
 var finishedChecks = async (context, head) => {
   const required2 = readRequiredNames(context);
   if (required2 === void 0) throw unreadable();
@@ -37968,7 +37964,7 @@ var finishedChecks = async (context, head) => {
     const isAnyPending = required2.some((name) => isAnyRowPending(rows, name));
     if (!isAnyPending) return { required: required2, rows };
     if (attempt >= WAIT_ATTEMPTS) return void 0;
-    await sleep(context, WAIT_INTERVAL_SECONDS * 1e3);
+    await waitToReadAgain(context);
   }
 };
 var auditedCommit = ({
@@ -38027,7 +38023,6 @@ var rerunStuck = async (context, head) => {
     );
   }
   if (rerun?.isFinished !== true) throw unfinishedPark("CI did not finish");
-  return rerun.rerunOfFailed;
 };
 var requireMergeable = async (context) => {
   for (let attempt = 1; attempt <= MERGEABLE_ATTEMPTS; attempt += 1) {
@@ -38048,7 +38043,7 @@ var requireMergeable = async (context) => {
     if (mergeable === "MERGEABLE") return;
     if (mergeable === "CONFLICTING") throw conflictPark();
     if (attempt < MERGEABLE_ATTEMPTS) {
-      await sleep(context, WAIT_INTERVAL_SECONDS * 1e3);
+      await waitToReadAgain(context);
     }
   }
   throw unfinishedPark(
@@ -38064,9 +38059,7 @@ var settleFailure = async (context, head, spent) => {
     return { kind: "green" };
   }
   const redOnBase = readRedOnBase(context, checks.required);
-  const failed = rerunnableFailures(checks, redOnBase).filter(
-    ({ url: url2 }) => !spent.runs.includes(runIdOf(url2) ?? "")
-  );
+  const failed = rerunnableFailures(checks, redOnBase);
   if (!spent.failed && failed.length > 0 && !isHeadMoved(context)) {
     spent.failed = true;
     const rerun = await rerunFailedChecks(context, failed);
@@ -38075,7 +38068,7 @@ var settleFailure = async (context, head, spent) => {
   return judgeFailures(context, checks, redOnBase);
 };
 var readCi = async (context, head) => {
-  const spent = { failed: false, runs: [], stuck: false };
+  const spent = { failed: false, stuck: false };
   for (; ; ) {
     const first = await waitOnce(context);
     let waited = first;
@@ -38089,7 +38082,7 @@ var readCi = async (context, head) => {
     if (waited === "unfinished") {
       if (spent.stuck) throw unfinishedPark("CI did not finish");
       spent.stuck = true;
-      spent.runs = await rerunStuck(context, head);
+      await rerunStuck(context, head);
     } else if (waited !== "rerun") {
       return waited;
     }

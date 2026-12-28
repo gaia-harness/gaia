@@ -12,12 +12,11 @@ import {
   isUnfinished,
   readRows,
   readSettledRows,
-  runIdOf,
   stateOf,
 } from './ci-checks.js';
 import type {CiReadContext} from './ci-required.js';
 import {readDeclaredNames, readRequiredNames} from './ci-required.js';
-import {rerunFailedChecks, rerunStuckChecks} from './ci-rerun.js';
+import {isStopped, rerunFailedChecks, rerunStuckChecks} from './ci-rerun.js';
 import {
   failingOf,
   judgeFailures,
@@ -117,6 +116,16 @@ export const readStartChecks = (
       };
 };
 
+// A stopped audit's flow is not cancelled, so a loop that went on would keep the
+// process up.
+const waitToReadAgain = async (context: FlowContext): Promise<void> => {
+  await sleep(context, WAIT_INTERVAL_SECONDS * 1000);
+
+  if (isStopped(context)) {
+    throw new AuditStop('interrupted', 'the CI wait was stopped');
+  }
+};
+
 /**
  * The commit's checks once every required one has finished: the wait script
  * stops at the first failure, and one fix takes them all. Undefined when the
@@ -142,7 +151,7 @@ const finishedChecks = async (
     if (attempt >= WAIT_ATTEMPTS) return undefined;
 
     // eslint-disable-next-line no-await-in-loop -- each read waits out the interval after the one before it
-    await sleep(context, WAIT_INTERVAL_SECONDS * 1000);
+    await waitToReadAgain(context);
   }
 };
 
@@ -216,14 +225,11 @@ const waitOnce = async (
   );
 };
 
-/**
- * Reruns what never finished. Parks when that gives no result either. Returns
- * the runs it started again that held a failed required check.
- */
+// Reruns what never finished. Parks when that gives no result either.
 const rerunStuck = async (
   context: FlowContext,
   head: string
-): Promise<readonly string[]> => {
+): Promise<void> => {
   const required = readRequiredNames(context);
   const rerun =
     required === undefined ? undefined : (
@@ -237,8 +243,6 @@ const rerunStuck = async (
   }
 
   if (rerun?.isFinished !== true) throw unfinishedPark('CI did not finish');
-
-  return rerun.rerunOfFailed;
 };
 
 // GitHub answers UNKNOWN while it recomputes, shortly after a push to the pull
@@ -266,7 +270,7 @@ const requireMergeable = async (context: FlowContext): Promise<void> => {
 
     if (attempt < MERGEABLE_ATTEMPTS) {
       // eslint-disable-next-line no-await-in-loop -- each read waits out the interval after the one before it
-      await sleep(context, WAIT_INTERVAL_SECONDS * 1000);
+      await waitToReadAgain(context);
     }
   }
 
@@ -277,12 +281,11 @@ const requireMergeable = async (context: FlowContext): Promise<void> => {
 
 // One failed read: `rerun` when the failed checks finished again, so CI is read
 // once more, `unfinished` when some check has not ended, else the verdict.
-// `spent.failed` is set once the failed checks were asked to run again, and
-// `spent.runs` holds those already run again whole with a failure in them.
+// `spent.failed` is set once the failed checks were asked to run again.
 const settleFailure = async (
   context: FlowContext,
   head: string,
-  spent: {failed: boolean; runs: readonly string[]}
+  spent: {failed: boolean}
 ): Promise<'rerun' | 'unfinished' | CiVerdict | {kind: 'green'}> => {
   const checks = await finishedChecks(context, head);
 
@@ -299,9 +302,7 @@ const settleFailure = async (
   }
 
   const redOnBase = readRedOnBase(context, checks.required);
-  const failed = rerunnableFailures(checks, redOnBase).filter(
-    ({url}) => !spent.runs.includes(runIdOf(url) ?? '')
-  );
+  const failed = rerunnableFailures(checks, redOnBase);
 
   // A person's push to the branch makes a rerun of the commit before it pointless.
   if (!spent.failed && failed.length > 0 && !isHeadMoved(context)) {
@@ -322,7 +323,7 @@ const readCi = async (
   context: FlowContext,
   head: string
 ): Promise<'nothing-required' | CiVerdict | {kind: 'green'}> => {
-  const spent = {failed: false, runs: [] as readonly string[], stuck: false};
+  const spent = {failed: false, stuck: false};
 
   for (;;) {
     // eslint-disable-next-line no-await-in-loop -- each wait follows the rerun before it
@@ -347,7 +348,7 @@ const readCi = async (
 
       spent.stuck = true;
       // eslint-disable-next-line no-await-in-loop -- as above
-      spent.runs = await rerunStuck(context, head);
+      await rerunStuck(context, head);
     } else if (waited !== 'rerun') {
       return waited;
     }
