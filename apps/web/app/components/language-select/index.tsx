@@ -20,7 +20,9 @@ import {cn} from 'cn';
 import {ACTION_PATHS} from '~/action-paths';
 import {NativeSelect, NativeSelectOption} from '~/components/ui/native-select';
 import {
+  getPendingPage,
   hasPendingSubmission,
+  keepScroll,
   useSavePreference,
 } from '~/hooks/use-save-preference';
 import {LANGUAGES} from '~/languages';
@@ -51,6 +53,11 @@ const removeBasename = (path: Path, rootHref: string): Path => ({
   ...path,
   pathname: path.pathname.slice(rootHref.replace(/\/$/, '').length) || '/',
 });
+
+/** Both keep the `basename`, and a root's trailing slash, as written. */
+const isInAddressBar = ({hash, pathname, search}: Path) =>
+  `${window.location.pathname}${window.location.search}${window.location.hash}` ===
+  `${pathname}${search}${hash}`;
 
 type Replacement = {
   keepsScroll: boolean;
@@ -104,19 +111,14 @@ const LanguageSelect = ({
       (!navigation.formMethod || navigation.formMethod === 'GET')
     ) {
       const url = removeLanguageParameter(pendingLocation);
-      // Back and forward change the address before the page loads; a link does
-      // not, and replacing then would drop the history entry being left.
-      const {hash, pathname, search} = window.location;
-      // Both keep the `basename`, and a root's trailing slash, as written.
-      const isAddressChanged =
-        `${pathname}${search}${hash}` ===
-        `${navigation.location.pathname}${navigation.location.search}${navigation.location.hash}`;
 
       if (url !== undefined) {
         replacementRef.current = {
           keepsScroll: false,
           options: {
-            replace: isAddressChanged,
+            // Back and forward change the address before the page loads; a link
+            // does not, and replacing then would drop the entry being left.
+            replace: isInAddressBar(navigation.location),
             state: navigation.location.state as unknown,
           },
           url,
@@ -156,17 +158,27 @@ const LanguageSelect = ({
     reload: async () => {
       const replacement = replacementRef.current;
 
-      // This select has unmounted, so its `location` is stale and the address
-      // bar is the one place left that says where the user is.
+      // This select has unmounted, so its `location` is stale: the root knows
+      // of a page still loading, and the address bar says where the user is.
       if (!isMountedRef.current) {
+        const pendingPage = getPendingPage();
         const url = removeLanguageParameter(
-          removeBasename(window.location, rootHref)
+          removeBasename(pendingPage ?? window.location, rootHref)
         );
 
         // A revalidation lets a form submitted since then finish.
-        return url === undefined || hasPendingSubmission() ?
-            revalidate()
-          : navigate(url, {preventScrollReset: true, replace: true});
+        if (url === undefined || hasPendingSubmission()) return revalidate();
+
+        if (pendingPage) {
+          return navigate(url, {
+            replace: isInAddressBar(pendingPage),
+            state: pendingPage.state as unknown,
+          });
+        }
+
+        if (window.location.hash !== '') keepScroll(url);
+
+        return navigate(url, {preventScrollReset: true, replace: true});
       }
 
       if (!replacement) return revalidate();

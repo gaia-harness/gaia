@@ -3,6 +3,7 @@ import {
   Outlet,
   RouterProvider,
   useNavigation,
+  UNSAFE_useScrollRestoration as useScrollRestoration,
 } from 'react-router';
 import {http, HttpResponse} from 'msw';
 import {expect, waitFor} from 'storybook/test';
@@ -29,9 +30,21 @@ const Page = () => (
   </>
 );
 
+/** A page without the select, tall enough to scroll away from its anchor. */
+const OtherPage = () => (
+  <>
+    <p>Other page</p>
+    <div className="h-screen" />
+    <div id="pricing">Pricing</div>
+    <div className="h-screen" />
+  </>
+);
+
 /** Stays mounted across pages, as the app's root does. */
 const Layout = () => {
   useTrackSubmission();
+  // The scrolling `<ScrollRestoration>` does, without its `<script>`.
+  useScrollRestoration();
 
   return <Outlet />;
 };
@@ -82,7 +95,7 @@ const createStoryRouter = ({initialEntries, slowPath}: Setup) => {
         children: [
           {Component: Page, loader, path: '/'},
           {Component: Page, loader, path: '/about'},
-          {action, Component: () => <p>Other page</p>, loader, path: '/other'},
+          {action, Component: OtherPage, loader, path: '/other'},
         ],
         Component: Layout,
       },
@@ -188,6 +201,88 @@ LeftForPageWithoutSelect.test(
       await waitFor(async () => {
         await expect(loadedUrls).toEqual(['/base/other?lng=en', '/base/other']);
       });
+    } finally {
+      window.history.replaceState(window.history.state, '', address);
+    }
+  }
+);
+
+export const LeftWithAPagePending = meta.story({
+  args: {initialEntries: ['/base/?lng=en'], slowPath: '/base/about'},
+});
+
+LeftWithAPagePending.test(
+  'loads the pending page without the URL language after the select is gone',
+  async ({canvas, loaded, userEvent}) => {
+    const {answerSave, loadedUrls, router} = loaded as ReturnType<
+      typeof createStoryRouter
+    >;
+    const address = window.location.href;
+
+    await userEvent.selectOptions(
+      await canvas.findByRole('combobox'),
+      OTHER_LANGUAGE
+    );
+    await router.navigate('/other');
+    await canvas.findByText('Other page');
+    // A browser's address follows the page; a memory router's does not.
+    window.history.replaceState(window.history.state, '', '/base/other');
+
+    try {
+      void router.navigate('/about?lng=en');
+      await waitFor(async () => {
+        await expect(router.state.navigation.state).toBe('loading');
+      });
+      await settle();
+      answerSave();
+
+      await waitFor(async () => {
+        await expect(loadedUrls).toEqual([
+          '/base/other',
+          '/base/about?lng=en',
+          '/base/about',
+        ]);
+      });
+    } finally {
+      window.history.replaceState(window.history.state, '', address);
+    }
+  }
+);
+
+export const LeftForAnchor = meta.story({
+  args: {initialEntries: ['/base/?lng=en']},
+});
+
+LeftForAnchor.test(
+  'stays where the user scrolled on a later page whose URL carries a hash',
+  async ({canvas, loaded, userEvent}) => {
+    const {answerSave, router} = loaded as ReturnType<typeof createStoryRouter>;
+    const address = window.location.href;
+
+    await userEvent.selectOptions(
+      await canvas.findByRole('combobox'),
+      OTHER_LANGUAGE
+    );
+    await router.navigate('/other?lng=en#pricing');
+    await canvas.findByText('Other page');
+    // A browser's address follows the page; a memory router's does not.
+    window.history.replaceState(
+      window.history.state,
+      '',
+      '/base/other?lng=en#pricing'
+    );
+
+    try {
+      // The navigation first scrolls to the hash.
+      await settle();
+      window.scrollTo(0, 100);
+      answerSave();
+
+      await waitFor(async () => {
+        await expect(router.state.location.search).toBe('');
+      });
+      await settle();
+      await expect(window.scrollY).toBe(100);
     } finally {
       window.history.replaceState(window.history.state, '', address);
     }
