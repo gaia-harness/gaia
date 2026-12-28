@@ -1,9 +1,11 @@
 /**
  * The audit's quality gate tiers: the fix tier after every fix and the final
  * tier once before worthiness, plus the advisory oracles. The steps and the
- * skip logic follow `wiki/decisions/Quality Gate.md`, except that a fix to a
- * data file its Quick check skips still runs the steps that run code; this
- * module owns which steps each audit tier runs.
+ * skip logic follow `wiki/decisions/Quality Gate.md`, with two exceptions for
+ * files its Quick check skips: a fix to a data file still runs the steps that
+ * run code, and a final tier that already passed runs again for any later
+ * change that could affect the build (`isGateAffecting`). This module owns
+ * which steps each audit tier runs.
  */
 import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
