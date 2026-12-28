@@ -167,7 +167,14 @@ Some usage is priced too low with no marker: a long-prompt call recorded without
 
 The merge hook bounds itself. `GAIA_USAGE_MERGE_CAP_SECONDS` caps the flush and the `gh` read, and `GAIA_USAGE_RENDER_CAP_SECONDS` caps the render; the defaults and their measurements are in the header of `.gaia/scripts/usage-merge.sh`. When `usage-merge.sh` exits non-zero the hook prints `[PR cost] unavailable: ...` with the rerun command rather than going quiet. `GAIA_USAGE_HOOKS_DISABLE=1` turns the merge hook's usage work off, which the suites that run the real hooks use.
 
-**Honest limits.** A merge that does not go through a Bash tool call (the CLI through `execFile`, an auto-merge that lands later, the web UI) prints no block. Its spend is still captured; `usage.sh link --merge` records the boundary afterward, and the marker above names the exact command. The per-PR window opens at the previous recorded merge of the same branch, so a missing boundary widens the next window rather than losing spend. The `unflushed` marker of the per-PR readout names only sessions already in its figure: a session recorded so far only on another branch, or not at all, can spend on this one with no marker until its next flush.
+**Honest limits.** A merge that does not go through a Bash tool call (the CLI through `execFile`, an auto-merge that lands later, the web UI) prints no block. Its spend is still captured; `usage.sh link --merge` records the boundary afterward, and the marker above names the exact command. The per-PR window opens at the previous recorded merge of the same branch, so a missing boundary widens the next window rather than losing spend.
+
+## Design choices
+
+The `unflushed` marker of the per-PR readout names only sessions already in its figure, which leaves two accepted limits:
+
+- A session recorded so far only on another branch, now spending on this one, is not named until its next flush, so the figure can be low with no warning until then.
+- A session with no ledger row yet cannot be tied to a pull request, so `usage.sh pr` does not name its transcript.
 
 ## Privacy
 
