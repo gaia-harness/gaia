@@ -28848,7 +28848,12 @@ var leadOf = (problem) => problem.slice(
 var NOT_GIVEN_BY_REVIEW = "not given by the review";
 var NO_LINE = "No line to link to.";
 var FILE_WITHOUT_LINE = ` \xB7 ${NO_LINE}`;
-var FIX_SENTENCE = /(?:^|(?<=[!"'.?\])`…”’])\s)Fix:\s+/gu;
+var BEFORE_FIX_MARK = String.raw`[!"'.?\])\x60…”’]`;
+var FIX_SENTENCE = new RegExp(
+  String.raw`(?:^|(?<=${BEFORE_FIX_MARK})\s)Fix:\s+`,
+  "gu"
+);
+var ENDS_BEFORE_FIX = new RegExp(`${BEFORE_FIX_MARK}$`, "u");
 var BARE_FIX = /\sFix:\s+/g;
 var onOneLine = (summary) => summary.replaceAll(/\s+/g, " ").trim();
 var CODE_SPAN = String.raw`(?<!\x60)(\x60+)(?!\x60).+?(?<!\x60)\1(?!\x60)`;
@@ -48023,7 +48028,6 @@ import path93 from "node:path";
 var MAXIMUM_LISTED = 5;
 var problemKeySchema = external_exports.tuple([external_exports.string(), external_exports.string()]);
 var sentence = (text) => asSentenceEnd(listText(text));
-var SENTENCE_END = /[!.?…]["'`)\]’”]*$/;
 var placeOf = ({ file: file2, line, trackedFile }) => {
   const named = file2 === PR_BODY_FILE ? file2 : citedPath(file2);
   const shown2 = trackedFile ?? (named === "" ? "" : path93.posix.normalize(named));
@@ -48033,7 +48037,8 @@ var placeOf = ({ file: file2, line, trackedFile }) => {
 };
 var noteLine = (note) => {
   const cut = problemText(note.summary);
-  const problem = SENTENCE_END.test(cut) ? cut : note.summary;
+  const isFixSentence = ENDS_BEFORE_FIX.test(cut) || /\n[\t ]*Fix:/.test(note.summary);
+  const problem = isFixSentence ? cut : note.summary;
   const summary = problem === "" ? "" : `${sentence(problem)} `;
   return `- ${placeOf(note)}${summary}Rare case: ${sentence(note.rareCase)} Worst outcome: ${sentence(note.worstOutcome)}`;
 };

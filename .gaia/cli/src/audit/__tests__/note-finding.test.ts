@@ -6,11 +6,9 @@ import {attributeBody} from '../../residue/attribution.js';
 import {residueText} from '../../residue/leftovers.js';
 import {NO_RESIDUALS} from '../comment-opening.js';
 import {renderComment} from '../comment.js';
-import {runDefaultFlow} from '../default-flow.js';
 import {runAudit} from '../index.js';
 import {notePart, ownFixPart} from '../prompt-parts.js';
 import {addFindings} from '../review.js';
-import {runFlow} from '../run.js';
 import {problemKey} from '../security-record.js';
 import {finding, summary} from './comment-fixtures.js';
 import {harness as defaultHarness} from './default-flow-harness.js';
@@ -22,9 +20,9 @@ import {
   passingEffects,
   recordOf,
 } from './index-harness.js';
+import {outcomeOf} from './note-finding-outcome.js';
 import {kept, NOTE, readersOf} from './note-finding-world.js';
 import {broken, byText, fixesOf, ownFixRun} from './own-fix-world.js';
-import {harness as lightHarness} from './run-harness.js';
 
 captureOutput();
 afterEach(() => vi.restoreAllMocks());
@@ -73,31 +71,6 @@ describe('what may be a note', () => {
     expect(context.state.noteFindings).toBeUndefined();
   });
 });
-
-// What a `route` run does when its reviews also raise `raw`.
-const outcomeOf = async (
-  route: 'default' | 'light' | 'specialist',
-  raw: Record<string, unknown>[]
-) => {
-  const isDefault = route === 'default';
-  const flow = isDefault ? defaultHarness({}) : lightHarness({route});
-  const {context, log, steps} = flow;
-  const {runReview} = steps;
-
-  // In place, since the harness's review pair calls the steps it holds.
-  steps.runReview = async (reading, reviewCall, range) => [
-    ...(await runReview(reading, reviewCall, range)),
-    ...addFindings(context, reviewCall.step, raw),
-  ];
-
-  await ('runReviewPair' in steps ?
-    runFlow(context, steps)
-  : runDefaultFlow(context, steps));
-
-  const {findings, leftovers, noteFindings = []} = context.state;
-
-  return {notes: noteFindings.length, rest: {findings, leftovers, log}};
-};
 
 describe('what the audit does with a note', () => {
   test.each(['default', 'light', 'specialist'] as const)(
@@ -164,6 +137,23 @@ describe('the summary comment', () => {
 
     expect(text.split('\n')).toContain(LINE);
     expect(text).not.toContain('not listed');
+  });
+
+  test.each([
+    [
+      'it refuses `bash -c` Fix: match the flag.',
+      'it refuses `bash -c`. Rare case:',
+    ],
+    [
+      'the text is refused too\n\nFix: also match bash -c.',
+      'the text is refused too. Rare case:',
+    ],
+  ])('drops the fix of a note written as %j', (written, shown) => {
+    const text = renderComment(
+      summary({noteFindings: [kept({summary: written})]})
+    );
+
+    expect(text).toContain(`: ${shown}`);
   });
 
   test('keeps the whole summary of a note that mentions a fix mid-sentence', () => {
