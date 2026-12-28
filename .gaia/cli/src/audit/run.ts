@@ -81,7 +81,7 @@ const lightFixes = async (
     targets: readonly Finding[]
   ): Promise<Finding[]> => {
     await fixAndHold(flow, label, openFindings(targets));
-    // Before the judge, whose redirect would buy a second repair.
+    // Before the judge: a break left here parks the run whatever the ruling.
     parkOnFixBreaks(context);
     await judgeStanding(
       {...flow, isSecurityTestsOnly: label === 'fix-review'},
@@ -181,8 +181,7 @@ export const proseCheck = async (
   }
 };
 
-// Whether the light route's one repair is taken or its reviews are spent, so it
-// makes no further fix.
+// Whether the light route's one repair is taken or its reviews are spent.
 const isBoundSpent = ({ownFixReviews}: Flow): boolean =>
   ownFixReviews !== undefined && !isRedirectLeft(ownFixReviews);
 

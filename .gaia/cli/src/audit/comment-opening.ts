@@ -41,7 +41,7 @@ export const costLines = (summary: AuditSummary): string[] => [
   `Cost and time: ${costText(summary)}, ${duration(summary.wallSeconds)}`,
 ];
 
-/** The empty residuals list, ending the sentence under the heading. */
+/** Ends the sentence under the heading when nothing is left, not even a note. */
 export const NO_RESIDUALS = 'No residuals: nothing found was left unfixed.';
 
 // Each severity `words` holds and how often, most severe first.
@@ -85,13 +85,19 @@ export type ResidualCounts = {
   severities: (string | undefined)[];
 };
 
-const residualsClause = ({
-  hasDescriptionLeft,
-  hasSecurityLeft,
-  severities: rowSeverities,
-}: ResidualCounts): string => {
+// A note is found and left unfixed, but it is no residual.
+const residualsClause = (
+  {noteFindings = []}: AuditSummary,
+  {
+    hasDescriptionLeft,
+    hasSecurityLeft,
+    severities: rowSeverities,
+  }: ResidualCounts
+): string => {
   if (rowSeverities.length === 0) {
-    return hasDescriptionLeft || hasSecurityLeft ? '' : NO_RESIDUALS;
+    if (hasDescriptionLeft || hasSecurityLeft) return '';
+
+    return noteFindings.length === 0 ? NO_RESIDUALS : 'No residuals.';
   }
 
   const remain = rowSeverities.length === 1 ? 'remains' : 'remain';
@@ -215,7 +221,7 @@ export const openingSentence = (
   const fixed = fixedCount(summary);
 
   if (summary.verdict === 'clean') {
-    return [fixedSentence(fixed), residualsClause(counts)]
+    return [fixedSentence(fixed), residualsClause(summary, counts)]
       .filter((part) => part !== '')
       .join(' ');
   }

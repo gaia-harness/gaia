@@ -46,6 +46,26 @@ export const hasOwnFixPrompt = (context: PartContext): boolean =>
 export const ownFixPart = (context: PartContext): string[] =>
   promptPart(context, OWN_FIX_PROMPT, {});
 
+// The one place that says what rare and harmless means: the sentence of the
+// own-fix prompt that defines `rare_and_harmless`.
+const RARE_AND_HARMLESS =
+  /^Give a finding "rare_and_harmless": `true` only when both hold: (.+?)\. Leave /m;
+
+/**
+ * What a review may report below a Minor (`note-finding.ts`). A merge base that
+ * lacks the prompt, or the definition it takes, has its reviews offer no note.
+ */
+export const notePart = (context: PartContext): string[] => {
+  const meaning =
+    hasOwnFixPrompt(context) ?
+      RARE_AND_HARMLESS.exec(readPrompt(context, OWN_FIX_PROMPT, {}))?.[1]
+    : undefined;
+
+  return meaning === undefined ?
+      []
+    : promptPart(context, 'note', {RARE_AND_HARMLESS: meaning});
+};
+
 /** `prompt` with the wording rule after it. */
 export const withWordingRepair = (
   context: PartContext,

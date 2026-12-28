@@ -119,7 +119,7 @@ const unreadableAtHead = (context: ParkedContext): ReplacedFields => {
   };
 };
 
-/** What a record keeps of the one it replaces: `replaced_untiered` for every narrow plan, the rest for the wiki wording route, and `replaced_findings` for the carried breaks too. */
+/** What a record keeps of the one it replaces; each field's docblock in `record.ts` says what reads it. */
 export const replacedFindings = (context: ParkedContext): ReplacedFields => {
   const record = recordAtHead(context);
 

@@ -1,4 +1,6 @@
 import {beforeEach, describe, expect, test, vi} from 'vitest';
+import {readFileSync} from 'node:fs';
+import path from 'node:path';
 import {AuditStop} from '../audit-stop.js';
 import type {CallResult, CallSpec} from '../model.js';
 import {runPrReview} from '../pr-review.js';
@@ -11,6 +13,7 @@ const addFindings = vi.hoisted(() => vi.fn());
 
 vi.mock('../review.js', () => ({addFindings}));
 
+const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../../../..');
 const MACHINERY = '/machinery';
 const TEMP = '/scratch/pr-review-x';
 
@@ -159,6 +162,23 @@ describe('runPrReview', () => {
     expect(effects.files.get(`${TEMP}/bundle/design-choices.md`)).toBe(
       '- Keep one file\n'
     );
+  });
+
+  test('offers the Note level when the merge base has its prompts', async () => {
+    const {calls, context, effects} = setup({});
+
+    for (const name of ['note', 'review-own-fix']) {
+      const relative = `.gaia/audit/prompts/${name}.md`;
+
+      effects.files.set(
+        `${MACHINERY}/${relative}`,
+        readFileSync(path.join(REPOSITORY_ROOT, relative), 'utf8')
+      );
+    }
+
+    await runPrReview(context);
+
+    expect(calls[0]?.prompt).toContain('the "severity" "Note"');
   });
 
   test('replaces the bundle spec with the brief', async () => {

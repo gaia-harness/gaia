@@ -10,7 +10,7 @@ The three tiers mean:
 - **Major:** a significant gap or defect; fix, or a human decides (acknowledge).
 - **Minor:** real but small; never ignorable.
 
-There is no tier below Minor: what is worth reporting is Minor, and what is not is not reported.
+Below Minor there is only the Note, for a finding that is rare and harmless. `.gaia/audit/prompts/note.md` owns what it is and what never is one, and a review may return it only when its own prompt carries that text. Without it, what is worth reporting is Minor, and what is not is not reported.
 
 ## Holistic class assignment
 

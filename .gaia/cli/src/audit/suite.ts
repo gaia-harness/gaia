@@ -11,15 +11,17 @@ import {runSteps} from './gate-steps.js';
 import {unitStep} from './gate.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
-import {
-  logEvent,
-  SUITE_SOURCE,
-  suiteFailureReasons,
-  timeStage,
-} from './state.js';
+import {logEvent, SUITE_SOURCE, timeStage} from './state.js';
 import {git, gitText} from './step-helpers.js';
 import {owedCommit, settleSuiteOwed} from './suite-owed.js';
 import {snapshotTree} from './tree-check.js';
+
+/** How the reason of a park on a failing test suite starts; the comment says each blocks the merge. */
+export const suiteFailureReasons = {
+  changedTree: 'the test suite failed and changed the tree it ran in',
+  owed: 'the full test suite fails',
+  repaired: 'the full test suite still fails after its repair',
+} as const;
 
 export type SuiteContext = Pick<
   FlowContext,

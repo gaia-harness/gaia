@@ -1,4 +1,4 @@
-/** What a record keeps of the one it replaces at the same head, and that only the choice of a later run's plan reads it. */
+/** What a record keeps of the one it replaces at the same head. */
 import {describe, expect, test} from 'vitest';
 import type {AuditSummary} from '../comment.js';
 import {parkedIds, parkedMinors, parkedStanding} from '../parked-minors.js';

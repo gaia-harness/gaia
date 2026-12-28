@@ -31,6 +31,7 @@ import {
   leftSection,
   withheldRowCount,
 } from './comment-left.js';
+import {notesSection} from './comment-notes.js';
 import {offeredFields} from './comment-offer.js';
 import {
   costLines,
@@ -44,6 +45,7 @@ import {publicCarried} from './comment-withheld.js';
 import type {Effects} from './effects.js';
 import {exemptedSection} from './exempted-files.js';
 import {runBounded} from './gate.js';
+import type {NoteFinding} from './note-finding.js';
 import {oracleLine} from './oracle-notice.js';
 import type {PricedCall} from './price-calls.js';
 import {isStandingSecurity} from './security-record.js';
@@ -58,7 +60,8 @@ import type {
   SecurityTestRecord,
   TestValueRecord,
 } from './state.js';
-import {appendEvent, suiteFailureReasons} from './state.js';
+import {appendEvent} from './state.js';
+import {suiteFailureReasons} from './suite.js';
 import type {TierPlan} from './tier.js';
 
 export {SUMMARY_MARKER};
@@ -111,6 +114,8 @@ export type AuditSummary = {
   links?: RowLinks;
   /** That HEAD is not where the run left it (`movedHeadReason`), or that the pull request's head is not the audited one or could not be read (`movedHead`). */
   movedHeadNote?: string;
+  /** The rare and harmless findings it lists; see `AuditState`. */
+  noteFindings?: readonly NoteFinding[];
   /** The advisory oracles' outcome; see `AuditState`. */
   oracles?: {advisories: number; unfinished: readonly string[]};
   /** What each call cost and its costliest model, in `calls` order; see `priceCalls`. */
@@ -258,6 +263,8 @@ export const renderComment = (
     ...(isClean && hasSecurityQuestion(summary) ?
       [SECURITY_QUESTION_NOTE, '']
     : []),
+    // Before the leftovers span too: these lines are model-written.
+    ...notesSection(summary),
     ...block(left.lines),
     // After the leftovers span, which a reader takes from its last marker, so
     // the steps must hold no model-written text.
