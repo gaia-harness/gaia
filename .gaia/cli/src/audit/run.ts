@@ -8,9 +8,10 @@
  * challengers, unless the review raises a Critical or Major
  * other than an accepted one or a recorded sibling, which switches to the
  * specialist route. Both then run the final gate, the last worthiness pass and the
- * CI wait; the light route's bound holds through them (`Flow.ownFixReviews`). When the run checks wording (`isWordingChecked`), a prose fix's
- * commit takes one fix review, whose own commits are prose-checked in turn out
- * of the same prose checks, a pass left one check getting a second so its fix is
+ * CI wait; the light route's bound holds through them (`Flow.ownFixReviews`).
+ * When the run checks wording (`isWordingChecked`), a prose fix's commit goes to
+ * `reviewOnce`, and what its review commits is prose-checked in turn out of the
+ * same prose checks, a pass left one check getting a second so its fix is
  * reread. In the specialist route a full test
  * suite still failing after those rounds gets one repair with one fix review
  * (`settleSuite`); when that repair lands after the final gate, the gate runs
@@ -40,7 +41,7 @@ import {
 } from './leftover-settle.js';
 import {authoredOpenMinors} from './minor-rubric.js';
 import {
-  areReviewsSpent,
+  isRedirectLeft,
   reviewOwnFixes,
   startOwnFixReviews,
 } from './own-fix-review.js';
@@ -101,8 +102,8 @@ const lightFixes = async (
   }
 
   parkOnFixBreaks(context);
-  // Here, before a repair of the final gate has a review whose judge could buy
-  // a third fix.
+  // The run's end is already decided here, so the final gate and the later
+  // stages would gain nothing.
   await steps.recordPreexisting(context, context.state.findings);
   parkOnStanding(context);
 };
@@ -145,8 +146,8 @@ const lightRoute = async (
 
 /**
  * The prose check from `since`. A prose fixer is a full write-shaped fixer,
- * so in this flow what it commits gets a fix review like any other fix. That
- * review's redirects commit too, so the check runs again from the head it
+ * so what it commits goes to a fix review as any other fix does (`reviewOnce`).
+ * That review's redirects commit too, so the check runs again from the head it
  * last read until it commits nothing, every pass spending the same checks.
  */
 export const proseCheck = async (
@@ -180,9 +181,10 @@ export const proseCheck = async (
   }
 };
 
-// Whether the light route has no fix review left, so it makes no further fix.
+// Whether the light route's one repair is taken or its reviews are spent, so it
+// makes no further fix.
 const isBoundSpent = ({ownFixReviews}: Flow): boolean =>
-  ownFixReviews !== undefined && areReviewsSpent(ownFixReviews);
+  ownFixReviews !== undefined && !isRedirectLeft(ownFixReviews);
 
 /** The CI wait, with one reviewed fix of new failures; a run that will park parks before it. */
 export const ciPath = async (flow: Flow): Promise<void> => {
@@ -225,7 +227,7 @@ export const finishFlow = async (flow: Flow): Promise<void> => {
   const isWordingOwed = plan?.tier === 'prose';
   const since = isWordingOwed ? plan.ancestor : context.preAuditHead;
 
-  // With no review left, a failing gate parks without a repair.
+  // With no fix left, a failing gate parks without a repair.
   const gateRepairs = isBoundSpent(flow) ? 0 : undefined;
 
   await reviewOnce(

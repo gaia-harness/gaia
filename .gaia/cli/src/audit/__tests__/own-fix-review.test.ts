@@ -1,4 +1,5 @@
 import {describe, expect, test} from 'vitest';
+import {startOwnFixReviews, takeLaterReview} from '../own-fix-review.js';
 import {write} from './gate-manifest-repo.js';
 import type {OwnFixRun, Route} from './own-fix-world.js';
 import {
@@ -6,6 +7,7 @@ import {
   fixesOf,
   ownFixRun,
   parkedOn,
+  RED,
   reported,
   SOURCE,
 } from './own-fix-world.js';
@@ -140,20 +142,58 @@ describe.each<Route>(['default', 'light'])(
   }
 );
 
-test('the light route gets no redirect for a security test still failing after its one repair', async () => {
+test.each([
+  [false, /fix-review-held#1: it asked for another fix/],
+  [true, /asked for another fix of a security finding/],
+])(
+  'the light route gets no redirect for a security test still failing after its one repair (security: %s)',
+  async (isSecurity, reason) => {
+    const run = ownFixRun({
+      heldOut: {
+        'fix-review': [
+          {isSecurity, severity: 'Major', source: 'security-test-access'},
+        ],
+      },
+      judge: {'fix-review-held#1': {decision: 'redirect'}},
+      reviews: [[broken()], []],
+      route: 'light',
+    });
+
+    await expect(run.run()).rejects.toMatchObject(parkedOn(reason));
+    expect(fixesOf(run)).toHaveLength(2);
+  }
+);
+
+test('the light route makes no third fix for a red CI after a repair that commits nothing', async () => {
   const run = ownFixRun({
-    heldOut: {
-      'fix-review': [{severity: 'Major', source: 'security-test-access'}],
-    },
-    judge: {'fix-review-held#1': {decision: 'redirect'}},
-    reviews: [[broken()], []],
+    ci: [RED],
+    edits: [
+      (world) => {
+        write(world.root, SOURCE, 'const a = 2;\n');
+      },
+      undefined,
+    ],
+    findings: [{severity: 'Minor'}],
+    reviews: [[reported({id: 'review#1', worked_before: false})]],
     route: 'light',
   });
 
-  await expect(run.run()).rejects.toMatchObject(
-    parkedOn(/fix-review-held#1: it asked for another fix/)
-  );
+  await expect(run.run()).rejects.toMatchObject(parkedOn(/CI red/));
   expect(fixesOf(run)).toHaveLength(2);
+  expect(run.gateLimits).toEqual([0]);
+});
+
+test('the light route reviews no commit of comments and docs a later stage makes', () => {
+  const run = ownFixRun({route: 'light'});
+  const reviews = startOwnFixReviews(run.context.preAuditHead);
+  const fix = run.world.fix(() => {
+    write(run.world.root, 'wiki/a.md', 'A page.\n');
+  });
+
+  expect(takeLaterReview(run.context, reviews, {fix, label: 'prose'})).toBe(
+    false
+  );
+  expect(reviews.spent).toBe(0);
 });
 
 test('the light route parks on a final-gate repair that lands after both reviews', async () => {
@@ -168,6 +208,7 @@ test('the light route parks on a final-gate repair that lands after both reviews
   await expect(run.run()).rejects.toMatchObject(
     parkedOn(/changed code after both fix reviews were spent/)
   );
+  expect(run.gateLimits).toEqual([0]);
   expect(run.specs).toHaveLength(2);
 });
 

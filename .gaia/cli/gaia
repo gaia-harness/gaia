@@ -24293,6 +24293,12 @@ var auditRecordSchema = external_exports.strictObject({
   pr_reviewed_head: sha.optional(),
   reason: external_exports.string(),
   /**
+   * A record this one replaced at the same head could not be read and may have
+   * named a break of an audit's own fix (`mayHoldBreak`), so every later run
+   * parks until a person moves or deletes this file.
+   */
+  replaced_break_unread: external_exports.literal(true).optional(),
+  /**
    * The findings not about wording that the records this one replaced at the
    * same head left, fixed or standing, less those a clean code review among
    * them settled. The choice of the wiki wording route reads them, and, on a
@@ -24365,6 +24371,7 @@ var isUnreadableRecordOf = (json2, pr) => {
   const named = pullRequestSchema.safeParse(json2);
   return !auditRecordSchema.safeParse(json2).success && (!named.success || named.data.pr === pr);
 };
+var mayHoldBreak = (text) => text === void 0 || text.includes('"fix_break"');
 var newestFirst = (records) => records.toSorted(
   (first, second) => second.written_at.localeCompare(first.written_at)
 );
@@ -36560,12 +36567,11 @@ var recordReportedSiblings = (session, targets, { isCommitted }) => {
 var isOnCode = (finding) => finding.id !== void 0 && finding.file !== PR_BODY_FILE;
 var isCarriedMinor = (finding) => isOnCode(finding) && !isCriticalOrMajor(finding) && (finding.outcome === "open" || finding.outcome === "deferred" || finding.outcome !== void 0 && LEFT_STANDING.includes(finding.outcome));
 var REFIXED = ["open", "polish", "recorded"];
-var textAtHead = (context) => context.effects.readFile(
-  path51.join(
-    recordDirectory(context.mainRoot),
-    `record-${context.preAuditHead}.json`
-  )
+var fileAtHead = (context) => path51.join(
+  recordDirectory(context.mainRoot),
+  `record-${context.preAuditHead}.json`
 );
+var textAtHead = (context) => context.effects.readFile(fileAtHead(context));
 var recordAtHead = (context) => {
   const parsed2 = auditRecordSchema.safeParse(
     parseJson(textAtHead(context) ?? "")
@@ -36582,18 +36588,22 @@ var isParkWordingUnread = (context) => {
   if (record3 === void 0) return false;
   return record3.park === void 0 ? isWordingUnread(record3) : record3.park.is_wording_unread === true;
 };
-var isUnreadableAtHead = (context) => {
+var unreadableAtHead = (context) => {
   const text = textAtHead(context);
-  return text !== void 0 && isUnreadableRecordOf(parseJson(text), context.pr);
+  const isUnreadable = text === void 0 ? !isAbsent(context.effects, fileAtHead(context)) : isUnreadableRecordOf(parseJson(text), context.pr);
+  if (!isUnreadable) return {};
+  return {
+    replaced_unreadable: true,
+    ...mayHoldBreak(text) ? { replaced_break_unread: true } : {}
+  };
 };
 var replacedFindings = (context) => {
   const record3 = recordAtHead(context);
-  if (record3 === void 0) {
-    return isUnreadableAtHead(context) ? { replaced_unreadable: true } : {};
-  }
+  if (record3 === void 0) return unreadableAtHead(context);
   const {
     findings = [],
     park: park3,
+    replaced_break_unread: isBreakUnread,
     replaced_findings: replaced,
     replaced_review_at: replacedReviewAt,
     verdict,
@@ -36604,6 +36614,7 @@ var replacedFindings = (context) => {
   const kept = unsettled.filter(({ summary }) => !isProseSummary(summary));
   const reviewedAt = isCleanReview ? writtenAt : replacedReviewAt;
   return {
+    ...isBreakUnread === true ? { replaced_break_unread: true } : {},
     ...kept.length === 0 ? {} : { replaced_findings: kept },
     ...reviewedAt === void 0 ? {} : { replaced_review_at: reviewedAt },
     ...!isCleanReview && isLeftUnknown(record3) ? { replaced_unreadable: true } : {},
@@ -36709,15 +36720,26 @@ var heldFindings = (record3) => {
     ...isChecked(record3) ? [] : replaced
   ];
 };
-var unreadBreaks = (context, { isListed, unreadable: unreadable2 }) => {
+var writtenAtSchema = external_exports.object({ written_at: external_exports.iso.datetime() });
+var unreadBreaks = (context, {
+  isListed,
+  records,
+  unreadable: unreadable2
+}) => {
   const directory = recordDirectory(context.mainRoot);
   if (!isListed && !isAbsent(context.effects, directory)) {
     return "the audit records could not be listed";
   }
-  const holding = unreadable2.filter(
-    (name) => context.effects.readFile(path52.join(directory, name))?.includes('"fix_break"')
-  );
-  return holding.length === 0 ? void 0 : `an earlier record could not be read: ${holding.join(", ")} in the protected audit folder`;
+  const checkedAt = newestFirst(records).find(isChecked)?.written_at;
+  const holding = unreadable2.filter((name) => {
+    const text = context.effects.readFile(path52.join(directory, name));
+    if (!mayHoldBreak(text)) return false;
+    const writtenAt = writtenAtSchema.safeParse(parseJson(text ?? "")).data?.written_at;
+    return writtenAt === void 0 || checkedAt === void 0 || writtenAt.localeCompare(checkedAt) >= 0;
+  });
+  const replaced = uncheckedRecords(records).filter((record3) => record3.replaced_break_unread === true).map(({ head }) => `record-${head}.json`);
+  const names = [...holding, ...replaced];
+  return names.length === 0 ? void 0 : `an earlier record could not be read: ${names.join(", ")} in the protected audit folder, which a person has to move or delete`;
 };
 var carryFixBreaks = (context) => {
   const accepts = settlingAccepts(context.state);
@@ -36740,6 +36762,7 @@ var carryFixBreaks = (context) => {
   );
   const unread2 = unreadBreaks(context, {
     isListed: names !== void 0,
+    records,
     unreadable: unreadable2
   });
   if (unread2 !== void 0) {
@@ -42999,17 +43022,14 @@ var hasCode = (context, { after, before }) => {
   return paths === void 0 || selectCodeChanges(context, paths, { since: before, until: after }).length > 0;
 };
 var takeLaterReview = (context, reviews, { fix, label }) => {
-  const isCode3 = hasCode(context, fix);
-  if (!areReviewsSpent(reviews)) {
-    reviews.spent += Number(isCode3);
-    return true;
-  }
-  if (isCode3) {
+  if (!hasCode(context, fix)) return false;
+  if (areReviewsSpent(reviews)) {
     throw unfinishedPark(
       `the ${label} fix changed code after both fix reviews were spent`
     );
   }
-  return false;
+  reviews.spent += 1;
+  return true;
 };
 var record2 = (finding, { note, tag }) => {
   finding.outcome = "recorded";
@@ -43029,17 +43049,26 @@ var unrepairedReason = ({
 };
 var isSeriousFixCode = (finding) => finding.isFromFix === true && (isFlagged(finding) || isCriticalOrMajor(finding)) && !isTestFile(finding.file) && !finding.file.endsWith(".md");
 var isHarmless = (finding) => finding.isRareAndHarmless === true && !finding.isSecurity && !isCriticalOrMajor(finding);
-var unnamedRepairs = (findings) => {
+var isBreakRepair = ({ admittedAs }) => admittedAs === "fix-break";
+var unnamedRepairs = (context, { after, before }) => {
+  const { findings } = context.state;
   const isSecurityRun2 = holdsSecurity(findings);
   const fixed = isSecurityRun2 ? findings.filter(({ outcome }) => outcome === "fixed") : [];
-  const repairedFiles = new Set(fixed.map(findingFile));
-  const repairedBreakFiles = new Set(
-    fixed.filter(({ admittedAs }) => admittedAs === "fix-break").map(findingFile)
+  const repairedBreaks = fixed.filter(isBreakRepair);
+  const repairedFiles = new Set(
+    fixed.filter((finding) => !isBreakRepair(finding)).map(findingFile)
   );
+  const isWritten2 = ({ file: file2, line }) => line !== void 0 && lineAt(context, { file: file2, line, raisedAt: after }, before) === void 0;
   return {
-    // The review calls such a one wrong before its range, so only the file
-    // tells that it is a break still there.
-    isMissedBreakRepair: (finding) => finding.isFromFix !== true && repairedBreakFiles.has(findingFile(finding)),
+    // The review calls such a one wrong before its range, so it is a break
+    // still there only when it states the repaired one's problem, or sits on a
+    // line the repair wrote.
+    isMissedBreakRepair: (finding) => {
+      const inFile = repairedBreaks.filter(
+        (broken) => findingFile(broken) === findingFile(finding)
+      );
+      return finding.isFromFix !== true && inFile.length > 0 && (inFile.some(({ summary }) => summary === finding.summary) || isWritten2(finding));
+    },
     // In the file it was to repair, or, for a hole only half closed, a
     // security finding in any file.
     mayBeMissedRepair: (finding) => repairedFiles.has(findingFile(finding)) || isSecurityRun2 && isFlagged(finding)
@@ -43062,9 +43091,10 @@ var reviewOwnFixes = async ({
   const step = `own-fix-review-${reviews.spent}`;
   const { range, scope } = ownFixRange(context, step, { after, before });
   const earlier = new Set(context.state.findings);
-  const { isMissedBreakRepair, mayBeMissedRepair } = unnamedRepairs(
-    context.state.findings
-  );
+  const { isMissedBreakRepair, mayBeMissedRepair } = unnamedRepairs(context, {
+    after,
+    before
+  });
   for (const finding of earlier) delete finding.workedBefore;
   const { found } = await withReopened(
     context,
@@ -43159,11 +43189,14 @@ var followRedirect = async (flow, { finding, ruling }, raisedIn) => {
     );
   }
 };
-var parkOnRuling = async ({ context, steps }, finding, reasoning) => {
+var parkOnRuling = async ({ context, steps }, finding, {
+  reasoning,
+  secured = "the judge parked a security finding (reasoning recorded locally)"
+}) => {
   const unproven = await steps.recordPreexisting(context, [finding]);
   if (unproven.length === 0) return;
   throw explainedPark(
-    finding.isSecurity ? "the judge parked a security finding (reasoning recorded locally)" : `the judge parked ${finding.id}: ${reasoning}`.slice(0, 300),
+    finding.isSecurity ? secured : `the judge parked ${finding.id}: ${reasoning}`.slice(0, 300),
     unproven
   );
 };
@@ -43171,11 +43204,10 @@ var redirectIfLeft = async (flow, redirected, raisedIn) => {
   const { ownFixReviews } = flow;
   if (ownFixReviews !== void 0) {
     if (!isRedirectLeft(ownFixReviews)) {
-      await parkOnRuling(
-        flow,
-        redirected.finding,
-        "it asked for another fix and the run has none left"
-      );
+      await parkOnRuling(flow, redirected.finding, {
+        reasoning: "it asked for another fix and the run has none left",
+        secured: "the judge asked for another fix of a security finding and the run has none left"
+      });
       return;
     }
     ownFixReviews.isRepairSpent = true;
@@ -43200,7 +43232,7 @@ var judgeStanding = async (flow, why, raisedIn) => {
     if (finding.outcome === "open") {
       const ruling = await steps.judgeFinding(context, finding, why);
       if (ruling.decision === "park") {
-        await parkOnRuling(flow, finding, ruling.reasoning);
+        await parkOnRuling(flow, finding, { reasoning: ruling.reasoning });
       } else if (ruling.decision === "refute") {
         finding.outcome = "refuted";
         const reason = firstSentence(ruling.reasoning);
@@ -44806,7 +44838,7 @@ var proseCheck = async (flow, label, since) => {
     from = fix.after;
   }
 };
-var isBoundSpent = ({ ownFixReviews }) => ownFixReviews !== void 0 && areReviewsSpent(ownFixReviews);
+var isBoundSpent = ({ ownFixReviews }) => ownFixReviews !== void 0 && !isRedirectLeft(ownFixReviews);
 var ciPath = async (flow) => {
   const { context, steps } = flow;
   await steps.recordPreexisting(context, context.state.findings);
@@ -45764,6 +45796,16 @@ var checkHead = async (context, steps, { fix, reviews }) => {
     toRepair
   };
 };
+var repairTargets = (context, {
+  failures,
+  toRepair
+}) => {
+  const left = unrepairedBreaks(context.state.findings, context.state);
+  for (const broken of left) broken.outcome = "open";
+  return [
+    .../* @__PURE__ */ new Set([...toRepair, ...left, ...openCiFindings(context), ...failures])
+  ];
+};
 var settleHead = async (context, steps) => {
   const reviews = startOwnFixReviews(context.preAuditHead);
   let fix;
@@ -45777,7 +45819,7 @@ var settleHead = async (context, steps) => {
     if (isLast) parkOnFixBreaks(context, { isEveryStageRun: true });
     parkOnUnfixableCi(failures, { isCiFixSpent, isLast, toRepair });
     const isRepair = !isLast && toRepair.length > 0;
-    const targets = isRepair ? [.../* @__PURE__ */ new Set([...toRepair, ...openCiFindings(context), ...failures])] : failures;
+    const targets = isRepair ? repairTargets(context, { failures, toRepair }) : failures;
     if (targets.length === 0) {
       if (!isCiSkipped) return;
       parkOnFixBreaks(context);
@@ -49216,7 +49258,7 @@ var rowLinks = (context, { head, prHead, repository }) => {
   let isHeld2 = prHead === head ? true : void 0;
   let tracked2;
   const unchanged2 = /* @__PURE__ */ new Map();
-  const fileAtHead = (cited) => {
+  const fileAtHead2 = (cited) => {
     if (tracked2 === void 0) {
       tracked2 = { files: /* @__PURE__ */ new Set(), longest: 0 };
       const listing = git(
@@ -49266,7 +49308,7 @@ var rowLinks = (context, { head, prHead, repository }) => {
     head,
     linkedFile: (cited, raisedAt) => {
       if (raisedAt === void 0) return void 0;
-      const file2 = fileAtHead(cited);
+      const file2 = fileAtHead2(cited);
       return file2 !== void 0 && isUnchanged(file2, raisedAt) && isOnGitHub() ? file2 : void 0;
     },
     repositoryUrl: repository.url

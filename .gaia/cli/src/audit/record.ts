@@ -182,6 +182,12 @@ export const auditRecordSchema = z.strictObject({
   pr_reviewed_head: sha.optional(),
   reason: z.string(),
   /**
+   * A record this one replaced at the same head could not be read and may have
+   * named a break of an audit's own fix (`mayHoldBreak`), so every later run
+   * parks until a person moves or deletes this file.
+   */
+  replaced_break_unread: z.literal(true).optional(),
+  /**
    * The findings not about wording that the records this one replaced at the
    * same head left, fixed or standing, less those a clean code review among
    * them settled. The choice of the wiki wording route reads them, and, on a
@@ -266,6 +272,7 @@ export const isLeftUnknown = ({
 /** What a record keeps of the one it replaces at the same head. */
 export type ReplacedFields = Pick<
   AuditRecord,
+  | 'replaced_break_unread'
   | 'replaced_findings'
   | 'replaced_review_at'
   | 'replaced_unreadable'
@@ -293,6 +300,10 @@ export const isUnreadableRecordOf = (json: unknown, pr: number): boolean => {
     (!named.success || named.data.pr === pr)
   );
 };
+
+/** Whether an unreadable record's `text` may name a break; undefined is a file that cannot be opened. */
+export const mayHoldBreak = (text: string | undefined): boolean =>
+  text === undefined || text.includes('"fix_break"');
 
 /** `records`, the newest first. */
 export const newestFirst = (records: readonly AuditRecord[]): AuditRecord[] =>

@@ -5,6 +5,7 @@
  */
 import {unfinishedPark} from './audit-stop.js';
 import {selectCodeChanges} from './comment-only.js';
+import {lineAt} from './line-shift.js';
 import {changedPaths} from './path-classes.js';
 import {hasOwnFixPrompt} from './prompt-parts.js';
 import {REASON_TAGS} from './reason-tags.js';
@@ -39,7 +40,7 @@ export const startOwnFixReviews = (since: string): OwnFixReviews => ({
 export const areReviewsSpent = ({spent}: OwnFixReviews): boolean =>
   spent >= MAXIMUM_REVIEWS;
 
-/** Whether a judge's redirect may still buy a fix. */
+/** Whether the bound still allows a fix, such as one a judge's redirect buys. */
 export const isRedirectLeft = (reviews: OwnFixReviews): boolean =>
   reviews.isRepairSpent !== true && !areReviewsSpent(reviews);
 
@@ -57,31 +58,26 @@ const hasCode = (
 };
 
 /**
- * Whether the run's bound lets a fix review read `fix`, a later stage's commit,
- * counting it against the bound when it changed code. Parks when it did and no
- * review is left.
+ * Whether a fix review reads `fix`, a later stage's commit: only one that
+ * changed code, which it counts against the run's bound. Parks when no review
+ * is left for it.
  */
 export const takeLaterReview = (
   context: FlowContext,
   reviews: OwnFixReviews,
   {fix, label}: {fix: {after: string; before: string}; label: string}
 ): boolean => {
-  const isCode = hasCode(context, fix);
+  if (!hasCode(context, fix)) return false;
 
-  if (!areReviewsSpent(reviews)) {
-    reviews.spent += Number(isCode);
-
-    return true;
-  }
-
-  // Nothing is left to read it, and only code needs reading.
-  if (isCode) {
+  if (areReviewsSpent(reviews)) {
     throw unfinishedPark(
       `the ${label} fix changed code after both fix reviews were spent`
     );
   }
 
-  return false;
+  reviews.spent += 1;
+
+  return true;
 };
 
 const record = (
@@ -127,28 +123,47 @@ const isHarmless = (finding: Finding): boolean =>
   !finding.isSecurity &&
   !isCriticalOrMajor(finding);
 
+const isBreakRepair = ({admittedAs}: Finding): boolean =>
+  admittedAs === 'fix-break';
+
 // A run that holds a security finding hands its reviews no earlier finding, so
 // a repair that did not hold comes back as a new one. Read before the review.
 const unnamedRepairs = (
-  findings: readonly Finding[]
+  context: FlowContext,
+  {after, before}: {after: string; before: string}
 ): {
   isMissedBreakRepair: (finding: Finding) => boolean;
   mayBeMissedRepair: (finding: Finding) => boolean;
 } => {
+  const {findings} = context.state;
   const isSecurityRun = holdsSecurity(findings);
   const fixed =
     isSecurityRun ? findings.filter(({outcome}) => outcome === 'fixed') : [];
-  const repairedFiles = new Set(fixed.map(findingFile));
-  const repairedBreakFiles = new Set(
-    fixed.filter(({admittedAs}) => admittedAs === 'fix-break').map(findingFile)
+  const repairedBreaks = fixed.filter(isBreakRepair);
+  const repairedFiles = new Set(
+    fixed.filter((finding) => !isBreakRepair(finding)).map(findingFile)
   );
+  // A line with no place at `before` is one the range wrote.
+  const isWritten = ({file, line}: Finding): boolean =>
+    line !== undefined &&
+    lineAt(context, {file, line, raisedAt: after}, before) === undefined;
 
   return {
-    // The review calls such a one wrong before its range, so only the file
-    // tells that it is a break still there.
-    isMissedBreakRepair: (finding) =>
-      finding.isFromFix !== true &&
-      repairedBreakFiles.has(findingFile(finding)),
+    // The review calls such a one wrong before its range, so it is a break
+    // still there only when it states the repaired one's problem, or sits on a
+    // line the repair wrote.
+    isMissedBreakRepair: (finding) => {
+      const inFile = repairedBreaks.filter(
+        (broken) => findingFile(broken) === findingFile(finding)
+      );
+
+      return (
+        finding.isFromFix !== true &&
+        inFile.length > 0 &&
+        (inFile.some(({summary}) => summary === finding.summary) ||
+          isWritten(finding))
+      );
+    },
     // In the file it was to repair, or, for a hole only half closed, a
     // security finding in any file.
     mayBeMissedRepair: (finding) =>
@@ -196,9 +211,10 @@ export const reviewOwnFixes = async (
   const step = `own-fix-review-${reviews.spent}`;
   const {range, scope} = ownFixRange(context, step, {after, before});
   const earlier = new Set(context.state.findings);
-  const {isMissedBreakRepair, mayBeMissedRepair} = unnamedRepairs(
-    context.state.findings
-  );
+  const {isMissedBreakRepair, mayBeMissedRepair} = unnamedRepairs(context, {
+    after,
+    before,
+  });
 
   // So that only what this answer says is read below.
   for (const finding of earlier) delete finding.workedBefore;

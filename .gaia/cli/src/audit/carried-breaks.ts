@@ -2,6 +2,7 @@
  * What an audit's own fix broke and an earlier run left unrepaired. No run ends
  * clean while one stands, so the next run reads them from the records again.
  */
+import {z} from 'zod';
 import path from 'node:path';
 import {settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
@@ -12,12 +13,14 @@ import {
   isAbsent,
   isCodeReviewed,
   listRecords,
+  mayHoldBreak,
   newestFirst,
   recordDirectory,
 } from './record.js';
 import type {AuditRecord, RecordFinding} from './record.js';
 import {withCarriedRequirement} from './requirement-claim.js';
 import type {Finding, FlowContext} from './state.js';
+import {parseJson} from './step-helpers.js';
 import {readRecords} from './tier.js';
 
 const isChecked = (record: AuditRecord): boolean =>
@@ -44,11 +47,23 @@ const heldFindings = (record: AuditRecord): RecordFinding[] => {
   ];
 };
 
+// Read alone from a record that does not parse, to place it among the others.
+const writtenAtSchema = z.object({written_at: z.iso.datetime()});
+
 // What keeps the records from showing every break an earlier run left, when
-// something does. A record that names no break loses none by being unreadable.
+// something does. A record that names no break loses none by being unreadable,
+// and neither does one older than a run that reviewed the code, which checked it.
 const unreadBreaks = (
   context: FlowContext,
-  {isListed, unreadable}: {isListed: boolean; unreadable: readonly string[]}
+  {
+    isListed,
+    records,
+    unreadable,
+  }: {
+    isListed: boolean;
+    records: readonly AuditRecord[];
+    unreadable: readonly string[];
+  }
 ): string | undefined => {
   const directory = recordDirectory(context.mainRoot);
 
@@ -56,15 +71,30 @@ const unreadBreaks = (
     return 'the audit records could not be listed';
   }
 
-  const holding = unreadable.filter((name) =>
-    context.effects
-      .readFile(path.join(directory, name))
-      ?.includes('"fix_break"')
-  );
+  const checkedAt = newestFirst(records).find(isChecked)?.written_at;
+  const holding = unreadable.filter((name) => {
+    const text = context.effects.readFile(path.join(directory, name));
 
-  return holding.length === 0 ?
+    if (!mayHoldBreak(text)) return false;
+
+    const writtenAt = writtenAtSchema.safeParse(parseJson(text ?? '')).data
+      ?.written_at;
+
+    return (
+      writtenAt === undefined ||
+      checkedAt === undefined ||
+      writtenAt.localeCompare(checkedAt) >= 0
+    );
+  });
+  // A record written over one of those holds none of its breaks.
+  const replaced = uncheckedRecords(records)
+    .filter((record) => record.replaced_break_unread === true)
+    .map(({head}) => `record-${head}.json`);
+  const names = [...holding, ...replaced];
+
+  return names.length === 0 ?
       undefined
-    : `an earlier record could not be read: ${holding.join(', ')} in the protected audit folder`;
+    : `an earlier record could not be read: ${names.join(', ')} in the protected audit folder, which a person has to move or delete`;
 };
 
 type CarriedBreak = {finding: Finding; head: string; prior: RecordFinding};
@@ -110,6 +140,7 @@ export const carryFixBreaks = (context: FlowContext): void => {
 
   const unread = unreadBreaks(context, {
     isListed: names !== undefined,
+    records,
     unreadable,
   });
 

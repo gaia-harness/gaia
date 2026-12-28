@@ -243,6 +243,29 @@ describe("the default audit's review of its own fix", () => {
     expect(run.specs).toHaveLength(2);
   });
 
+  test('records an older defect a security run finds beside a break it repaired', async () => {
+    const file = '.gaia/cli/src/b.ts';
+    const run = ownFixRun({
+      findings: [{isSecurity: true, severity: 'Minor'}],
+      reviews: [
+        [broken({file})],
+        [
+          reported({
+            file,
+            line: 5,
+            summary: 'an old defect',
+            worked_before: false,
+          }),
+        ],
+      ],
+    });
+
+    await run.run();
+
+    expect(byText(run, 'an old defect')).toMatchObject({outcome: 'recorded'});
+    expect(byText(run, 'an old defect')?.admittedAs).toBeUndefined();
+  });
+
   test('repairs a break reported under the id of a Minor the fix left open', async () => {
     const run = ownFixRun({
       leaves: {review: {outcome: 'open'}},

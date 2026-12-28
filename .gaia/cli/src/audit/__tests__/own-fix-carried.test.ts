@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import type {Acceptance} from '../accept.js';
 import {carryFixBreaks} from '../carried-breaks.js';
+import {replacedFindings} from '../parked-minors.js';
 import type {AuditRecord} from '../record.js';
 import {recordDirectory} from '../record.js';
 import {addFindings} from '../review.js';
@@ -166,6 +167,99 @@ test('parks on a record that names a break and cannot be read', () => {
   expect(() => {
     carryFixBreaks(run.context);
   }).toThrow(/may be missing, since an earlier record could not be read/);
+});
+
+/** Leaves every record unopenable, and returns what restores them. */
+const closeRecords = ({context}: OwnFixRun): (() => void) => {
+  const {effects} = context;
+
+  context.effects = {
+    ...effects,
+    readFile: (file) =>
+      path.basename(file).startsWith('record-') ?
+        undefined
+      : effects.readFile(file),
+  };
+
+  return () => {
+    context.effects = effects;
+  };
+};
+
+const doNothing = (): void => {};
+
+/** Changes nothing about the records, and returns what restores them. */
+const keepRecords = (): (() => void) => doNothing;
+
+test.each([
+  ['does not parse', keepRecords],
+  ['cannot be opened', closeRecords],
+])(
+  'keeps parking once the park over a record that %s is published',
+  (_name, breakRecords) => {
+    const run = ownFixRun({});
+    const head = run.context.preAuditHead;
+
+    recordAt(run, head, {
+      findings: [{...BROKEN, recorded_tag: 'a renamed tag' as never}],
+    });
+    const restore = breakRecords(run);
+    const replaced = replacedFindings(run.context);
+
+    restore();
+    recordAt(run, head, {findings: [], reviewed: undefined, ...replaced});
+
+    expect(() => {
+      carryFixBreaks(run.context);
+    }).toThrow(/may be missing.*has to move or delete/);
+  }
+);
+
+test('parks on a record that cannot be opened', () => {
+  const run = ownFixRun({});
+
+  recordAt(run, run.context.preAuditHead);
+  closeRecords(run);
+
+  expect(() => {
+    carryFixBreaks(run.context);
+  }).toThrow(/may be missing, since an earlier record could not be read/);
+});
+
+test('ignores an unreadable record older than a run that reviewed the code', () => {
+  const run = ownFixRun({});
+
+  recordAt(run, run.context.preAuditHead, {
+    findings: [{...BROKEN, recorded_tag: 'a renamed tag' as never}],
+  });
+  recordAt(run, 'b'.repeat(40), {
+    findings: [],
+    written_at: '2026-12-12T00:00:00.000Z',
+  });
+
+  expect(() => {
+    carryFixBreaks(run.context);
+  }).not.toThrow();
+});
+
+test('its one repair takes a carried break the first fix left, with what the review found', async () => {
+  const run = ownFixRun({
+    findings: [],
+    leaves: {review: {outcome: 'recorded'}},
+    reviews: [[reported({summary: 'another', worked_before: true})], []],
+  });
+
+  recordAt(run, run.context.preAuditHead, {
+    findings: [{...BROKEN, id: 'earlier#1'}],
+  });
+  carryFixBreaks(run.context);
+  await run.run();
+
+  expect(fixesOf(run)).toEqual([
+    'fix review earlier#1',
+    'fix fix-review own-fix-review-1#1,earlier#1',
+  ]);
+  expect(run.specs).toHaveLength(2);
 });
 
 test('a rerun that leaves a carried break unrepaired parks without waiting for CI', async () => {

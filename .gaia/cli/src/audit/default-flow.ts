@@ -198,6 +198,25 @@ const checkHead = async (
   };
 };
 
+// What the one repair takes. It also takes a CI failure an earlier fix left
+// open, and a break left unrepaired (as by the first fix of one an earlier run
+// left), which would else park the run before the second review read the repair.
+const repairTargets = (
+  context: FlowContext,
+  {
+    failures,
+    toRepair,
+  }: {failures: readonly Finding[]; toRepair: readonly Finding[]}
+): Finding[] => {
+  const left = unrepairedBreaks(context.state.findings, context.state);
+
+  for (const broken of left) broken.outcome = 'open';
+
+  return [
+    ...new Set([...toRepair, ...left, ...openCiFindings(context), ...failures]),
+  ];
+};
+
 // Checks the head until nothing is left to fix. What the first review of the
 // audit's own commits and CI found takes one fix. A CI failure gets one of its
 // own, and goes again only with what a review found, never once no review is
@@ -224,11 +243,8 @@ const settleHead = async (
     parkOnUnfixableCi(failures, {isCiFixSpent, isLast, toRepair});
 
     const isRepair = !isLast && toRepair.length > 0;
-    // The one repair also takes a CI failure an earlier fix left open.
     const targets =
-      isRepair ?
-        [...new Set([...toRepair, ...openCiFindings(context), ...failures])]
-      : failures;
+      isRepair ? repairTargets(context, {failures, toRepair}) : failures;
 
     if (targets.length === 0) {
       // The last settle, after another look at what the base already has, parks

@@ -46,6 +46,8 @@ export const broken = (
 
 export type OwnFixRun = {
   context: FlowContext;
+  /** The `maximumRepairs` each final gate was given. */
+  gateLimits: (number | undefined)[];
   /** The fixes, test checks and CI waits, in order. */
   log: string[];
   run: () => Promise<void>;
@@ -87,6 +89,7 @@ export const ownFixRun = ({
 }: OwnFixScript): OwnFixRun => {
   const world = auditWorld();
   const log: string[] = [];
+  const gateLimits: (number | undefined)[] = [];
   const {call, specs} = scriptedCalls(
     reviews.map((entries) => () => ({result: JSON.stringify(entries)}))
   );
@@ -123,7 +126,13 @@ export const ownFixRun = ({
   };
 
   const steps = {
-    repairFinalGate: async () => commitFix(gateRepair),
+    // Records the limit and repairs whatever it says, so a test can also reach
+    // a gate repair the real one would not make.
+    repairFinalGate: async (_context: FlowContext, maximumRepairs?: number) => {
+      gateLimits.push(maximumRepairs);
+
+      return commitFix(gateRepair);
+    },
     runFix: async (
       _context: FlowContext,
       label: string,
@@ -183,6 +192,7 @@ export const ownFixRun = ({
 
   return {
     context,
+    gateLimits,
     log,
     run: async () =>
       route === 'default' ?
