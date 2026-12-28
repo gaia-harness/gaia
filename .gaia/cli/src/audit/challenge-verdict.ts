@@ -224,34 +224,22 @@ const AFTER_SENTENCE = /(?<!\b(?:e\.g|i\.e))[.!?]["'”’)]*\s*([*`]*)/g;
 
 type Verdict<Keyword extends string> = {keyword: Keyword; line: string};
 
-// What a keyword that opens its line must be followed by; anything else makes it
-// the first word of a sentence about the verdict.
-// A code span counts only after a space: without one, the backtick closes a
-// keyword written as code.
-const AFTER_OPENING_KEYWORD =
-  /^[*`]*(?:\s+`|\s*(?:$|[:,;(–—]|-+(?=\s|$)|\.+(?=[\s*`]|$)))/;
+// What a keyword that opens its line must be followed by: a colon, a full stop
+// or nothing. Any other spelling is deliberately no verdict, since a sentence
+// that mentions the keyword can go on that way, and no verdict is the safe
+// direction: a challenger's reply reads as STANDS and a brief check confirms
+// nothing.
+const AFTER_OPENING_KEYWORD = /^[*`]*\s*(?:$|:|\.(?=[\s*`]|$))/;
 
 // A downgrade names its tier before the separator.
 const DOWNGRADE_TIER =
   /^[*`]*\s+(?:to\s+)?[*`(]*(?:critical|major|minor)\b[*`]*\)?/i;
 
-// A conflict may name its two requirements with no separator before them.
-const CONFLICT_SIDES = /^[*`]*\s+(?=between\s+[*`]*[A-Z]+\d)/;
-
-const LEAD_INS = new Map([
-  ['DOWNGRADE', DOWNGRADE_TIER],
-  ['REQUIREMENT-CONFLICT', CONFLICT_SIDES],
-]);
-
-// What follows `keyword` on its line, past the tier a downgrade names. A
-// conflict's lead-in to its two sides reads as a separator.
+// What follows `keyword` on its line, past the tier a downgrade names.
 const afterKeyword = (keyword: string, line: string): string => {
   const rest = line.slice(keyword.length);
-  const leadIn = LEAD_INS.get(keyword);
 
-  return leadIn === undefined ? rest : (
-      rest.replace(leadIn, keyword === 'DOWNGRADE' ? '' : ',')
-    );
+  return keyword === 'DOWNGRADE' ? rest.replace(DOWNGRADE_TIER, '') : rest;
 };
 
 const isOpeningVerdict = (keyword: string, line: string): boolean =>
@@ -283,9 +271,10 @@ const inlineVerdicts = <Keyword extends string>(
   );
 
 /**
- * The first line of `reply` that opens with a keyword followed by a separator or
- * by nothing, and that keyword. With none, the verdict that follows a sentence on
- * its line; two that disagree are no verdict.
+ * The first line of `reply` that opens with a keyword followed by a colon, a
+ * full stop or nothing, and that keyword. With none, the verdict that follows a
+ * sentence on its line; two that disagree are no verdict. An unrecognised
+ * spelling is deliberately no verdict, the safe direction.
  */
 export const findVerdict = <Keyword extends string>(
   reply: string,

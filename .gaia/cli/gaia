@@ -28598,17 +28598,11 @@ var isPlaceholder = (keyword, line) => PLACEHOLDER_DETAIL.test(
   line.slice(keyword.length).replace(/^\s*:?\s*/, "").trim()
 );
 var AFTER_SENTENCE = /(?<!\b(?:e\.g|i\.e))[.!?]["'”’)]*\s*([*`]*)/g;
-var AFTER_OPENING_KEYWORD = /^[*`]*(?:\s+`|\s*(?:$|[:,;(–—]|-+(?=\s|$)|\.+(?=[\s*`]|$)))/;
+var AFTER_OPENING_KEYWORD = /^[*`]*\s*(?:$|:|\.(?=[\s*`]|$))/;
 var DOWNGRADE_TIER = /^[*`]*\s+(?:to\s+)?[*`(]*(?:critical|major|minor)\b[*`]*\)?/i;
-var CONFLICT_SIDES = /^[*`]*\s+(?=between\s+[*`]*[A-Z]+\d)/;
-var LEAD_INS = /* @__PURE__ */ new Map([
-  ["DOWNGRADE", DOWNGRADE_TIER],
-  ["REQUIREMENT-CONFLICT", CONFLICT_SIDES]
-]);
 var afterKeyword = (keyword, line) => {
   const rest = line.slice(keyword.length);
-  const leadIn = LEAD_INS.get(keyword);
-  return leadIn === void 0 ? rest : rest.replace(leadIn, keyword === "DOWNGRADE" ? "" : ",");
+  return keyword === "DOWNGRADE" ? rest.replace(DOWNGRADE_TIER, "") : rest;
 };
 var isOpeningVerdict = (keyword, line) => line.startsWith(keyword) && AFTER_OPENING_KEYWORD.test(afterKeyword(keyword, line));
 var inlineVerdicts = (reply2, keywords) => reply2.split("\n").flatMap(
