@@ -46616,7 +46616,7 @@ var keptRowSecuritySet = (summary) => {
     ...set2.files,
     ...recordedAccepts(summary).filter(
       ({ finding }) => finding.isSecurity && finding.isSecurityByWords !== true
-    ).map(({ finding }) => comparableFile(finding.file))
+    ).flatMap(({ finding }) => [finding.file, comparableFile(finding.file)])
   ]);
   return { ...set2, files, isEveryFile: set2.isEveryFile || files.has("") };
 };
@@ -48049,7 +48049,8 @@ var noteSecuritySet = (summary) => {
     ...set2,
     files: /* @__PURE__ */ new Set([
       ...set2.files,
-      ...withheld.map(([file2]) => comparableFile(file2))
+      // As written too: `comparableFile` cuts some real paths short.
+      ...withheld.flatMap(([file2]) => [file2, comparableFile(file2)])
     ]),
     words: /* @__PURE__ */ new Set([...set2.words, ...withheld.map(([, problem]) => problem)])
   };

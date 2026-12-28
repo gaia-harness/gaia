@@ -2,11 +2,8 @@
 import {afterEach, describe, expect, test, vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
-import {fetchWindowPrs} from '../../codify/tally-window-prs.js';
 import {attributeBody} from '../../residue/attribution.js';
-import {liveProvider} from '../../residue/corpus.js';
 import {residueText} from '../../residue/leftovers.js';
-import * as runProcess from '../../util/run-process.js';
 import {renderComment} from '../comment.js';
 import {runDefaultFlow} from '../default-flow.js';
 import {runAudit} from '../index.js';
@@ -24,6 +21,7 @@ import {
   passingEffects,
   recordOf,
 } from './index-harness.js';
+import {kept, NOTE, readersOf} from './note-finding-world.js';
 import {broken, byText, fixesOf, ownFixRun} from './own-fix-world.js';
 import {harness as lightHarness} from './run-harness.js';
 
@@ -31,15 +29,6 @@ captureOutput();
 afterEach(() => vi.restoreAllMocks());
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../../../..');
-
-const NOTE = {
-  file: 'src/a.ts',
-  line: 4,
-  rare_case: 'the heredoc is fed to bash -c',
-  severity: 'Note',
-  summary: 'the text is refused too',
-  worst_outcome: 'the command is reworded',
-};
 
 const LINE =
   '- `src/a.ts:4`: the text is refused too. Rare case: the heredoc is fed to bash -c. Worst outcome: the command is reworded.';
@@ -49,16 +38,6 @@ const added = (entry: Record<string, unknown>) => {
 
   return {found: addFindings(context, 'review-1', [entry]), ...context.state};
 };
-
-const kept = (overrides: {file?: string; summary?: string} = {}) => ({
-  file: 'src/a.ts',
-  line: 4,
-  rareCase: NOTE.rare_case,
-  source: 'review-1',
-  summary: NOTE.summary,
-  worstOutcome: NOTE.worst_outcome,
-  ...overrides,
-});
 
 describe('what may be a note', () => {
   test('a rare and harmless finding is kept apart from the findings', () => {
@@ -238,6 +217,48 @@ describe('the summary comment', () => {
     expect(text).toContain('1 more note not listed.');
   });
 
+  test.each(['a park withheld', 'a person accepted'])(
+    'only counts one in a spaced file of a finding %s',
+    (how) => {
+      const file = 'wiki/decisions/Stories as Tests.md';
+      const held = finding({file, isSecurity: true, trackedFile: file});
+      const text = renderComment(
+        summary({
+          noteFindings: [{...kept({file}), trackedFile: file}],
+          ...(how === 'a park withheld' ?
+            {withheldDeferred: 1, withheldProblems: [problemKey(held) ?? '']}
+          : {accepted: [{finding: {...held, number: 1}, reason: 'known'}]}),
+        })
+      );
+
+      expect(text).not.toContain(NOTE.summary);
+      expect(text).toContain('1 note not listed.');
+    }
+  );
+
+  test.each([
+    ['a park withheld', 'src/a.ts'],
+    ['a park withheld', 'wiki/decisions/Stories as Tests.md'],
+    ['a person accepted', 'src/a.ts'],
+    ['a person accepted', 'wiki/decisions/Stories as Tests.md'],
+  ])('only counts one in the file of a finding %s: %s', (how, file) => {
+    const held = finding({file, isSecurity: true, trackedFile: file});
+    const note = {...kept({file}), trackedFile: file};
+    const text = renderComment(
+      summary({
+        noteFindings: [note, kept({file: 'src/b.ts', summary: 'elsewhere'})],
+        ...(how === 'a park withheld' ?
+          {withheldDeferred: 1, withheldProblems: [problemKey(held) ?? '']}
+        : {accepted: [{finding: {...held, number: 1}, reason: 'known'}]}),
+      })
+    );
+
+    expect(note.summary).toBe(NOTE.summary);
+    expect(text).not.toContain(NOTE.summary);
+    expect(text).toContain('elsewhere');
+    expect(text).toContain('1 more note not listed.');
+  });
+
   const withheldProblem = 'the token is printed to the log';
   const withheldKey =
     problemKey({
@@ -280,59 +301,6 @@ describe('the summary comment', () => {
     }
   );
 });
-
-const readersOf = (noteFindings: ReturnType<typeof kept>[]) => {
-  const recorded = finding({outcome: 'recorded', summary: 'a real leftover'});
-  const body = renderComment(
-    summary({
-      findings: [recorded],
-      leftovers: [
-        {
-          class: 'audit-recorded',
-          line: 4,
-          path: recorded.file,
-          summary: recorded.summary,
-        },
-      ],
-      noteFindings,
-    })
-  );
-
-  vi.spyOn(runProcess, 'runGh').mockImplementation((args) => {
-    const pullRequest: Record<string, unknown> = {
-      body: '',
-      comments: [
-        {
-          authorAssociation: 'OWNER',
-          body,
-          createdAt: '2026-12-20T00:00:00Z',
-          id: 'IC_1',
-          includesCreatedEdit: false,
-        },
-      ],
-      createdAt: '2026-12-20T00:00:00Z',
-      headRefOid: 'a'.repeat(40),
-      latestReviews: [],
-      mergedAt: '2026-12-21T00:00:00Z',
-      number: 7,
-      reviews: [],
-    };
-    const fields = (args[args.indexOf('--json') + 1] ?? '').split(',');
-
-    return {
-      exitCode: 0,
-      stderr: '',
-      stdout: JSON.stringify([
-        Object.fromEntries(fields.map((field) => [field, pullRequest[field]])),
-      ]),
-    };
-  });
-
-  return {
-    codify: fetchWindowPrs('/repo', new Date('2026-12-27T00:00:00Z')),
-    residue: liveProvider('/repo').mergedPrs(null),
-  };
-};
 
 describe('who reads the summary comment', () => {
   test('codify and residue read the same with and without notes', () => {

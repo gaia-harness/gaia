@@ -31,7 +31,8 @@ export const keptRowSecuritySet = (summary: AuditSummary): RunSecuritySet => {
       .filter(
         ({finding}) => finding.isSecurity && finding.isSecurityByWords !== true
       )
-      .map(({finding}) => comparableFile(finding.file)),
+      // As written too: `comparableFile` cuts some real paths short.
+      .flatMap(({finding}) => [finding.file, comparableFile(finding.file)]),
   ]);
 
   return {...set, files, isEveryFile: set.isEveryFile || files.has('')};

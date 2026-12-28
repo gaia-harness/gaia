@@ -61,7 +61,8 @@ const noteSecuritySet = (summary: AuditSummary): RunSecuritySet | undefined => {
     ...set,
     files: new Set([
       ...set.files,
-      ...withheld.map(([file]) => comparableFile(file)),
+      // As written too: `comparableFile` cuts some real paths short.
+      ...withheld.flatMap(([file]) => [file, comparableFile(file)]),
     ]),
     words: new Set([...set.words, ...withheld.map(([, problem]) => problem)]),
   };
