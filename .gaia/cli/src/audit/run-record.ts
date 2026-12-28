@@ -247,7 +247,10 @@ const ciWaitSeconds = ({
   return waits.reduce((sum, wait) => sum + idleSeconds(wait, calls), 0);
 };
 
-/** The id a call's spend stands under in the usage ledger; '' when it has none. */
+/**
+ * The id a call's spend stands under in the usage ledger. '' means a resumed
+ * call that printed no id, whose session an earlier call of the run names.
+ */
 export const spendSessionId = ({
   sessionId,
   unreportedSessionId = '',
