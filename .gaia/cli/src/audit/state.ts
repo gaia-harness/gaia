@@ -202,6 +202,12 @@ export type ModelCallRecord = {
   model: string;
   sessionId: string;
   step: string;
+  /**
+   * The id the driver started a new call under, set only when the output gave
+   * none. It is apart from `sessionId` because a call that printed no model turn
+   * has no conversation to resume.
+   */
+  unreportedSessionId?: string;
   /** Token buckets per model, in the usage ledger's spelling. */
   usageByModel: Record<string, TokenBuckets>;
   wallSeconds: number;

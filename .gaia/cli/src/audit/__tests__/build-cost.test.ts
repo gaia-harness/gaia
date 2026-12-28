@@ -1,3 +1,4 @@
+// gaia-line-limit: exempt until this file is split
 import {describe, expect, test} from 'vitest';
 import type {ProcessResult} from '../../util/run-process.js';
 import {
@@ -64,11 +65,11 @@ const PUBLISHED_AT = 24_605;
 // One publish of the cost block over these run entries and readouts.
 const publishCost = (options: {
   body?: string;
+  /** The publishing run's own calls. */
+  calls?: readonly (typeof CALL & {unreportedSessionId?: string})[];
   headBranch?: ProcessResult;
   headUsage?: ProcessResult;
   runs?: readonly RunEntry[];
-  /** The publishing run's own calls. */
-  sessionIds?: readonly string[];
   usage?: ProcessResult;
   verdict?: RecordVerdict;
 }) => {
@@ -95,10 +96,7 @@ const publishCost = (options: {
   );
 
   replaceBuildCost(contextFor(effects), {
-    calls: (options.sessionIds ?? []).map((sessionId) => ({
-      ...CALL,
-      sessionId,
-    })),
+    calls: [...(options.calls ?? [])],
     isLoopRequested: false,
     isSpecialistRequested: false,
     route: 'default',
@@ -260,26 +258,26 @@ After.`);
     [
       'spend before coverage start',
       {lower_bound: true},
-      '| Build | at least $62.69 | 2h50m27s |',
-      '| **Total** | **at least $78.00** | **3h41m1s** |',
+      '| Build | at least $62.69 | 2h50m27s | at least 5h59m31s |',
+      '| **Total** | **at least $78.00** | **3h41m1s** | **at least 6h50m5s** |',
     ],
     [
       'spend before active-time tracking',
       {active_lower_bound: true},
-      '| Build | $62.69 | at least 2h50m27s |',
-      '| **Total** | **$78.00** | **at least 3h41m1s** |',
+      '| Build | $62.69 | at least 2h50m27s | 5h59m31s |',
+      '| **Total** | **$78.00** | **at least 3h41m1s** | **6h50m5s** |',
     ],
     [
       'an unflushed transcript',
       {unflushed: true},
-      '| Build | at least $62.69 | at least 2h50m27s |',
-      '| **Total** | **at least $78.00** | **at least 3h41m1s** |',
+      '| Build | at least $62.69 | at least 2h50m27s | at least 5h59m31s |',
+      '| **Total** | **at least $78.00** | **at least 3h41m1s** | **at least 6h50m5s** |',
     ],
     [
       'unregistered capture hooks',
       {hooks_registered: false},
-      '| Build | at least $62.69 | at least 2h50m27s |',
-      '| **Total** | **at least $78.00** | **at least 3h41m1s** |',
+      '| Build | at least $62.69 | at least 2h50m27s | at least 5h59m31s |',
+      '| **Total** | **at least $78.00** | **at least 3h41m1s** | **at least 6h50m5s** |',
     ],
   ])('states a minimum as one: %s', (_title, view, buildRow, totalRow) => {
     const {body} = publishCost({runs: TWO_RUNS, usage: viewOf(view)});
@@ -291,7 +289,15 @@ After.`);
 
 describe('the build readout', () => {
   test('leaves out the sessions of a run whose own history entry was not written', () => {
-    expect(publishCost({sessionIds: ['own', '']}).excluded).toBe('own\n');
+    expect(
+      publishCost({
+        calls: [
+          {...CALL, sessionId: 'own'},
+          {...CALL, sessionId: ''},
+          {...CALL, sessionId: '', unreportedSessionId: 'stopped'},
+        ],
+      }).excluded
+    ).toBe('own\nstopped\n');
   });
 
   test('reads the head branch when the linked one has no spend', () => {
@@ -319,8 +325,13 @@ describe('the build readout', () => {
     expect(body).toContain('| Build | not recorded |');
   });
 
-  test.each<[string, ProcessResult, ProcessResult | undefined]>([
-    ['a failed head-branch lookup', fail('rate limited'), undefined],
+  test.each<[string, ProcessResult, ProcessResult | undefined, string[]]>([
+    [
+      'a failed head-branch lookup',
+      fail('rate limited'),
+      undefined,
+      ['build-cost-head-lookup-failed', 'rate limited'],
+    ],
     [
       'a head branch the readout refuses',
       ok('main\n'),
@@ -329,11 +340,18 @@ describe('the build readout', () => {
         stderr: 'usage pr: --branch names no feature branch\n',
         stdout: '',
       },
+      ['--branch names no feature branch'],
     ],
-  ])('stays not recorded for %s', (_title, headBranch, headUsage) => {
-    const {body} = publishCost({headBranch, headUsage, usage: EMPTY_VIEW});
+  ])('stays not recorded for %s', (_title, headBranch, headUsage, logged) => {
+    const {body, events} = publishCost({
+      headBranch,
+      headUsage,
+      usage: EMPTY_VIEW,
+    });
 
     expect(body).toContain('| Build | not recorded |');
+
+    for (const text of logged) expect(events).toContain(text);
   });
 
   test('keeps why a figure is low, or why there is none, in the run log', () => {
@@ -389,10 +407,37 @@ describe('the build readout', () => {
   });
 });
 
-test('a run records that a call it stopped reported no usage', () => {
-  const effects = fakeEffects({onRun: githubAt(HEAD)});
-  const context = contextFor(effects);
-  publishVerdict(context, summary({calls: [CALL], verdict: 'interrupted'}));
+test.each([
+  ['no model', {}],
+  [
+    'a model with no tokens',
+    {
+      'claude-opus-5-5': {
+        cache_read: 0,
+        cache_write_1h: 0,
+        cache_write_5m: 0,
+        fresh_input: 0,
+        output: 0,
+      },
+    },
+  ],
+])(
+  'a run records that a call it stopped reported no usage: %s',
+  (_title, usageByModel) => {
+    const effects = fakeEffects({onRun: githubAt(HEAD)});
+    const context = contextFor(effects);
+    const call = {
+      ...CALL,
+      sessionId: '',
+      unreportedSessionId: 'stopped',
+      usageByModel,
+    };
 
-  expect(readRunEntries(context)[0]?.has_unreported_call).toBe(true);
-});
+    publishVerdict(context, summary({calls: [call], verdict: 'interrupted'}));
+
+    expect(readRunEntries(context)[0]).toMatchObject({
+      child_sessions: ['stopped'],
+      has_unreported_call: true,
+    });
+  }
+);

@@ -13,7 +13,7 @@ import type {BuildReadout, TableRun} from './cost-table.js';
 import {costTable, withoutTotal} from './cost-table.js';
 import {runBounded} from './gate.js';
 import type {PublishContext} from './publish.js';
-import {readRunEntries} from './run-record.js';
+import {readRunEntries, spendSessionId} from './run-record.js';
 import {appendEvent} from './state.js';
 import {GH_TIMEOUT_SECONDS, parseJson, succeeded} from './step-helpers.js';
 
@@ -268,7 +268,7 @@ export const replaceBuildCost = (
   // have failed to write.
   const sessions = new Set([
     ...history.flatMap((run) => run.child_sessions ?? []),
-    ...calls.map((call) => call.sessionId),
+    ...calls.map((call) => spendSessionId(call)),
   ]);
 
   sessions.delete('');

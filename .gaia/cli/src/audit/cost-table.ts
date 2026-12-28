@@ -186,10 +186,15 @@ export const costTable = ({
 }): string => {
   const auditSeconds = sum(runs.map((run) => run.wall_seconds ?? 0));
   const wall = wallClock(build, auditSeconds, now);
+  // Spend missing from the readout may include the build's first, so the time
+  // since the first recorded one is then a minimum.
+  const isWallMinimum = 'missing' in build ? false : build.isCostMinimum;
   const rows = [
     buildRow(
       build,
-      wall === undefined ? NOT_KNOWN : {value: wall - auditSeconds}
+      wall === undefined ? NOT_KNOWN : (
+        {isMinimum: isWallMinimum, value: wall - auditSeconds}
+      )
     ),
     ...runRows(runs),
   ];
@@ -202,7 +207,7 @@ export const costTable = ({
         `| ${step} | ${cellText(cost, money)} | ${cellText(activeSeconds, exactDuration)} | ${cellText(wallSeconds, exactDuration)} |`
     ),
     isDone ?
-      `| **Total** | **${totalText(rows, 'cost', money)}** | **${totalText(rows, 'activeSeconds', exactDuration)}** | **${cellText(knownOr(wall, NOT_KNOWN), exactDuration)}** |`
+      `| **Total** | **${totalText(rows, 'cost', money)}** | **${totalText(rows, 'activeSeconds', exactDuration)}** | **${cellText(knownOr(wall, NOT_KNOWN, isWallMinimum), exactDuration)}** |`
     : NO_TOTAL_ROW,
   ].join('\n');
 };

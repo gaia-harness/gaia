@@ -247,6 +247,12 @@ const ciWaitSeconds = ({
   return waits.reduce((sum, wait) => sum + idleSeconds(wait, calls), 0);
 };
 
+/** The id a call's spend stands under in the usage ledger; '' when it has none. */
+export const spendSessionId = ({
+  sessionId,
+  unreportedSessionId = '',
+}: AuditSummary['calls'][number]): string => sessionId || unreportedSessionId;
+
 /** Completes the run's entry as it publishes. */
 export const recordRunEnd = (
   context: RunContext,
@@ -258,7 +264,7 @@ export const recordRunEnd = (
     audit: auditLabel(summary),
     audit_folder: context.auditFolder,
     child_sessions: summary.calls
-      .map((call) => call.sessionId)
+      .map((call) => spendSessionId(call))
       .filter((id) => id !== ''),
     ci_wait_seconds: ciWaitSeconds(context),
     cost_usd: Number(totalCost(summary).toFixed(2)),
@@ -268,7 +274,10 @@ export const recordRunEnd = (
     }),
     ...(summary.calls.some(
       (call) =>
-        call.cliCostUsd === 0 && Object.keys(call.usageByModel).length === 0
+        call.cliCostUsd === 0 &&
+        Object.values(call.usageByModel).every((buckets) =>
+          Object.values(buckets).every((count) => count === 0)
+        )
     ) && {has_unreported_call: true}),
     head: summary.head,
     is_every_stage_run: summary.isEveryStageRun,

@@ -229,6 +229,24 @@ describe('callModel', () => {
     );
   });
 
+  test('a new call that prints nothing is recorded under the id it was started with, and a resume is given none', async () => {
+    const effects = fakeEffects();
+    const context = contextFor(effects);
+
+    const started = await callModel(context, spec({kind: 'review'}));
+    const resumed = await callModel(context, spec({resume: 'earlier'}));
+
+    const [first = [], second = []] = effects.spawned.map(({args}) => args);
+
+    expect(first).toContain('--session-id');
+    expect(started.record).toMatchObject({
+      sessionId: '',
+      unreportedSessionId: first[first.indexOf('--session-id') + 1],
+    });
+    expect(second).not.toContain('--session-id');
+    expect(resumed.record.unreportedSessionId).toBeUndefined();
+  });
+
   test.each([
     ['review', ['--output-format', 'json', '--strict-mcp-config']],
     ['distiller', ['--output-format', 'stream-json', '--verbose']],
