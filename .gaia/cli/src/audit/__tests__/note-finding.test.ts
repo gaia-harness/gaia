@@ -154,7 +154,13 @@ describe('what the audit does with a note', () => {
 
 describe('the summary comment', () => {
   test('shows a note as one line, with no fix', () => {
-    const text = renderComment(summary({noteFindings: [kept()]}));
+    const text = renderComment(
+      summary({
+        noteFindings: [
+          kept({summary: 'the text is refused too. Fix: also match bash -c.'}),
+        ],
+      })
+    );
 
     expect(text.split('\n')).toContain(LINE);
     expect(text).not.toContain('not listed');

@@ -1,6 +1,7 @@
 /** The summary comment's section on the notes: true findings nobody has to act on. */
 import {z} from 'zod';
 import path from 'node:path';
+import {problemText} from '../residue/left-row.js';
 import {recordedAccepts} from './accept-settle.js';
 import {
   asSentenceEnd,
@@ -39,7 +40,9 @@ const placeOf = ({file, line, trackedFile}: NoteFinding): string => {
 };
 
 const noteLine = (note: NoteFinding): string => {
-  const summary = note.summary === '' ? '' : `${sentence(note.summary)} `;
+  // The review command ends a summary with a `Fix:` sentence, which a note drops.
+  const problem = problemText(note.summary);
+  const summary = problem === '' ? '' : `${sentence(problem)} `;
 
   return `- ${placeOf(note)}${summary}Rare case: ${sentence(note.rareCase)} Worst outcome: ${sentence(note.worstOutcome)}`;
 };
