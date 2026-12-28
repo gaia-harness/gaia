@@ -27,7 +27,7 @@ export const setKeptPage = (next: KeptPage | undefined): void => {
   page = next;
 };
 
-type FailedLoad = Pick<Load, 'isPageLoad' | 'pathname'> & {
+type FailedLoad = Pick<Load, 'isPageLoad'> & {
   /** The number of requests started before it failed. */
   failedAt: number;
 };
@@ -45,7 +45,17 @@ const fetcherHrefs = new Set<string>();
 const isSamePath = (a: string, b: string): boolean =>
   a === b || a === `${b}/` || `${a}/` === b;
 
+// React Router adds an empty `index` to the address a form on an index route
+// posts to.
+const getQuery = (search: string): string =>
+  new URLSearchParams(
+    [...new URLSearchParams(search)].filter(
+      ([name, value]) => name !== 'index' || value !== ''
+    )
+  ).toString();
+
 type Thrown = null | {
+  data?: unknown;
   init?: null | {status?: number};
   response?: {status?: number};
   status?: number;
@@ -60,38 +70,56 @@ const getStatus = (thrown: unknown): number | undefined => {
 };
 
 // A redirect and a 4xx are answers. A 5xx, or no answer at all, is a failure, and
-// so is a 2xx: a `clientAction` threw after its server call had succeeded.
+// so is a 2xx. So is an `Error` under any status: a `clientAction` threw after its
+// server call was answered, and React Router wraps it with the server's status.
 const isFailure = ({result, type}: Results[string]): boolean => {
+  if (type !== 'error') return false;
+
+  if ((result as Thrown | undefined)?.data instanceof Error) return true;
+
   const status = getStatus(result) ?? 500;
 
-  return type === 'error' && !(status >= 300 && status < 500);
+  return !(status >= 300 && status < 500);
 };
 
 type Load = {
   href: string;
   isPageLoad: boolean;
   isSamePage: boolean;
-  pathname: string;
   /** The order the requests started in. */
   startedAt: number;
 };
 
+/**
+ * For a Try again or a new page: a revalidation asks each fetcher for its latest
+ * address, which can differ from the one that failed, and a fetcher that still
+ * fails is recorded again.
+ */
+export const forgetFetcherFailures = (): void => {
+  for (const [href, {isPageLoad}] of failedLoads) {
+    if (!isPageLoad) failedLoads.delete(href);
+  }
+};
+
 const closeMessagesAfterLoad = (
   current: KeptPage,
-  {isPageLoad, isSamePage, pathname, startedAt}: Load
+  {href, isPageLoad, isSamePage, startedAt}: Load
 ): void => {
-  for (const [href, failed] of failedLoads) {
-    // A search field asks for a new address with each letter, so a fetcher's load
-    // answers for the earlier ones on its path, but never for the page's. One
-    // that started before the failure belongs to another fetcher: the router
-    // aborts a fetcher's load when its next one starts.
-    const isAnswered =
-      isPageLoad || (!failed.isPageLoad && failed.pathname === pathname);
-
-    if (isAnswered && failed.failedAt < startedAt) failedLoads.delete(href);
+  if (isPageLoad && !isSamePage) {
+    forgetFetcherFailures();
+    current.sendFailed.close();
   }
 
-  if (isPageLoad && !isSamePage) current.sendFailed.close();
+  for (const [failedHref, failed] of failedLoads) {
+    // A page load answers for the page's earlier ones, but not for a fetcher's,
+    // which it need not load again. Another fetcher can load from the same path,
+    // so only the same address answers for a fetcher.
+    const isAnswered = failedHref === href || (isPageLoad && failed.isPageLoad);
+
+    if (isAnswered && failed.failedAt < startedAt) {
+      failedLoads.delete(failedHref);
+    }
+  }
 
   if (failedLoads.size === 0) current.loadFailed.close();
 };
@@ -99,8 +127,16 @@ const closeMessagesAfterLoad = (
 const answerFailedLoad = (
   current: KeptPage,
   results: Results,
-  {href, isPageLoad, isSamePage, pathname}: Load
+  {href, isPageLoad, isSamePage}: Load
 ): Results => {
+  // The error page of a new page takes this one's place, so what belongs to this
+  // one ends here: its Try again then loads the same page, which closes nothing.
+  if (isPageLoad && !isSamePage) {
+    forgetFetcherFailures();
+    current.sendFailed.close();
+    if (failedLoads.size === 0) current.loadFailed.close();
+  }
+
   const answers = Object.entries(results).map(([id, outcome]) => {
     if (!isFailure(outcome)) return [id, outcome] as const;
 
@@ -126,7 +162,7 @@ const answerFailedLoad = (
 
   // An error left in place shows an error page, which needs no message.
   if (answers.every(([, {type}]) => type === 'data')) {
-    failedLoads.set(href, {failedAt: requestCount, isPageLoad, pathname});
+    failedLoads.set(href, {failedAt: requestCount, isPageLoad});
     current.loadFailed.show();
   }
 
@@ -182,7 +218,10 @@ export const keepPageMiddleware: MiddlewareFunction<Results> = async (
 
   // The message about an earlier post is out of date once another one starts.
   if (isPost) page?.sendFailed.close();
-  else if (initiator === 'fetcher') fetcherHrefs.add(href);
+  // The page's own reload after a fetcher's post has this initiator too.
+  else if (initiator === 'fetcher' && href !== page?.href) {
+    fetcherHrefs.add(href);
+  }
 
   const results = await next();
 
@@ -195,13 +234,7 @@ export const keepPageMiddleware: MiddlewareFunction<Results> = async (
     'root' in results ||
     (initiator !== 'fetcher' &&
       (href === page.href || !fetcherHrefs.has(href)));
-  const load = {
-    href,
-    isPageLoad,
-    isSamePage,
-    pathname: url.pathname,
-    startedAt,
-  };
+  const load = {href, isPageLoad, isSamePage, startedAt};
   const failures = Object.values(results).filter((item) => isFailure(item));
 
   if (failures.length === 0) {
@@ -218,8 +251,17 @@ export const keepPageMiddleware: MiddlewareFunction<Results> = async (
     console.error(result);
   }
 
+  if (!isPost) return answerFailedLoad(page, results, load);
+
+  // A change of query alone leaves the page too: it can be what opened the form.
+  const isSameAddress =
+    isSamePage &&
+    getQuery(url.search) === getQuery(page.href.slice(page.pathname.length));
+
   // A fetcher's post leaves the page where it is.
-  return isPost ?
-      answerFailedPost(page, results, initiator === 'navigation' && !isSamePage)
-    : answerFailedLoad(page, results, load);
+  return answerFailedPost(
+    page,
+    results,
+    initiator === 'navigation' && !isSameAddress
+  );
 };

@@ -38,6 +38,7 @@ const App = () => {
 
 const List = () => {
   const more = useFetcher<string>();
+  const other = useFetcher<string>();
   const save = useFetcher<string>();
   const [items, setItems] = useState(['item 1']);
   const [lastItem, setLastItem] = useState<string>();
@@ -56,6 +57,10 @@ const List = () => {
       <button onClick={async () => more.load('/list?page=2')} type="button">
         More
       </button>
+      <button onClick={async () => other.load('/list?page=9')} type="button">
+        Other row
+      </button>
+      <p>{`Other row: ${other.data ?? 'none'}`}</p>
       <button
         onClick={async () => save.submit({}, {action: '/list', method: 'post'})}
         type="button"
@@ -114,6 +119,12 @@ const renderApp = async (
                 path: 'answered',
               },
               {
+                action: () => {
+                  throw data(new TypeError('Broken'), 422);
+                },
+                path: 'refused',
+              },
+              {
                 Component: () => <input aria-label="Draft" />,
                 loader: answer(),
                 path: 'returns-nothing',
@@ -162,6 +173,7 @@ describe('a failed request', () => {
       message: LOAD_FAILED,
       name: 'a search on the same page',
       options: undefined,
+      search: '?page=2',
       to: '/list?page=2',
     },
     {
@@ -182,10 +194,24 @@ describe('a failed request', () => {
       options: {formData, formMethod: 'post'} as const,
       to: '/answered',
     },
+    {
+      message: SEND_FAILED,
+      name: 'a form whose action throws after the server refused it',
+      options: {formData, formMethod: 'post'} as const,
+      to: '/refused',
+    },
+    {
+      from: '/list?edit=5',
+      message: SEND_FAILED,
+      name: 'a form that posts to its own path without the query',
+      options: {formData, formMethod: 'post'} as const,
+      search: '?edit=5',
+      to: '/list',
+    },
   ])(
     'keeps the page and what was typed: $name',
-    async ({message, options, to}) => {
-      const {router, screen, setFailing} = await renderApp();
+    async ({from = '/list', message, options, search = '', to}) => {
+      const {router, screen, setFailing} = await renderApp({}, from);
       setFailing(true);
 
       await router.navigate(to, options);
@@ -193,6 +219,7 @@ describe('a failed request', () => {
       await expect.element(screen.getByText(message)).toBeVisible();
       await expect.element(screen.getByLabelText('Draft')).toHaveValue('typed');
       expect(router.state.location.pathname).toBe('/list');
+      expect(router.state.location.search).toBe(search);
     }
   );
 
@@ -230,6 +257,66 @@ describe('a failed request', () => {
     await expect.element(screen.getByLabelText('Draft')).toHaveValue('typed');
     await router.navigate('/other');
     await expect.element(screen.getByText(PAGE_FAILED)).toBeVisible();
+  });
+
+  test('shows the load error for a page a fetcher posted on, when the root leaves itself out', async () => {
+    const {router, screen, setFailing} = await renderApp({
+      shouldRevalidate: () => false,
+    });
+    await screen.getByRole('button', {name: 'Save'}).click();
+    await expect.element(screen.getByText('Save result: saved')).toBeVisible();
+    await router.navigate('/other');
+    setFailing(true);
+
+    await router.navigate('/list');
+
+    await expect.element(screen.getByText(PAGE_FAILED)).toBeVisible();
+  });
+
+  test('closes the message about a post when a new page fails to load', async () => {
+    const {router, screen, setFailing} = await renderApp();
+    setFailing(true);
+    await router.navigate('/list', {formData, formMethod: 'post'});
+    await expect.element(screen.getByText(SEND_FAILED)).toBeVisible();
+
+    await router.navigate('/other');
+
+    await expect.element(screen.getByText(PAGE_FAILED)).toBeVisible();
+    await expect.element(screen.getByText(SEND_FAILED)).not.toBeInTheDocument();
+  });
+
+  test('keeps the message about a fetcher until it is tried again, across a search', async () => {
+    const {router, screen, setFailing} = await renderApp();
+    setFailing(true);
+    await screen.getByRole('button', {name: 'More'}).click();
+    const tryAgain = screen.getByRole('button', {name: TRY_AGAIN});
+    await expect.element(tryAgain).toBeVisible();
+    setFailing(false);
+
+    await router.navigate('/list?page=3');
+
+    // A message that closes stays in the page while it animates out.
+    await new Promise((resolve) => {
+      setTimeout(resolve, 1000);
+    });
+    await expect.element(screen.getByText(LOAD_FAILED)).toBeVisible();
+
+    await tryAgain.click();
+
+    await expect.element(screen.getByText(LOAD_FAILED)).not.toBeInTheDocument();
+  });
+
+  test('keeps the message about a fetcher when another one loads from its path', async () => {
+    const {screen, setFailing} = await renderApp();
+    setFailing(true);
+    await screen.getByRole('button', {name: 'More'}).click();
+    await expect.element(screen.getByText(LOAD_FAILED)).toBeVisible();
+    setFailing(false);
+
+    await screen.getByRole('button', {name: 'Other row'}).click();
+
+    await expect.element(screen.getByText('Other row: item 9')).toBeVisible();
+    await expect.element(screen.getByText(LOAD_FAILED)).toBeVisible();
   });
 
   test('shows the layout error page for a new page, which can be tried again', async () => {

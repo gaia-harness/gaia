@@ -6,7 +6,7 @@ import {
   useLocation,
   useRevalidator,
 } from 'react-router';
-import {setKeptPage} from '~/middleware/keep-page';
+import {forgetFetcherFailures, setKeptPage} from '~/middleware/keep-page';
 import {createErrorMessage} from '~/utils/notify';
 
 // Each has its own toast: a form can fail to send and the page after it to load.
@@ -34,6 +34,7 @@ export const useKeepPage = (): void => {
             actionProps: {
               children: t('tryAgain'),
               onClick: () => {
+                forgetFetcherFailures();
                 void revalidate();
               },
             },
