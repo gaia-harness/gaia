@@ -82,7 +82,7 @@ End the body's `## Summary` with one `Closes #<n>` for each issue the work close
 ## 6. Audit
 
 1. Read `wiki/concepts/PR Merge Workflow.md` and run its `## Run the audit` to a `clean` verdict, never from memory. A clean audit marks the draft ready for review; run no `gh pr ready`.
-2. In an interactive session whose summary comment has a `Fix these first` row, ask the merge question in that page's `### 4. Merge` and follow the answer, whether or not a merge was asked for. An unattended session never asks it.
+2. In an interactive session whose audit summary has a `Fix these first` row, ask the merge question in that page's `### 4. Merge` and follow the answer, whether or not a merge was asked for. An unattended session never asks it.
 3. Otherwise merge only when the user asked for it; a later message counts. Until then, report the pull request as ready to merge, in an interactive session only once no residual waits on a person's decision (`### 4. Merge` again), and stop. Leave the branch, the worktree and the pull request in place.
 
 ## 7. Merge (when asked)

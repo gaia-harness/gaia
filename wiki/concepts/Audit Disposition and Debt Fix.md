@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-06-30
-updated: 2026-12-28
+updated: 2026-12-29
 tags: [concept, claude, review]
 ---
 
@@ -12,7 +12,7 @@ What happens to a problem that is found and not fixed on the spot.
 
 - **Outside the change at hand**: file it as a `tech-debt` issue with the `file-tech-debt` skill, the only way to file one. `/gaia-debt` fixes the filed issues.
 - **On lines the branch wrote**: [[#Findings on lines the branch wrote]].
-- **Left open by `gaia audit run`**: the audit lists it in its summary comment, and `/gaia-residue` decides about it after the merge ([[Audit Driver#The verdict]]).
+- **Left open by `gaia audit run`**: the audit lists it in its summary, and `/gaia-residue` decides about it after the merge ([[Audit Driver#The verdict]]).
 
 A repository that takes no issues, or a GitHub failure, never blocks the work that found the problem.
 
@@ -51,7 +51,7 @@ A finding on lines the pull request itself wrote is never waived. This rubric di
   4. the pull request is otherwise ready to merge and the fix would cost an extra audit run, above all when other pull requests wait on it;
   5. it was raised on the fixes of an earlier finding after most of the run budget is used (the review-fix loop chasing its own output).
 - A deferred finding is tracked in one of the two places below, never waived. "It is only a Minor" is never the reason; one of the criteria must hold, and the record names which.
-- A Note ([[Audit Driver#Notes]]) needs none of this: it is listed in the audit's summary comment, and never fixed, filed or tracked.
+- A Note ([[Audit Driver#Notes]]) needs none of this: it is listed in the audit's summary, and never fixed, filed or tracked.
 - A finding whose only trigger is outside the threat model (crafted input, races) is closed as out of model, not tracked.
 
 The threat model is [[Machinery Threat Model]], which covers GAIA's machinery only: a finding in application code keeps the full review, so crafted input never closes it as out of model.
@@ -60,7 +60,7 @@ The threat model is [[Machinery Threat Model]], which covers GAIA's machinery on
 
 Track a deferred finding in either of these places, and never list it as unfiled:
 
-- the deferred span of the audit's summary comment, as a row with the key line above and the number of its criterion. `/gaia-residue` never offers a row without a key.
+- the deferred span of the audit's summary, as a row with the key line above and the number of its criterion. `/gaia-residue` never offers a row without a key.
 - queued work in the same area, as a required item.
 
 ## The debt count

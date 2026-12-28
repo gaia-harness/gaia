@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-04-20
-updated: 2026-12-28
+updated: 2026-12-29
 tags: [concept, ci, review]
 ---
 
@@ -125,12 +125,12 @@ Then read the log's last line, `audit <verdict> head <sha>`:
 
 **The oracle results.** After a `--specialist` or `--loop` audit, whatever its verdict, read `oracles/results.md` in the record's `audit_folder` when it exists. Tell the user each high or critical advisory, and each oracle that failed or did not finish.
 
-**Fix these first.** The merge question offers this only when the summary comment's `Residuals (found, not fixed)` list has one of these rows:
+**Fix these first.** The merge question offers this only when the `Residuals (found, not fixed)` list of the newest audit summary on the pull request has one of these rows:
 
 - one whose tag starts `Breaks a stated requirement:`
 - a **Critical** or **Major** one tagged `Would need another audit run`, `Older than the audit's fix` or `Written by the audit's fix`
 
-No other row counts. It fixes those rows, commits, and runs the audit again. Its description says that it costs another audit, gives the estimate from **The cost so far**, and says that a rerun which reads only what changed can cost less. Recommend it only when such a row is **Critical** or **Major**.
+No other row counts, one in the collapsed `Fixed` group included. It fixes those rows, commits, and runs the audit again. Its description says that it costs another audit, gives the estimate from **The cost so far**, and says that a rerun which reads only what changed can cost less. Recommend it only when such a row is **Critical** or **Major**.
 
 ### 4. Merge
 
@@ -150,7 +150,7 @@ First, in this order (a commit from either needs a new audit):
 
 Merge once the audit is clean on the current head, or the review above is complete on a pull request that takes no audit.
 
-**The interactive merge question.** With a person present and a **Fix these first** row in the summary comment, ask before any merge, whether or not a merge was asked for. First show the lines of **The cost so far** (`#### Run it`). One `AskUserQuestion`, header `Merge`, the recommended option first: `Merge it`, `Hold` (report the pull request URL and stop), `Fix these first`. When `Fix these first` is not the recommended one, recommend `Merge it`, or `Hold` while a leftover still waits on a person's decision (one with no usable file or line), and name that leftover. Whichever is recommended, name each leftover that waits, and run `Merge it` only after the person has answered them. A leftover recorded for a follow-up does not wait. `/gaia-debt`, `/update-deps`, `/gaia-cleanse` and `/gaia-fitness` never ask it.
+**The interactive merge question.** With a person present and a **Fix these first** row in the audit summary, ask before any merge, whether or not a merge was asked for. First show the lines of **The cost so far** (`#### Run it`). One `AskUserQuestion`, header `Merge`, the recommended option first: `Merge it`, `Hold` (report the pull request URL and stop), `Fix these first`. When `Fix these first` is not the recommended one, recommend `Merge it`, or `Hold` while a leftover still waits on a person's decision (one with no usable file or line), and name that leftover. Whichever is recommended, name each leftover that waits, and run `Merge it` only after the person has answered them. A leftover recorded for a follow-up does not wait. `/gaia-debt`, `/update-deps`, `/gaia-cleanse` and `/gaia-fitness` never ask it.
 
 Without such a row, or with nobody present, merge if asked to; otherwise report the pull request as ready, with the lines of **The cost so far** when a person is present, and stop. Do either only once no leftover waits on a person's decision, as above.
 
