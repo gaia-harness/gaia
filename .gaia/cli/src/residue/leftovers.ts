@@ -15,7 +15,8 @@ import type {LeftRow, RowLabel, RowLinks} from './left-row.js';
 export const SUMMARY_MARKER = '<!-- gaia-audit-summary -->';
 
 /**
- * Authors who can write to the repository; a stranger's comment or review is not read.
+ * Authors whose summary is read; a stranger's is not. An organization member or
+ * a collaborator passes even with read access only.
  */
 export const TRUSTED_AUTHOR_ASSOCIATIONS: ReadonlySet<string> = new Set([
   'COLLABORATOR',
@@ -69,7 +70,7 @@ const SPAN_HEADING = /^#{1,6}\s/;
 /**
  * The body of every audit summary on a pull request, newest first. A summary
  * is an issue comment or the body of a review. Only one that opens with the
- * summary marker and comes from a repository writer counts: anyone can comment
+ * summary marker and comes from a trusted author counts: anyone can comment
  * on a pull request, and a span in their text must not read as the audit's own
  * record.
  */
