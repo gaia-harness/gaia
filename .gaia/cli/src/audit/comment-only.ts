@@ -9,14 +9,16 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import type {Ts} from '../util/load-typescript.js';
 import {loadTypescript} from '../util/load-typescript.js';
+import {generatedPaths, isRebuiltBy} from './fix-generated.js';
 import {DIRECTIVE} from './prose-only.js';
 import type {FlowContext} from './state.js';
 import {git, showAt} from './step-helpers.js';
 
 const SCRIPT_FILE = /\.[cm]?[jt]sx?$/;
 const JAVASCRIPT_FILE = /\.[cm]?jsx?$/;
+
 // Files a test can read as text.
-const DATA_FOLDER =
+export const DATA_FOLDER =
   /(?:^|\/)(?:[\w-]*fixtures?(?:__)?|(?:__)?snapshots?(?:__)?|testdata)\//i;
 // Not MDX, which compiles to code.
 const DOCUMENTATION_FILE = /\.(?:markdown|md)$/i;
@@ -120,9 +122,34 @@ export const isCommentOnly = (
 };
 
 /**
- * The paths among `paths` that are neither documentation nor a script proven to
- * differ only in comments since the commit `since`: in the working tree, or up
- * to the commit `until`.
+ * `code` less each generated bundle whose changed sources among `paths` are all
+ * proven comment-only: a bundle keeps some comments, and no proof can read it.
+ */
+const withoutCommentOnlyBundles = (
+  context: FlowContext,
+  paths: readonly string[],
+  code: readonly string[]
+): string[] => {
+  const rebuilt = code.filter((bundle) => {
+    const sources = paths.filter((source) => isRebuiltBy(bundle, [source]));
+
+    return (
+      sources.length > 0 &&
+      sources.every(
+        (source) => !isDocumentation(source) && !code.includes(source)
+      )
+    );
+  });
+  // Unreadable attributes keep every bundle.
+  const bundles = generatedPaths(context, rebuilt) ?? [];
+
+  return code.filter((file) => !bundles.includes(file));
+};
+
+/**
+ * The paths among `paths` that are neither documentation, a script proven to
+ * differ only in comments since the commit `since` (in the working tree, or up
+ * to the commit `until`), nor a bundle rebuilt from such scripts alone.
  */
 export const selectCodeChanges = (
   context: FlowContext,
@@ -151,7 +178,7 @@ export const selectCodeChanges = (
     return selected;
   }
 
-  return selected.filter((file) => {
+  const code = selected.filter((file) => {
     const before = showAt(context, since, file);
     const after =
       until === undefined ?
@@ -164,4 +191,6 @@ export const selectCodeChanges = (
       !isCommentOnly(ts, {after, before, file})
     );
   });
+
+  return withoutCommentOnlyBundles(context, paths, code);
 };

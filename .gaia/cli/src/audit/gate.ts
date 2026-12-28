@@ -222,7 +222,7 @@ const tierSteps = (
   // selects, so it runs on any non-empty maintainer delta.
   const readingSteps = (): {sideBySide: readonly GateStep[]} => ({
     sideBySide: [
-      ...(isAffecting && hasCodeChange(context) ?
+      ...(hasCodeChange(context, {isAffecting}) ?
         [typecheckStep, knipStep]
       : []),
       ...(isMaintainerDelta ? harnessSteps : []),
@@ -244,8 +244,13 @@ const tierSteps = (
     ...(isMaintainerDelta && manifestStep ? [manifestStep] : []),
     readingSteps,
     // A flow that carries a suite state runs the suite beside the fix review.
-    ...(isAffecting && context.suite === undefined ?
-      [() => ({sideBySide: hasCodeChange(context) ? [unitStep] : []})]
+    // A data file the gate pattern does not match can still fail a test.
+    ...(context.suite === undefined ?
+      [
+        () => ({
+          sideBySide: hasCodeChange(context, {isAffecting}) ? [unitStep] : [],
+        }),
+      ]
     : []),
   ];
 };

@@ -96,6 +96,44 @@ describe('the fix tier', () => {
     }
   );
 
+  test.each([
+    ['a comment fix', 'add(1);\n', false],
+    ['a code fix', 'add(2);\n', true],
+  ])(
+    'after %s the rebuilt CLI bundle runs the unit suite only for code',
+    async (_what, after, isRun) => {
+      const source = '.gaia/cli/src/a.ts';
+      const {context, effects, world} = gateIn([source, '.gaia/cli/gaia'], {
+        isMaintainerRepo: true,
+      });
+      const {files, run} = effects;
+
+      world.generated = {'.gaia/cli/gaia': 'set'};
+      files.set(`/tree/${source}`, after);
+      effects.run = (command, args, options) =>
+        args.includes(`HEAD:${source}`) ?
+          ok('// Adds one\nadd(1);\n')
+        : run(command, args, options);
+
+      await runGate(context, 'fix', 'fix-1-1');
+
+      expect(ranGateSteps(world).includes('unit')).toBe(isRun);
+    }
+  );
+
+  test('a fix to a data file alone runs the unit suite', async () => {
+    const {context, world} = gateIn(['src/__fixtures__/a.json']);
+
+    await runGate(context, 'fix', 'fix-1-1');
+
+    expect(ranGateSteps(world)).toEqual([
+      'value-sets',
+      'typecheck',
+      'knip',
+      'unit',
+    ]);
+  });
+
   test('a lint that rewrites its code brings back the steps that run code', async () => {
     const {context, effects, world} = fixGate('add(1);\n');
     const {files, runAsync} = effects;
@@ -122,6 +160,7 @@ describe('the final tier after an earlier run of it', () => {
     ['a comment', {after: 'add(1);\n', file: 'src/a.ts'}, []],
     ['code', {after: 'add(2);\n', file: 'src/a.ts'}, ALL],
     ['a web manifest', {after: '', file: 'public/site.webmanifest'}, ALL],
+    ['a hook', {after: '', file: '.claude/hooks/a.sh'}, []],
     [
       'docs after a first run that failed',
       {after: '', file: 'wiki/a.md', firstExit: 1},

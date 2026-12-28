@@ -32293,6 +32293,16 @@ var isCommentOnly = (ts, { after, before, file: file2 }) => {
   const code = codeOf(ts, file2, before);
   return code !== void 0 && code === codeOf(ts, file2, after);
 };
+var withoutCommentOnlyBundles = (context, paths, code) => {
+  const rebuilt = code.filter((bundle) => {
+    const sources = paths.filter((source) => isRebuiltBy(bundle, [source]));
+    return sources.length > 0 && sources.every(
+      (source) => !isDocumentation(source) && !code.includes(source)
+    );
+  });
+  const bundles = generatedPaths2(context, rebuilt) ?? [];
+  return code.filter((file2) => !bundles.includes(file2));
+};
 var selectCodeChanges = (context, paths, { since, until }) => {
   const selected = paths.filter((file2) => !isDocumentation(file2));
   if (selected.length === 0) return [];
@@ -32310,11 +32320,12 @@ var selectCodeChanges = (context, paths, { since, until }) => {
   if (ts === void 0 || summary.exitCode !== 0 || summary.stdout !== "") {
     return selected;
   }
-  return selected.filter((file2) => {
+  const code = selected.filter((file2) => {
     const before = showAt(context, since, file2);
     const after = until === void 0 ? context.effects.readFile(path27.join(context.root, file2)) : showAt(context, until, file2);
     return before === void 0 || after === void 0 || !isCommentOnly(ts, { after, before, file: file2 });
   });
+  return withoutCommentOnlyBundles(context, paths, code);
 };
 
 // src/audit/gate-path-pattern.ts
@@ -32323,6 +32334,8 @@ var selectGatePaths = (paths) => paths.filter((file2) => GATE_PATH_PATTERN.test(
 
 // src/audit/gate-changes.ts
 var MAINTAINER_NON_FRONTEND_PATTERN = /^\.gaia\/(?:cli|tests|scripts)\//;
+var HARNESS_PATTERN = /(?:^|\/)\.(?:claude|gaia|githooks|github)\//;
+var DATA_EXTENSION = /\.(?:csv|jsonc?|toml|ya?ml)$/i;
 var finalPassedHead = /* @__PURE__ */ new WeakMap();
 var changedPaths2 = (context, tier) => {
   if (tier === "final") {
@@ -32352,7 +32365,9 @@ var changedPaths2 = (context, tier) => {
 };
 var isGateAffecting = (context, tier, paths) => {
   if (paths === void 0) return true;
-  const affecting = tier === "final" && finalPassedHead.has(context.state) ? paths : selectGatePaths(paths);
+  const affecting = tier === "final" && finalPassedHead.has(context.state) ? paths.filter(
+    (file2) => !HARNESS_PATTERN.test(file2) || selectGatePaths([file2]).length > 0
+  ) : selectGatePaths(paths);
   if (tier === "final" && context.isMaintainerRepo) {
     return affecting.some(
       (file2) => !MAINTAINER_NON_FRONTEND_PATTERN.test(file2)
@@ -32360,9 +32375,11 @@ var isGateAffecting = (context, tier, paths) => {
   }
   return affecting.length > 0;
 };
-var hasCodeChange = (context) => {
+var hasCodeChange = (context, { isAffecting = true } = {}) => {
   const paths = changedPaths2(context, "fix");
-  return paths === void 0 || selectCodeChanges(context, paths, { since: "HEAD" }).length > 0;
+  return paths === void 0 || selectCodeChanges(context, paths, { since: "HEAD" }).some(
+    (file2) => isAffecting || DATA_FOLDER.test(file2) || DATA_EXTENSION.test(file2)
+  );
 };
 var recordFinalPass = (context) => {
   const head = git(context, "rev-parse", "HEAD").stdout.trim();
@@ -32753,7 +32770,7 @@ var tierSteps = (context, {
   const isRebuildingBundles = context.isMaintainerRepo && (paths === void 0 || paths.some(isCliBundleInput));
   const readingSteps = () => ({
     sideBySide: [
-      ...isAffecting && hasCodeChange(context) ? [typecheckStep, knipStep] : [],
+      ...hasCodeChange(context, { isAffecting }) ? [typecheckStep, knipStep] : [],
       ...isMaintainerDelta ? harnessSteps : []
     ]
   });
@@ -32770,7 +32787,12 @@ var tierSteps = (context, {
     ...isMaintainerDelta && manifestStep ? [manifestStep] : [],
     readingSteps,
     // A flow that carries a suite state runs the suite beside the fix review.
-    ...isAffecting && context.suite === void 0 ? [() => ({ sideBySide: hasCodeChange(context) ? [unitStep] : [] })] : []
+    // A data file the gate pattern does not match can still fail a test.
+    ...context.suite === void 0 ? [
+      () => ({
+        sideBySide: hasCodeChange(context, { isAffecting }) ? [unitStep] : []
+      })
+    ] : []
   ];
 };
 var runTier = async (context, {
