@@ -29,6 +29,10 @@ Both `actions.*` and `resources.*` hold no-UI server-side form endpoints. Use `a
 
 `apps/web/app/routes/_session/` ships only a `README.md`. The folder holds no `route.*` or `index.*` module, so fs-routes skips it entirely; it isn't a route. To guard the group, add a `_session.tsx` layout route to `apps/web/app/routes/` with a loader that throws `redirect('/login')` when the user isn't authenticated, and add children as `apps/web/app/routes/_session.<name>.tsx`; a parent loader guards neither a child's action nor a child's loader on a single-fetch request, so each write action guards itself and a protected read is guarded in its own loader or in middleware. Choose any auth provider: Supabase, Clerk, Auth0, custom sessions. The README walks through the setup.
 
+## Error pages
+
+Every layout route exports `ErrorBoundary = RouteError` (`apps/web/app/components/errors/route-error/`), which shows a failed page's error inside the layout. An error above every layout, such as a failed root loader or an address no route matches, shows the root's bare error page. `apps/web/test/route-error-boundary.test.ts` walks the route config and names each page with no `ErrorBoundary` between it and the root. A request that fails in the browser is handled first by [[Data Loading#When a request fails]].
+
 `apps/web/app/routes.ts` fails loudly at startup if a leftover `+`-suffixed folder still exists under `apps/web/app/routes/`, naming the offending folder and pointing at the flat dot-delimited rename.
 
 ## Thin Routes Convention

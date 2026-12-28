@@ -31,6 +31,15 @@ Keep state in the URL, loader data, a cookie or `useState` when one of them fits
 
 Reasons and examples: `wiki/concepts/Data Loading.md`.
 
+## Failed Requests
+
+`app/middleware/keep-page.ts` keeps the page and shows a message when a data request gets a 5xx or no answer. These cases are yours:
+
+- A failed post ends with `actionData` or `fetcher.data` as `null`, not an error. Close a dialog, clear a form or show "saved" only on a result that says it worked, never because the state is `idle` again or there are no errors.
+- Let a `clientLoader` or `clientAction` throw. Catching its error and returning empty data hides the failure.
+- Give `<Await>` an `errorElement` with a way to try again: its data can break off after the page has loaded.
+- Export `ErrorBoundary` from every new layout route: `export const ErrorBoundary = RouteError;` (`~/components/errors/route-error`).
+
 ## Routes
 
 A route file holds only its data exports and one component that renders the page. UI, hooks, state and the form's schema go in the page folder.

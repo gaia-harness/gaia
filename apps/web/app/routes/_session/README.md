@@ -9,6 +9,7 @@ Hook point for authenticated pages. Empty by design; the template is not prescri
 
    ```tsx
    import {Outlet, redirect} from 'react-router';
+   import RouteError from '~/components/errors/route-error';
    import type {Route} from './+types/_session';
 
    export const loader = async ({request}: Route.LoaderArgs) => {
@@ -19,6 +20,9 @@ Hook point for authenticated pages. Empty by design; the template is not prescri
 
    const SessionLayout = () => <Outlet />;
    export default SessionLayout;
+
+   // The error page of every page below, inside the layout.
+   export const ErrorBoundary = RouteError;
    ```
 
 3. Add child routes as `app/routes/_session.<name>.tsx` (e.g. `_session.profile.tsx`, `_session.settings.tsx`). `gaia scaffold route <name> --group _session` writes those children for you. The parent loader is a navigation guard, not a data or write guard: it guards neither a child's action nor a child's loader on a single-fetch request, which can name only the child route. Each write action guards itself, and a protected read is guarded in its own loader or in middleware.
