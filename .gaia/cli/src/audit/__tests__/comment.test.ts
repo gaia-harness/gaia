@@ -179,7 +179,7 @@ describe('renderComment', () => {
     expect(text).not.toContain('**bold**');
   });
 
-  test('a fired signal shows only in the hidden run line, and fixed findings get no row', () => {
+  test('a fired signal shows only in the hidden run line', () => {
     const text = renderComment(
       summary({
         findings: [
@@ -200,11 +200,9 @@ describe('renderComment', () => {
     );
 
     expect(text).toContain('## 🟢 GAIA Audit: Clean\n');
-    expect(text).not.toContain('src/a.ts:4`');
     expect(text).not.toContain('Specialist audit offered');
     expect(text).not.toContain('t/a.bats');
     expect(text).not.toContain('denies a');
-    expect(text).not.toContain('the other fix');
     expect(text).toContain('offered=yes reasons=paths:3,major:2');
     expect(text).toContain(
       '<!-- gaia-audit-finding: v1 severity=Major outcome=fixed category=correctness source=review path=src/a.ts line=4 -->'
@@ -383,13 +381,6 @@ describe('renderComment', () => {
       'Diverted security findings: 2 (recorded locally, not shown).'
     );
     expect(text).not.toContain('src/a.ts:4');
-  });
-
-  test('a fixed finding is not listed', () => {
-    const text = renderComment(summary({findings: [finding()]}));
-
-    expect(text).not.toContain('src/a.ts:4');
-    expect(text).not.toContain('pipe');
   });
 
   test('a path holding a backtick cannot break its row', () => {

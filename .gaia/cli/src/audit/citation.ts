@@ -220,7 +220,7 @@ export const requireCitation = (
   if (verdict?.keyword !== 'REFUTED') return reply;
 
   const kept = verdict.line.slice(0, VERDICT_TEXT_LIMIT);
-  // The summary comment shows only the first sentence of the reason, so the
+  // The summary shows only the first sentence of the reason, so the
   // citation must sit there. A cut inside a token could turn `b.ts:123` into
   // `b.ts:1`, so a token the limit cut is dropped.
   const isCutMidToken =

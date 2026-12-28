@@ -1,8 +1,8 @@
 /**
- * One finding as a row of the audit summary comment's lists: a severity dot
- * and word, the finding's first sentence as a link to its line at the audited
- * head, a line of labels, then the impact, the suggested fix and the location,
- * folded for a Minor. `lookRowFailureMode` reads it back for the residue
+ * One finding as a row of the audit summary's lists: a severity dot and word,
+ * the finding's first sentence as a link to its line at the audited head, a
+ * line of labels, then the impact, the suggested fix and the location, folded.
+ * `lookRowFailureMode` reads it back for the residue
  * reader, so the writer and the reader sit together.
  */
 import {
@@ -17,7 +17,7 @@ import {shortened} from './shortened.js';
 /** Closes every fold a row opens. */
 export const FOLDED_DETAIL_CLOSE = '</details>';
 
-/** The fold a Minor row puts its impact, suggested fix and location in. */
+/** The fold a row puts its details in. */
 const ROW_FOLD_OPEN = '<details><summary>Impact and suggested fix</summary>';
 
 /** Opens a prose-check finding's summary, so a person's own prose pass finds it; the criterion and the quoted text follow. */
@@ -37,6 +37,8 @@ const SEVERITY_DOTS = {
 export type LeftRow = {
   file: string;
   impact?: string;
+  /** Shows the location alone of the details, to make the body fit. */
+  isBare?: boolean;
   /** The row's `gaia-debt-key` fields; a row with none is not triaged. */
   key?: string;
   label?: RowLabel;
@@ -60,8 +62,29 @@ export type LeftRow = {
 /** Whether a rerun shows the row's finding in the earlier run too. */
 export type RowLabel = 'Carried' | 'New';
 
-/** Where a row's title links: the audited head in the repository's web address. */
+/** How much of the rows' details a body over GitHub's size limit lacks, each step adding to the one before it: those of the fixed findings, those of the refuted ones, and the length of the others. */
+export const DETAIL_CUTS = ['none', 'fixed', 'declined', 'left'] as const;
+
+export type DetailCut = (typeof DETAIL_CUTS)[number];
+
+/** Whether the body lacks the details `cut` names. */
+export const isDetailCut = (
+  links: RowLinks | undefined,
+  cut: DetailCut
+): boolean =>
+  DETAIL_CUTS.indexOf(links?.cut ?? 'none') >= DETAIL_CUTS.indexOf(cut);
+
+// The characters a row shows of each detail once `left` is cut, about.
+const CUT_CHARACTERS = 160;
+
+/** Where a row links: its title into the audited head in the repository's web address, and its line comment. */
 export type RowLinks = {
+  /** The address of the finding's line comment on the pull request, when it has one. */
+  commentUrl?: (
+    row: Pick<LeftRow, 'file' | 'lines' | 'summary'>
+  ) => string | undefined;
+  /** What the rows leave out; absent, nothing. */
+  cut?: DetailCut;
   head: string;
   /** The file at the head a cited value names; undefined when a line of it counted in `raisedAt` cannot link there. */
   linkedFile: (
@@ -248,9 +271,10 @@ const hasLine = (row: LeftRow): boolean =>
 
 /**
  * A row: the dot and severity word, the finding's first sentence linked to its
- * line, then the number, label, reason tag, note and question when given, and
- * the key. Below it the requirement it breaks, the impact, the suggested fix and the location: in plain
- * view for a Critical or Major, folded for a Minor. A long impact is shortened.
+ * line, then the number, label, reason tag, note, link to its line comment and
+ * question when given, and the key. Below it, folded, the requirement it
+ * breaks, the impact, the suggested fix and the location. A long impact is
+ * shortened.
  * With no impact given, the summary between its first sentence and its fix
  * stands in.
  */
@@ -260,17 +284,22 @@ export const leftRowLines = (given: LeftRow, links?: RowLinks): string[] => {
   const {fix, problem} = splitFix(row.summary);
   const lead = leadOf(problem);
   const title = rowText(lead === '' ? problem : asSentenceEnd(lead));
+  const isShort = isDetailCut(links, 'left');
+  const detailText = (text: string): string =>
+    isShort ? shortened(rowText(text), CUT_CHARACTERS) : rowText(text);
   const impact =
     shortened(
-      rowText(row.impact ?? '') || rowText(problem.slice(lead.length))
+      detailText(row.impact ?? '') || detailText(problem.slice(lead.length))
     ) || NOT_GIVEN_BY_REVIEW;
   const severity = severityOf(row.severity);
   const link = lineLink(links, row);
+  const comment = links?.commentUrl?.(row);
   const labels = [
     row.number === undefined ? '' : `Finding ${row.number}`,
     row.label ?? '',
     row.tag ?? '',
     row.note === undefined ? '' : rowText(row.note),
+    comment === undefined ? '' : `[Line comment](${comment})`,
     // Last, since it may hold the separator and is read to the line's end.
     row.question === undefined ?
       ''
@@ -286,10 +315,10 @@ export const leftRowLines = (given: LeftRow, links?: RowLinks): string[] => {
   const detail = [
     ...(row.requirement === undefined ?
       []
-    : [`  **Requirement:** "${rowText(row.requirement)}"`, '']),
+    : [`  **Requirement:** "${detailText(row.requirement)}"`, '']),
     `  **Impact:** ${impact}`,
     '',
-    `  **Suggested fix:** ${fix === undefined ? NOT_GIVEN_BY_REVIEW : rowText(fix)}`,
+    `  **Suggested fix:** ${fix === undefined ? NOT_GIVEN_BY_REVIEW : detailText(fix)}`,
     '',
     `  ${location}`,
   ];
@@ -298,16 +327,16 @@ export const leftRowLines = (given: LeftRow, links?: RowLinks): string[] => {
   const labelLine = labels.length === 0 ? '' : `<br>${labels.join(' · ')}`;
   const head = `- ${rowSeverity(severity)} · ${shownTitle}${labelLine}${key}`;
 
-  return severity === 'Minor' ?
-      [
-        head,
-        `  ${ROW_FOLD_OPEN}`,
-        '',
-        ...detail,
-        '',
-        `  ${FOLDED_DETAIL_CLOSE}`,
-      ]
-    : [head, '', ...detail, ''];
+  if (row.isBare === true) return [head, '', `  ${location}`, ''];
+
+  return [
+    head,
+    `  ${ROW_FOLD_OPEN}`,
+    '',
+    ...detail,
+    '',
+    `  ${FOLDED_DETAIL_CLOSE}`,
+  ];
 };
 
 // The location that closes a row's detail, cut off its last field: the code

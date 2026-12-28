@@ -1,4 +1,4 @@
-/** The summary comment's warning when the audit's sources left no requirement. */
+/** The summary's warning when the audit's sources left no requirement. */
 import type {BriefSources} from './brief.js';
 import {listAnd, plural} from './comment-format.js';
 import type {AuditSummary} from './comment.js';

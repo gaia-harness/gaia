@@ -1,5 +1,5 @@
 /**
- * What the summary comment withholds beyond the findings marked security: a
+ * What the summary withholds beyond the findings marked security: a
  * leftover or a carried finding that states the problem of a security finding
  * this run raised, or one a person accepted on any head.
  */

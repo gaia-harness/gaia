@@ -1,5 +1,5 @@
 /**
- * The summary comment's frame: the verdict heading, the sentence under it built
+ * The summary's frame: the verdict heading, the sentence under it built
  * from counts with no model call, the one line on sources the audit did not
  * use, and the closing cost line.
  */
@@ -205,7 +205,7 @@ const sessionSentence = ({isHeadMoved}: AuditSummary): string =>
  * The sentence under the heading. A person in the session that ran a parked
  * audit is told the session asks, or offers a rerun when there is no finding
  * to accept. An unattended park's steps are in its park comment, or in the
- * summary comment when the park comment is not posted.
+ * summary when the park comment is not posted.
  */
 export const openingSentence = (
   summary: AuditSummary,

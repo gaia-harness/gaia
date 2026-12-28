@@ -13,7 +13,7 @@ export const PARK_DETAIL_MAX_BYTES = 2000;
 
 /** Stands in for a detail the park script would refuse or could not be checked. */
 export const FALLBACK_PARK_DETAIL =
-  'the audit parked; the audit summary comment on this pull request says why';
+  'the audit parked; the audit summary on this pull request says why';
 
 /** The longest prefix of whole characters within `limit` UTF-8 bytes. */
 export const cutToBytes = (text: string, limit: number): string => {

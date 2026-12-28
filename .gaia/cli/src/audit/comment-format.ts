@@ -1,4 +1,4 @@
-/** Text helpers the audit comment's sections share. */
+/** Text helpers the audit summary's sections share. */
 import type {AuditSummary} from './comment.js';
 import type {Finding, Leftover} from './state.js';
 import {isSpecialistRoute} from './state.js';

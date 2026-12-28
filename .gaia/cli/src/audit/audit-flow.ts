@@ -188,7 +188,8 @@ export const auditFlow: AuditFlow = async (session) => {
         }
       );
       // No stage runs to raise the parked run's other leftovers again, and
-      // the comment is edited in place, so they come from its record.
+      // this run's summary replaces the parked run's as the newest, so they come
+      // from its record.
       state.leftovers.push(...parkedLeftovers(parked));
       await requireOwedSuite(suiteContext);
 
@@ -243,7 +244,7 @@ export const auditFlow: AuditFlow = async (session) => {
 
   state.requirements = brief.requirements;
   state.sources = brief.sources;
-  // The summary comment names little of what the brief was built from, so the
+  // The summary names little of what the brief was built from, so the
   // run's own log keeps it all.
   appendEvent(effects, preflight.auditFolder, {
     kind: 'brief-sources',

@@ -26,6 +26,7 @@ const DRIVER_OWNED_FILES = [
   'oracles/**',
   'park-comment.md',
   'pr-body.md',
+  'pr-comment-full.md',
   'pr-comment.md',
   'read-only-settings.json',
   'test-judge/route.json',

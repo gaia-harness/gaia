@@ -1,7 +1,6 @@
 import {describe, expect, test} from 'vitest';
 import {AuditStop} from '../audit-stop.js';
-import {refutedSection} from '../comment-attention.js';
-import {renderComment} from '../comment.js';
+import {refutedSection} from '../comment-closed.js';
 import {runDefaultFlow} from '../default-flow.js';
 import {settleConflicts} from '../judge.js';
 import {addFindings} from '../review.js';
@@ -169,7 +168,7 @@ describe('runDefaultFlow', () => {
 });
 
 describe('a Major left open on a protected path', () => {
-  test('a cited refute throws it out, keeping the reason, and the audit ends clean with it unlisted', async () => {
+  test('a cited refute throws it out, keeping the reason, and the audit ends clean', async () => {
     const {context, log, steps} = protectedMajor({
       challenge: 'REFUTED: the guard at src/b.ts:12 rejects that input',
     });
@@ -193,6 +192,7 @@ describe('a Major left open on a protected path', () => {
       '### Refuted',
       '',
       '- 🔴 **Major** · a defect.<br>Challenger: the guard at src/b.ts:12 rejects that input.',
+      '  <details><summary>Impact and suggested fix</summary>',
       '',
       '  **Impact:** it breaks',
       '',
@@ -200,11 +200,9 @@ describe('a Major left open on a protected path', () => {
       '',
       '  `.claude/hooks/x.sh:3`',
       '',
+      '  </details>',
+      '',
     ]);
-    // A clean comment lists only what is left in the code.
-    expect(
-      renderComment(summary({findings: context.state.findings}))
-    ).not.toContain('a defect.');
   });
 
   test.each([

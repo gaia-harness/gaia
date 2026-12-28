@@ -1,5 +1,5 @@
 /**
- * The `New` or `Carried` label the summary comment's rows show on a rerun. Only a run planned on an earlier run's record (a narrow tier
+ * The `New` or `Carried` label the summary's rows show on a rerun. Only a run planned on an earlier run's record (a narrow tier
  * that does not read the whole branch) can compare with it; any other run labels nothing. Also the source and path a finding line names.
  */
 import path from 'node:path';

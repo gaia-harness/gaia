@@ -1,5 +1,5 @@
 /**
- * The audit's summary comment, rendered from what the run recorded. Nothing in
+ * The audit's summary, rendered from what the run recorded. Nothing in
  * it gates; the local record holds the verdict. Diverted security findings
  * appear without their details.
  */
@@ -14,11 +14,12 @@ import {
   descriptionSection,
   echoedAcceptSection,
   hasSecurityQuestion,
-  refutedSection,
   SECURITY_QUESTION_NOTE,
   unfixedSections,
 } from './comment-attention.js';
+import {fixedSection, refutedSection} from './comment-closed.js';
 import {deferralField, loopFindingFields} from './comment-deferred.js';
+import {cutLines} from './comment-fit.js';
 import {
   auditLabel,
   defuseMarkup,
@@ -211,7 +212,7 @@ const lineBlock = (line: string | undefined): string[] =>
   line === undefined ? [] : [line, ''];
 
 /**
- * The whole summary comment, marker first: the verdict heading, the sentence
+ * The whole summary, marker first: the verdict heading, the sentence
  * built from counts, what a person must read, the residuals list, `steps`
  * (what a person can do about an unattended park whose park comment was
  * withheld), then the cost line and the hidden findings span. How the audit
@@ -243,8 +244,8 @@ export const renderComment = (
     : [
         ...blockingQuestionsSection(summary),
         ...unfixedSections(summary, {isWithSteps: steps.length > 0}),
-        ...refutedSection(summary),
       ]),
+    ...refutedSection(summary),
     ...echoedAcceptSection(summary),
     ...bulletSection(
       '### Required checks that fail for a reason the pull request did not cause',
@@ -263,12 +264,14 @@ export const renderComment = (
     ...(isClean && hasSecurityQuestion(summary) ?
       [SECURITY_QUESTION_NOTE, '']
     : []),
-    // Before the leftovers span too: these lines are model-written.
+    // Before the deferred and leftovers spans: these lines are model-written.
+    ...fixedSection(summary),
     ...notesSection(summary),
     ...block(left.lines),
     // After the leftovers span, which a reader takes from its last marker, so
     // the steps must hold no model-written text.
     ...block(steps),
+    ...cutLines(summary.links?.cut),
     ...costLines(summary),
     '',
     renderFindingsBlock(summary),

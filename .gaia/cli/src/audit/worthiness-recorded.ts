@@ -1,6 +1,6 @@
 /**
  * The test-value rows: the tests a worthiness pass left unfixed, each kept in
- * the summary comment until its test is proven deleted, rewritten or judged
+ * the summary until its test is proven deleted, rewritten or judged
  * again.
  *
  * Two places hold them between runs: the run folder's

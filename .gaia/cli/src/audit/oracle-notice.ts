@@ -1,5 +1,5 @@
 /**
- * What an unattended run's summary comment says about the advisory oracles: a
+ * What an unattended run's summary says about the advisory oracles: a
  * high or critical advisory, or an oracle with no result. A person's session
  * reads the oracle table itself and reports it.
  */

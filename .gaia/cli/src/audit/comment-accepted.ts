@@ -1,5 +1,5 @@
 /**
- * How the summary comment treats a defect a person accepted: whether it may
+ * How the summary treats a defect a person accepted: whether it may
  * still stand in the code, whether its own kept row is withheld as security, and
  * what only the kept line counts.
  */

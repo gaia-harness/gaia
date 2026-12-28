@@ -1,7 +1,7 @@
 /**
  * What an unattended park tells the person on the PR: one park comment, edited
  * in place under the park script's marker, quoting the findings and saying
- * what a person can do. When that comment is withheld, the summary comment
+ * what a person can do. When that comment is withheld, the summary
  * carries the steps instead. An interactive park posts neither: the session
  * that ran the audit asks. A diverted security finding shows its
  * severity and whether it was double-checked, never its detail.
@@ -113,7 +113,7 @@ export const rerunFlag = (
 };
 
 type StepOptions = {
-  /** The line over the steps; the summary comment's own heading by default. */
+  /** The line over the steps; the summary's own heading by default. */
   heading?: string;
   isAcceptUnavailable?: boolean;
   /** From `rerunFlag`, so the rerun takes the same audit. */
@@ -204,5 +204,5 @@ export const renderParkComment = (
       rerunFlag: flag,
     }),
     '',
-    `The rest of what needs you is in the audit summary comment. Updated ${time.toISOString().slice(0, 16).replace('T', ' ')} UTC, commit ${head.slice(0, 7)}.`,
+    `The rest of what needs you is in the audit summary. Updated ${time.toISOString().slice(0, 16).replace('T', ' ')} UTC, commit ${head.slice(0, 7)}.`,
   ].join('\n')}\n`;

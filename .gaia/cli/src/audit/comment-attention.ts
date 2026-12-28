@@ -1,4 +1,4 @@
-/** The audit comment's lists of findings a person still needs to read. */
+/** The audit summary's lists of findings a person still needs to read. */
 import {rowSeverity} from '../residue/left-row.js';
 import {settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
@@ -305,27 +305,3 @@ export const echoedAcceptSection = (summary: AuditSummary): string[] =>
         })
     )
   );
-
-/**
- * The findings closed as not a defect, with who or what refuted each and why,
- * less any the run stopped on, which `unfixedSections` lists.
- */
-export const refutedSection = (summary: AuditSummary): string[] => {
-  const stopping = new Set(summary.stoppingFindings.map(({id}) => id));
-
-  return rowSection(
-    '### Refuted',
-    summary.findings
-      .filter(
-        (finding) =>
-          (finding.outcome === 'refuted' || finding.outcome === 'disputed') &&
-          !stopping.has(finding.id) &&
-          !finding.isSecurity
-      )
-      .flatMap((finding) =>
-        findingRow(summary, finding, {
-          note: refutationNote(finding),
-        })
-      )
-  );
-};

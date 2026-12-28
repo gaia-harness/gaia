@@ -92,8 +92,11 @@ describe('the rerun after a cut-short park’s accepts', () => {
     ]);
 
     expect(fixed).toEqual(['review#3']);
-    expect(comment(context)).toContain('a declined nit');
-    expect(comment(context)).not.toContain('a recorded nit');
+
+    const [, left = ''] = comment(context).split('### Residuals');
+
+    expect(left).toContain('a declined nit');
+    expect(left).not.toContain('a recorded nit');
   });
 
   test('keeps the parked record’s other leftovers, less one this run raises itself, from before its first stage', async () => {

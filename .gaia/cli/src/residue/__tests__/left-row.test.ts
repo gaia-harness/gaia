@@ -70,6 +70,39 @@ describe('an impact that ends in a code span', () => {
   });
 });
 
+test.each(['Critical', 'Major', 'Minor'])(
+  'a %s row folds its details, links its line comment and reads back whole',
+  (severity) => {
+    const lines = leftRowLines(
+      row({
+        impact: 'It throws.',
+        lines: [3],
+        note: 'Not double-checked',
+        question: 'which wins',
+        requirement: 'Keep it.',
+        severity,
+      }),
+      {
+        commentUrl: () => 'https://github.com/o/r/pull/1#discussion_r2',
+        head: 'abc',
+        linkedFile: () => undefined,
+        repositoryUrl: 'https://github.com/o/r',
+      }
+    );
+
+    expect(lines[0]).toContain(
+      ' · [Line comment](https://github.com/o/r/pull/1#discussion_r2) · Unsettled: which wins.'
+    );
+    expect(lines[1]).toBe(
+      '  <details><summary>Impact and suggested fix</summary>'
+    );
+    expect(lines.at(-1)).toBe('  </details>');
+    expect(lookRowFailureMode(flatten(lines))).toBe(
+      'The id is read before it is set. Unsettled: which wins. Requirement: "Keep it." Impact: It throws. Suggested fix: guard `id`.'
+    );
+  }
+);
+
 describe('a linked title', () => {
   const links = {
     head: 'abc',

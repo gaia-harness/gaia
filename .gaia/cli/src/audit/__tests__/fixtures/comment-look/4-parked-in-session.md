@@ -5,12 +5,15 @@
 ### Blocking the merge
 
 - 🔴 **Major** · [When the limit on paths cannot be read, every neighbouring file is skipped without a warning.](https://github.com/gaia-harness/gaia/blob/c3c6337b637946304aa6bafb8a0006a7b6ed9ba6/.gaia/cli/src/audit/neighbours.ts#L135)<br>The fix needs more files than the audit may change
+  <details><summary>Impact and suggested fix</summary>
 
   **Impact:** The fix misses files that name the same thing, and nobody is told.
 
   **Suggested fix:** Report the unreadable limit and keep the neighbours.
 
   `.gaia/cli/src/audit/neighbours.ts:135`
+
+  </details>
 
 ### Also unfixed
 
@@ -24,6 +27,31 @@
   `wiki/concepts/Coding Guidelines.md:15`
 
   </details>
+
+<details><summary>Fixed: 2 findings</summary>
+
+- 🔴 **Major** · [a | pipe and newline.](https://github.com/gaia-harness/gaia/blob/c3c6337b637946304aa6bafb8a0006a7b6ed9ba6/src/fixed.ts#L1)
+  <details><summary>Impact and suggested fix</summary>
+
+  **Impact:** not given by the review
+
+  **Suggested fix:** not given by the review
+
+  `src/fixed.ts:1`
+
+  </details>
+- 🔴 **Major** · [a | pipe and newline.](https://github.com/gaia-harness/gaia/blob/c3c6337b637946304aa6bafb8a0006a7b6ed9ba6/src/fixed.ts#L2)
+  <details><summary>Impact and suggested fix</summary>
+
+  **Impact:** not given by the review
+
+  **Suggested fix:** not given by the review
+
+  `src/fixed.ts:2`
+
+  </details>
+
+</details>
 
 ---
 

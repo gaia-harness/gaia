@@ -4,6 +4,8 @@ import {DEFERRED_START, SUMMARY_MARKER} from '../../residue/leftovers.js';
 import {FINDINGS_START} from '../comment.js';
 import {threadsFile} from '../finding-threads-store.js';
 import {PLAIN_MARKER, RUN_MARKER} from '../finding-threads-text.js';
+import type {CommentOf} from '../row-links.js';
+import type {Finding} from '../state.js';
 import {call} from './comment-fixtures.js';
 import {
   FIX,
@@ -97,6 +99,75 @@ describe('a finding on a line of the diff', () => {
     expect(world.github.reviews).toHaveLength(2);
     expect(bodies(world)[1]).toContain('The total skips the last row.');
     expect(world.github.threads).toHaveLength(1);
+  });
+});
+
+// The link the summary's row of `raised` would take.
+const linkOf =
+  ({file, line = 0, summary}: Finding) =>
+  (commentOf: CommentOf): string =>
+    `comment ${commentOf({file, lines: [line], summary})}`;
+
+// The address of a thread's opening comment in the GitHub of the tests.
+const commentId = (world: World, index = 0): number =>
+  Number(world.github.threads[index]?.id.slice(1)) + 1000;
+
+describe('a row', () => {
+  const LINK = '[Line comment](https://github.com/o/r/pull/12#discussion_r';
+
+  test('links to its line comment, in the early body and in the summary', async () => {
+    const world = threadsWorld();
+    const raised = raise();
+    const same = raise({line: 9});
+    const run = world.nextRun({
+      findings: [raised, same, raise({line: 51, summary: OTHER_PROBLEM})],
+    });
+
+    await run.sync();
+
+    const [body = ''] = bodies(world);
+
+    expect(body.split(LINK)).toHaveLength(3);
+    expect(body).toContain(`${LINK}${commentId(world)})`);
+    expect(body).toContain(`${LINK}${commentId(world, 1)})`);
+
+    run.end(linkOf(same));
+
+    expect(bodies(world)[0]).toContain(`comment ${commentId(world, 1)}`);
+  });
+
+  test('links to the comment a post at the end opened', () => {
+    const world = threadsWorld();
+    const raised = raise();
+
+    world.nextRun({findings: [raised]}).end(linkOf(raised));
+
+    expect(bodies(world)[0]).toContain(`comment ${commentId(world)}`);
+  });
+
+  test('of a finding an earlier run raised links to its first comment', async () => {
+    const world = threadsWorld();
+
+    await world.nextRun({findings: [raise()]}).sync();
+    await world.nextRun({findings: [raise()]}).sync();
+
+    expect(bodies(world)[1]).toContain(`${LINK}${commentId(world)})`);
+  });
+
+  test('has no link when GitHub refuses the edit, and the summary still follows', async () => {
+    const world = threadsWorld();
+    const run = world.nextRun({findings: [raise()]});
+
+    world.github.refused.add('edit');
+    await run.sync();
+    world.github.refused.clear();
+
+    expect(world.failures()).toEqual(['link the line comments']);
+    expect(bodies(world)[0]).not.toContain(LINK);
+
+    run.end();
+
+    expect(bodies(world)).toEqual([FINAL]);
   });
 });
 

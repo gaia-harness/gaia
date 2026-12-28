@@ -14,7 +14,6 @@ import {
 } from './comment-left.js';
 import {publishedSecuritySet} from './comment-withheld.js';
 import type {AuditSummary} from './comment.js';
-import {renderComment, scrubForGitHubChecked} from './comment.js';
 import type {Effects} from './effects.js';
 import type {FindingThreads} from './finding-threads.js';
 import {runBounded} from './gate.js';
@@ -40,6 +39,7 @@ import {writeSecurityRecord} from './security-record.js';
 import type {RecordVerdict} from './state.js';
 import {appendEvent} from './state.js';
 import {GH_TIMEOUT_SECONDS} from './step-helpers.js';
+import {summaryBody} from './summary-body.js';
 
 export type PublishContext = {
   auditFolder: string;
@@ -272,29 +272,24 @@ export const publishVerdict = (
     // Read after the write, which calls `render`.
     let isWithheld = false as boolean;
 
-    const render = (): string => {
-      const checked = scrubForGitHubChecked(
-        {...context, isUnattended: published.isUnattended},
-        renderComment(
-          published,
-          isWithSteps ?
-            parkSteps(pr, stopping, {
-              isAcceptUnavailable: published.isAcceptUnavailable,
-              rerunFlag: rerunFlag(published),
-            })
-          : []
-        )
-      );
-
-      ({isWithheld} = checked);
-      effects.writeFile(path.join(auditFolder, 'pr-comment.md'), checked.text);
-
-      return checked.text;
-    };
-
     threads.postSummary(effects, {
       isInterrupted: published.verdict === 'interrupted',
-      render,
+      render: (commentOf) => {
+        const body = summaryBody(context, published, {
+          commentOf,
+          steps:
+            isWithSteps ?
+              parkSteps(pr, stopping, {
+                isAcceptUnavailable: published.isAcceptUnavailable,
+                rerunFlag: rerunFlag(published),
+              })
+            : [],
+        });
+
+        ({isWithheld} = body);
+
+        return body.text;
+      },
     });
 
     // A withheld summary has lost its recorded findings, so a clean verdict

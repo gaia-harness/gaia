@@ -12,7 +12,7 @@ const COMMENT_LOOKUP_TIMEOUT_SECONDS = 180;
  * github.com.
  */
 export const repositoryView = (
-  context: PublishContext
+  context: Pick<PublishContext, 'effects' | 'root'>
 ): {name: string; url: string} => {
   const view = succeeded(
     'gh repo view',

@@ -2,7 +2,8 @@ import {describe, expect, test} from 'vitest';
 import {attributeBody} from '../../residue/attribution.js';
 import {residueText} from '../../residue/leftovers.js';
 import type {Acceptance} from '../accept.js';
-import {echoedAcceptSection, refutedSection} from '../comment-attention.js';
+import {echoedAcceptSection} from '../comment-attention.js';
+import {refutedSection} from '../comment-closed.js';
 import {renderComment, SUMMARY_MARKER} from '../comment.js';
 import {finding, summary} from './comment-fixtures.js';
 

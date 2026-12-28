@@ -1,4 +1,4 @@
-/** The summary comment's section on the notes: true findings nobody has to act on. */
+/** The summary's section on the notes: true findings nobody has to act on. */
 import {z} from 'zod';
 import path from 'node:path';
 import {ENDS_BEFORE_FIX, problemText} from '../residue/left-row.js';
@@ -41,8 +41,8 @@ const placeOf = ({file, line, trackedFile}: NoteFinding): string => {
 
 const noteLine = (note: NoteFinding): string => {
   // The review command ends a summary with a `Fix:` sentence, which a note drops.
-  // A cut with neither a closing mark nor a line break before its `Fix:` fell on
-  // a mid-sentence mention.
+  // With neither a closing mark nor a line break before its `Fix:`, a fix cannot
+  // be told from a mid-sentence mention, so it is taken as one and still shows.
   const cut = problemText(note.summary);
   const isFixSentence =
     ENDS_BEFORE_FIX.test(cut) || /\n[\t ]*Fix:/.test(note.summary);

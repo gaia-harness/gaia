@@ -850,6 +850,7 @@ describe('a write-shaped child that edits what the driver alone writes', () => {
     'oracles/advisories.log',
     'park-comment.md',
     'pr-body.md',
+    'pr-comment-full.md',
     'pr-comment.md',
     'calls/guard-denials.jsonl',
     'test-judge/route.json',

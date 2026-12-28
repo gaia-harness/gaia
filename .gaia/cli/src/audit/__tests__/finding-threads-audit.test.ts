@@ -60,6 +60,7 @@ test('a stopped run’s one review holds its summary and what it found, left ope
 
   expect(parked.github.reviews).toHaveLength(1);
   expect(summaryOf(parked.github)).toContain('verdict=parked');
+  expect(summaryOf(parked.github)).toContain('[Line comment](https://');
   expect(isResolved(parked.github)).toEqual([false]);
 
   const interrupted = setup();

@@ -1,5 +1,5 @@
 /**
- * The parts a finding's row in the audit comment is built from: the row
+ * The parts a finding's row in the audit summary is built from: the row
  * itself, its accept number and notes, and the section the rows sit in.
  */
 import {leftRowLines} from '../residue/left-row.js';
@@ -25,7 +25,7 @@ export const findingRow = (
     | 'severity'
     | 'summary'
   >,
-  extra: Pick<LeftRow, 'note' | 'number' | 'question' | 'tag'> = {}
+  extra: Pick<LeftRow, 'isBare' | 'note' | 'number' | 'question' | 'tag'> = {}
 ): string[] => {
   const label = findingLabel(summary, finding);
 
@@ -49,10 +49,7 @@ export const findingRow = (
   );
 };
 
-/**
- * A Critical or Major row already ends in a blank line; one blank line closes
- * the section either way.
- */
+/** A row with no fold ends in a blank line; one blank line closes the section either way. */
 export const rowSection = (
   heading: string,
   rows: readonly string[]

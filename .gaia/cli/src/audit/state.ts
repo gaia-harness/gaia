@@ -321,7 +321,7 @@ export type AuditState = {
     signal: string;
   }[];
   leftovers: Leftover[];
-  /** The rare and harmless findings, kept apart from `findings` so that only the summary comment reads them. */
+  /** The rare and harmless findings, kept apart from `findings` so that only the summary reads them. */
   noteFindings?: readonly NoteFinding[];
   /** What the advisory oracles found, once they ran: surfaced high or critical advisories, and the oracles with no result. */
   oracles?: {advisories: number; unfinished: readonly string[]};

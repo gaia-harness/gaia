@@ -389,7 +389,7 @@ export const earlierAccepts = (
 /**
  * The accepts as ruling lines in the brief. A security accept has none: every
  * audit child reads the brief, and what the children report reaches the
- * public summary comment, but a diverted finding's location, summary and
+ * public summary, but a diverted finding's location, summary and
  * reason stay local.
  */
 export const acceptRulings = (accepts: readonly Acceptance[]): string[] =>

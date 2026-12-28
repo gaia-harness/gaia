@@ -30,7 +30,7 @@ export const BASE = 'b'.repeat(40);
 export const quietThreads: FindingThreads = {
   answer: async () => {},
   postSummary: (_effects, {render}) => {
-    render();
+    render(() => undefined);
   },
   sync: async () => {},
 };

@@ -1,5 +1,5 @@
 /**
- * The summary comment's residuals list: the problems still in the code after
+ * The summary's residuals list: the problems still in the code after
  * merge that the comment does not withhold as security, one row each with its
  * reason tag, then, on an unattended run only,
  * the closing lines: one when `/gaia-residue` can offer a row, one when it

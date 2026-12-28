@@ -84,7 +84,7 @@ test('a park on a failing test suite lists it as blocking the merge, never as ou
 });
 
 describe('the refuted list', () => {
-  test('a clean run lists no finding closed as not a defect', () => {
+  test('a clean run lists what it closed as not a defect, and counts none as a residual', () => {
     const text = renderComment(
       summary({
         findings: [
@@ -97,7 +97,8 @@ describe('the refuted list', () => {
       })
     );
 
-    expect(text).not.toContain('### Refuted');
+    expect(text).toContain('Challenger: guarded upstream.');
+    expect(text).toContain('Requirements: no reason recorded.');
     expect(text).toContain(NO_RESIDUALS);
   });
 
@@ -148,7 +149,7 @@ describe('test notes', () => {
     );
 
     expect(text).toMatch(
-      /`src\/a\.ts:4`\n+Test notes:\n\n- The security test for X was not written: no report\n/
+      /`src\/a\.ts:4`\n\n {2}<\/details>\n+Test notes:\n\n- The security test for X was not written: no report\n/
     );
     expect(text.indexOf('### Refuted')).toBeLessThan(
       text.indexOf('Test notes:')
@@ -261,6 +262,7 @@ describe('the refuted and unfixed lists', () => {
         '### Refuted',
         '',
         '- 🔴 **Major** · The guard is missing.<br>Challenger: guard at src/a.ts:9.',
+        '  <details><summary>Impact and suggested fix</summary>',
         '',
         '  **Impact:** It lets a bad path in.',
         '',
@@ -268,7 +270,9 @@ describe('the refuted and unfixed lists', () => {
         '',
         '  `src/a.ts:4`',
         '',
+        '  </details>',
         '- 🔴 **Major** · Unchecked input.<br>Judge: the caller checks it first.',
+        '  <details><summary>Impact and suggested fix</summary>',
         '',
         '  **Impact:** not given by the review',
         '',
@@ -276,6 +280,7 @@ describe('the refuted and unfixed lists', () => {
         '',
         '  `src/a.ts:8`',
         '',
+        '  </details>',
         '- 🔴 **Major** · Retries are unbounded.<br>Requirements: Q3 allows it.',
       ].join('\n')
     );
@@ -323,7 +328,6 @@ describe('the refuted and unfixed lists', () => {
       ].join('\n')
     );
     expect(text).toContain('### Blocking the merge');
-    expect(text).not.toContain('already fixed');
   });
 
   test('an unfixed row ends at its first sentence when the next one opens with a quote', () => {
@@ -372,6 +376,7 @@ describe('the refuted and unfixed lists', () => {
         '### Open requirement questions',
         '',
         '- 🔴 **Major** · Conflicting repair.<br>Unsettled: state which approach wins.',
+        '  <details><summary>Impact and suggested fix</summary>',
         '',
         '  **Impact:** One repair undoes the other.',
       ].join('\n')

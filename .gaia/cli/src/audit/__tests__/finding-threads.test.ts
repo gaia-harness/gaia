@@ -38,7 +38,13 @@ describe('the line comments', () => {
     ]);
     expect(world.shown()[0]).toEqual({isResolved: false, texts: [opening]});
     // A second look at the same findings asks GitHub nothing.
-    expect(world.github.calls).toEqual(['post', 'read', 'bodies', 'comments']);
+    expect(world.github.calls).toEqual([
+      'post',
+      'read',
+      'edit',
+      'bodies',
+      'comments',
+    ]);
   });
 
   test('a diff git cannot give is logged, and read again at the next look', async () => {

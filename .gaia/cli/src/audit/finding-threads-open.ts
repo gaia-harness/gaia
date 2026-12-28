@@ -9,14 +9,17 @@ import {
 } from './audit-review.js';
 import type {LineComment, ReviewTarget} from './audit-review.js';
 import {renderEarlyBody} from './comment-early.js';
+import {fittedBody} from './comment-fit.js';
 import {isInDiff, pullRequestLines} from './finding-threads-anchor.js';
 import {lookUpIds} from './finding-threads-answer.js';
 import type {ThreadsGitHub} from './finding-threads-api.js';
+import {commentOfRun, earlyLinks} from './finding-threads-links.js';
 import {markedText, saveThreads, securityTest} from './finding-threads-run.js';
 import type {Opening, ThreadsRun} from './finding-threads-run.js';
 import {findingText, keyedMarker, runMarker} from './finding-threads-text.js';
 import {lineAt} from './line-shift.js';
 import {shownModel} from './model-name.js';
+import type {CommentOf} from './row-links.js';
 import {statedProblem} from './run-security.js';
 import type {Finding} from './state.js';
 import {PR_BODY_FILE} from './state.js';
@@ -184,6 +187,16 @@ const settlePosted = (
   lookUpIds(run, github);
 };
 
+// Adds the links to the comments a post opened, whose ids only the post gives.
+// A refused edit leaves the rows with no link.
+const linkComments = (target: ReviewTarget, body: string): void => {
+  const failure = editReview(target, body);
+
+  if (failure !== undefined) {
+    target.github.onFailure('link the line comments', failure);
+  }
+};
+
 /**
  * Posts the run's review before its first fix, once a finding sits on a line of
  * the diff. One try: GitHub may hold a review it gave no answer for.
@@ -207,15 +220,31 @@ export const openReview = (run: ThreadsRun, target: ReviewTarget): void => {
 
   if (placed.length === 0) return;
 
-  const body = markedText(run, github, {
-    marker: runMarker(review.key),
-    text: renderEarlyBody({
-      findings: visible,
-      hiddenCount: findings.length - visible.length,
-      models: findingModels(context, github),
-      tier,
-    }),
-  });
+  const links = earlyLinks(run, github);
+
+  // Undefined when the text may not be posted: it could not be checked, or no
+  // cut makes it fit.
+  const render = (): string | undefined => {
+    const text = fittedBody(
+      (cut) => ({
+        text:
+          markedText(run, github, {
+            marker: runMarker(review.key),
+            text: renderEarlyBody({
+              findings: visible,
+              hiddenCount: findings.length - visible.length,
+              links: links && {...links, cut},
+              models: findingModels(context, github),
+              tier,
+            }),
+          }) ?? '',
+      }),
+      ['none', 'left']
+    )?.body.text;
+
+    return text === '' ? undefined : text;
+  };
+  const body = render();
 
   if (body === undefined) return;
 
@@ -225,6 +254,7 @@ export const openReview = (run: ThreadsRun, target: ReviewTarget): void => {
 
   if (postEarlyReview(target, {body, comments, commit: context.preAuditHead})) {
     settlePosted(run, target);
+    linkComments(target, render() ?? body);
     collapseEarlier(target);
   }
 };
@@ -233,8 +263,8 @@ export const openReview = (run: ThreadsRun, target: ReviewTarget): void => {
 export type SummaryPost = {
   /** The run was cut short, so it opens no thread. */
   isInterrupted: boolean;
-  /** The summary as GitHub gets it, asked again once more line comments can be linked. */
-  render: () => string;
+  /** The summary as GitHub gets it, its rows linked to the line comments `commentOf` finds. Asked again once a post opened more. */
+  render: (commentOf: CommentOf) => string;
   run?: ThreadsRun;
 };
 
@@ -286,7 +316,7 @@ const postLate = (target: ReviewTarget, post: SummaryPost): void => {
   const comments =
     unlessThreadsFail(github, () => lateComments(post, github)) ?? [];
   const hasComments = postSummaryReview(target, {
-    body: render(),
+    body: render(commentOfRun(run)),
     comments,
     commit: run?.context.preAuditHead ?? '',
   });
@@ -298,11 +328,7 @@ const postLate = (target: ReviewTarget, post: SummaryPost): void => {
       settlePosted(run, target);
     });
 
-    const failure = editReview(target, render());
-
-    if (failure !== undefined) {
-      github.onFailure('link the line comments', failure);
-    }
+    linkComments(target, render(commentOfRun(run)));
   } else if (!isInterrupted && run.opening.length > 0) {
     unlessThreadsFail(github, () => {
       dropEntries(run, () => true);
@@ -330,7 +356,7 @@ export const writeSummary = (target: ReviewTarget, post: SummaryPost): void => {
       });
     }
 
-    const failure = editReview(target, render());
+    const failure = editReview(target, render(commentOfRun(run)));
 
     if (failure !== undefined) {
       throw new Error(`posting the audit summary failed: ${failure}`);
