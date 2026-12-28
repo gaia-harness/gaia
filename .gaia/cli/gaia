@@ -43948,8 +43948,8 @@ var judgeTests = async (context, { isAfterLaterFix }) => {
     routed.map(
       (element2) => isAfterLaterFix ? askUnanswered(context, element2) : askAgain(context, element2)
     ),
-    // Its own files, so no verdict of the pass before it is read as new.
-    isAfterLaterFix ? "worthiness-after-ci" : "worthiness"
+    // Its own files, so no verdict of a pass before it is read as new.
+    isAfterLaterFix ? freshStep(context, "worthiness-after-fix") : "worthiness"
   );
   if (answer === void 0) return;
   const { asked, elements, outdated } = answer;

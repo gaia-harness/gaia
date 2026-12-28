@@ -59,7 +59,7 @@ describe('runWorthiness', () => {
     expect(context.state.leftovers).toEqual([]);
   });
 
-  test('the pass after a CI fix asks only about a test with no verdict, in files of its own', async () => {
+  test('the pass after a later fix asks only about a test with no verdict, in files of its own', async () => {
     const other = {fullName: 'another'};
     const {calls, context, effects} = tightened({
       routes: [
@@ -76,6 +76,25 @@ describe('runWorthiness', () => {
     expect(calls[0]?.prompt).not.toContain('does a thing');
     expect(effects.files.has('/audit/worthiness/route.json')).toBe(false);
     expect(context.state.testValue).toEqual({checked: 2, recorded: 2});
+  });
+
+  test('each pass after a later fix has files of its own', async () => {
+    const later = element('evaluate', {fullName: 'another'});
+    const {calls, context, effects} = setup({
+      routes: [[later], [later], [later], [later]],
+    });
+
+    await runWorthiness(context, {isAfterLaterFix: true});
+    // What the driver's own call leaves behind.
+    effects.files.set(`/audit/calls/${calls[0]?.step}.prompt.txt`, '');
+    await runWorthiness(context, {isAfterLaterFix: true});
+
+    const files = calls.map(
+      ({prompt}) => /Verdict file: (\S+)/.exec(prompt)?.[1]
+    );
+
+    expect(files).toHaveLength(2);
+    expect(new Set(files).size).toBe(2);
   });
 
   test("a second try starts without the first one's verdict file", async () => {
@@ -205,7 +224,7 @@ describe('runWorthiness', () => {
     });
   });
 
-  test('the pass after a CI fix asks again about a complaint the pass before it got no verdict on', async () => {
+  test('the pass after a later fix asks again about a complaint the pass before it got no verdict on', async () => {
     const {calls, context, verbs} = tightened({
       recordExit: 1,
       routes: [[OLD], [OLD], [OLD], [OLD]],

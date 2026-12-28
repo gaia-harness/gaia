@@ -98,7 +98,7 @@ A default audit reviews every commit it makes, the final gate's repair and the C
 - **A finding the fix did not repair** is open again and goes into the same repair.
 - **Any other defect**, such as one older than the fix or a new test that proves nothing, is only recorded.
 
-A run makes at most two of these reviews, with one repair between them. CI's failures also get one fix, in that repair when both are known. A break the second review finds parks the run and is named, one in a CI fix included. So does a CI still red after its fix, or red once both reviews are spent. A finding still unrepaired after the second review parks the run when it is Critical or Major, and is recorded when it is a Minor.
+A run makes at most two of these reviews, with one repair between them. A break the second review finds, one in a CI fix included, is not repaired: it parks the run and is named. In a default audit, CI that fails on a commit the audit made gets one fix, in that repair when both are known; the run parks when CI is still red after it, or red once both reviews are spent. A finding still unrepaired after the second review parks the run when it is Critical or Major, and is recorded when it is a Minor.
 
 ## A call that fails
 

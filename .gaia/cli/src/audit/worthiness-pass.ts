@@ -1,5 +1,5 @@
 /**
- * The last worthiness pass, after the final gate, and once more after a later
+ * The last worthiness pass, after the final gate, and again after each later
  * fix. The
  * test judge beside the first review (`test-judge.ts`) has judged most tests by
  * then, so this one asks only about those with no verdict at their current
@@ -8,6 +8,7 @@
  * `/gaia-residue`, never an edit, and the merge-time presence check stays the
  * independent second gate.
  */
+import {freshStep} from './finding-names.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, TEST_VALUE_SOURCE} from './state.js';
 import {git} from './step-helpers.js';
@@ -221,8 +222,8 @@ const judgeTests = async (
         askUnanswered(context, element)
       : askAgain(context, element)
     ),
-    // Its own files, so no verdict of the pass before it is read as new.
-    isAfterLaterFix ? 'worthiness-after-ci' : 'worthiness'
+    // Its own files, so no verdict of a pass before it is read as new.
+    isAfterLaterFix ? freshStep(context, 'worthiness-after-fix') : 'worthiness'
   );
 
   if (answer === undefined) return;

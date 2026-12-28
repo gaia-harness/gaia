@@ -2,7 +2,7 @@
  * The specialist audit's route: `light` only when the quick classifier clears
  * the whole branch and every changed path is in the web app; anything it
  * cannot establish is `specialist`, because a wrong `light` skips the
- * challengers, the fix reviews after the review's fix, and the PR review.
+ * challengers and the PR review.
  */
 import path from 'node:path';
 import type {FlowContext} from './state.js';
