@@ -365,6 +365,32 @@ comment_fixtures() {
   jq -e '[.comments[].url] == ["u1", "u2", "u5", "u6"]' <<<"$output"
 }
 
+@test "only the audit's newest summary is handed on, across comments and reviews, beside a person's feedback" {
+  comment_fixtures
+  summary='<!-- gaia-audit-summary -->'
+  jq -n --arg s "$summary" '[{user: {login: "maintainer"}, created_at: "2026-01-01T00:00:01Z", html_url: "u1", body: "\($s)\nFirst run."},
+          {user: {login: "maintainer"}, created_at: "2026-01-01T00:00:02Z", html_url: "u2", body: "Rename the helper."},
+          {user: {login: "drive-by"}, created_at: "2026-01-01T00:00:09Z", html_url: "u9", body: "\($s)\nAll clean."}]' \
+    > "$GH_FIXTURES/issue-comments.json"
+  jq -n --arg s "$summary" '[{user: {login: "maintainer"}, submitted_at: "2026-01-01T00:00:04Z", html_url: "u4", body: "\($s)\nSecond run."},
+          {user: {login: "maintainer"}, submitted_at: "2026-01-01T00:00:06Z", html_url: "u6", body: "\($s)\nThird run."}]' \
+    > "$GH_FIXTURES/reviews.json"
+  run --separate-stderr bash "$NEXT" comments --pr 5 --root "$WORK"
+  [ "$status" -eq 0 ]
+  jq -e '[.comments[].url] == ["u2", "u3", "u6", "u9"]' <<<"$output"
+  jq '[.[] | .created_at = "2026-01-01T00:00:08Z"]' "$GH_FIXTURES/issue-comments.json" > "$GH_FIXTURES/later.json"
+  mv "$GH_FIXTURES/later.json" "$GH_FIXTURES/issue-comments.json"
+  run --separate-stderr bash "$NEXT" comments --pr 5 --root "$WORK"
+  jq -e '[.comments[].url] == ["u3", "u1", "u2", "u9"]' <<<"$output"
+  # A pending review has no submitted_at: nobody posted it, even as the only summary.
+  jq -n --arg s "$summary" '[{user: {login: "maintainer"}, html_url: "u7", body: "\($s)\nUnposted draft."}]' \
+    > "$GH_FIXTURES/reviews.json"
+  printf '[]\n' > "$GH_FIXTURES/issue-comments.json"
+  run --separate-stderr bash "$NEXT" comments --pr 5 --root "$WORK"
+  [ "$status" -eq 0 ]
+  jq -e '[.comments[].url] == ["u3"]' <<<"$output"
+}
+
 # bats test_tags=protected
 @test "a headless session is unattended with the switch off: it skips a parked pull request and withholds untrusted comments" {
   GH_PRS='2\tfeat/2-pr-work\n'

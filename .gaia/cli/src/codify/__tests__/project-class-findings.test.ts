@@ -60,7 +60,7 @@ describe('codify-tally run over findings that name a project class', () => {
         {file: 'PR body', outcome: 'fixed'},
       ],
     });
-    const {printed} = runTally(window, window, ['team/flaky-import']);
+    const {printed} = runTally(window, ['team/flaky-import']);
 
     expect(printed.candidates).toMatchObject([
       {
@@ -83,7 +83,7 @@ describe('codify-tally run over findings that name a project class', () => {
     const exampleOf = (oldest: FindingFields): unknown => {
       const window = windowOf({11: [oldest], 12: [disputed], 13: [disputed]});
 
-      return runTally(window, window, ['team/flaky-import']).printed.candidates;
+      return runTally(window, ['team/flaky-import']).printed.candidates;
     };
 
     expect(exampleOf(recorded)).toMatchObject([
@@ -91,55 +91,6 @@ describe('codify-tally run over findings that name a project class', () => {
     ]);
     expect(exampleOf(disputed)).toMatchObject([
       {example: {outcome: 'disputed', pr_number: 13}},
-    ]);
-  });
-
-  test('a finding a later audit run disputed is no example under its older outcome', () => {
-    const disputed = bodyOf({file: 'src/rerun.ts', outcome: 'disputed'});
-    const parked = bodyOf({file: 'src/rerun.ts', outcome: 'open'});
-    const recorded = {file: 'src/recorded.ts', outcome: 'recorded'} as const;
-    const window = windowOf({11: [recorded], 12: [recorded]});
-    const edited = {
-      body: '',
-      comments: [
-        {
-          authorAssociation: 'MEMBER',
-          body: disputed,
-          id: 'IC_13',
-          includesCreatedEdit: true,
-        },
-      ],
-      number: 13,
-    };
-    const {printed} = runTally(
-      {
-        ...window,
-        stdout: JSON.stringify([
-          ...(JSON.parse(window.stdout) as unknown[]),
-          edited,
-        ]),
-      },
-      {
-        ...window,
-        stdout: JSON.stringify({
-          data: {
-            nodes: [
-              {
-                id: 'IC_13',
-                userContentEdits: {nodes: [{diff: disputed}, {diff: parked}]},
-              },
-            ],
-          },
-        }),
-      },
-      ['team/flaky-import']
-    );
-
-    expect(printed.candidates).toMatchObject([
-      {
-        distinct_pr_count: 3,
-        example: {outcome: 'recorded', pr_number: 12},
-      },
     ]);
   });
 
@@ -170,7 +121,6 @@ describe('codify-tally run over findings that name a project class', () => {
             twoAccounts,
           ]),
         },
-        window,
         ['team/flaky-import']
       );
 
@@ -212,7 +162,6 @@ describe('codify-tally run over findings that name a project class', () => {
             twoAccounts,
           ]),
         },
-        window,
         ['team/flaky-import']
       );
 
@@ -222,65 +171,40 @@ describe('codify-tally run over findings that name a project class', () => {
     }
   );
 
-  test('summary comments are ordered by their last edit, not their creation', () => {
-    const disputed = bodyOf({file: 'src/rerun.ts', outcome: 'disputed'});
-    const parked = bodyOf({file: 'src/rerun.ts', outcome: 'open'});
+  test('a summary posted as a review is ordered among the comments by its submission time', () => {
     const recorded = {file: 'src/recorded.ts', outcome: 'recorded'} as const;
     const window = windowOf({11: [recorded], 12: [recorded]});
-    const twoAccounts = {
+    const {createdAt: submittedAt, ...disputedReview} = commentOf(
+      '2026-01-02T00:00:00Z',
+      {file: 'src/rerun.ts', outcome: 'disputed'}
+    );
+    const olderComment = {
       body: '',
       comments: [
-        {
-          authorAssociation: 'MEMBER',
-          body: disputed,
-          createdAt: '2026-01-01T00:00:00Z',
-          id: 'IC_13',
-          includesCreatedEdit: true,
-        },
-        {
-          authorAssociation: 'MEMBER',
-          body: parked,
-          createdAt: '2026-01-02T00:00:00Z',
-        },
+        commentOf('2026-01-01T00:00:00Z', {
+          file: 'src/rerun.ts',
+          outcome: 'open',
+        }),
       ],
       number: 13,
+      reviews: [{...disputedReview, submittedAt}],
     };
-    const {gh, printed} = runTally(
+    const {printed} = runTally(
       {
         ...window,
         stdout: JSON.stringify([
           ...(JSON.parse(window.stdout) as unknown[]),
-          twoAccounts,
+          olderComment,
         ]),
-      },
-      {
-        ...window,
-        stdout: JSON.stringify({
-          data: {
-            nodes: [
-              {
-                id: 'IC_13',
-                userContentEdits: {
-                  nodes: [
-                    {diff: disputed, editedAt: '2026-01-03T00:00:00Z'},
-                    {diff: parked, editedAt: '2026-01-01T00:00:00Z'},
-                  ],
-                },
-              },
-            ],
-          },
-        }),
       },
       ['team/flaky-import']
     );
 
-    // The mocked history answers whatever is asked, so the request is checked.
-    expect(gh).toHaveBeenCalledWith(
-      expect.arrayContaining([expect.stringContaining('editedAt')]),
-      expect.anything()
-    );
     expect(printed.candidates).toMatchObject([
-      {example: {outcome: 'recorded', pr_number: 12}},
+      {
+        distinct_pr_count: 3,
+        example: {outcome: 'recorded', pr_number: 12},
+      },
     ]);
   });
 
@@ -291,7 +215,6 @@ describe('codify-tally run over findings that name a project class', () => {
         ...window,
         stdout: window.stdout.replaceAll(summary().head, 'main;id'),
       },
-      window,
       ['team/flaky-import']
     );
 
@@ -301,7 +224,7 @@ describe('codify-tally run over findings that name a project class', () => {
   test('an example of a finding with no single line has a null line', () => {
     const wholeFile = [{file: 'src/whole.ts', line: 0}];
     const window = windowOf({11: wholeFile, 12: wholeFile, 13: wholeFile});
-    const {printed} = runTally(window, window, ['team/flaky-import']);
+    const {printed} = runTally(window, ['team/flaky-import']);
 
     expect(printed.candidates).toMatchObject([
       {example: {line: null, path: 'src/whole.ts'}},
@@ -311,7 +234,7 @@ describe('codify-tally run over findings that name a project class', () => {
   test('a class whose findings name no file has no example', () => {
     const fileless = [{file: 'PR body'}];
     const window = windowOf({11: fileless, 12: fileless, 13: [{file: ''}]});
-    const {printed} = runTally(window, window, ['team/flaky-import']);
+    const {printed} = runTally(window, ['team/flaky-import']);
 
     expect(printed.candidates).toMatchObject([{example: null}]);
   });

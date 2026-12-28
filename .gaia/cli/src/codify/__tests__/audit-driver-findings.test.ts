@@ -250,89 +250,75 @@ describe('codify-tally run over driver summary comments', () => {
   });
 });
 
-const EDITED_PR_NUMBERS = [4120, 4121, 4122] as const;
-
-// Run 1 parked on three Major findings; run 2, on the fixed head, was clean
-// and replaced the body.
-const PARKED_BODY = summaryBody(
-  ['a', 'b', 'c'].map((name) =>
-    fixtureFinding({category: 'defect', file: `.gaia/cli/src/${name}.ts`})
-  )
-);
-const CLEAN_BODY = summaryBody([]);
-
-// The merged-PR window: each PR's summary comment now holds the clean body.
-const EDITED_WINDOW: runProcess.ProcessResult = {
-  exitCode: 0,
-  stderr: '',
-  stdout: JSON.stringify(
-    EDITED_PR_NUMBERS.map((prNumber) => ({
-      body: '',
-      comments: [
-        {
-          authorAssociation: 'MEMBER',
-          body: CLEAN_BODY,
-          id: `IC_${prNumber}`,
-          includesCreatedEdit: true,
-        },
-        // Never edited, so it has no earlier body to read.
-        {
-          authorAssociation: 'MEMBER',
-          body: CLEAN_BODY,
-          id: `IC_unedited_${prNumber}`,
-          includesCreatedEdit: false,
-        },
-      ],
-      number: prNumber,
-    }))
-  ),
-};
-
-describe('codify-tally run over an edited summary comment', () => {
+describe('codify-tally run over a parked run and its clean rerun', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  test('a parked run the clean rerun edited over still counts its findings, once per pull request', () => {
-    const {gh, printed} = runTally(EDITED_WINDOW, {
+  const parked = {
+    authorAssociation: 'MEMBER',
+    body: summaryBody(
+      ['a', 'b', 'c'].map((name) =>
+        fixtureFinding({category: 'defect', file: `.gaia/cli/src/${name}.ts`})
+      )
+    ),
+  };
+  const clean = {authorAssociation: 'MEMBER', body: summaryBody([])};
+  const parkedAt = '2026-01-01T00:00:00Z';
+  const cleanAt = '2026-01-02T00:00:00Z';
+
+  test.each([
+    {
+      name: 'two reviews',
+      posts: {
+        comments: [],
+        reviews: [
+          {...parked, submittedAt: parkedAt},
+          {...clean, submittedAt: cleanAt},
+        ],
+      },
+    },
+    {
+      name: 'a comment, then a review',
+      posts: {
+        comments: [{...parked, createdAt: parkedAt}],
+        reviews: [{...clean, submittedAt: cleanAt}],
+      },
+    },
+  ])(
+    'the parked run counts its findings once per pull request, posted as $name',
+    ({posts}) => {
+      const {printed} = runTally({
+        exitCode: 0,
+        stderr: '',
+        stdout: JSON.stringify(
+          [4120, 4121, 4122].map((number) => ({body: '', number, ...posts}))
+        ),
+      });
+
+      expect(printed.audited_pr_count).toBe(3);
+      expect(printed.category_counts).toEqual([
+        {category: 'defect', distinct_pr_count: 3},
+      ]);
+    }
+  );
+
+  test('a summary in a review by a stranger is not counted', () => {
+    const {printed} = runTally({
       exitCode: 0,
       stderr: '',
-      stdout: JSON.stringify({
-        data: {
-          nodes: EDITED_PR_NUMBERS.map((prNumber) => ({
-            id: `IC_${prNumber}`,
-            // Newest first: the clean rerun's edit, then the parked original.
-            userContentEdits: {
-              nodes: [{diff: CLEAN_BODY}, {diff: PARKED_BODY}, {diff: null}],
-            },
-          })),
+      stdout: JSON.stringify([
+        {
+          body: '',
+          comments: [],
+          number: 4120,
+          reviews: [
+            {...parked, authorAssociation: 'NONE', submittedAt: parkedAt},
+          ],
         },
-      }),
+      ]),
     });
 
-    expect(gh.mock.calls.find(([args]) => args[0] === 'api')?.[0]).toEqual(
-      expect.arrayContaining(EDITED_PR_NUMBERS.map((n) => `ids[]=IC_${n}`))
-    );
-    expect(
-      gh.mock.calls.flatMap(([args]) =>
-        args.filter((argument) => argument.includes('IC_unedited'))
-      )
-    ).toEqual([]);
-    expect(printed.gh_ok).toBe(true);
-    expect(printed.audited_pr_count).toBe(3);
-    expect(printed.category_counts).toEqual([
-      {category: 'defect', distinct_pr_count: 3},
-    ]);
-  });
-
-  test('a history read that fails reports gh_ok false rather than counting only the last runs', () => {
-    const {printed} = runTally(EDITED_WINDOW, {
-      exitCode: 1,
-      stderr: 'HTTP 502',
-      stdout: '',
-    });
-
-    expect(printed.gh_ok).toBe(false);
     expect(printed.audited_pr_count).toBe(0);
   });
 });

@@ -69,8 +69,7 @@ type BlockFinding = {
 };
 
 // A comment as `gh pr list --json comments` returns it, narrowed to the
-// fields the tally reads. Every real findings block is posted by an account
-// with write access, so the helpers default to `MEMBER`.
+// fields the tally reads. The helpers default to `MEMBER`, a trusted association.
 type TallyComment = {authorAssociation?: string; body: string};
 
 const findingsComment = (
