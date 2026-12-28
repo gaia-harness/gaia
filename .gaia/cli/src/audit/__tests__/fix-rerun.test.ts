@@ -405,10 +405,27 @@ describe('the next attempt at an abandoned round', () => {
       reason: 'without-minors',
       targets: [major],
     });
+    // Criticals and Majors alone: leaving the undone one out is still new.
     expect(
       next([major, otherMajor], {error, used: ['without-undone']})
-    ).toBeUndefined();
+    ).toEqual({reason: 'without-minors', targets: [otherMajor]});
     expect(next([major], {error})).toBeUndefined();
+  });
+
+  test('leaves what a repair already undid out of the rerun without the undone one', () => {
+    const otherMajor = finding({id: 'review#4'});
+    const error = new FixAbandoned('why', 'why', {
+      findingIds: [otherMajor.id],
+      kind: 'undone-fix',
+    });
+    const session = {isMinorsOnly: false, undoneIds: new Set([major.id])};
+
+    expect(
+      nextRerun(session, error, {
+        targets: [major, otherMajor, minor],
+        used: new Set(),
+      })
+    ).toEqual({reason: 'without-undone', targets: [minor]});
   });
 
   test.each([

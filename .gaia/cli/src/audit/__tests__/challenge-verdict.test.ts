@@ -70,6 +70,20 @@ describe('findVerdict', () => {
     });
   });
 
+  test.each([
+    ['REFUTED', 'REFUTED, see a.ts'],
+    ['REFUTED', 'REFUTED; see a.ts'],
+    ['REFUTED', 'REFUTED (guard at src/a.ts:42) already handles null'],
+    ['REFUTED', '**REFUTED** `src/a.ts:42` already handles null'],
+    ['DOWNGRADE', 'DOWNGRADE to Minor: only a log line'],
+    ['DOWNGRADE', 'DOWNGRADE (Minor): only a log line'],
+    ['REQUIREMENT-CONFLICT', 'REQUIREMENT-CONFLICT between Q3 and Q5'],
+  ] as const)('reads %s in %j', (keyword, reply) => {
+    expect(
+      findVerdict(reply, ['REFUTED', 'DOWNGRADE', 'REQUIREMENT-CONFLICT'])
+    ).toMatchObject({keyword});
+  });
+
   test('reads a downgrade and its tier straight after a sentence', () => {
     expect(
       findVerdict('Checked it.DOWNGRADE Minor: rare', ['DOWNGRADE', 'STANDS'])

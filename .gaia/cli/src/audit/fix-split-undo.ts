@@ -15,6 +15,7 @@ export const restorePointOf = (session: FixSession): SplitRestorePoint => ({
   hasUsedVerifierRetry: session.hasUsedVerifierRetry,
   result: session.context.effects.readFile(session.resultFile) ?? '',
   tree: workingTreeId(session, `split-${session.attempts}-before`),
+  undoneIds: [...(session.undoneIds ?? [])],
 });
 
 /**
@@ -49,6 +50,8 @@ export const undoSplit = (
 
   context.effects.writeFile(resultFile, restorePoint.result);
   session.hasUsedVerifierRetry = restorePoint.hasUsedVerifierRetry;
+  // A fix the split's repair undid is back with the tree.
+  session.undoneIds = new Set(restorePoint.undoneIds);
   session.isSplitUndone = true;
   session.split = undefined;
   logEvent(context, {

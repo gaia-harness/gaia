@@ -72,6 +72,22 @@ const restoreStaleBundles = (session: FixSession): void => {
   if (stale.length > 0) restoreFromTree(session, 'HEAD', stale);
 };
 
+// A fix an earlier repair undid and a later one made again stands.
+const forgetRemade = (
+  {targets, undoneIds}: FixSession,
+  entries: readonly FixerEntry[]
+): void => {
+  const remade = new Set(
+    entries
+      .filter((entry) => entry.disposition === 'fixed')
+      .map((entry) => entry.findingClass)
+  );
+
+  for (const target of targets) {
+    if (remade.has(findingClass(target))) undoneIds?.delete(target.id);
+  }
+};
+
 /**
  * After a gate repair: puts back to HEAD each file only an undone entry
  * claimed. A round without security tests goes on when the undo changed no file
@@ -86,6 +102,8 @@ export const settleUndone = (
   const {attempts, context, folder, hasSecurityWork, round, targets, writers} =
     session;
   const now = readResult(session)?.entries ?? [];
+  forgetRemade(session, now);
+
   const undoneClasses = new Set(
     entries
       .map((entry) => entry.findingClass)

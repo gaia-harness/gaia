@@ -226,16 +226,32 @@ type Verdict<Keyword extends string> = {keyword: Keyword; line: string};
 
 // What a keyword that opens its line must be followed by; anything else makes it
 // the first word of a sentence about the verdict.
-const AFTER_OPENING_KEYWORD = /^[*`]*\s*(?:$|[:–—]|-+(?=\s|$)|\.+(?=[\s*`]|$))/;
+// A code span counts only after a space: without one, the backtick closes a
+// keyword written as code.
+const AFTER_OPENING_KEYWORD =
+  /^[*`]*(?:\s+`|\s*(?:$|[:,;(–—]|-+(?=\s|$)|\.+(?=[\s*`]|$)))/;
 
 // A downgrade names its tier before the separator.
-const DOWNGRADE_TIER = /^[*`]*\s+[*`]*(?:critical|major|minor)\b/i;
+const DOWNGRADE_TIER =
+  /^[*`]*\s+(?:to\s+)?[*`(]*(?:critical|major|minor)\b[*`]*\)?/i;
 
-// What follows `keyword` on its line, past the tier a downgrade names.
+// A conflict may name its two requirements with no separator before them.
+const CONFLICT_SIDES = /^[*`]*\s+(?=between\s+[*`]*[A-Z]+\d)/;
+
+const LEAD_INS = new Map([
+  ['DOWNGRADE', DOWNGRADE_TIER],
+  ['REQUIREMENT-CONFLICT', CONFLICT_SIDES],
+]);
+
+// What follows `keyword` on its line, past the tier a downgrade names. A
+// conflict's lead-in to its two sides reads as a separator.
 const afterKeyword = (keyword: string, line: string): string => {
   const rest = line.slice(keyword.length);
+  const leadIn = LEAD_INS.get(keyword);
 
-  return keyword === 'DOWNGRADE' ? rest.replace(DOWNGRADE_TIER, '') : rest;
+  return leadIn === undefined ? rest : (
+      rest.replace(leadIn, keyword === 'DOWNGRADE' ? '' : ',')
+    );
 };
 
 const isOpeningVerdict = (keyword: string, line: string): boolean =>

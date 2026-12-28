@@ -127,6 +127,7 @@ export type SplitRestorePoint = {
   /** The text of the fixer's result file. */
   result: string;
   tree: string;
+  undoneIds: readonly string[];
 };
 
 /** The tracked files that differ from HEAD; undefined when git cannot list them. */

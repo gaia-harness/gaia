@@ -4,9 +4,12 @@ import {mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import type {ProcessResult} from '../../util/run-process.js';
-import {PROSE_SOURCE} from '../state.js';
+import type {FixSession} from '../fix-session.js';
+import {restorePointOf, undoSplit} from '../fix-split-undo.js';
+import {settleUndone} from '../fix-undo.js';
+import {emptyAuditState, PROSE_SOURCE} from '../state.js';
 import type {Finding} from '../state.js';
-import {ok} from './fake-effects.js';
+import {fakeEffects, ok} from './fake-effects.js';
 import {committedFiles, fixRound} from './fix-round-repo.js';
 import {
   BREAKS,
@@ -37,6 +40,36 @@ afterEach(() => {
 });
 
 const OTHER = 'app/d.ts';
+
+test('a fix that stands again is no longer counted as undone', () => {
+  const effects = fakeEffects();
+  const session = {
+    attempts: 1,
+    context: {auditFolder: '/audit', effects, state: emptyAuditState()},
+    folder: '/audit/fix-1',
+    resultFile: '/result.json',
+    securityPaths: [],
+    targets: [finding()],
+    undoneIds: new Set<string>(),
+  } as unknown as FixSession;
+
+  // A refused split puts the set back with the tree.
+  const restorePoint = restorePointOf(session);
+  session.undoneIds = new Set(['review#1']);
+  undoSplit(session, {files: [], reason: 'refused', restorePoint});
+
+  expect([...(session.undoneIds ?? [])]).toEqual([]);
+
+  // A later repair makes the undone fix again.
+  session.undoneIds = new Set(['review#1']);
+  effects.files.set(
+    '/result.json',
+    JSON.stringify({results: [fixedEntry('review#1', KEPT)]})
+  );
+  settleUndone(session, {entries: []});
+
+  expect([...session.undoneIds]).toEqual([]);
+});
 
 const commitLongFile = (root: string): void => {
   write(root, KEPT, longFile({}));
@@ -176,7 +209,7 @@ describe(
       }
     );
 
-    test('undone after the rerun too commits nothing and leaves every finding open', async () => {
+    test('undone after the rerun and in the last resort too commits nothing and leaves every finding open', async () => {
       const others = [
         finding({file: KEPT, id: 'review#2', line: 30}),
         finding({file: KEPT, id: 'review#3', line: 20}),
@@ -209,13 +242,21 @@ describe(
               entries: [first, undoneEntry('review#3')],
               files: {[KEPT]: undo},
             }),
+            edits(repositoryRoot, {
+              entries: [first],
+              files: {[KEPT]: breaking},
+            }),
+            edits(repositoryRoot, {
+              entries: [undoneEntry('review#1')],
+              files: {[KEPT]: ORIGINAL},
+            }),
           ];
         },
         target: {line: 2},
       });
 
       expect(outcome.isCommitted).toBe(false);
-      expect(state.fixes).toHaveLength(2);
+      expect(state.fixes).toHaveLength(3);
       expect([target, ...others].map((one) => one.outcome)).toEqual([
         'open',
         'open',

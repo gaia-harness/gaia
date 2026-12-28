@@ -70,21 +70,29 @@ export const nextRerun = (
   const undone =
     error.guard?.kind === 'undone-fix' ? error.guard.findingIds : [];
   const others = left.filter(({id}) => !undone.includes(id));
+  const spared = others.filter(({id}) => session.undoneIds?.has(id) !== true);
 
   if (undone.length > 0 && others.length > 0 && !used.has('without-undone')) {
-    return {reason: 'without-undone', targets: others};
+    return {
+      reason: 'without-undone',
+      targets: spared.length > 0 ? spared : others,
+    };
   }
 
-  const spared = others.filter(({id}) => session.undoneIds?.has(id) !== true);
   const major = (spared.some(isCriticalOrMajor) ? spared : left).filter(
     isCriticalOrMajor
   );
+  // Leaving out a smaller or an undone finding gives the last resort something
+  // new to try; leaving out only one past its budget does not.
+  const isNewAttempt = targets.some(
+    (target) =>
+      !major.includes(target) &&
+      (!isCriticalOrMajor(target) ||
+        undone.includes(target.id) ||
+        session.undoneIds?.has(target.id) === true)
+  );
 
-  return (
-      major.length > 0 &&
-        !used.has('without-minors') &&
-        !targets.every(isCriticalOrMajor)
-    ) ?
+  return major.length > 0 && !used.has('without-minors') && isNewAttempt ?
       {reason: 'without-minors', targets: major}
     : undefined;
 };

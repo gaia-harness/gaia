@@ -28598,11 +28598,17 @@ var isPlaceholder = (keyword, line) => PLACEHOLDER_DETAIL.test(
   line.slice(keyword.length).replace(/^\s*:?\s*/, "").trim()
 );
 var AFTER_SENTENCE = /(?<!\b(?:e\.g|i\.e))[.!?]["'”’)]*\s*([*`]*)/g;
-var AFTER_OPENING_KEYWORD = /^[*`]*\s*(?:$|[:–—]|-+(?=\s|$)|\.+(?=[\s*`]|$))/;
-var DOWNGRADE_TIER = /^[*`]*\s+[*`]*(?:critical|major|minor)\b/i;
+var AFTER_OPENING_KEYWORD = /^[*`]*(?:\s+`|\s*(?:$|[:,;(–—]|-+(?=\s|$)|\.+(?=[\s*`]|$)))/;
+var DOWNGRADE_TIER = /^[*`]*\s+(?:to\s+)?[*`(]*(?:critical|major|minor)\b[*`]*\)?/i;
+var CONFLICT_SIDES = /^[*`]*\s+(?=between\s+[*`]*[A-Z]+\d)/;
+var LEAD_INS = /* @__PURE__ */ new Map([
+  ["DOWNGRADE", DOWNGRADE_TIER],
+  ["REQUIREMENT-CONFLICT", CONFLICT_SIDES]
+]);
 var afterKeyword = (keyword, line) => {
   const rest = line.slice(keyword.length);
-  return keyword === "DOWNGRADE" ? rest.replace(DOWNGRADE_TIER, "") : rest;
+  const leadIn = LEAD_INS.get(keyword);
+  return leadIn === void 0 ? rest : rest.replace(leadIn, keyword === "DOWNGRADE" ? "" : ",");
 };
 var isOpeningVerdict = (keyword, line) => line.startsWith(keyword) && AFTER_OPENING_KEYWORD.test(afterKeyword(keyword, line));
 var inlineVerdicts = (reply2, keywords) => reply2.split("\n").flatMap(
@@ -38856,9 +38862,18 @@ var restoreStaleBundles = (session) => {
   const stale = bundles.filter((bundle) => !isRebuiltBy(bundle, sources));
   if (stale.length > 0) restoreFromTree(session, "HEAD", stale);
 };
+var forgetRemade = ({ targets, undoneIds }, entries) => {
+  const remade = new Set(
+    entries.filter((entry) => entry.disposition === "fixed").map((entry) => entry.findingClass)
+  );
+  for (const target of targets) {
+    if (remade.has(findingClass(target))) undoneIds?.delete(target.id);
+  }
+};
 var settleUndone = (session, { entries, tree }) => {
   const { attempts, context, folder, hasSecurityWork, round, targets, writers } = session;
   const now = readResult(session)?.entries ?? [];
+  forgetRemade(session, now);
   const undoneClasses = new Set(
     entries.map((entry) => entry.findingClass).filter(
       (name) => now.some(
@@ -39921,7 +39936,8 @@ var repairWriterFile = async (session, file2, gate) => {
 var restorePointOf = (session) => ({
   hasUsedVerifierRetry: session.hasUsedVerifierRetry,
   result: session.context.effects.readFile(session.resultFile) ?? "",
-  tree: workingTreeId(session, `split-${session.attempts}-before`)
+  tree: workingTreeId(session, `split-${session.attempts}-before`),
+  undoneIds: [...session.undoneIds ?? []]
 });
 var undoSplit = (session, {
   files,
@@ -39940,6 +39956,7 @@ var undoSplit = (session, {
   restoreFromTree(session, restorePoint.tree, listed.paths);
   context.effects.writeFile(resultFile, restorePoint.result);
   session.hasUsedVerifierRetry = restorePoint.hasUsedVerifierRetry;
+  session.undoneIds = new Set(restorePoint.undoneIds);
   session.isSplitUndone = true;
   session.split = void 0;
   logEvent(context, {
@@ -40770,14 +40787,20 @@ var nextRerun = (session, error62, { targets, used }) => {
   }
   const undone = error62.guard?.kind === "undone-fix" ? error62.guard.findingIds : [];
   const others = left.filter(({ id }) => !undone.includes(id));
-  if (undone.length > 0 && others.length > 0 && !used.has("without-undone")) {
-    return { reason: "without-undone", targets: others };
-  }
   const spared = others.filter(({ id }) => session.undoneIds?.has(id) !== true);
+  if (undone.length > 0 && others.length > 0 && !used.has("without-undone")) {
+    return {
+      reason: "without-undone",
+      targets: spared.length > 0 ? spared : others
+    };
+  }
   const major = (spared.some(isCriticalOrMajor) ? spared : left).filter(
     isCriticalOrMajor
   );
-  return major.length > 0 && !used.has("without-minors") && !targets.every(isCriticalOrMajor) ? { reason: "without-minors", targets: major } : void 0;
+  const isNewAttempt = targets.some(
+    (target) => !major.includes(target) && (!isCriticalOrMajor(target) || undone.includes(target.id) || session.undoneIds?.has(target.id) === true)
+  );
+  return major.length > 0 && !used.has("without-minors") && isNewAttempt ? { reason: "without-minors", targets: major } : void 0;
 };
 
 // src/audit/fix-settle-abandoned.ts
@@ -40805,11 +40828,12 @@ var undoneFindingIds = ({ undoneIds = /* @__PURE__ */ new Set() }, { guard: guar
     ...guard2?.kind === "undone-fix" ? guard2.findingIds : []
   ])
 ];
-var noteOfRerun = (undone, rerun) => {
+var noteOfRerun = (undone, targets, rerun) => {
   if (rerun === void 0) return "";
-  const isUndoneLeftOut = rerun.reason === "without-minors" && undone.length > 0 && !rerun.targets.some(({ id }) => undone.includes(id));
+  const reason = rerun.reason === "without-minors" && targets.every(isCriticalOrMajor) ? "without-undone" : rerun.reason;
+  const isUndoneLeftOut = reason === "without-minors" && undone.length > 0 && !rerun.targets.some(({ id }) => undone.includes(id));
   const alsoLeftOut = isUndoneLeftOut ? ` and ${rerunText["without-undone"]}` : "";
-  return `, and the round ran again without ${rerunText[rerun.reason]}${alsoLeftOut}`;
+  return `, and the round ran again without ${rerunText[reason]}${alsoLeftOut}`;
 };
 var markOverrun = (session, guard2, { record: record2, rerun, targets }) => {
   const { context, isMinorsOnly: isMinorsOnly2 } = session;
@@ -40855,7 +40879,7 @@ var settleAbandonedFix = async (session, { error: error62, record: record2, reru
     lines: error62.guard.lines
   }) : [];
   const undone = undoneFindingIds(session, error62);
-  const rerunNote = noteOfRerun(undone, rerun);
+  const rerunNote = noteOfRerun(undone, targets, rerun);
   discardHeldOut(session, targets);
   context.state.tests.push(
     `Fix round ${record2.round} was abandoned (${error62.shownReason}); none of its fixes was committed${rerunNote}.`

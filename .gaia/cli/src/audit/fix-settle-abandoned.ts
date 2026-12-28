@@ -17,7 +17,7 @@ import {parkOnScopeExceeded} from './leftover-settle.js';
 import {isFixableMinor} from './minor-rubric.js';
 import {recordPreexisting} from './preexisting-settle.js';
 import type {Finding, FixRecord} from './state.js';
-import {logEvent} from './state.js';
+import {isCriticalOrMajor, logEvent} from './state.js';
 
 // A finding's repair touched a file when it cites it or the fixer's own entry
 // says it changed it.
@@ -73,17 +73,26 @@ const undoneFindingIds = (
   ]),
 ];
 
-const noteOfRerun = (undone: readonly string[], rerun?: Rerun): string => {
+const noteOfRerun = (
+  undone: readonly string[],
+  targets: readonly Finding[],
+  rerun?: Rerun
+): string => {
   if (rerun === undefined) return '';
 
+  // With no smaller finding, the last resort left out only the undone one.
+  const reason =
+    rerun.reason === 'without-minors' && targets.every(isCriticalOrMajor) ?
+      'without-undone'
+    : rerun.reason;
   const isUndoneLeftOut =
-    rerun.reason === 'without-minors' &&
+    reason === 'without-minors' &&
     undone.length > 0 &&
     !rerun.targets.some(({id}) => undone.includes(id));
   const alsoLeftOut =
     isUndoneLeftOut ? ` and ${rerunText['without-undone']}` : '';
 
-  return `, and the round ran again without ${rerunText[rerun.reason]}${alsoLeftOut}`;
+  return `, and the round ran again without ${rerunText[reason]}${alsoLeftOut}`;
 };
 
 type Abandoned = {
@@ -195,7 +204,7 @@ export const settleAbandonedFix = async (
     : [];
 
   const undone = undoneFindingIds(session, error);
-  const rerunNote = noteOfRerun(undone, rerun);
+  const rerunNote = noteOfRerun(undone, targets, rerun);
 
   discardHeldOut(session, targets);
   context.state.tests.push(
