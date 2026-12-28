@@ -17,7 +17,7 @@ tags: [concept, audit, review]
 - **`--loop`**: for evaluating the audit only. Never use it as a pull request's merge gate.
 - **`--wording`**, beside any of these: also checks the wording the audit's own fixes wrote, and fixes what it finds. Add it only when a person asks for it.
 
-A branch that changes only wiki wording gets a check of that wording instead of the code review. A page whose steps Claude executes must never take that route: add your own such pages to the `executedWiki` list in `.gaia/audit/path-classes.json`. A file without the list turns the route off.
+On a branch that changes only wiki wording, a default run checks that wording instead of running the code review. A page whose steps Claude executes must never take that route: add your own such pages to the `executedWiki` list in `.gaia/audit/path-classes.json`. A file without the list turns the route off.
 
 A later run on the same pull request reviews only what changed since an earlier reviewed run when it safely can. A changed protected or enforcement path normally makes it review the whole branch.
 
@@ -75,11 +75,11 @@ An audit reviews while CI runs, but waits for every required check before its fi
 
 Each fix passes the Quality Gate's fix tier ([[Quality Gate#The audit's tiers]]) and `.gaia/scripts/push-knip.sh` before it is committed.
 
-These checks do not see a file the clone excludes locally: a fix that imports one passes, and its commit leaves that file out.
+Commit every file the branch needs before the audit. The checks read a file that was untracked when the fix started, or that the clone excludes locally, but the commit leaves it out, so a fix that imports one passes.
 
 ## The audit's own fixes
 
-A default audit reviews every commit it makes, and the lighter specialist route its first fix. The reviewer is a new read-only session that never sees what the fixer said. `.gaia/audit/prompts/review-own-fix.md` says what it reports.
+A default audit reviews what it committed, unless that changed only comments and docs. The lighter specialist route does the same for its first fix. The reviewer is a new read-only session that never sees what the fixer said. `.gaia/audit/prompts/review-own-fix.md` says what it reports.
 
 A run makes at most two of these reviews, with one repair between them. A break the second review finds parks the run.
 
@@ -88,7 +88,7 @@ A run makes at most two of these reviews, with one repair between them. A break 
 
 ## Notes
 
-A **Note** is the one level below Minor: a finding that is true but rare and harmless, so not worth a change. The summary comment lists it. Never fix, file or track one. `.gaia/audit/prompts/note.md` says what may be one and what never is.
+A **Note** is the one level below Minor: a finding that is true but rare and harmless, so not worth a change. The summary comment lists up to five and counts the rest. Never fix, file or track one. `.gaia/audit/prompts/note.md` says what may be one and what never is.
 
 Only a review may give this level. No later step lowers a Minor to it.
 
@@ -98,7 +98,7 @@ A failed or cut-off review is never read as one that found nothing: when a secon
 
 **Files set aside.** The driver never deletes an untracked file it did not make. It moves one that is in its way to `set-aside` in the run's audit folder, and `events.jsonl` there lists each. The cleanup after the merge deletes that folder: copy out what you need before then. A file that HEAD's ignore rules cover, such as `.env`, stays in place.
 
-**Do not commit or switch branches in the checkout while the audit runs.** When HEAD moved, the run parks and the reason names both commits. No review is sure to have read what differs, so look at it before the next audit. The run does not move HEAD back, and its park pushes nothing. A run you interrupt (Ctrl-C or SIGTERM) does not check whether HEAD moved.
+**Do not commit or switch branches in the checkout while the audit runs.** When HEAD moved, the run never ends clean, and the reason names both commits. No review is sure to have read what differs, so look at it before the next audit. The run does not move HEAD back, and its park pushes nothing. A run you interrupt (Ctrl-C or SIGTERM) does not check whether HEAD moved.
 
 ## Finding threads
 
@@ -121,7 +121,7 @@ A run writes `record-<head>.json` in `.gaia/local/protected/audit/` in the main 
 
 ## When a fix is dropped
 
-A fix the run took back out of the tree is kept as `dropped-fix-<round>-<n>.patch` in the run's audit folder. The end of the run prints the path of each one whose finding is still open, and the commit to apply it on with `git apply`.
+A fix the run took back out of the tree is kept as `dropped-fix-<round>-<n>.patch` in the run's audit folder. The end of the run prints the path of each one whose finding no later fix repaired, or that belongs to no finding, and the commit to apply it on with `git apply`.
 
 <!-- gaia:maintainer-only:start -->
 For a fix that makes a file too long, see [[Claude Integration Fitness]], `### The harness line limit`.
