@@ -54,8 +54,8 @@ const ORACLE_PREFIXES: readonly FindingClassPrefix[] = [
   'cve',
 ];
 
-// The tally reads classes from the text of pull-request comments, and the
-// class is displayed verbatim downstream, so an oracle slug is held to an id
+// The tally reads classes from the text of pull-request comments and reviews,
+// and the class is displayed verbatim downstream, so an oracle slug is held to an id
 // shape: one or more `/`-joined segments of letters, digits, `.`, `_`, and
 // `-`, each starting with a letter or digit. That admits every id the oracles
 // emit (axe rule ids, knip issue types, numeric, GHSA, and CVE advisory ids,

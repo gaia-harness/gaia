@@ -399,14 +399,14 @@ debt() {
 # opens. A copy of the CLI's THREAD_MARKER; a CLI test holds the two equal.
 audit_thread_marker='<!-- gaia-audit-thread'
 
-# How each audit run's summary opens, as a comment or a review body. A copy of the
-# CLI's SUMMARY_MARKER; a CLI test holds the two equal.
+# How an audit summary opens. A copy of the CLI's SUMMARY_MARKER; a CLI test
+# holds the two equal.
 audit_summary_marker='<!-- gaia-audit-summary -->'
 
 # The audit posts under the developer's own account, so only the markers tell its
-# texts from a person's feedback. The newest summary carries every finding still
-# open, so an older one could only hand on a finding already fixed. A summary
-# from somebody without write access is feedback like any other.
+# texts from a person's feedback. Only the newest summary is handed on: an older
+# one can list findings since fixed. A summary from somebody without write access
+# is feedback like any other.
 comments() {
   local raw logins login permission permissions='{}'
   command -v gh >/dev/null 2>&1 || next_fail "gh is required and was not found on PATH"

@@ -15,7 +15,7 @@ import type {LeftRow, RowLabel, RowLinks} from './left-row.js';
 export const SUMMARY_MARKER = '<!-- gaia-audit-summary -->';
 
 /**
- * Authors who can write to the repository; a stranger's comment is not read.
+ * Authors who can write to the repository; a stranger's comment or review is not read.
  */
 export const TRUSTED_AUTHOR_ASSOCIATIONS: ReadonlySet<string> = new Set([
   'COLLABORATOR',
@@ -98,9 +98,8 @@ export const readAuditSummaries = (
 };
 
 /**
- * The newest audit summary, or an empty text when there is none. It carries
- * every finding still open from earlier runs, so an older one can only add a
- * finding a later run fixed.
+ * The newest audit summary, or an empty text when there is none. An older one
+ * can list findings since fixed.
  */
 const readNewestSummary = (
   comments: readonly PrComment[],
