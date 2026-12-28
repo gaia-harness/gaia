@@ -76,7 +76,7 @@ Simulated over the same reviews, with 60K tokens left after a compaction, a cap 
 An audit starts as soon as the head is pushed, on every route, whatever the required checks say, as long as they can be read. The one exception is a run that only ends an accepted park: it waits for no CI of its own, so every required check must already have passed.
 
 - **Collected before the first fix.** The run waits for every required check on the reviewed head to finish, because a fix pushed sooner would cancel them. Each failure becomes a Critical finding in the same fix round as the review's findings.
-- **Rerun once.** A check that failed is rerun before it counts, unless it also fails on the base branch.
+- **Rerun once.** A failed GitHub Actions check is rerun before it counts, unless it also fails on the base branch.
 - **Not the pull request's failure.** A check that also fails on the base branch, or whose failed jobs have no failed step because the CI service broke, is not fixed. The run parks at its end, and the reason names the check. The base branch is judged by its tip, or by the merge base when the check has no result on the tip; with no result on either, the failure counts as the pull request's.
 - **Green at the end.** No run ends clean unless CI passed on the commit it leaves. A run that committed nothing does not wait twice.
 - **A ready pull request goes back to draft** before the run's first push, so CI that skips drafts does not run on each push. A clean verdict marks it ready again. After any other verdict it stays a draft, and the end of the run says so.
@@ -88,7 +88,7 @@ Each fix passes the Quality Gate's fix tier ([[Quality Gate#The audit's tiers]])
 - **Undeclared files**, first: an untracked file that the fixer's result does not declare by its own path fails it, even one inside a folder it declares, because the checks would read a file the commit leaves out. It does not see a file the clone excludes locally, as every file untracked when the fix starts is: a fix that imports one passes, and the commit leaves that file out.
 - **Unused exports**, beside the typecheck: the audited branch's own `.gaia/scripts/push-knip.sh --working-tree`, not the merge base's copy, makes the pre-push check's comparison on the uncommitted fix. A failure runs once more after the steps beside it end, and that result counts, because the typecheck rewrites generated files knip reads. The event log lists it as skipped when it checked nothing, such as in a project without knip.
 
-The fix's commit then runs the commit hook, which skips the typecheck and the changed tests of a package when the run proves that it just passed them on the same files ([[Pre-commit Hooks#What the audit already checked]]).
+The fix's commit then runs the commit hook, which skips the typecheck and the changed tests of a package that the run proves it already passed ([[Pre-commit Hooks#What the audit already checked]]).
 
 ## A call that fails
 

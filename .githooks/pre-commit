@@ -137,7 +137,7 @@ member_has_lint_staged_config() {
 # can change what is committed; without it the check runs.
 is_audited_check() {
   bash "$ROOT/.gaia/scripts/audited-commit-check.sh" "$ROOT" "$1" "$2" >/dev/null 2>&1 || return 1
-  printf 'Skipping %s in %s: the audit just passed it on these files\n' "$1" "$2"
+  printf 'Skipping %s in %s: the audit already passed it\n' "$1" "$2"
 }
 
 if [ -n "$PACKAGE_DIRS" ]

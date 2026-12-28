@@ -1,8 +1,7 @@
 /**
  * The audit's reads of CI: whether a run may start, what CI found on the head
  * it reviews, collected before its first fix, and the wait after its last push.
- * A failed check that does not also fail on the base branch is rerun once before
- * it is judged (`ci-verdict.ts`).
+ * `ci-verdict.ts` judges what failed.
  */
 import path from 'node:path';
 import {AuditStop, unfinishedPark} from './audit-stop.js';
