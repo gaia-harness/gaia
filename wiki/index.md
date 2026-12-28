@@ -142,7 +142,7 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[GAIA Next]]: `/gaia-next` and `.claude/loop.md`: the one-job-per-run queue a `/loop` drives, its skips under autonomy, untrusted review comments, how the loop ends, and the permission mode an unattended run needs
 - [[Shell Testing and CI]]: the audit's shell checklist, the bats stack (`pnpm test:shell`), and the default-on `Shellcheck and bats` CI job for a project's own shell
 - [[API Service Pattern]]
-- [[Data Loading]]: server loader vs `clientLoader` vs `clientLoader` + TanStack Query, the service and QueryClient wiring, security and cost gaps, and turning Query on later.
+- [[Data Loading]]: `clientLoader` with and without TanStack Query, what happens when a request fails, the service and QueryClient wiring, cost gaps, and turning Query on later.
 - [[Accessibility]]
 - [[Forensics]]: bug-report bridge with redaction and classification
 - [[Pre-commit Hooks]]: the native commit hooks: per-package gate, generated-settings and retired-path guards, and the machine-local reference scan on staged lines and commit messages

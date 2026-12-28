@@ -5,6 +5,9 @@
 // HydrateFallback in this route's place.
 {{loaderSignature}}
   await getQueryClient().query({{queryCall}});
+
+  // Without a value, the page is lost when its reload fails.
+  return null;
 };
 
 export const HydrateFallback = () => <{{fallbackName}} />;

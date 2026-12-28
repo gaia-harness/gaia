@@ -284,7 +284,7 @@ describe.each(CASES)('scaffold route --data: $data $shape', (dataCase) => {
       expect(clientLoader).toContain(
         `await getQueryClient().query(${queryCall});`
       );
-      expect(clientLoader).not.toContain('return');
+      expect(clientLoader).toContain('return null;');
       expect(clientAction).toContain(
         'await getQueryClient().invalidateQueries({queryKey: itemKeys.all});'
       );

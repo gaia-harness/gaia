@@ -10,6 +10,8 @@ const FALLBACK_MARKER = 'hydrate-fallback-rendered';
 // server-renders HydrateFallback in place of the page.
 export const clientLoader = async () => {
   await getQueryClient().query(ssrQueryOptions());
+
+  return null;
 };
 
 export const HydrateFallback = () => (

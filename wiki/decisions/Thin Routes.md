@@ -10,7 +10,7 @@ tags: [decision, routing, architecture]
 
 # Decision: Thin Routes, Fat Pages
 
-Route files (`apps/web/app/routes/**`) contain only data exports and a one-line render of a page component: `loader`, `clientLoader`, `action`, `clientAction`, and `HydrateFallback` (metadata renders as JSX, not a `meta` export). No hooks live in a route module, except the index route's `useLoaderData` read for its `<title>`/`<meta>` (see Meta pattern). All UI, and every hook, lives in a folder under `apps/web/app/pages/` derived from the route path (layout owned by `apps/web/.claude/rules/coding-guidelines-react.md`). The page types its loader data with `LoaderData` from its own folder's `types.ts` and never imports from a route (the lint boundary forbids it). Which loader to export is the decision in [[Data Loading]].
+A page's route file (in `apps/web/app/routes/`) contains only data exports and a short render of its page component: `loader`, `clientLoader`, `action`, `clientAction`, and `HydrateFallback` (metadata renders as JSX, not a `meta` export). No hooks live in a route module, except the index route's `useLoaderData` read for its `<title>`/`<meta>` (see Meta pattern). All UI, and every hook, lives in a folder under `apps/web/app/pages/` derived from the route path (layout owned by `apps/web/.claude/rules/coding-guidelines-react.md`). The page types its loader data with `LoaderData` from its own folder's `types.ts` and never imports from a route (the lint boundary forbids it). Which loader to export: `apps/web/.claude/skills/react-code/SKILL.md` (`## Data Loading`).
 
 ## Rationale
 

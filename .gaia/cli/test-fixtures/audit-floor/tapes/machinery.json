@@ -7,7 +7,7 @@
     ".gaia/scripts/audit-fix-verify-state-lib.sh": "ea3d787c85590fe2de9be43461b0d33261688a324c92e7331a317752500f18db",
     ".gaia/scripts/autonomy-lib.sh": "49cebe9663faaf70f935e481c83c389307fa28b4db03748d90009074d0a2a5b4",
     ".gaia/scripts/main-root-lib.sh": "3a57569d4eeb4f12011beb7218a4e4d82faad29c63412d02d5045e4a01f1d986",
-    ".gaia/scripts/verify-cli-bundle-fresh.sh": "5e382de5a7871718c57514f72854126b91fa36ae1f66e86a7f2a74a90c78c45f",
+    ".gaia/scripts/verify-cli-bundle-fresh.sh": "61e1042659d6d2b89d4c6d020571773d70c35b50d2f493ff584548191db94838",
     "apps/web/gaia.package.json": "4c56107594eacfbb2d64ebdf9cd1f7b9cf21fd3c61d77b28ef7e37be99bb9d43"
   },
   "revision": "c98b8d6e03386c91babc284b059adfe43bb19bae",

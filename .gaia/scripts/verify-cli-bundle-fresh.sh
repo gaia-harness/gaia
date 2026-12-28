@@ -28,9 +28,7 @@
 #
 # Run from the repository root. The rebuild goes to this script's own temporary
 # folder, never over the committed bundles, so a check that fails or is killed
-# part way leaves the checkout as it was. A checkout whose bundle command
-# predates GAIA_BUNDLE_DIRECTORY ignores it and builds in place; no bundle then
-# reaches the folder, and the check fails.
+# part way leaves the checkout as it was.
 set -euo pipefail
 
 # TMPDIR is spelled out because macOS mktemp ignores it without a template, and

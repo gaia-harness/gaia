@@ -9,6 +9,8 @@
 import path from 'node:path';
 import {denyDriverFiles, denyPrivateReads} from './child-permissions.js';
 import type {Effects} from './effects.js';
+import {baseInstructions} from './instructions.js';
+import {changedPaths} from './path-classes.js';
 
 /**
  * The prefix every hook registration in `.claude/settings.json` starts with
@@ -175,55 +177,11 @@ const baseProjectSettings = (
   };
 };
 
-/**
- * Every `CLAUDE.md` and `.claude/rules` file at the merge base, at any depth
- * (`apps/web/CLAUDE.md`), root `CLAUDE.md` first, each under a heading naming
- * its path. A path-scoped rule is included whole: a child cannot load it on
- * demand once project sources are off.
- */
-const baseInstructions = (effects: Effects, machineryRoot: string): string => {
-  const rootInstructions = path.join(machineryRoot, 'CLAUDE.md');
-  // The `.gaia` folder holds the machinery itself, never a convention source.
-  const listed = effects.run('find', [
-    machineryRoot,
-    '-path',
-    path.join(machineryRoot, '.gaia'),
-    '-prune',
-    '-o',
-    '-type',
-    'f',
-    '(',
-    '-name',
-    'CLAUDE.md',
-    '-o',
-    '-path',
-    '*/.claude/rules/*.md',
-    ')',
-    '-print',
-  ]);
-  const others =
-    listed.exitCode === 0 ?
-      listed.stdout
-        .split('\n')
-        .filter((file) => file !== '' && file !== rootInstructions)
-        .toSorted((first, second) => first.localeCompare(second))
-    : [];
-
-  return [rootInstructions, ...others]
-    .map((file) => ({file, text: effects.readFile(file)}))
-    .filter(
-      (entry): entry is {file: string; text: string} => entry.text !== undefined
-    )
-    .map(
-      ({file, text}) =>
-        `# ${path.relative(machineryRoot, file)}\n\n${text.trim()}\n`
-    )
-    .join('\n');
-};
-
 export type ChildIsolation = {
-  /** Absent when the merge base has no `CLAUDE.md` and no rules. */
+  /** Absent when there is nothing to put in it. */
   instructionsFile?: string;
+  /** The same without any app's own, for the calls that write and judge no app code. */
+  rootInstructionsFile?: string;
   writeSettingsFile: string;
 };
 
@@ -239,18 +197,58 @@ export const removeChildSettings = (
   ]);
 };
 
-/** Writes the write children's settings and the shared instructions file. */
+/**
+ * Writes the two instructions files for `changedFiles`. Each keeps its path, so
+ * writing them again reaches every later call.
+ */
+export const writeInstructions = (
+  effects: Effects,
+  {
+    auditFolder,
+    changedFiles,
+    machineryRoot,
+  }: {
+    auditFolder: string;
+    /** `undefined` when git cannot list them: every rule is then included. */
+    changedFiles: readonly string[] | undefined;
+    machineryRoot: string;
+  }
+): Pick<ChildIsolation, 'instructionsFile' | 'rootInstructionsFile'> => {
+  const instructions = baseInstructions(effects, {changedFiles, machineryRoot});
+
+  const written = (name: string, text: string): string | undefined => {
+    if (text === '') return undefined;
+
+    const file = path.join(auditFolder, name);
+
+    effects.writeFile(file, text);
+
+    return file;
+  };
+
+  return {
+    instructionsFile: written('instructions.md', instructions.all),
+    rootInstructionsFile: written('instructions-root.md', instructions.root),
+  };
+};
+
+/** Writes the write children's settings and the two instructions files. */
 export const writeChildIsolation = (
   effects: Effects,
   {
     auditFolder,
+    changedFiles,
     machineryRoot,
     mainRoot,
-  }: {auditFolder: string; machineryRoot: string; mainRoot: string}
+  }: {
+    auditFolder: string;
+    /** `undefined` when git cannot list them: every rule is then included. */
+    changedFiles: readonly string[] | undefined;
+    machineryRoot: string;
+    mainRoot: string;
+  }
 ): ChildIsolation => {
   const writeSettingsFile = path.join(auditFolder, 'write-settings.json');
-  const instructions = baseInstructions(effects, machineryRoot);
-
   effects.writeFile(
     writeSettingsFile,
     `${JSON.stringify(
@@ -264,13 +262,10 @@ export const writeChildIsolation = (
     OWNER_ONLY
   );
 
-  if (instructions === '') return {writeSettingsFile};
-
-  const instructionsFile = path.join(auditFolder, 'instructions.md');
-
-  effects.writeFile(instructionsFile, instructions);
-
-  return {instructionsFile, writeSettingsFile};
+  return {
+    ...writeInstructions(effects, {auditFolder, changedFiles, machineryRoot}),
+    writeSettingsFile,
+  };
 };
 
 const withoutPermissions = (settings: Settings): Settings => {
@@ -357,3 +352,25 @@ export const writeReadOnlySettings = (
 
   return settingsFile;
 };
+
+/** Every file the audit's calls start from, for the paths `range` changed. */
+export const writeChildFiles = (
+  effects: Effects,
+  {
+    range,
+    root,
+    ...folders
+  }: {
+    auditFolder: string;
+    machineryRoot: string;
+    mainRoot: string;
+    range: string;
+    root: string;
+  }
+): ChildIsolation & {readOnlySettingsFile: string} => ({
+  ...writeChildIsolation(effects, {
+    ...folders,
+    changedFiles: changedPaths({effects, root}, range),
+  }),
+  readOnlySettingsFile: writeReadOnlySettings(effects, {...folders, root}),
+});

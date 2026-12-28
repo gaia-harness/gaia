@@ -18,7 +18,7 @@ const FOLDER = '/main/.gaia/local/runs/feat/x/audit/t';
 
 const spec = (overrides: Partial<CallSpec> = {}): CallSpec => ({
   deadlineSeconds: 900,
-  kind: 'distiller',
+  kind: 'judge',
   label: 'Test',
   prompt: 'distill',
   shape: 'readOnly',
@@ -33,6 +33,7 @@ const FILES = {
   auditFolder: '/main/.gaia/local/runs/feat/x/audit/t',
   instructionsFile: '/instructions.md',
   readOnlySettingsFile: '/s.json',
+  rootInstructionsFile: '/instructions-root.md',
   writeSettingsFile: '/w.json',
 };
 
@@ -126,6 +127,17 @@ describe('shapeArguments', () => {
       const argv = shapeArguments(spec({shape}), FILES);
 
       expect(argv[argv.indexOf('--add-dir') + 1]).toBe(FILES.auditFolder);
+    }
+  );
+
+  test.each(['distiller', 'prose-check'])(
+    "a %s call gets none of an app's instructions",
+    (kind) => {
+      const argv = shapeArguments(spec({kind}), FILES);
+
+      expect(argv[argv.indexOf('--append-system-prompt-file') + 1]).toBe(
+        '/instructions-root.md'
+      );
     }
   );
 
