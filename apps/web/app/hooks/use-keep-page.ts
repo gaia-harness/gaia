@@ -1,6 +1,12 @@
 import {useEffect} from 'react';
 import {useTranslation} from 'react-i18next';
-import {useHref, useLocation, useMatches, useRevalidator} from 'react-router';
+import {
+  useHref,
+  useLocation,
+  useMatches,
+  useNavigation,
+  useRevalidator,
+} from 'react-router';
 import {setKeptPage} from '~/middleware/keep-page';
 import {createErrorMessage} from '~/utils/notify';
 
@@ -15,6 +21,9 @@ export const useKeepPage = (): void => {
   const matches = useMatches();
   const {revalidate} = useRevalidator();
   const pathnameHref = useHref(pathname);
+  const {location: pending} = useNavigation();
+  const pendingPathnameHref = useHref(pending?.pathname ?? pathname);
+  const pendingHref = pending && `${pendingPathnameHref}${pending.search}`;
 
   useEffect(() => {
     setKeptPage({
@@ -37,6 +46,7 @@ export const useKeepPage = (): void => {
         },
       },
       pathname: pathnameHref,
+      pendingHref,
       sendFailed: {
         close: sendFailed.close,
         show: () => {
@@ -49,5 +59,14 @@ export const useKeepPage = (): void => {
     return () => {
       setKeptPage(undefined);
     };
-  }, [hash, matches, pathname, pathnameHref, revalidate, search, t]);
+  }, [
+    hash,
+    matches,
+    pathname,
+    pathnameHref,
+    pendingHref,
+    revalidate,
+    search,
+    t,
+  ]);
 };

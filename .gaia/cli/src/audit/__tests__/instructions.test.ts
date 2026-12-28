@@ -1,7 +1,17 @@
 import {describe, expect, test} from 'vitest';
 import type {Effects} from '../effects.js';
+import {runFix} from '../fix.js';
 import {baseInstructions} from '../instructions.js';
 import {fakeEffects, ok} from './fake-effects.js';
+import {
+  AUDIT,
+  finding,
+  fixer,
+  flowContext,
+  newWorld,
+  scriptedCalls,
+  worldEffects,
+} from './fix-world.js';
 
 const MACHINERY = '/machinery';
 
@@ -19,6 +29,7 @@ const FILES = {
   'apps/web/.claude/rules/routes.md': scoped("  - 'app/routes/**'", 'Routes.'),
   'apps/web/CLAUDE.md': 'App conventions.\n',
   'CLAUDE.md': 'Root conventions.\n',
+  'wiki/CLAUDE.md': 'Wiki conventions.\n',
 };
 
 const effects = (): Effects => {
@@ -36,6 +47,8 @@ const effects = (): Effects => {
   for (const [file, text] of Object.entries(FILES)) {
     fake.files.set(`${MACHINERY}/${file}`, text);
   }
+
+  fake.files.set(`${MACHINERY}/apps/web/gaia.package.json`, '{}');
 
   return fake;
 };
@@ -59,6 +72,7 @@ const ROOT_ALWAYS = [
   '.claude/rules/broken-yaml.md',
   '.claude/rules/not-a-list.md',
   '.claude/rules/unclosed.md',
+  'wiki/CLAUDE.md',
 ];
 const APP_ALWAYS = ['apps/web/.claude/rules/always.md', 'apps/web/CLAUDE.md'];
 
@@ -85,5 +99,25 @@ describe('the rules an audit call is given', () => {
     const {root} = included(['apps/web/app/routes/a.tsx', 'scripts/a.sh']);
 
     expect(root).toEqual(new Set([...ROOT_ALWAYS, '.claude/rules/shell.md']));
+  });
+
+  test("hold a rule that only an audit fix's commit brings into the range", async () => {
+    const world = newWorld({fixChanged: ['tests/a.bats']});
+    const fake = worldEffects(world);
+    const {files, run} = fake;
+
+    fake.run = (command, args, options) =>
+      command === 'find' ?
+        ok(`${MACHINERY}/.claude/rules/bats.md`)
+      : run(command, args, options);
+    files.set(
+      `${MACHINERY}/.claude/rules/bats.md`,
+      scoped("  - '**/*.bats'", 'Bats rule.')
+    );
+    const {call} = scriptedCalls([fixer(world, fake)]);
+
+    await runFix(flowContext(fake, call), 'round-1', [finding()]);
+
+    expect(files.get(`${AUDIT}/instructions.md`)).toContain('Bats rule.');
   });
 });

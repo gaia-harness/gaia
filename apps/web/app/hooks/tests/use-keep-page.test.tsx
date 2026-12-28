@@ -153,6 +153,12 @@ const renderApp = async (
                 path: 'refused',
               },
               {
+                action: () => data('invalid', {status: 422}),
+                Component: () => <h1>Rejecting page</h1>,
+                loader: answer('rejecting'),
+                path: 'rejecting',
+              },
+              {
                 action: answer('done'),
                 Component: () => <h1>Other page</h1>,
                 loader: answer('other'),
@@ -291,16 +297,25 @@ describe('a failed request', () => {
     await expect.element(screen.getByLabelText('Draft')).toHaveValue('typed');
   });
 
-  test('shows the layout error page for a page a fetcher has posted on', async () => {
+  test('shows the layout error page after a fetcher posted on the page before', async () => {
     const {router, screen, setFailing} = await renderApp();
     await screen.getByRole('button', {name: 'Save'}).click();
     await expect.element(screen.getByText('Save result: saved')).toBeVisible();
-    await router.navigate('/other');
     setFailing(true);
 
-    await router.navigate('/list');
+    await router.navigate('/other');
 
     await expect.element(screen.getByText(PAGE_FAILED)).toBeVisible();
+  });
+
+  test('shows the layout error page for a new page that a refused post leads to', async () => {
+    const {router, screen, setFailing} = await renderApp();
+    setFailing(true);
+
+    await router.navigate('/rejecting', {formData, formMethod: 'post'});
+
+    await expect.element(screen.getByText(PAGE_FAILED)).toBeVisible();
+    await expect.element(screen.getByText('Header')).toBeVisible();
   });
 
   test('closes the messages about a load and a post when a new page fails to load', async () => {

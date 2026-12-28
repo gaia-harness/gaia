@@ -10,6 +10,8 @@ export type KeptPage = {
   loadFailed: Message;
   /** The path of `href`. */
   pathname: string;
+  /** The address being navigated to, with the router's `basename`. */
+  pendingHref: string | undefined;
   sendFailed: Message;
   /** The address on screen as a redirect takes it, without the `basename`. */
   url: string;
@@ -155,8 +157,15 @@ export const keepPageMiddleware: MiddlewareFunction<Results> = async (
 
   if (!page || request.signal.aborted) return results;
 
-  // A page load has the root's data, and a fetcher's load does not.
-  const isPageLoad = !isPost && 'root' in results;
+  // A page load has the root's data, and a fetcher's load does not. After a
+  // refused post the router loads a new page without the root's. A fetcher
+  // reloaded with a page has the page's initiator, so that alone is not enough.
+  const isPageLoad =
+    !isPost &&
+    ('root' in results ||
+      (initiator !== 'fetcher' &&
+        page.pendingHref !== undefined &&
+        isSameAddress(url, new URL(page.pendingHref, url))));
   const isNewPage = isPageLoad && !isSamePath(url.pathname, page.pathname);
 
   // A new page, or its error page, takes the place of the one they are about.

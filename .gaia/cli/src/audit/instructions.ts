@@ -67,12 +67,24 @@ const appliesTo = (
 const join = (sources: readonly Source[]): string =>
   sources.map(({file, text}) => `# ${file}\n\n${text.trim()}\n`).join('\n');
 
+/** Whether `folder` is, or is below, a workspace package's folder under the top. */
+const isInPackage = (
+  effects: Effects,
+  machineryRoot: string,
+  folder: string
+): boolean =>
+  folder !== '' &&
+  folder !== '.' &&
+  (effects.readFile(path.join(machineryRoot, folder, 'gaia.package.json')) !==
+    undefined ||
+    isInPackage(effects, machineryRoot, path.dirname(folder)));
+
 /**
  * Every `CLAUDE.md` and `.claude/rules` file at the merge base, at any depth
  * (`apps/web/CLAUDE.md`), root `CLAUDE.md` first, each under a heading naming
  * its path. A path-scoped rule is included whole when a changed file matches
  * it: a call cannot load it on demand once project sources are off. `root`
- * leaves out every file for a folder below the top, such as an app's.
+ * leaves out every file for a workspace package's folder, such as an app's.
  */
 export const baseInstructions = (
   effects: Effects,
@@ -122,6 +134,10 @@ export const baseInstructions = (
 
   return {
     all: join(sources),
-    root: join(sources.filter(({file}) => scopeFolder(file) === '')),
+    root: join(
+      sources.filter(
+        ({file}) => !isInPackage(effects, machineryRoot, scopeFolder(file))
+      )
+    ),
   };
 };

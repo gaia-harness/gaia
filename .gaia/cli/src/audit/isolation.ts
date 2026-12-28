@@ -197,6 +197,41 @@ export const removeChildSettings = (
   ]);
 };
 
+/**
+ * Writes the two instructions files for `changedFiles`. Each keeps its path, so
+ * writing them again reaches every later call.
+ */
+export const writeInstructions = (
+  effects: Effects,
+  {
+    auditFolder,
+    changedFiles,
+    machineryRoot,
+  }: {
+    auditFolder: string;
+    /** `undefined` when git cannot list them: every rule is then included. */
+    changedFiles: readonly string[] | undefined;
+    machineryRoot: string;
+  }
+): Pick<ChildIsolation, 'instructionsFile' | 'rootInstructionsFile'> => {
+  const instructions = baseInstructions(effects, {changedFiles, machineryRoot});
+
+  const written = (name: string, text: string): string | undefined => {
+    if (text === '') return undefined;
+
+    const file = path.join(auditFolder, name);
+
+    effects.writeFile(file, text);
+
+    return file;
+  };
+
+  return {
+    instructionsFile: written('instructions.md', instructions.all),
+    rootInstructionsFile: written('instructions-root.md', instructions.root),
+  };
+};
+
 /** Writes the write children's settings and the two instructions files. */
 export const writeChildIsolation = (
   effects: Effects,
@@ -214,18 +249,6 @@ export const writeChildIsolation = (
   }
 ): ChildIsolation => {
   const writeSettingsFile = path.join(auditFolder, 'write-settings.json');
-  const instructions = baseInstructions(effects, {changedFiles, machineryRoot});
-
-  const written = (name: string, text: string): string | undefined => {
-    if (text === '') return undefined;
-
-    const file = path.join(auditFolder, name);
-
-    effects.writeFile(file, text);
-
-    return file;
-  };
-
   effects.writeFile(
     writeSettingsFile,
     `${JSON.stringify(
@@ -240,8 +263,7 @@ export const writeChildIsolation = (
   );
 
   return {
-    instructionsFile: written('instructions.md', instructions.all),
-    rootInstructionsFile: written('instructions-root.md', instructions.root),
+    ...writeInstructions(effects, {auditFolder, changedFiles, machineryRoot}),
     writeSettingsFile,
   };
 };
