@@ -49,6 +49,28 @@ describe('a kept row from an earlier head’s accept', () => {
   });
 });
 
+describe('a parked finding that breaks a stated requirement', () => {
+  const broken = finding({
+    requirement: {id: 'Q1', text: 'Writes never race.'},
+    severity: 'Major',
+    summary: MAJOR.finding.summary,
+  });
+
+  test('keeps the requirement through the accept into its kept row', () => {
+    const [stopping] = numberStopping([broken]);
+
+    expect(cleanRerun([{finding: stopping!, reason: 'by design'}])).toContain(
+      '**Requirement:** "Writes never race."'
+    );
+  });
+
+  test('records no requirement for a security finding', () => {
+    expect(
+      numberStopping([{...broken, isSecurity: true}])[0]
+    ).not.toHaveProperty('requirement');
+  });
+});
+
 describe('an accepted security finding no run raised again', () => {
   test('is counted, so the summary never says nothing is left', () => {
     const comment = cleanRerun([SECURITY]);

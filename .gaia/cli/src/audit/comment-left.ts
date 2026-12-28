@@ -66,6 +66,9 @@ const acceptedRow = ({
   file: finding.file || '-',
   ...(impact === undefined ? {} : {impact}),
   lines: [line, ...otherLines],
+  ...(finding.requirement === undefined ?
+    {}
+  : {requirement: finding.requirement.text}),
   severity: finding.severity,
   summary: finding.summary,
   tag: REASON_TAGS.kept,

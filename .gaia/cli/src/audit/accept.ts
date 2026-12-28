@@ -21,7 +21,7 @@ import {isSameProseDefect} from './prose-summary.js';
 import {recordDirectory} from './record.js';
 import {isHeldAsSecurity} from './run-security.js';
 import type {Finding} from './state.js';
-import {severities} from './state.js';
+import {requirementSchema, severities} from './state.js';
 import {parseJson} from './step-helpers.js';
 
 const stoppingFindingSchema = z.object({
@@ -40,6 +40,8 @@ const stoppingFindingSchema = z.object({
   isSecurityByWords: z.boolean().optional(),
   line: z.number().int().optional(),
   number: z.number().int().positive(),
+  /** The stated requirement it breaks, never a security finding's; the accept copies it. */
+  requirement: requirementSchema.pick({id: true, text: true}).optional(),
   severity: z.literal(severities),
   summary: z.string(),
 });
@@ -133,6 +135,9 @@ export const numberStopping = (
       : {}),
       ...(finding.line === undefined ? {} : {line: finding.line}),
       number: index + 1,
+      ...(finding.isSecurity || finding.requirement === undefined ?
+        {}
+      : {requirement: finding.requirement}),
       severity: finding.severity,
       summary: finding.summary,
     }));

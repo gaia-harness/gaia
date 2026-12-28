@@ -30750,6 +30750,8 @@ var stoppingFindingSchema = external_exports.object({
   isSecurityByWords: external_exports.boolean().optional(),
   line: external_exports.number().int().optional(),
   number: external_exports.number().int().positive(),
+  /** The stated requirement it breaks, never a security finding's; the accept copies it. */
+  requirement: requirementSchema.pick({ id: true, text: true }).optional(),
   severity: external_exports.literal(severities),
   summary: external_exports.string()
 });
@@ -30797,6 +30799,7 @@ var numberStopping = (findings, runFindings = findings) => severities.flatMap(
   ...finding.isSecurity && !isHeldAsSecurity(runFindings, finding) ? { isSecurityByWords: true } : {},
   ...finding.line === void 0 ? {} : { line: finding.line },
   number: index + 1,
+  ...finding.isSecurity || finding.requirement === void 0 ? {} : { requirement: finding.requirement },
   severity: finding.severity,
   summary: finding.summary
 }));
@@ -48695,6 +48698,7 @@ var acceptedRow = ({
   file: finding.file || "-",
   ...impact === void 0 ? {} : { impact },
   lines: [line, ...otherLines],
+  ...finding.requirement === void 0 ? {} : { requirement: finding.requirement.text },
   severity: finding.severity,
   summary: finding.summary,
   tag: REASON_TAGS.kept
