@@ -179,8 +179,37 @@ const ciWaitEventSchema = z.union([
     kind: z.literal('stage-time'),
     name: z.literal(CI_WAIT_STAGE),
     seconds: z.number(),
+    time: z.iso.datetime(),
+  }),
+  z.object({
+    kind: z.literal('model-call'),
+    time: z.iso.datetime(),
+    wallSeconds: z.number(),
   }),
 ]);
+
+type Span = {end: number; start: number};
+
+// An event is logged as what it times ends.
+const spanOf = (endedAt: string, seconds: number): Span => {
+  const end = Date.parse(endedAt) / 1000;
+
+  return {end, start: end - seconds};
+};
+
+// The part of `wait` in which no model call ran: a review beside the wait is
+// the audit's own work.
+const idleSeconds = (wait: Span, calls: readonly Span[]): number => {
+  let idle = 0;
+  let from = wait.start;
+
+  for (const {end, start} of calls.toSorted((a, b) => a.start - b.start)) {
+    idle += Math.max(0, Math.min(start, wait.end) - from);
+    from = Math.max(from, end);
+  }
+
+  return idle + Math.max(0, wait.end - from);
+};
 
 // Undefined when a CI wait's time is not logged yet: a signal does not end the
 // sleep between two reads, so the run can publish before the wait settles.
@@ -189,8 +218,9 @@ const ciWaitSeconds = ({
   effects,
 }: Pick<FlowContext, 'auditFolder' | 'effects'>): number | undefined => {
   const events = effects.readFile(path.join(auditFolder, 'events.jsonl')) ?? '';
+  const calls: Span[] = [];
+  const waits: Span[] = [];
   let isWaiting = false;
-  let seconds = 0;
 
   for (const line of events.split('\n')) {
     const {data: event} = ciWaitEventSchema.safeParse(parseJson(line));
@@ -199,11 +229,17 @@ const ciWaitSeconds = ({
 
     if (event?.kind === 'stage-time') {
       isWaiting = false;
-      seconds += event.seconds;
+      waits.push(spanOf(event.time, event.seconds));
+    }
+
+    if (event?.kind === 'model-call') {
+      calls.push(spanOf(event.time, event.wallSeconds));
     }
   }
 
-  return isWaiting ? undefined : seconds;
+  if (isWaiting) return undefined;
+
+  return waits.reduce((sum, wait) => sum + idleSeconds(wait, calls), 0);
 };
 
 /** Completes the run's entry as it publishes. */

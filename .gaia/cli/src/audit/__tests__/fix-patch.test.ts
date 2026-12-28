@@ -1,4 +1,4 @@
-import {describe, expect, test, vi} from 'vitest';
+import {describe, expect, test} from 'vitest';
 import {existsSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import {registerTemporaryDirectories} from '../../fitness/check-support.js';
@@ -18,9 +18,6 @@ import {
 } from './fix-split-round.js';
 import {finding, fixer, flowContext, scriptedCalls} from './fix-world.js';
 import {git, write} from './gate-manifest-repo.js';
-
-// A whole fix round starts many git processes, slow under a full parallel run.
-vi.setConfig({testTimeout: 30_000});
 
 const temporaryDirectory = registerTemporaryDirectories('gaia-fix-patch-');
 

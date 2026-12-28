@@ -25,6 +25,7 @@ import {
 import {unfinishedPark} from './audit-stop.js';
 import {firstReviews, reviewOnce, specialistRounds} from './bounded-rounds.js';
 import type {FirstFindings} from './bounded-rounds.js';
+import {openFixBreaks} from './carried-breaks.js';
 import {checkingWording} from './false-wording.js';
 import {excludeUntracked} from './fix-exclude.js';
 import {recordUnchangedSiblings} from './fix-siblings.js';
@@ -34,6 +35,7 @@ import {judgeStanding} from './judge-standing.js';
 import {
   parkOnFixBreaks,
   parkOnLeftovers,
+  parkOnStanding,
   settleLeftovers,
 } from './leftover-settle.js';
 import {authoredOpenMinors} from './minor-rubric.js';
@@ -64,7 +66,7 @@ const lightFixes = async (
   flow: Flow,
   findings: readonly Finding[]
 ): Promise<void> => {
-  const {context} = flow;
+  const {context, steps} = flow;
   const reviews = startOwnFixReviews(context.preAuditHead);
 
   const fix = async (
@@ -88,6 +90,10 @@ const lightFixes = async (
 
   await fix('fix-review', toRepair);
   parkOnFixBreaks(context);
+  // Here, before a repair of the final gate has a review whose judge could buy
+  // a third fix.
+  await steps.recordPreexisting(context, context.state.findings);
+  parkOnStanding(context);
 };
 
 // A light review that raises a Critical or Major, other than an accepted one
@@ -220,7 +226,13 @@ const lightReview = async (flow: Flow): Promise<FirstFindings | undefined> => {
     async (reading) =>
       steps.runReview(reading, {label: 'Review', scope, step: 'review'}, range)
   );
-  const findings = [...foldTriedMinors(context, answer), ...weakTests];
+  const findings = [
+    ...new Set([
+      ...foldTriedMinors(context, answer),
+      ...weakTests,
+      ...openFixBreaks(context),
+    ]),
+  ];
 
   context.state.reviewedHead = context.preAuditHead;
 

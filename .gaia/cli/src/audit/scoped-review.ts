@@ -44,13 +44,22 @@ const withPriorFindings = (
       scope: writeWholeRangeScope(context, {label, priorFindings}),
     };
 
+// The whole branch for a first review, which also re-checks what an audit's own
+// fix broke and an earlier run left: nothing else in a full run would.
+const wholeFirstReview = (context: FlowContext): ScopedRange =>
+  withPriorFindings(context, wholeBranch(context), {
+    label: 'review',
+    priorFindings:
+      hasDeltaPrompt(context) ? (context.state.carriedBreaks ?? []) : [],
+  });
+
 const widen = (context: FlowContext, reason: string): ScopedRange => {
   // The whole branch is reviewed, so the record must not say delta, nor the
   // comment label rows against an earlier run.
   context.state.tier = widenedPlan(reason);
   logEvent(context, {kind: 'tier-widened', reason});
 
-  return wholeBranch(context);
+  return wholeFirstReview(context);
 };
 
 /**
@@ -64,7 +73,9 @@ export const firstReviewRange = (
 ): ScopedRange => {
   const plan = context.state.tier;
 
-  if (plan === undefined || plan.tier === 'full') return wholeBranch(context);
+  if (plan === undefined || plan.tier === 'full') {
+    return wholeFirstReview(context);
+  }
 
   if (isSpecialist && !plan.isSpecialistSeed) {
     return widen(context, 'the earlier record was not a specialist audit');

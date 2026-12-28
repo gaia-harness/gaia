@@ -4,7 +4,7 @@ import {runAudit} from '../index.js';
 import {publishVerdict} from '../publish.js';
 import {readRunEntries, recordRunStart} from '../run-record.js';
 import {runsLines} from '../run-tally.js';
-import {timeStage} from '../state.js';
+import {appendEvent, timeStage} from '../state.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
 import {
   captureOutput,
@@ -285,6 +285,28 @@ describe('the run record', () => {
     expect(runsLines({effects, mainRoot: '/main'}, 12)[0]).toBe(
       'Runs on this pull request, on this machine: 3 (2 not clean), $11.75, 31m05s'
     );
+  });
+
+  test('time a model call ran beside the CI wait is not waiting', async () => {
+    const effects = passingEffects();
+
+    await runAudit(effects, OPTIONS, async ({preflight, state}) => {
+      const {auditFolder} = preflight;
+
+      await timeStage({auditFolder, effects, state}, 'Waiting for CI', () => {
+        effects.advance(MINUTE);
+        // It began half a minute before the wait did.
+        appendEvent(effects, auditFolder, {
+          kind: 'model-call',
+          wallSeconds: 90,
+        });
+        effects.advance(MINUTE);
+      });
+    });
+
+    expect(
+      readRunEntries({effects, mainRoot: '/main'})[0]?.ci_wait_seconds
+    ).toBe(60);
   });
 
   test('a run that publishes before a CI wait is logged records no wait', async () => {

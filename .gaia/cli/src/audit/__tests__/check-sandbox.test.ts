@@ -31,9 +31,6 @@ import {realEffects} from '../effects.js';
 import type {FlowContext} from '../state.js';
 import {fail, fakeEffects} from './fake-effects.js';
 
-// Each real sandbox run starts several processes.
-vi.setConfig({testTimeout: 30_000});
-
 let folder: string;
 let server: Server;
 

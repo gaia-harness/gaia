@@ -101,6 +101,13 @@ A default audit reviews every commit it makes, the final gate's repair and the C
 
 A run makes at most two of these reviews, with one repair between them. A break the second review finds, one in a CI fix included, is not repaired: it parks the run and is named. In a default audit, a CI failure found in the wait at the end gets one fix, in that repair when both are known. A repair of what a review found also takes the CI failures still there. The run parks when CI is red after its fix with no such repair to make, or red once both reviews are spent. A finding still unrepaired after the second review parks the run when it is Critical or Major, and is recorded when it is a Minor.
 
+A break still there when the run parks is not forgotten by the next run, whatever its severity. On the same head that run holds it open and gives it to its first fix; after newer commits its first review checks whether it still stands. Only a repair or a person's accept lets the run end clean.
+
+**Known limits**
+
+- No other parked finding is held this way when the next run audits in full: it counts again only when the new review raises it.
+- A break the run holds as a security finding is not either, since no record a later run reads names it.
+
 ## A call that fails
 
 A model call that fails in a way a second try can clear is tried once more. No call is tried more than twice. A failed or cut-off review is never read as one that found nothing.

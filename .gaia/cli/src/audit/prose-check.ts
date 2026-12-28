@@ -8,6 +8,7 @@ import {z} from 'zod';
 import path from 'node:path';
 import {PROSE_CHECK_PREFIX} from '../residue/left-row.js';
 import {AuditStop, unfinishedPark} from './audit-stop.js';
+import {RE_REPORTED_NOTE} from './finding-notes.js';
 import {runFix} from './fix.js';
 import type {FixOutcome} from './fix.js';
 import {runGate} from './gate.js';
@@ -283,9 +284,7 @@ export const recordLeftAfterReview = (
   context: FlowContext,
   found: readonly Finding[]
 ): void => {
-  const reopened = found.filter(({notes}) =>
-    notes.includes('re-reported after its fix')
-  );
+  const reopened = found.filter(({notes}) => notes.includes(RE_REPORTED_NOTE));
 
   recordLeft(context, reopened, 'its fix left it');
   recordLeft(context, found, NO_FIX_LANDED);

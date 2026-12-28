@@ -3,6 +3,7 @@
  * rounds with their fix reviews, and the one last round.
  */
 import {settleAcceptedConflicts} from './accept-settle.js';
+import {openFixBreaks} from './carried-breaks.js';
 import {confirmedFindings} from './challenge.js';
 import {isRetryPending, parkOnDiscardedTest} from './discarded-test.js';
 import {excludeUntracked} from './fix-exclude.js';
@@ -367,7 +368,13 @@ export const firstReviews = async (flow: Flow): Promise<FirstFindings> => {
       })
   );
 
-  return {...answer, found: [...answer.found, ...weakTests], prReview};
+  return {
+    ...answer,
+    found: [
+      ...new Set([...answer.found, ...weakTests, ...openFixBreaks(context)]),
+    ],
+    prReview,
+  };
 };
 
 /**

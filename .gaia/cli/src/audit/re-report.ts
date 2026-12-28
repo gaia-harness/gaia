@@ -5,6 +5,7 @@
 import {settlingAccepts} from './accept-settle.js';
 import {matchingAccept} from './accept.js';
 import {carriedNotes, RE_REPORTED_NOTE} from './finding-notes.js';
+import {carriedFindings} from './finding-numbers.js';
 import {addFixFiles} from './fix-files.js';
 import {
   deferralCriterionText,
@@ -97,15 +98,11 @@ const addOnce = ({state}: FlowContext, finding: Finding): void => {
   if (!state.findings.includes(finding)) state.findings.push(finding);
 };
 
-// The findings the narrow plan carries from the earlier run.
-const carriedFindings = ({state: {tier: plan}}: Pick<FlowContext, 'state'>) =>
-  plan === undefined || plan.tier === 'full' ? [] : plan.priorFindings;
-
 /** Whether an earlier run carried a finding under `id`, so it is not new. */
 export const isCarried = (
   context: Pick<FlowContext, 'state'>,
   {id}: Finding
-): boolean => carriedFindings(context).some((prior) => prior.id === id);
+): boolean => carriedFindings(context.state).some((prior) => prior.id === id);
 
 /**
  * Whether an earlier run deferred the carried finding under `id`: only the full
@@ -115,7 +112,7 @@ export const isCarriedDeferred = (
   context: Pick<FlowContext, 'state'>,
   {id}: Finding
 ): boolean =>
-  carriedFindings(context).some(
+  carriedFindings(context.state).some(
     (prior) => prior.id === id && prior.outcome === 'deferred'
   );
 
@@ -124,7 +121,7 @@ export const isCarriedDeferred = (
  * sent to a fix, so its re-report is not challenged a second time.
  */
 export const isCarriedJudged = (context: FlowContext, {id}: Finding): boolean =>
-  carriedFindings(context).some(
+  carriedFindings(context.state).some(
     (prior) =>
       prior.id === id &&
       prior.challenged === true &&
@@ -241,7 +238,7 @@ const adoptCarried = (
   entry: Record<string, unknown>,
   tracked: TrackedIndex | undefined
 ): Finding | undefined => {
-  const prior = carriedFindings(context).find(
+  const prior = carriedFindings(context.state).find(
     (finding): finding is RecordFinding & {id: string} =>
       finding.id !== undefined && finding.id === entry.id
   );
@@ -298,12 +295,14 @@ const adoptCarried = (
     }
   }
 
-  // One a person accepted takes no repair.
-  if (
-    finding.admittedAs === 'fix-break' &&
-    matchingAccept(settlingAccepts(context.state), finding) !== undefined
-  ) {
-    delete finding.admittedAs;
+  // One a person accepted takes no repair; any other takes this run's, whatever
+  // the earlier run left it as.
+  if (finding.admittedAs === 'fix-break') {
+    if (matchingAccept(settlingAccepts(context.state), finding) !== undefined) {
+      delete finding.admittedAs;
+    } else if (finding.outcome !== 'fixed') {
+      finding.outcome = 'open';
+    }
   }
 
   return {...finding, ...keptQuestion(prior, finding)};

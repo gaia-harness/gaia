@@ -109,6 +109,19 @@ describe('a fix past one finding’s budget', () => {
     ).toBe(isAuthored);
   });
 
+  test("a Minor the audit's own fix broke has a budget, authored or not", () => {
+    expect(
+      hasBudget(
+        {isUnacceptedAuthored: () => false, state: emptyAuditState()},
+        finding({
+          admittedAs: 'fix-break',
+          file: 'src/d.ts',
+          severity: 'Minor',
+        })
+      )
+    ).toBe(true);
+  });
+
   test('drops a finding the fixer returned as wider than its budget, and commits the other', async () => {
     const {effects, restored, world} = treeWorld();
     const targets = [finding(), second()];

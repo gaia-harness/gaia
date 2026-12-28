@@ -3,6 +3,7 @@
  * what each review of the audit's own fix reads is git's answer. Only that
  * review is real; its model's replies, and every other step, are scripted.
  */
+import {expect} from 'vitest';
 import path from 'node:path';
 import {runDefaultFlow} from '../default-flow.js';
 import type {FixOutcome} from '../fix.js';
@@ -172,3 +173,21 @@ export const ownFixRun = ({
     world,
   };
 };
+
+/** A CI wait that finds one new failure. */
+export const RED: ScriptedCi = {
+  findings: [{summary: 'check x fails'}],
+  kind: 'new-failures',
+};
+
+export const fixesOf = ({log}: OwnFixRun): string[] =>
+  log.filter((line) => line.startsWith('fix '));
+
+export const byText = ({context}: OwnFixRun, summary: string) =>
+  context.state.findings.find((entry) => entry.summary === summary);
+
+/** What a run that parks for `reason` rejects with. */
+export const parkedOn = (reason: RegExp) => ({
+  message: expect.stringMatching(reason) as string,
+  verdict: 'parked',
+});

@@ -15,6 +15,7 @@ import type {Beside, CallResult, CallSpec} from './model.js';
 import type {PreexistingProof} from './preexisting-check.js';
 import type {ProseBudget} from './prose-check.js';
 import type {ReasonTag} from './reason-tags.js';
+import type {RecordFinding} from './record.js';
 import type {SpecialistAuditSignal} from './signal.js';
 import type {SuiteState} from './suite.js';
 import type {TierPlan} from './tier.js';
@@ -246,6 +247,8 @@ export const appendEvent = (
 export type AuditState = {
   /** A person's accepts that cleared this head's park, when they did. */
   accepted: Acceptance[];
+  /** What an audit's own fix broke and an earlier run left unrepaired (`carryFixBreaks`). */
+  carriedBreaks?: readonly RecordFinding[];
   /** The GitHub Actions runs the CI wait cancelled and has not started again. */
   ciLeftCancelled?: string[];
   /** The required checks that fail for a reason the pull request did not cause, each with it. */
@@ -290,8 +293,10 @@ export type AuditState = {
    * The run cut no stage short but at most the CI wait, or one that a wording
    * check of the whole branch never runs, so a person's accepts
    * may clear the head with nothing run again. Set at the flow's end
-   * (`settleLeftovers`), and by a park on leftovers or false wording
-   * (`parkOnLeftovers`, `parkOnFalseWording`), which can come before that wait.
+   * (`settleLeftovers`), by a park on leftovers or false wording
+   * (`parkOnLeftovers`, `parkOnFalseWording`), which can come before that wait,
+   * and by the default audit's park on what its own fix broke (`parkOnFixBreaks`)
+   * once no review of a fix is left.
    * Unset when HEAD moved during the run (`withMovedHead`).
    */
   isEveryStageRun: boolean;
@@ -301,9 +306,9 @@ export type AuditState = {
    * the comments on the PR carry the next steps.
    */
   isUnattended: boolean;
+
   /** See `FlowContext`. */
   isUnattendedAutonomy: boolean;
-
   /** The tests in scope, as the run last routed them. */
   judgedTests?: readonly {
     /** The stored complaint of a test asked about again with no new verdict recorded. */

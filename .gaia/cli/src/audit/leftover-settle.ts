@@ -75,9 +75,8 @@ export const parkOnScopeExceeded = (
   );
 };
 
-// The breaks of an audit's own fix, of any severity, that nothing repaired and
-// no person accepted.
-const unrepairedBreaks = (
+/** The breaks of an audit's own fix, of any severity, that nothing repaired and no person accepted. */
+export const unrepairedBreaks = (
   findings: readonly Finding[],
   recorded: RecordedAccepts
 ): Finding[] => {

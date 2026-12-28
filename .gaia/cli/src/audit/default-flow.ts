@@ -14,6 +14,7 @@
  */
 import {settleAcceptedConflicts} from './accept-settle.js';
 import {AuditStop} from './audit-stop.js';
+import {openFixBreaks} from './carried-breaks.js';
 import {challengeFindings, confirmedFindings, publicName} from './challenge.js';
 import {waitForCi} from './ci.js';
 import {VERDICT_TEXT_LIMIT} from './citation.js';
@@ -161,11 +162,14 @@ const checkHead = async (
   };
 };
 
-// A CI failure the fix left open skipped the wait, so name its check here.
-const parkOnOpenCi = ({state}: FlowContext): void => {
-  const red = state.findings.find(
+const openCiFindings = ({state}: FlowContext): Finding[] =>
+  state.findings.filter(
     ({outcome, source}) => source === 'ci' && outcome === 'open'
   );
+
+// A CI failure the fix left open skipped the wait, so name its check here.
+const parkOnOpenCi = (context: FlowContext): void => {
+  const [red] = openCiFindings(context);
 
   if (red !== undefined) {
     throw new AuditStop('parked', `CI red: ${red.summary}`);
@@ -215,7 +219,12 @@ const settleHead = async (
 
     parkOnUnfixableCi(failures, {isCiFixSpent, isLast, toRepair});
 
-    const targets = [...(isLast ? [] : toRepair), ...failures];
+    const isRepair = !isLast && toRepair.length > 0;
+    // The one repair also takes a CI failure an earlier fix left open.
+    const targets =
+      isRepair ?
+        [...new Set([...toRepair, ...openCiFindings(context), ...failures])]
+      : failures;
 
     if (targets.length === 0) {
       // The last settle, after another look at what the base already has, parks
@@ -228,11 +237,7 @@ const settleHead = async (
 
     isCiFixSpent ||= failures.length > 0;
     // eslint-disable-next-line no-await-in-loop -- as above
-    fix = await steps.runFix(
-      context,
-      targets.length > failures.length ? 'fix-review' : 'ci',
-      targets
-    );
+    fix = await steps.runFix(context, isRepair ? 'fix-review' : 'ci', targets);
     parkOnDiscardedTest(context);
     // eslint-disable-next-line no-await-in-loop -- as above
     await steps.runProseCheck(context, fix.before);
@@ -308,7 +313,9 @@ export const runDefaultFlow = async (
         range
       )
   );
-  const findings = [...answer, ...weakTests];
+  const findings = [
+    ...new Set([...answer, ...weakTests, ...openFixBreaks(context)]),
+  ];
 
   context.state.reviewedHead = context.preAuditHead;
   // The fix runs before the challenger here, so an accepted conflict is
