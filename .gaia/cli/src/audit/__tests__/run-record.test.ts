@@ -5,6 +5,7 @@ import {publishVerdict} from '../publish.js';
 import {readRunEntries, recordRunStart} from '../run-record.js';
 import {runsLines} from '../run-tally.js';
 import {appendEvent, timeStage} from '../state.js';
+import {CALL} from './cost-world.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
 import {
   captureOutput,
@@ -341,3 +342,38 @@ describe('the run record', () => {
     );
   });
 });
+
+test.each([
+  ['no model', {}],
+  [
+    'a model with no tokens',
+    {
+      'claude-opus-5-5': {
+        cache_read: 0,
+        cache_write_1h: 0,
+        cache_write_5m: 0,
+        fresh_input: 0,
+        output: 0,
+      },
+    },
+  ],
+])(
+  'a run records that a call it stopped reported no usage: %s',
+  (_title, usageByModel) => {
+    const effects = fakeEffects({onRun: githubAt(HEAD)});
+    const context = contextFor(effects);
+    const call = {
+      ...CALL,
+      sessionId: '',
+      unreportedSessionId: 'stopped',
+      usageByModel,
+    };
+
+    publishVerdict(context, summary({calls: [call], verdict: 'interrupted'}));
+
+    expect(readRunEntries(context)[0]).toMatchObject({
+      child_sessions: ['stopped'],
+      has_unreported_call: true,
+    });
+  }
+);

@@ -3,13 +3,13 @@ type: concept
 title: Token Cost Readout
 status: active
 created: 2026-07-04
-updated: 2026-12-23
+updated: 2026-12-28
 tags: [concept, cost, token-accounting]
 ---
 
 # Token Cost Readout
 
-GAIA prices the token usage of each workflow action into a dollar estimate: each maintenance command, every pull request, and every initiative. All of them read the usage ledger ([[Usage Ledger]]) and price its raw token buckets at read time through one sourced lib, `.gaia/scripts/token-pricing-lib.sh`. None of them stores a dollar figure, so a corrected rate moves every past figure on the next read. A new prompt-size limit is the exception: it applies only to usage recorded after it. Two figures are priced once, when written: the audit's own cost (`cost_usd`) and the `## Build cost` line in a pull request body.
+GAIA prices the token usage of each workflow action into a dollar estimate: each maintenance command, every pull request, and every initiative. All of them read the usage ledger ([[Usage Ledger]]) and price its raw token buckets at read time through one sourced lib, `.gaia/scripts/token-pricing-lib.sh`. None of them stores a dollar figure, so a corrected rate moves every past figure on the next read. A new prompt-size limit is the exception: it applies only to usage recorded after it. Two figures are priced once, when written: each audit run's own cost (`cost_usd`) and the build row of the `## Cost` table in a pull request body.
 
 This page covers the pricing surfaces: the distributed rate table, the optional local override, the pricing math, the markers a figure carries, and the Cost lines.
 
@@ -62,7 +62,7 @@ An adopter who needs a price the distributed table lacks or gets wrong writes `.
 
 ## The Cost line and the cost box
 
-Cost output has one shape rule. One line item prints as one plain line, built by one formatter so each reads the same:
+Cost output in the terminal has one shape rule. One line item prints as one plain line, built by one formatter so each reads the same:
 
 ```
 Cost: 0.4M tokens, $0.40, 2h1m0s (2m0s active)

@@ -163,40 +163,54 @@ reset_ledger() {
   run run_usage pr --branch fix/bar
   [ "$status" -eq 0 ]
   grep -qE '^Cost: 0\.1M tokens, \$[0-9]+\.[0-9]{2}, 0s$' <<<"$output" || { printf '%s\n' "$output" >&2; return 1; }
-  run run_usage pr --branch fix/bar --json
+  run --separate-stderr run_usage pr --branch fix/bar --json
   [ "$status" -eq 0 ]
   [ "$(jq -c '[.pr, .key, .sum.total, .sum.fresh, .sum.out, .window.from_iso, .window.to_iso]' <<<"$output")" = '[null,"branch:fix/bar",110000,100000,10000,null,null]' ]
 }
 
-@test "pr --line: a branch with no recorded spend prints no figure, never a zero one" {
-  run --separate-stderr run_usage pr 9999 --branch feat/never-seen --line
+@test "pr --json: a branch with no recorded spend reads as a zero total, and a refused branch prints nothing" {
+  run --separate-stderr run_usage pr 9999 --branch feat/never-seen --json
   [ "$status" -eq 0 ]
-  [ -z "$output" ]
+  [ "$(jq -c '[.key, .sum.total, .first_spend_at]' <<<"$output")" = '["branch:feat/never-seen",0,null]' ]
   # The audit reads this exact line as "no record" rather than a failed readout.
-  run --separate-stderr run_usage pr 9999 --branch main --line
+  run --separate-stderr run_usage pr 9999 --branch main --json
   [ "$status" -eq 0 ]
   [ -z "$output" ]
   [ "$stderr" = "usage pr: --branch names no feature branch" ]
 }
 
-# build-cost.ts matches the sentence's first words, and never as a figure.
-@test "pr --line: a zero total something marks low says it is not yet recorded" {
-  local prefix
-  prefix="$(sed -n "s/^const NOT_RECORDED_PREFIX = '\(.*\)';$/\1/p" "$BATS_TEST_DIRNAME/../../cli/src/audit/build-cost.ts")"
-  [ -n "$prefix" ]
+@test "pr --json: the view alone is on stdout, with the first spend's time, and the markers are on stderr" {
+  printf '%s\n' \
+    '{"schema_version":1,"kind":"segment","key":"branch:feat/x","session_id":"s","inherit":false,"first_ts":"2026-10-01T02:00:00Z","last_ts":"2026-10-01T03:00:00Z","messages":1,"by_model":{"claude-opus-5-5":{"fresh_input":100000,"output":10000}}}' \
+    '{"schema_version":1,"kind":"segment","key":"branch:feat/x","session_id":"t","inherit":false,"first_ts":"2026-10-01T01:00:00Z","last_ts":"2026-10-01T01:10:00Z","messages":1,"by_model":{"claude-unlisted-1":{"fresh_input":5,"output":5}}}' >"$TELEMETRY_DIRECTORY/usage.jsonl"
   rm "$MAIN/.claude/settings.json"
-  run --separate-stderr run_usage pr 9999 --branch feat/never-seen --line
+  run --separate-stderr run_usage pr 12 --branch feat/x --json
   [ "$status" -eq 0 ]
-  [ "${#lines[@]}" -eq 1 ]
-  [[ "$output" == "$prefix "*. ]] || { printf '%s\n' "$output" >&2; return 1; }
-  grep -qF 'capture hooks not registered' <<<"$stderr"
+  [ "$(jq -r '.first_spend_at' <<<"$output")" = '2026-10-01T01:00:00Z' ]
+  local marker
+  for marker in 'capture hooks not registered' 'branch spend may predate coverage start' 'unpriced model(s) claude-unlisted-1'; do
+    grep -qF -- "$marker" <<<"$stderr" || { printf 'missing marker: %s\n%s\n' "$marker" "$stderr" >&2; return 1; }
+  done
 }
 
-@test "pr <N> --branch --line: a PR number with no edge or merge row still reads the branch's spend" {
-  printf '%s\n' '{"schema_version":1,"kind":"segment","key":"branch:feat/x","session_id":"s","inherit":false,"first_ts":"2026-10-01T00:00:00Z","last_ts":"2026-10-01T00:00:00Z","messages":1,"by_model":{"claude-opus-5-5":{"fresh_input":100000,"output":10000}}}' >"$TELEMETRY_DIRECTORY/usage.jsonl"
-  run --separate-stderr run_usage pr 12 --branch feat/x --line
+@test "pr --exclude-sessions drops the listed sessions' spend, however long the list" {
+  printf '%s\n' \
+    '{"schema_version":1,"kind":"segment","key":"branch:feat/x","session_id":"s","inherit":false,"first_ts":"2026-10-01T02:00:00Z","last_ts":"2026-10-01T03:00:00Z","messages":1,"by_model":{"claude-opus-5-5":{"fresh_input":100000,"output":10000}}}' \
+    '{"schema_version":1,"kind":"segment","key":"branch:feat/x","session_id":"t","inherit":false,"first_ts":"2026-10-01T01:00:00Z","last_ts":"2026-10-01T01:10:00Z","messages":1,"by_model":{"claude-opus-5-5":{"fresh_input":5,"output":5}}}' >"$TELEMETRY_DIRECTORY/usage.jsonl"
+  # Past the 128 KiB one argument may hold on Linux.
+  local list="$TEMPORARY_DIRECTORY/excluded"
+  seq -f 'audit-session-of-an-earlier-run-%06g' 1 4000 >"$list"
+  printf 's\n' >>"$list"
+  run --separate-stderr run_usage pr 12 --branch feat/x --exclude-sessions "$list" --json
   [ "$status" -eq 0 ]
-  [[ "$output" =~ ^(At\ least\ )?0\.1M\ tokens,\ \$[0-9]+\.[0-9]{2},.*\.$ ]] || { printf '%s\n' "$output" >&2; return 1; }
+  [ "$(jq -c '.sum.total' <<<"$output")" = 10 ]
+}
+
+@test "pr --line is refused, never ignored" {
+  run --separate-stderr run_usage pr 9999 --line
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ "$stderr" = "usage pr: unknown flag --line" ]
 }
 
 # ---------- UAT-025 markers ----------
@@ -239,6 +253,8 @@ cursors() {
   has_line "  ! unflushed: 1 file(s), 600 bytes not yet recorded"
   run run_usage initiative issue:200
   has_line "  ! unflushed: 1 file(s), 600 bytes not yet recorded"
+  run --separate-stderr run_usage pr 503 --json
+  grep -qF '! unflushed: 1 file(s), 600 bytes not yet recorded' <<<"$stderr" || { printf '%s\n' "$stderr" >&2; return 1; }
   cursors 1000
   run run_usage pr 503
   grep -q '^Cost: 0\.4M tokens, ' <<<"$output" || { printf '%s\n' "$output" >&2; return 1; }

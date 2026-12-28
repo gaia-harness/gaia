@@ -43,7 +43,7 @@ teardown() {
   [ "$status" -eq 0 ]
   grep -q '^Cost: 0\.0M tokens, ' <<<"$output" || { printf '%s\n' "$output" >&2; return 1; }
   lacks "merge not confirmed"
-  run run_usage pr 101 --json
+  run --separate-stderr run_usage pr 101 --json
   [ "$(jq -c '[.key, .sum.total, .sum.fresh, .sum.cw, .sum.cr, .sum.out, .sum.sessions, .sum.span_from, .sum.span_to, .coverage]' <<<"$output")" = \
     '["branch:debt/123-slug",7812,7,770,7000,35,2,"2026-10-01","2026-10-01","2026-10-01"]' ]
 }
@@ -178,7 +178,7 @@ snapshot() {
   run run_usage link --merge 88 --branch docs/wiki-chain --merged-at 2026-10-02T00:00:00Z
   [ "$status" -eq 0 ]
   [ "$(jq -s '[.[] | select(.kind == "merge" and .pr == 88 and .key == "branch:docs/wiki-chain")] | length' "$TELEMETRY_DIRECTORY/links.jsonl")" -eq 1 ]
-  run run_usage pr 88 --json
+  run --separate-stderr run_usage pr 88 --json
   [ "$(jq -c '[.pr, .key, .sum.total, .sum.fresh, .sum.cw, .sum.cr, .sum.out]' <<<"$output")" = '[88,"branch:docs/wiki-chain",3340,3,330,3000,7]' ]
 }
 

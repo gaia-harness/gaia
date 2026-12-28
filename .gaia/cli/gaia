@@ -7365,13 +7365,13 @@ var CC_SANITIZE = /[- ]/g;
 function isLuhnAlgo(digits) {
   let length = digits.length;
   let bit = 1;
-  let sum2 = 0;
+  let sum3 = 0;
   while (length) {
     const value = digits.charCodeAt(--length) - 48;
     bit ^= 1;
-    sum2 += bit ? [0, 2, 4, 6, 8, 1, 3, 5, 7, 9][value] : value;
+    sum3 += bit ? [0, 2, 4, 6, 8, 1, 3, 5, 7, 9][value] : value;
   }
-  return sum2 % 10 === 0;
+  return sum3 % 10 === 0;
 }
 function isValidCreditCard(input2) {
   if (!creditCard.test(input2))
@@ -28747,7 +28747,7 @@ var auditLabel = (summary) => {
   }
   return isSpecialistAudit(summary) ? "specialist" : "default";
 };
-var totalCost = (summary) => summary.pricedCalls.reduce((sum2, call) => sum2 + call.costUsd, 0);
+var totalCost = (summary) => summary.pricedCalls.reduce((sum3, call) => sum3 + call.costUsd, 0);
 var ABBREVIATIONS = /* @__PURE__ */ new Set(["cf", "e.g", "etc", "i.e", "vs"]);
 var endsSentence = (text, index) => {
   if (!/^ [\da-z`'"(*[]/i.test(text.slice(index + 1, index + 3))) {
@@ -29778,6 +29778,7 @@ var agentDefinitionArgument = (effects, { machineryRoot, name }) => {
 };
 
 // src/audit/model.ts
+import { randomUUID as randomUUID2 } from "node:crypto";
 import path18 from "node:path";
 
 // src/audit/child-output.ts
@@ -30413,11 +30414,13 @@ var callModel = async (context, spec) => {
   effects.mkdir(path18.dirname(base));
   effects.writeFile(`${base}.prompt.txt`, spec.prompt);
   const printing = outputOf(spec.kind);
+  const newSessionId = spec.resume === void 0 ? randomUUID2() : void 0;
   const argv = [
     "-p",
     spec.prompt,
     ...printing.argv,
     "--strict-mcp-config",
+    ...newSessionId === void 0 ? [] : ["--session-id", newSessionId],
     ...shapeArguments(spec, context),
     ...spec.agent === void 0 ? [] : [
       "--agents",
@@ -30480,6 +30483,7 @@ var callModel = async (context, spec) => {
     label: spec.label,
     model: recordedModel(spec),
     sessionId,
+    ...output2.session_id === void 0 && newSessionId !== void 0 && { unreportedSessionId: newSessionId },
     step: spec.step,
     wallSeconds: Math.round((effects.now().getTime() - started) / 1e3)
   };
@@ -34015,7 +34019,7 @@ var leftOutNote = (count) => `(${count} context-only issues were left out to fit
 var LEFT_OUT_NOTE_CHARACTERS = leftOutNote(9999999).length + 2 + READ_CHECK_CHARACTERS;
 var sectionCharacters = (issue2) => {
   const lines2 = issueSection(issue2).flatMap((entry) => toLinePieces(entry));
-  const characters = lines2.reduce((sum2, line) => sum2 + line.length + 1, 0);
+  const characters = lines2.reduce((sum3, line) => sum3 + line.length + 1, 0);
   const checks = Math.floor(characters / READ_CHECK_INTERVAL) + Math.floor(lines2.length / READ_CHECK_LINES) + 1;
   return characters + checks * READ_CHECK_CHARACTERS;
 };
@@ -37739,7 +37743,7 @@ var sandboxRunner = {
 };
 
 // src/audit/preexisting-check.ts
-import { randomUUID as randomUUID2 } from "node:crypto";
+import { randomUUID as randomUUID3 } from "node:crypto";
 import { lstatSync as lstatSync2, realpathSync as realpathSync5 } from "node:fs";
 import path56 from "node:path";
 var PROMPT2 = "preexisting-check";
@@ -37882,7 +37886,7 @@ var keepProof = ({ effects, mainRoot, pr }, finding, proof) => {
   const stamp = effects.now().toISOString().replaceAll(":", "-");
   const file2 = path56.join(
     directory,
-    `security-preexisting-${pr}-${stamp}-${randomUUID2().slice(0, 8)}.json`
+    `security-preexisting-${pr}-${stamp}-${randomUUID3().slice(0, 8)}.json`
   );
   effects.mkdir(directory);
   effects.writeFile(
@@ -46605,6 +46609,479 @@ var autonomyFacts = (context) => {
   };
 };
 
+// src/audit/build-cost.ts
+import path93 from "node:path";
+
+// src/audit/cost-table.ts
+var NOT_KNOWN = { missing: "not known" };
+var NOT_RECORDED = { missing: "not recorded" };
+var NO_PRICE = { missing: "no price" };
+var NO_TOTAL_ROW = "| **Total** | - | - | - |";
+var TOTAL_ROW = /^\| \*\*Total\*\* \|.*$/m;
+var runNames = {
+  default: "Audit",
+  loop: "Full-loop audit",
+  specialist: "Specialist audit"
+};
+var exactDuration = (totalSeconds) => {
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor(totalSeconds % 3600 / 60);
+  const seconds = totalSeconds % 60;
+  if (hours > 0) return `${hours}h${minutes}m${seconds}s`;
+  return minutes > 0 ? `${minutes}m${seconds}s` : `${seconds}s`;
+};
+var cellText = (cell, format) => "value" in cell ? format(cell.value) : cell.missing;
+var knownOr = (value, missing) => value === void 0 ? missing : { value };
+var runCost = (run84) => {
+  if (run84.cost_usd === void 0 || run84.has_unreported_call === true) {
+    return NOT_RECORDED;
+  }
+  return run84.has_unpriced === true ? NO_PRICE : { value: run84.cost_usd };
+};
+var runRow = (run84) => ({
+  // The run's whole time, its wait for CI included.
+  activeSeconds: knownOr(run84.wall_seconds, NOT_KNOWN),
+  cost: runCost(run84),
+  step: runNames[run84.audit],
+  wallSeconds: knownOr(run84.wall_seconds, NOT_KNOWN)
+});
+var sum = (values) => values.reduce((total, value) => total + value, 0);
+var wallClock = (build2, auditSeconds, now) => {
+  if ("missing" in build2 || build2.firstSpendAt === void 0) {
+    return void 0;
+  }
+  const seconds = Math.floor(
+    (now.getTime() - Date.parse(build2.firstSpendAt)) / 1e3
+  );
+  return seconds < auditSeconds ? void 0 : seconds;
+};
+var buildRow = (build2, wallSeconds) => {
+  if ("missing" in build2) {
+    return { activeSeconds: NOT_KNOWN, cost: build2, step: "Build", wallSeconds };
+  }
+  return {
+    activeSeconds: knownOr(build2.activeSeconds, NOT_KNOWN),
+    // To the cent, as the audits' are, so the shown rows add up to the total.
+    cost: build2.dollars === void 0 ? NO_PRICE : { value: Number(build2.dollars.toFixed(2)) },
+    step: "Build",
+    wallSeconds
+  };
+};
+var totalText = (rows, column, format) => {
+  const known = rows.flatMap((row) => {
+    const cell = row[column];
+    return "value" in cell ? [cell.value] : [];
+  });
+  if (known.length === 0) return NOT_KNOWN.missing;
+  const missing = new Set(
+    rows.filter((row) => "missing" in row[column]).map((row) => row.step)
+  );
+  const total = format(sum(known));
+  return missing.size === 0 ? total : `${total}, without ${listAnd([...missing])}`;
+};
+var costTable = ({
+  build: build2,
+  isDone,
+  now,
+  runs
+}) => {
+  const auditSeconds = sum(runs.map((run84) => run84.wall_seconds ?? 0));
+  const wall = wallClock(build2, auditSeconds, now);
+  const rows = [
+    buildRow(
+      build2,
+      wall === void 0 ? NOT_KNOWN : { value: wall - auditSeconds }
+    ),
+    ...runs.map(runRow)
+  ];
+  return [
+    "| Step | Cost | Active | Wall clock |",
+    "|---|---:|---:|---:|",
+    ...rows.map(
+      ({ activeSeconds, cost, step, wallSeconds }) => `| ${step} | ${cellText(cost, money)} | ${cellText(activeSeconds, exactDuration)} | ${cellText(wallSeconds, exactDuration)} |`
+    ),
+    isDone ? `| **Total** | **${totalText(rows, "cost", money)}** | **${totalText(rows, "activeSeconds", exactDuration)}** | **${cellText(knownOr(wall, NOT_KNOWN), exactDuration)}** |` : NO_TOTAL_ROW
+  ].join("\n");
+};
+var withoutTotal = (block3) => block3.replace(TOTAL_ROW, NO_TOTAL_ROW);
+
+// src/audit/run-record.ts
+import path92 from "node:path";
+var time3 = external_exports.iso.datetime();
+var runEntrySchema = external_exports.object({
+  /** What the pull request's comment calls the run. */
+  audit: external_exports.literal(auditKinds),
+  /** The run's own folder, which no other run shares: it names the run. */
+  audit_folder: external_exports.string(),
+  /** Lines added and removed since the merge base when the run started. */
+  changed_lines: external_exports.number().int().nonnegative().optional(),
+  /** Each model call's session, whose spend is the audit's and not the build's. */
+  child_sessions: external_exports.array(external_exports.string()).optional(),
+  /**
+   * The spans in which CI ran on the head the run started from (`ciSpansOf` in
+   * `ci-checks.ts`).
+   */
+  ci_before: external_exports.array(external_exports.object({ completed_at: time3, started_at: time3 })).optional(),
+  /**
+   * How long the run itself waited for CI; absent when the run ended before it
+   * could publish, or published before a wait's time was logged.
+   */
+  ci_wait_seconds: external_exports.number().nonnegative().optional(),
+  cost_usd: external_exports.number().nonnegative().optional(),
+  /** Absent when the run ended before it could publish. */
+  ended_at: time3.optional(),
+  /** A model call could not be fully priced, so `cost_usd` is a minimum. */
+  has_unpriced: external_exports.literal(true).optional(),
+  /**
+   * A model call reported neither usage nor a cost, as one that was killed, so
+   * `cost_usd` may leave out what it spent.
+   */
+  has_unreported_call: external_exports.literal(true).optional(),
+  head: external_exports.string(),
+  /** `AuditState.isEveryStageRun`; absent when the run ended before it could publish. */
+  is_every_stage_run: external_exports.boolean().optional(),
+  pr: external_exports.number().int().positive(),
+  /** What the person asked for; a default audit that escalates is still one. */
+  requested_audit: external_exports.literal(auditKinds),
+  route: external_exports.literal(recordRoutes),
+  schema: external_exports.literal(1),
+  started_at: time3,
+  /**
+   * Absent when the run planned none. A rerun of only the stages an accepted
+   * park cut short is never `full`.
+   */
+  tier: external_exports.literal(tiers).optional(),
+  verdict: external_exports.literal(recordVerdicts),
+  wall_seconds: external_exports.number().int().nonnegative().optional()
+});
+var runRecordFile = (mainRoot) => path92.join(recordDirectory(mainRoot), "runs.jsonl");
+var append = ({ effects, mainRoot }, entry) => {
+  effects.mkdir(recordDirectory(mainRoot));
+  effects.appendFile(runRecordFile(mainRoot), `${JSON.stringify(entry)}
+`);
+};
+var readRunEntries = ({
+  effects,
+  mainRoot
+}) => {
+  const entries = /* @__PURE__ */ new Map();
+  const text = effects.readFile(runRecordFile(mainRoot)) ?? "";
+  for (const line of text.split("\n")) {
+    const parsed2 = runEntrySchema.safeParse(parseJson(line));
+    if (parsed2.success) entries.set(parsed2.data.audit_folder, parsed2.data);
+  }
+  return [...entries.values()];
+};
+var changedLineCount = (context, base) => {
+  const diff = git(context, "diff", "--shortstat", `${base}...HEAD`);
+  if (diff.exitCode !== 0) return void 0;
+  return diff.stdout.split(",").slice(1).reduce((sum3, part2) => sum3 + Number.parseInt(part2, 10), 0);
+};
+var runStartOf = (effects, options, { base, ciBefore }) => ({
+  changed_lines: changedLineCount({ effects, root: options.root }, base),
+  ...ciBefore !== void 0 && {
+    ci_before: ciBefore.map(({ completedAt, startedAt }) => ({
+      completed_at: completedAt,
+      started_at: startedAt
+    }))
+  },
+  requested_audit: auditLabel({
+    isLoopRequested: options.isLoop,
+    isSpecialistRequested: options.isSpecialist,
+    route: "none"
+  }),
+  started_at: effects.now().toISOString()
+});
+var requireRecordFolder = ({
+  effects,
+  mainRoot
+}) => {
+  const directory = recordDirectory(mainRoot);
+  effects.mkdir(directory);
+  if (effects.run("test", ["-w", directory]).exitCode !== 0) {
+    throw new Error(`the audit record folder cannot be written: ${directory}`);
+  }
+};
+var recordRunStart = (context, head) => {
+  append(context, {
+    ...context.run,
+    audit: context.run.requested_audit,
+    audit_folder: context.auditFolder,
+    head,
+    pr: context.pr,
+    route: "none",
+    schema: 1,
+    verdict: "interrupted"
+  });
+};
+var ciWaitEventSchema = external_exports.union([
+  external_exports.object({ kind: external_exports.literal("stage"), stage: external_exports.string() }),
+  external_exports.object({
+    kind: external_exports.literal("stage-time"),
+    name: external_exports.literal(CI_WAIT_STAGE),
+    seconds: external_exports.number(),
+    time: external_exports.iso.datetime()
+  }),
+  external_exports.object({
+    kind: external_exports.literal("model-call"),
+    time: external_exports.iso.datetime(),
+    wallSeconds: external_exports.number()
+  })
+]);
+var spanOf2 = (endedAt, seconds) => {
+  const end = Date.parse(endedAt) / 1e3;
+  return { end, start: end - seconds };
+};
+var idleSeconds = (wait, calls) => {
+  let idle = 0;
+  let from = wait.start;
+  for (const { end, start } of calls.toSorted((a, b) => a.start - b.start)) {
+    idle += Math.max(0, Math.min(start, wait.end) - from);
+    from = Math.max(from, end);
+  }
+  return idle + Math.max(0, wait.end - from);
+};
+var ciWaitSeconds = ({
+  auditFolder,
+  effects
+}) => {
+  const events = effects.readFile(path92.join(auditFolder, "events.jsonl")) ?? "";
+  const calls = [];
+  const waits = [];
+  let isWaiting = false;
+  for (const line of events.split("\n")) {
+    const { data: event } = ciWaitEventSchema.safeParse(parseJson(line));
+    if (event?.kind === "stage") isWaiting = event.stage === CI_WAIT_STAGE;
+    if (event?.kind === "stage-time") {
+      isWaiting = false;
+      waits.push(spanOf2(event.time, event.seconds));
+    }
+    if (event?.kind === "model-call") {
+      calls.push(spanOf2(event.time, event.wallSeconds));
+    }
+  }
+  if (isWaiting) return void 0;
+  return waits.reduce((sum3, wait) => sum3 + idleSeconds(wait, calls), 0);
+};
+var spendSessionId = ({
+  sessionId,
+  unreportedSessionId = ""
+}) => sessionId || unreportedSessionId;
+var recordRunEnd = (context, summary, verdict) => {
+  append(context, {
+    ...context.run,
+    audit: auditLabel(summary),
+    audit_folder: context.auditFolder,
+    child_sessions: summary.calls.map((call) => spendSessionId(call)).filter((id) => id !== ""),
+    ci_wait_seconds: ciWaitSeconds(context),
+    cost_usd: Number(totalCost(summary).toFixed(2)),
+    ended_at: context.effects.now().toISOString(),
+    ...summary.pricedCalls.some((call) => call.isMinimum === true) && {
+      has_unpriced: true
+    },
+    ...summary.calls.some(
+      (call) => call.cliCostUsd === 0 && Object.values(call.usageByModel).every(
+        (buckets) => Object.values(buckets).every((count) => count === 0)
+      )
+    ) && { has_unreported_call: true },
+    head: summary.head,
+    is_every_stage_run: summary.isEveryStageRun,
+    pr: context.pr,
+    route: summary.route,
+    schema: 1,
+    ...summary.tier !== void 0 && { tier: summary.tier.tier },
+    verdict,
+    wall_seconds: summary.wallSeconds
+  });
+};
+
+// src/audit/build-cost.ts
+var BUILD_COST_START = "<!-- gaia-build-cost:start -->";
+var BUILD_COST_END = "<!-- gaia-build-cost:end -->";
+var USAGE_TIMEOUT_SECONDS = 120;
+var MARKER_TAIL_CHARACTERS = 1e3;
+var blockSpan = (body) => {
+  const start = body.indexOf(BUILD_COST_START);
+  const end = body.indexOf(BUILD_COST_END, start);
+  return start === -1 || end === -1 ? void 0 : { end: end + BUILD_COST_END.length, start };
+};
+var withBuildCost = (body, block3) => {
+  const span = blockSpan(body);
+  if (span === void 0) return `${body.trimEnd()}
+
+${block3}
+`;
+  return `${body.slice(0, span.start)}${block3}${body.slice(span.end)}`;
+};
+var readBody = (context) => succeeded(
+  "gh pr view",
+  runBounded(context, GH_TIMEOUT_SECONDS, [
+    "gh",
+    "pr",
+    "view",
+    String(context.pr),
+    "--json",
+    "body",
+    "--jq",
+    ".body"
+  ])
+).stdout.replace(/\n$/, "");
+var writeBody = (context, body) => {
+  const bodyFile = path93.join(context.auditFolder, "pr-body.md");
+  context.effects.writeFile(bodyFile, body);
+  succeeded(
+    "gh pr edit",
+    runBounded(context, GH_TIMEOUT_SECONDS, [
+      "gh",
+      "pr",
+      "edit",
+      String(context.pr),
+      "--body-file",
+      bodyFile
+    ])
+  );
+};
+var USAGE_ERROR_LINE = /^usage(?: [a-z-]+)?: .*$/m;
+var BRANCH_REFUSED_LINE = /^usage pr: --branch names no feature branch$/m;
+var NOT_THE_VIEW = "usage readout printed something other than its JSON view";
+var usageViewSchema = external_exports.object({
+  active_seconds: external_exports.number().int().nonnegative().nullish(),
+  first_spend_at: external_exports.iso.datetime().nullish(),
+  key: external_exports.string().nullable(),
+  sum: external_exports.object({
+    total: external_exports.number(),
+    unpriced: external_exports.array(external_exports.string()),
+    // Null when no rate table loads.
+    usd: external_exports.number().nullable()
+  }).optional()
+});
+var buildReadoutOf = (usage) => {
+  if (usage.exitCode !== 0) return { missing: "unavailable" };
+  const view = usageViewSchema.safeParse(parseJson(usage.stdout));
+  if (!view.success) return { missing: "unavailable" };
+  const { active_seconds: active, first_spend_at: first, sum: sum3 } = view.data;
+  if (sum3 === void 0 || sum3.total === 0) return { missing: "not recorded" };
+  return {
+    activeSeconds: active ?? void 0,
+    dollars: sum3.unpriced.length > 0 ? void 0 : sum3.usd ?? void 0,
+    firstSpendAt: first ?? void 0
+  };
+};
+var isMissing = (build2, why) => "missing" in build2 && build2.missing === why;
+var logUsageMarkers = ({ auditFolder, effects }, readout, usage) => {
+  const markers = usage.stderr.trim();
+  const isFailed = isMissing(buildReadoutOf(usage), "unavailable");
+  if (markers === "" && !isFailed) return;
+  const errorLine = USAGE_ERROR_LINE.exec(usage.stderr)?.[0] ?? (isFailed && usage.exitCode === 0 ? NOT_THE_VIEW : void 0);
+  appendEvent(effects, auditFolder, {
+    ...errorLine === void 0 ? {} : { error: errorLine },
+    exit_code: usage.exitCode,
+    kind: "build-cost-markers",
+    markers: markers.slice(-MARKER_TAIL_CHARACTERS),
+    readout
+  });
+};
+var headBranchUsage = (context, readUsage) => {
+  const { auditFolder, effects, pr } = context;
+  const lookup2 = runBounded(context, GH_TIMEOUT_SECONDS, [
+    "gh",
+    "pr",
+    "view",
+    String(pr),
+    "--json",
+    "headRefName,isCrossRepository",
+    "--jq",
+    'if .isCrossRepository then "" else .headRefName end'
+  ]);
+  if (lookup2.exitCode !== 0) {
+    appendEvent(effects, auditFolder, {
+      error: lookup2.stderr.trim(),
+      exit_code: lookup2.exitCode,
+      kind: "build-cost-head-lookup-failed"
+    });
+    return void 0;
+  }
+  const headBranch = lookup2.stdout.trim();
+  if (headBranch === "") return void 0;
+  const usage = readUsage(["--branch", headBranch]);
+  logUsageMarkers(context, "head", usage);
+  return BRANCH_REFUSED_LINE.test(usage.stderr) ? void 0 : buildReadoutOf(usage);
+};
+var replaceBuildCost = (context, published) => {
+  const { auditFolder, effects, machineryRoot, pr } = context;
+  const { calls, verdict, wallSeconds } = published;
+  const excluded = path93.join(auditFolder, "child-sessions.txt");
+  const history = readRunEntries(context);
+  const runs = history.filter((run84) => run84.pr === pr).toSorted(
+    (first, second) => first.started_at.localeCompare(second.started_at)
+  );
+  if (!history.some((run84) => run84.audit_folder === auditFolder)) {
+    runs.push({ audit: auditLabel(published), wall_seconds: wallSeconds });
+  }
+  const sessions = /* @__PURE__ */ new Set([
+    ...history.flatMap((run84) => run84.child_sessions ?? []),
+    ...calls.map((call) => spendSessionId(call))
+  ]);
+  sessions.delete("");
+  effects.writeFile(excluded, [...sessions].map((id) => `${id}
+`).join(""));
+  const readUsage = (branchArguments) => runBounded(context, USAGE_TIMEOUT_SECONDS, {
+    argv: [
+      "bash",
+      path93.join(machineryRoot, ".gaia/scripts/usage.sh"),
+      "pr",
+      String(pr),
+      ...branchArguments,
+      "--exclude-sessions",
+      excluded,
+      "--json"
+    ],
+    // The driver inherits the session id of the session that started it,
+    // which may still be writing its transcript. The readout names no
+    // session, so no copy of usage.sh can flush that one as finished.
+    env: { ...process.env, CLAUDE_CODE_SESSION_ID: void 0 }
+  });
+  const linkedUsage = readUsage([]);
+  logUsageMarkers(context, "linked", linkedUsage);
+  let build2 = buildReadoutOf(linkedUsage);
+  if (isMissing(build2, "not recorded")) {
+    build2 = headBranchUsage(context, readUsage) ?? build2;
+  }
+  const table = costTable({
+    build: build2,
+    isDone: verdict === "clean",
+    now: effects.now(),
+    runs
+  });
+  writeBody(
+    context,
+    withBuildCost(
+      readBody(context),
+      `${BUILD_COST_START}
+## Cost
+
+${table}
+${BUILD_COST_END}`
+    )
+  );
+};
+var resetCostTotal = (effects, { pr, root }, { auditFolder }) => {
+  const context = { auditFolder, effects, pr, root };
+  try {
+    const body = readBody(context);
+    const span = blockSpan(body);
+    if (span === void 0) return;
+    const block3 = body.slice(span.start, span.end);
+    const reset = withoutTotal(block3);
+    if (reset !== block3) writeBody(context, withBuildCost(body, reset));
+  } catch (error62) {
+    appendEvent(effects, auditFolder, {
+      error: String(error62),
+      kind: "cost-total-reset-failed"
+    });
+  }
+};
+
 // src/audit/exempted-files.ts
 var exemptedFiles = (context, head) => {
   if (!isMaintainerRepository(context)) return [];
@@ -47156,7 +47633,7 @@ var deferralField = ({ deferral, outcome }) => outcome === "deferred" && deferra
 var loopFindingFields = (finding) => ` authored=${finding.isAuthored === true ? "yes" : "no"}`;
 
 // src/audit/comment-labels.ts
-import path92 from "node:path";
+import path94 from "node:path";
 var seenAs = (file2) => comparableFile(file2) || "-";
 var narrowPlan = (summary) => summary.tier === void 0 || summary.tier.tier === "full" || summary.tier.isWholeBranch === true ? void 0 : summary.tier;
 var findingLabel = (summary, finding) => {
@@ -47211,7 +47688,7 @@ var publicPath = (finding) => {
   }
   if (finding.trackedFile !== void 0) return finding.trackedFile;
   const named = citedPath(finding.file);
-  return named === "" ? "" : path92.posix.normalize(named);
+  return named === "" ? "" : path94.posix.normalize(named);
 };
 
 // src/audit/park-comment.ts
@@ -47757,7 +48234,7 @@ var sendReplies = async (github, pullRequest, replies) => {
 };
 
 // src/audit/comment.ts
-import path95 from "node:path";
+import path97 from "node:path";
 
 // src/audit/comment-attention.ts
 var unfixedOutcomes = /* @__PURE__ */ new Set([
@@ -47896,7 +48373,7 @@ var refutedSection = (summary) => {
 };
 
 // src/audit/comment-accepted.ts
-import path93 from "node:path";
+import path95 from "node:path";
 
 // src/audit/accept-defects.ts
 var severityRank2 = ({ finding }) => severities.indexOf(finding.severity);
@@ -47978,7 +48455,7 @@ var standingOnDefect = (summary, defect) => securityFindingsOn(summary, defect).
 var isWithheld = (summary, defect, set2) => {
   const { file: file2, summary: words2 } = defect.accept.finding;
   return set2.isEveryFile || set2.files.has(comparableFile(file2)) || [...set2.files].some(
-    (securityFile) => path93.posix.normalize(file2).includes(securityFile)
+    (securityFile) => path95.posix.normalize(file2).includes(securityFile)
   ) || securityFindingsOn(summary, defect).length > 0 || [
     words2,
     ...findingsOn(defect, summary.findings).map((finding) => finding.summary)
@@ -48131,13 +48608,13 @@ var leftSection = (summary, carried) => {
 };
 
 // src/audit/comment-notes.ts
-import path94 from "node:path";
+import path96 from "node:path";
 var MAXIMUM_LISTED = 5;
 var problemKeySchema = external_exports.tuple([external_exports.string(), external_exports.string()]);
 var sentence = (text) => asSentenceEnd(listText(text));
 var placeOf = ({ file: file2, line, trackedFile }) => {
   const named = file2 === PR_BODY_FILE ? file2 : citedPath(file2);
-  const shown2 = trackedFile ?? (named === "" ? "" : path94.posix.normalize(named));
+  const shown2 = trackedFile ?? (named === "" ? "" : path96.posix.normalize(named));
   if (shown2 === "") return "";
   const cited = line === void 0 ? shown2 : `${shown2}:${line}`;
   return `${codeSpan(defuseMarkup(cited))}: `;
@@ -48169,7 +48646,7 @@ var noteSecuritySet = (summary) => {
 var isCitedByAccept = (summary, note) => {
   const file2 = findingFile(note);
   return file2 !== "" && recordedAccepts(summary).some(
-    ({ finding }) => finding.isSecurity && finding.isSecurityByWords !== true && path94.posix.normalize(finding.file).includes(file2)
+    ({ finding }) => finding.isSecurity && finding.isSecurityByWords !== true && path96.posix.normalize(finding.file).includes(file2)
   );
 };
 var notesSection = (summary) => {
@@ -48467,7 +48944,7 @@ var SCRUB_SCAN_TIMEOUT_SECONDS = 60;
 var scanMachineLocal = (context, text) => runBounded(context, SCRUB_SCAN_TIMEOUT_SECONDS, {
   argv: [
     "bash",
-    path95.join(
+    path97.join(
       context.machineryRoot,
       ".gaia/scripts/machine-local-ref-lib.sh"
     ),
@@ -48654,7 +49131,7 @@ var answerThreads = async (run84, github, published) => {
 };
 
 // src/audit/finding-threads-open.ts
-import { randomUUID as randomUUID3 } from "node:crypto";
+import { randomUUID as randomUUID4 } from "node:crypto";
 
 // src/audit/finding-threads-anchor.ts
 var PULL_REQUEST_DIFF = [
@@ -48726,7 +49203,7 @@ var postBatch = async (run84, github, {
 }) => {
   const isSecurityNow = securityTest(run84.context);
   const opening = placed.filter(({ finding }) => !isSecurityNow(finding)).flatMap((entry) => {
-    const key = randomUUID3().replaceAll("-", "");
+    const key = randomUUID4().replaceAll("-", "");
     const body = markedText(run84, github, {
       marker: keyedMarker(key),
       text: findingText(entry.finding)
@@ -48851,7 +49328,7 @@ var createFindingThreads = (context) => {
 };
 
 // src/audit/price-calls.ts
-import path96 from "node:path";
+import path98 from "node:path";
 var PRICING_TIMEOUT_SECONDS = 60;
 var pricedRowsSchema = external_exports.array(
   external_exports.object({
@@ -48860,7 +49337,7 @@ var pricedRowsSchema = external_exports.array(
     unpriced: external_exports.array(external_exports.string())
   })
 );
-var tokenTotal = (buckets) => Object.values(buckets).reduce((sum2, count) => sum2 + count, 0);
+var tokenTotal = (buckets) => Object.values(buckets).reduce((sum3, count) => sum3 + count, 0);
 var largestModel = (call, weights) => weights.reduce(
   (best, entry) => best === void 0 || entry[1] > best[1] ? entry : best,
   void 0
@@ -48889,7 +49366,7 @@ var priceCalls = (context, calls, date5) => {
       "-c",
       '. "$1" && gaia_rates_load "$2" && jq -c --argjson rates "$GAIA_RATES_JSON" "$GAIA_PRICING_JQ_DEFS [.[] | priced_row(.) | {dollars, split_unknown: (.split_unknown // []), unpriced}]"',
       "price-calls",
-      path96.join(machineryRoot, ".gaia/scripts/token-pricing-lib.sh"),
+      path98.join(machineryRoot, ".gaia/scripts/token-pricing-lib.sh"),
       mainRoot
     ],
     input: JSON.stringify(rows)
@@ -48903,7 +49380,7 @@ var priceCalls = (context, calls, date5) => {
     const models = Object.keys(call.usageByModel);
     const pricedRows = answer.data.slice(next, next + models.length);
     next += models.length;
-    const costUsd = pricedRows.reduce((sum2, row) => sum2 + row.dollars, 0);
+    const costUsd = pricedRows.reduce((sum3, row) => sum3 + row.dollars, 0);
     if (models.length === 0 || models.some((model) => !model.startsWith("claude-")) || pricedRows.some(
       (row) => row.unpriced.length > 0 || row.split_unknown.length > 0
     )) {
@@ -49020,185 +49497,6 @@ var createProgress = (context) => {
 // src/audit/publish.ts
 import path102 from "node:path";
 
-// src/audit/build-cost.ts
-import path97 from "node:path";
-var BUILD_COST_START = "<!-- gaia-build-cost:start -->";
-var BUILD_COST_END = "<!-- gaia-build-cost:end -->";
-var USAGE_TIMEOUT_SECONDS = 120;
-var MARKER_TAIL_CHARACTERS = 1e3;
-var withBuildCost = (body, block3) => {
-  const start = body.indexOf(BUILD_COST_START);
-  const end = body.indexOf(BUILD_COST_END, start);
-  if (start === -1 || end === -1) return `${body.trimEnd()}
-
-${block3}
-`;
-  return `${body.slice(0, start)}${block3}${body.slice(end + BUILD_COST_END.length)}`;
-};
-var USAGE_ERROR_LINE = /^usage(?: [a-z-]+)?: .*$/m;
-var USAGE_INACTIVE_PREFIX = "usage tracking inactive";
-var NOT_RECORDED_PREFIX = "Not yet recorded:";
-var MAY_BE_ZERO = /^(?:At least )?0\.0M tokens/;
-var READOUT_FAILED = "Unavailable: the usage readout failed; its error is in the audit's run log.";
-var NOT_ONE_SENTENCE = "usage readout printed something other than one sentence";
-var isOneSentence = (stdout) => !stdout.includes("\n") && stdout.endsWith(".");
-var isUnexpectedFigure = (stdout) => stdout !== "" && !stdout.startsWith(USAGE_INACTIVE_PREFIX) && !isOneSentence(stdout);
-var isReadoutFailed = (usage) => usage.exitCode !== 0 || USAGE_ERROR_LINE.test(usage.stderr) || isUnexpectedFigure(usage.stdout.trim());
-var BRANCH_REFUSED_LINE = /^usage pr: --branch names no feature branch$/m;
-var isNoRecord = (usage) => usage.stdout.trim() === "" && !isReadoutFailed(usage);
-var isNotYetRecorded = (usage) => usage.exitCode === 0 && usage.stdout.startsWith(NOT_RECORDED_PREFIX);
-var isFigure = (usage) => {
-  const stdout = usage.stdout.trim();
-  return usage.exitCode === 0 && isOneSentence(stdout) && !stdout.startsWith(USAGE_INACTIVE_PREFIX) && !isNotYetRecorded(usage);
-};
-var spendTotal = (view) => {
-  if (view.exitCode !== 0) return void 0;
-  try {
-    const parsed2 = JSON.parse(view.stdout);
-    return parsed2.sum?.total;
-  } catch {
-    return void 0;
-  }
-};
-var buildCostFigure = (usage) => {
-  if (usage.exitCode !== 0) return READOUT_FAILED;
-  const stdout = usage.stdout.trim();
-  if (stdout.startsWith(USAGE_INACTIVE_PREFIX)) {
-    return "Unavailable: usage tracking is inactive on the auditing machine.";
-  }
-  if (stdout !== "") return isOneSentence(stdout) ? stdout : READOUT_FAILED;
-  if (isReadoutFailed(usage)) return READOUT_FAILED;
-  return "Unavailable: the usage ledger holds no record for this pull request.";
-};
-var logUsageMarkers = (context, readout, usage) => {
-  const markers = usage.stderr.trim();
-  if (markers === "" && !isReadoutFailed(usage)) return;
-  const errorLine = USAGE_ERROR_LINE.exec(usage.stderr)?.[0] ?? (isUnexpectedFigure(usage.stdout.trim()) ? NOT_ONE_SENTENCE : void 0);
-  appendEvent(context.effects, context.auditFolder, {
-    ...errorLine === void 0 ? {} : { error: errorLine },
-    exit_code: usage.exitCode,
-    kind: "build-cost-markers",
-    markers: markers.slice(-MARKER_TAIL_CHARACTERS),
-    readout
-  });
-};
-var readBuildCost = (context, readUsage, branchArguments) => {
-  const { auditFolder, effects } = context;
-  const readout = branchArguments.length === 0 ? "linked" : "head";
-  const usage = readUsage(branchArguments);
-  logUsageMarkers(context, readout, usage);
-  if (!isFigure(usage) || !MAY_BE_ZERO.test(usage.stdout.trim())) return usage;
-  const view = readUsage(branchArguments, "--json");
-  const total = spendTotal(view);
-  if (total === void 0) {
-    appendEvent(effects, auditFolder, {
-      error: view.stderr.trim(),
-      exit_code: view.exitCode,
-      kind: "build-cost-view-failed",
-      readout
-    });
-  }
-  if (total !== 0) return usage;
-  appendEvent(effects, auditFolder, {
-    figure: usage.stdout.trim(),
-    kind: "build-cost-zero-dropped",
-    readout
-  });
-  return { ...usage, stdout: "" };
-};
-var headBranchUsage = (context, readUsage) => {
-  const { auditFolder, effects, pr } = context;
-  const lookup2 = runBounded(context, GH_TIMEOUT_SECONDS, [
-    "gh",
-    "pr",
-    "view",
-    String(pr),
-    "--json",
-    "headRefName,isCrossRepository",
-    "--jq",
-    'if .isCrossRepository then "" else .headRefName end'
-  ]);
-  if (lookup2.exitCode !== 0) {
-    appendEvent(effects, auditFolder, {
-      error: lookup2.stderr.trim(),
-      exit_code: lookup2.exitCode,
-      kind: "build-cost-head-lookup-failed"
-    });
-    return void 0;
-  }
-  const headBranch = lookup2.stdout.trim();
-  if (headBranch === "") return void 0;
-  const usage = readBuildCost(context, readUsage, ["--branch", headBranch]);
-  return BRANCH_REFUSED_LINE.test(usage.stderr) ? void 0 : usage;
-};
-var replaceBuildCost = (context, calls) => {
-  const { auditFolder, effects, machineryRoot, pr } = context;
-  const excluded = path97.join(auditFolder, "child-sessions.txt");
-  effects.writeFile(
-    excluded,
-    calls.map((call) => call.sessionId).filter((id) => id !== "").map((id) => `${id}
-`).join("")
-  );
-  const readUsage = (branchArguments, format = "--line") => runBounded(context, USAGE_TIMEOUT_SECONDS, {
-    argv: [
-      "bash",
-      path97.join(machineryRoot, ".gaia/scripts/usage.sh"),
-      "pr",
-      String(pr),
-      ...branchArguments,
-      "--exclude-sessions",
-      excluded,
-      format
-    ],
-    // The driver inherits the session id of the session that started it,
-    // which may still be writing its transcript. The readout names no
-    // session, so no copy of usage.sh can flush that one as finished.
-    env: { ...process.env, CLAUDE_CODE_SESSION_ID: void 0 }
-  });
-  let usage = readBuildCost(context, readUsage, []);
-  if (isNoRecord(usage) || isNotYetRecorded(usage)) {
-    const headUsage = headBranchUsage(context, readUsage);
-    if (headUsage && (isNoRecord(usage) || isFigure(headUsage))) {
-      usage = headUsage;
-    }
-  }
-  const figure = buildCostFigure(usage);
-  const block3 = `${BUILD_COST_START}
-## Build cost
-
-${scrubForGitHub(context, figure)} The audit's own cost is in its comment.
-${BUILD_COST_END}`;
-  const view = succeeded(
-    "gh pr view",
-    runBounded(context, GH_TIMEOUT_SECONDS, [
-      "gh",
-      "pr",
-      "view",
-      String(pr),
-      "--json",
-      "body",
-      "--jq",
-      ".body"
-    ])
-  );
-  const bodyFile = path97.join(auditFolder, "pr-body.md");
-  effects.writeFile(
-    bodyFile,
-    withBuildCost(view.stdout.replace(/\n$/, ""), block3)
-  );
-  succeeded(
-    "gh pr edit",
-    runBounded(context, GH_TIMEOUT_SECONDS, [
-      "gh",
-      "pr",
-      "edit",
-      String(pr),
-      "--body-file",
-      bodyFile
-    ])
-  );
-};
-
 // src/audit/park.ts
 var PARK_DETAIL_MAX_BYTES = 2e3;
 var FALLBACK_PARK_DETAIL = "the audit parked; the audit summary comment on this pull request says why";
@@ -49265,7 +49563,7 @@ var movedHeadFields = (moved, statusReasonLimit) => ({
 });
 
 // src/audit/publish-comments.ts
-import path98 from "node:path";
+import path99 from "node:path";
 var COMMENT_LOOKUP_TIMEOUT_SECONDS = 180;
 var repositoryView = (context) => {
   const view = succeeded(
@@ -49335,7 +49633,7 @@ ${EARLIER_QUESTION_HEADLINE}`
 };
 var upsertSummaryComment = (context, repository, body) => {
   const { auditFolder, effects, pr, root } = context;
-  const bodyFile = path98.join(auditFolder, "pr-comment.md");
+  const bodyFile = path99.join(auditFolder, "pr-comment.md");
   const login = accountLogin(context);
   const found = login === void 0 ? void 0 : succeeded(
     "looking up the summary comment",
@@ -49367,10 +49665,10 @@ var upsertSummaryComment = (context, repository, body) => {
 };
 
 // src/audit/publish-status.ts
-import path100 from "node:path";
+import path101 from "node:path";
 
 // src/audit/park-comment-arguments.ts
-import path99 from "node:path";
+import path100 from "node:path";
 var parkCommentArguments = (context, parkScript, park3) => {
   const { auditFolder, effects, pr } = context;
   const unrendered = { flags: ["--no-comment"], isParkCommentRendered: false };
@@ -49378,7 +49676,7 @@ var parkCommentArguments = (context, parkScript, park3) => {
     return { flags: [], isParkCommentRendered: false };
   }
   if (!park3.isUnattended) return unrendered;
-  const bodyFile = path99.join(auditFolder, "park-comment.md");
+  const bodyFile = path100.join(auditFolder, "park-comment.md");
   const { isWithheld: isWithheld2, text: body } = scrubForGitHubChecked(
     context,
     renderParkComment(
@@ -49424,14 +49722,14 @@ var statusDescription = ({
 var postStatusAndHandOff = (context, target, summary) => {
   const { moved, postSummary, repository, statusHead, stopping } = target;
   const { auditFolder, effects, machineryRoot, pr, root } = context;
-  const gaiaVersion = (effects.readFile(path100.join(root, ".gaia/VERSION")) ?? "").trim();
+  const gaiaVersion = (effects.readFile(path101.join(root, ".gaia/VERSION")) ?? "").trim();
   const reason = scrubForGitHub(context, summary.reason);
   const fields = moved && movedHeadFields(
     { ...moved, runReason: scrubForGitHub(context, moved.runReason) },
     STATUS_DESCRIPTION_LIMIT - PARKED_PREFIX.length
   );
   const detail = summary.verdict === "parked" ? checkedParkDetail(context, fields?.parkReason ?? reason) : "";
-  const parkScript = path100.join(machineryRoot, ".gaia/scripts/autonomy-park.sh");
+  const parkScript = path101.join(machineryRoot, ".gaia/scripts/autonomy-park.sh");
   const isParkable = summary.unpushedBranch === void 0 || effects.readFile(parkScript)?.includes("--unpushed-branch") === true && git(
     context,
     "rev-parse",
@@ -49564,182 +49862,6 @@ var rowLinks = (context, { head, prHead, repository }) => {
     },
     repositoryUrl: repository.url
   };
-};
-
-// src/audit/run-record.ts
-import path101 from "node:path";
-var time3 = external_exports.iso.datetime();
-var runEntrySchema = external_exports.object({
-  /** What the pull request's comment calls the run. */
-  audit: external_exports.literal(auditKinds),
-  /** The run's own folder, which no other run shares: it names the run. */
-  audit_folder: external_exports.string(),
-  /** Lines added and removed since the merge base when the run started. */
-  changed_lines: external_exports.number().int().nonnegative().optional(),
-  /** Each model call's session, whose spend is the audit's and not the build's. */
-  child_sessions: external_exports.array(external_exports.string()).optional(),
-  /**
-   * The spans in which CI ran on the head the run started from (`ciSpansOf` in
-   * `ci-checks.ts`).
-   */
-  ci_before: external_exports.array(external_exports.object({ completed_at: time3, started_at: time3 })).optional(),
-  /**
-   * How long the run itself waited for CI; absent when the run ended before it
-   * could publish, or published before a wait's time was logged.
-   */
-  ci_wait_seconds: external_exports.number().nonnegative().optional(),
-  cost_usd: external_exports.number().nonnegative().optional(),
-  /** Absent when the run ended before it could publish. */
-  ended_at: time3.optional(),
-  /** A model call could not be fully priced, so `cost_usd` is a minimum. */
-  has_unpriced: external_exports.literal(true).optional(),
-  head: external_exports.string(),
-  /** `AuditState.isEveryStageRun`; absent when the run ended before it could publish. */
-  is_every_stage_run: external_exports.boolean().optional(),
-  pr: external_exports.number().int().positive(),
-  /** What the person asked for; a default audit that escalates is still one. */
-  requested_audit: external_exports.literal(auditKinds),
-  route: external_exports.literal(recordRoutes),
-  schema: external_exports.literal(1),
-  started_at: time3,
-  /**
-   * Absent when the run planned none. A rerun of only the stages an accepted
-   * park cut short is never `full`.
-   */
-  tier: external_exports.literal(tiers).optional(),
-  verdict: external_exports.literal(recordVerdicts),
-  wall_seconds: external_exports.number().int().nonnegative().optional()
-});
-var runRecordFile = (mainRoot) => path101.join(recordDirectory(mainRoot), "runs.jsonl");
-var append = ({ effects, mainRoot }, entry) => {
-  effects.mkdir(recordDirectory(mainRoot));
-  effects.appendFile(runRecordFile(mainRoot), `${JSON.stringify(entry)}
-`);
-};
-var readRunEntries = ({
-  effects,
-  mainRoot
-}) => {
-  const entries = /* @__PURE__ */ new Map();
-  const text = effects.readFile(runRecordFile(mainRoot)) ?? "";
-  for (const line of text.split("\n")) {
-    const parsed2 = runEntrySchema.safeParse(parseJson(line));
-    if (parsed2.success) entries.set(parsed2.data.audit_folder, parsed2.data);
-  }
-  return [...entries.values()];
-};
-var changedLineCount = (context, base) => {
-  const diff = git(context, "diff", "--shortstat", `${base}...HEAD`);
-  if (diff.exitCode !== 0) return void 0;
-  return diff.stdout.split(",").slice(1).reduce((sum2, part2) => sum2 + Number.parseInt(part2, 10), 0);
-};
-var runStartOf = (effects, options, { base, ciBefore }) => ({
-  changed_lines: changedLineCount({ effects, root: options.root }, base),
-  ...ciBefore !== void 0 && {
-    ci_before: ciBefore.map(({ completedAt, startedAt }) => ({
-      completed_at: completedAt,
-      started_at: startedAt
-    }))
-  },
-  requested_audit: auditLabel({
-    isLoopRequested: options.isLoop,
-    isSpecialistRequested: options.isSpecialist,
-    route: "none"
-  }),
-  started_at: effects.now().toISOString()
-});
-var requireRecordFolder = ({
-  effects,
-  mainRoot
-}) => {
-  const directory = recordDirectory(mainRoot);
-  effects.mkdir(directory);
-  if (effects.run("test", ["-w", directory]).exitCode !== 0) {
-    throw new Error(`the audit record folder cannot be written: ${directory}`);
-  }
-};
-var recordRunStart = (context, head) => {
-  append(context, {
-    ...context.run,
-    audit: context.run.requested_audit,
-    audit_folder: context.auditFolder,
-    head,
-    pr: context.pr,
-    route: "none",
-    schema: 1,
-    verdict: "interrupted"
-  });
-};
-var ciWaitEventSchema = external_exports.union([
-  external_exports.object({ kind: external_exports.literal("stage"), stage: external_exports.string() }),
-  external_exports.object({
-    kind: external_exports.literal("stage-time"),
-    name: external_exports.literal(CI_WAIT_STAGE),
-    seconds: external_exports.number(),
-    time: external_exports.iso.datetime()
-  }),
-  external_exports.object({
-    kind: external_exports.literal("model-call"),
-    time: external_exports.iso.datetime(),
-    wallSeconds: external_exports.number()
-  })
-]);
-var spanOf2 = (endedAt, seconds) => {
-  const end = Date.parse(endedAt) / 1e3;
-  return { end, start: end - seconds };
-};
-var idleSeconds = (wait, calls) => {
-  let idle = 0;
-  let from = wait.start;
-  for (const { end, start } of calls.toSorted((a, b) => a.start - b.start)) {
-    idle += Math.max(0, Math.min(start, wait.end) - from);
-    from = Math.max(from, end);
-  }
-  return idle + Math.max(0, wait.end - from);
-};
-var ciWaitSeconds = ({
-  auditFolder,
-  effects
-}) => {
-  const events = effects.readFile(path101.join(auditFolder, "events.jsonl")) ?? "";
-  const calls = [];
-  const waits = [];
-  let isWaiting = false;
-  for (const line of events.split("\n")) {
-    const { data: event } = ciWaitEventSchema.safeParse(parseJson(line));
-    if (event?.kind === "stage") isWaiting = event.stage === CI_WAIT_STAGE;
-    if (event?.kind === "stage-time") {
-      isWaiting = false;
-      waits.push(spanOf2(event.time, event.seconds));
-    }
-    if (event?.kind === "model-call") {
-      calls.push(spanOf2(event.time, event.wallSeconds));
-    }
-  }
-  if (isWaiting) return void 0;
-  return waits.reduce((sum2, wait) => sum2 + idleSeconds(wait, calls), 0);
-};
-var recordRunEnd = (context, summary, verdict) => {
-  append(context, {
-    ...context.run,
-    audit: auditLabel(summary),
-    audit_folder: context.auditFolder,
-    child_sessions: summary.calls.map((call) => call.sessionId).filter((id) => id !== ""),
-    ci_wait_seconds: ciWaitSeconds(context),
-    cost_usd: Number(totalCost(summary).toFixed(2)),
-    ended_at: context.effects.now().toISOString(),
-    ...summary.pricedCalls.some((call) => call.isMinimum === true) && {
-      has_unpriced: true
-    },
-    head: summary.head,
-    is_every_stage_run: summary.isEveryStageRun,
-    pr: context.pr,
-    route: summary.route,
-    schema: 1,
-    ...summary.tier !== void 0 && { tier: summary.tier.tier },
-    verdict,
-    wall_seconds: summary.wallSeconds
-  });
 };
 
 // src/audit/publish.ts
@@ -49905,7 +50027,7 @@ var publishVerdict = (context, summary) => {
   if (!isClean && !published.isUnattended) {
     removeParkComment(context, repository);
   }
-  replaceBuildCost(context, published.calls);
+  replaceBuildCost(context, published);
   postStatusAndHandOff(
     context,
     {
@@ -50132,7 +50254,7 @@ var readPastRuns = (context) => {
     (first, second) => first.started_at.localeCompare(second.started_at)
   );
 };
-var sum = (values) => values.reduce((total, value) => total + value, 0);
+var sum2 = (values) => values.reduce((total, value) => total + value, 0);
 var tallyLine = (runs) => {
   const label = "Runs on this pull request, on this machine:";
   if (runs.length === 0) return `${label} none recorded`;
@@ -50142,8 +50264,8 @@ var tallyLine = (runs) => {
   const isTimeLow = runs.some(
     (run84) => run84.wall_seconds === void 0 || run84.isOlderRecord === true
   );
-  const cost = money(sum(runs.map((run84) => run84.cost_usd ?? 0)));
-  const wall = duration3(sum(runs.map((run84) => run84.wall_seconds ?? 0)));
+  const cost = money(sum2(runs.map((run84) => run84.cost_usd ?? 0)));
+  const wall = duration3(sum2(runs.map((run84) => run84.wall_seconds ?? 0)));
   const notClean = runs.filter((run84) => run84.verdict !== "clean").length;
   const unfinished = runs.filter((run84) => run84.ended_at === void 0).length;
   const unfinishedNote = unfinished === 0 ? "" : `, ${unfinished} of them with no recorded end`;
@@ -50164,7 +50286,7 @@ var ciSecondsBetween = (previous, run84) => {
   if (run84.ci_before === void 0) return void 0;
   const from = Date.parse(previous.ended_at ?? previous.started_at);
   const to = Date.parse(run84.started_at);
-  return sum(
+  return sum2(
     run84.ci_before.map(
       (span) => Math.max(
         0,
@@ -50189,7 +50311,7 @@ var elapsedLine = (runs) => {
     ];
   });
   const known = waits.filter((wait) => wait !== void 0);
-  const without = known.length === waits.length ? `${duration3(Math.max(0, seconds - Math.round(sum(known))))} without the CI wait` : "the CI wait is not known";
+  const without = known.length === waits.length ? `${duration3(Math.max(0, seconds - Math.round(sum2(known))))} without the CI wait` : "the CI wait is not known";
   const bound = runs.some((run84) => run84.isOlderRecord === true) ? "at least " : "";
   return `From the first run's start to the clean verdict: ${bound}${duration3(seconds)}; ${without}`;
 };
@@ -50278,6 +50400,7 @@ var auditInRoot = async (effects, {
 `
     );
   }
+  resetCostTotal(effects, options, preflight);
   const calls = [];
   const model = {
     auditFolder: preflight.auditFolder,
@@ -50293,7 +50416,7 @@ var auditInRoot = async (effects, {
   };
   const progress = createProgress({
     auditFolder: preflight.auditFolder,
-    costSoFar: () => calls.reduce((sum2, call) => sum2 + call.cliCostUsd, 0),
+    costSoFar: () => calls.reduce((sum3, call) => sum3 + call.cliCostUsd, 0),
     effects,
     isVerbose: options.isProgress,
     root: options.root
@@ -50473,6 +50596,7 @@ var auditInRoot = async (effects, {
     });
     process.stderr.write(`gaia audit: publishing failed: ${message}
 `);
+    resetCostTotal(effects, options, preflight);
     exitCode = EXIT.driverFailure;
     verdict = "publish-failed";
   }
@@ -62372,7 +62496,7 @@ var resolveStorageRoots = ({ repoRoot }) => {
 };
 
 // src/storage/project-id.ts
-import { randomUUID as randomUUID4 } from "node:crypto";
+import { randomUUID as randomUUID5 } from "node:crypto";
 import {
   existsSync as existsSync32,
   mkdirSync as mkdirSync12,
@@ -62395,7 +62519,7 @@ var readOrCreateProjectId = (roots) => {
     mkdirSync12(parent, { mode: 493, recursive: true });
   }
   rmSync6(roots.legacyProjectIdPath, { force: true });
-  const id = randomUUID4();
+  const id = randomUUID5();
   writeFileSync7(filePath, `${id}
 `, { mode: 420 });
   return id;
@@ -62888,7 +63012,7 @@ var reduceDump = (dump, options) => {
   }
   const appComponents = [...aggregates.values()];
   const memoDefeated = appComponents.reduce(
-    (sum2, aggregate) => sum2 + aggregate.memoDefeatedCount,
+    (sum3, aggregate) => sum3 + aggregate.memoDefeatedCount,
     0
   );
   const findingAggregates = appComponents.filter(
@@ -64112,7 +64236,7 @@ var run34 = (argv, options = {}) => {
   }
   const { prs, updatedCache } = mergeAttributionCache(cache, mergedPrsResult);
   const totalKeyedCount = prs.reduce(
-    (sum2, pr) => sum2 + pr.attribution.entries.length,
+    (sum3, pr) => sum3 + pr.attribution.entries.length,
     0
   );
   const windowEmit = {
