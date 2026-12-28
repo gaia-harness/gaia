@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-10-06
-updated: 2026-12-22
+updated: 2026-12-28
 tags: [concept, services, routing, data-loading]
 ---
 
@@ -71,6 +71,19 @@ export const clientLoader = async () => {
 Scaffold: `gaia scaffold route items --group _public --data query --service items --shape list --action`. The route scaffold refuses `--data query` when Query is not installed, and when the bound service has no `queries.ts`; each refusal names the command that fixes it.
 
 The imperative methods `ensureQueryData`, `fetchQuery`, and `prefetchQuery` (and the infinite variants) are banned in `app/**` by the lint rule `no-imperative-query-fetch/no-imperative-query-fetch`, which ships in `@gaia-harness/lint`'s `reactRouter` block. The lint rule exists so a route has one fetch idiom; `queryClient.query` is the supported call and the message says so.
+
+## When a request fails
+
+The root's loader runs in the same request as a page's, so a request that gets no answer, or a 5xx from a proxy, fails the root too, and React Router would show the root's bare error page. When only the page's loader throws, it would show the nearest `ErrorBoundary`. `keepPageMiddleware` (`apps/web/app/middleware/keep-page.ts`, a client middleware on the root) answers for both:
+
+- **A load on the page already open** (search, paging, a reload) gets the data on screen back, and a message offers `Try again`.
+- **A fetcher's load** from another address gets no result, so the fetcher keeps what it had.
+- **A post** gets `null`, and a message asks the user to check before sending it again: the server may have acted on it. A form that posts to another address goes back to its page.
+- **A new page** keeps the root's data, so its error shows in the layout ([[Routing#Error pages]]).
+
+A load's 4xx or redirect passes through. `useKeepPage` (`apps/web/app/hooks/use-keep-page.ts`), called in the root, tells the middleware what is on screen and hands it the router. They read `UNSAFE_DataRouterContext`, `UNSAFE_DataRouterDataContext` and `unstable_initiator`, names React Router can change in any release: the typecheck then fails. React Router's docs call these results read-only in client middleware, so `apps/web/.playwright/e2e/keep-page.spec.ts` is what fails when an update stops honoring the changed ones. What a component still handles itself: the `react-code` skill, `## Failed Requests`.
+
+With no connection, a page whose code the browser never downloaded shows the browser's own offline page, because React Router reloads the document when a route's code cannot load.
 
 ## The service side
 

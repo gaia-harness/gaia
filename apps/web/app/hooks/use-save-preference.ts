@@ -1,7 +1,7 @@
 import {startTransition, useEffect} from 'react';
 import type {Location} from 'react-router';
 import {useTranslation} from 'react-i18next';
-import {useLocation, useNavigation, useRevalidator} from 'react-router';
+import {useNavigation, useRevalidator} from 'react-router';
 import {tryCatch} from '~/utils/function';
 import {notify} from '~/utils/notify';
 
@@ -29,16 +29,6 @@ let failureToastId: string | undefined;
 let isSubmissionPending = false;
 
 let pendingPage: Location | undefined;
-let scrollToKeep: undefined | {top: number; url: string};
-
-// Not inline in the effect: the React Compiler reads a module variable again at
-// each use, so a copy taken there reads as already cleared.
-const takeScrollToKeep = () => {
-  const kept = scrollToKeep;
-  scrollToKeep = undefined;
-
-  return kept;
-};
 
 /**
  * Call from a component that stays mounted across pages: a save can end after
@@ -46,7 +36,6 @@ const takeScrollToKeep = () => {
  */
 export const useTrackSubmission = (): void => {
   const {formMethod, location: nextLocation, state} = useNavigation();
-  const location = useLocation();
 
   useEffect(() => {
     const isGet = !formMethod || formMethod === 'GET';
@@ -56,18 +45,6 @@ export const useTrackSubmission = (): void => {
       pendingPage = undefined;
     };
   }, [formMethod, nextLocation, state]);
-
-  // The router scrolls to a `#hash` target even under `preventScrollReset`. It
-  // does so in a layout effect, so this passive effect runs after it.
-  useEffect(() => {
-    const kept = takeScrollToKeep();
-
-    if (
-      kept?.url === `${location.pathname}${location.search}${location.hash}`
-    ) {
-      window.scrollTo(0, kept.top);
-    }
-  }, [location]);
 
   useEffect(() => {
     // Still pending while the page loads after the action: its redirect or
@@ -87,14 +64,8 @@ export const hasPendingSubmission = (): boolean => isSubmissionPending;
 /** The page a GET navigation is loading, with the router's `basename`. */
 export const getPendingPage = (): Location | undefined => pendingPage;
 
-/** Restores the current scroll position once the router has rendered `url`. */
-export const keepScroll = (url: string): void => {
-  scrollToKeep = {top: window.scrollY, url};
-};
-
-// A plain `fetch`, not a React Router submission: the router replaces the page
-// with the error boundary when an action fails, and reloads it when the route's
-// module cannot be loaded, as happens offline.
+// A plain `fetch`, not a React Router submission: the router reloads the page
+// when the route's module cannot be loaded, as happens offline.
 export const useSavePreference = ({
   action,
   isSaved = isOk,
