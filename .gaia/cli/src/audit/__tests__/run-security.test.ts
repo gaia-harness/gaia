@@ -282,7 +282,7 @@ const expectEveryFindingWithheld = ({state: {findings}}: FlowContext): void => {
 
   for (const {id} of findings) expect(text).not.toContain(id);
 
-  // The posted comment, for a park that stopped on every finding.
+  // The posted summary, for a park that stopped on every finding.
   const effects = fakeEffects({onRun: github});
 
   publishVerdict(

@@ -42,6 +42,10 @@ export const rowLocation = ({
   line,
 }: Pick<Finding, 'file' | 'line'>): string => `${file || '-'}:${line ?? 0}`;
 
+/** The summary of the finding the test judge raises on a weak test. */
+export const weakTestSummary = (testName: string): string =>
+  `Weak test: ${testName}`;
+
 /** Whether `leftover` is the last worthiness pass's row of the weak test `finding` is about. */
 export const isTestRowOf = (
   {path, test}: Leftover,

@@ -28718,6 +28718,7 @@ var rowLocation = ({
   file: file2,
   line
 }) => `${file2 || "-"}:${line ?? 0}`;
+var weakTestSummary = (testName) => `Weak test: ${testName}`;
 var isTestRowOf = ({ path: path215, test }, { file: file2, testName }) => testName !== void 0 && test?.fullName === testName && path215 === file2;
 var isLeftoverOf = (leftover, finding) => isTestRowOf(leftover, finding) || `${leftover.path}:${leftover.line}` === rowLocation(finding) && leftover.summary === finding.summary;
 var listText = (text) => defuseMarkup(text).replaceAll(/\s+/g, " ").trim();
@@ -44044,7 +44045,7 @@ var weakTestFindings = (context, elements) => {
       file: file2,
       line: Math.max(firstLine, 1),
       severity: "Minor",
-      summary: `Weak test: ${fullName}`
+      summary: weakTestSummary(fullName)
     }))
   );
   for (const [index, finding] of added.entries()) {
@@ -49574,10 +49575,8 @@ var commentOfRun = (run84) => ({ file: file2, lines: lines2, summary, testName }
   const linkable = (run84?.threads ?? []).filter(
     (thread) => thread.commentId !== void 0 && !thread.isSecurity
   );
-  const ofTest = testName === void 0 ? void 0 : linkable.find(
-    (thread) => holdersOf(run84, thread).some(
-      (finding) => finding.testName === testName && finding.file === file2
-    )
+  const ofTest = testName === void 0 ? void 0 : linkable.findLast(
+    (thread) => isAbout(thread, { file: file2, summary: weakTestSummary(testName) })
   );
   if (ofTest !== void 0) return ofTest.commentId;
   const threads = linkable.filter(

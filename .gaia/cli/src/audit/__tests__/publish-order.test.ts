@@ -25,7 +25,7 @@ const isStatus = (call: RunCall): boolean =>
   call.args.includes('context=GAIA-Audit');
 
 // A scan of the park detail alone: the summary's scan reads the
-// marker-led comment body.
+// marker-led summary body.
 const isDetailScan = (call: RunCall): boolean => {
   const argv = argvOf(call);
 

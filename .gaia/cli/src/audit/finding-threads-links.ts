@@ -1,5 +1,6 @@
 /** The links from the rows of the run's review to its line comments. */
 import type {RowLinks} from '../residue/left-row.js';
+import {weakTestSummary} from './comment-format.js';
 import type {ThreadsGitHub} from './finding-threads-api.js';
 import type {ThreadsRun} from './finding-threads-run.js';
 import {isAbout} from './finding-threads-store.js';
@@ -32,12 +33,12 @@ export const commentOfRun =
     const linkable = (run?.threads ?? []).filter(
       (thread) => thread.commentId !== undefined && !thread.isSecurity
     );
+    // By the thread's words: a rerun holds no finding for a test an earlier
+    // run raised.
     const ofTest =
       testName === undefined ? undefined : (
-        linkable.find((thread) =>
-          holdersOf(run, thread).some(
-            (finding) => finding.testName === testName && finding.file === file
-          )
+        linkable.findLast((thread) =>
+          isAbout(thread, {file, summary: weakTestSummary(testName)})
         )
       );
 
