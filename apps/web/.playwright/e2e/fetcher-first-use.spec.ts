@@ -11,7 +11,7 @@ import {errorToast} from '../utils';
 const packageDirectory = fileURLToPath(new URL('../..', import.meta.url));
 const appDirectory = path.join(packageDirectory, '.playwright/fetcher-app');
 
-// One worker, so the app is built once.
+// The cases run in order, so they share one build per project and repeat.
 test.describe.configure({mode: 'default'});
 
 let server: PreviewServer;
@@ -20,6 +20,8 @@ let origin: string;
 // A production build: how the browser gets a route's code differs in development.
 test.beforeAll(async () => {
   test.setTimeout(120_000);
+  // Read by the app's config, for the build here and for the preview.
+  process.env.FETCHER_APP_WORKER = String(test.info().parallelIndex);
   execFileSync(
     path.join(packageDirectory, 'node_modules/.bin/react-router'),
     ['build', appDirectory],
@@ -104,7 +106,11 @@ for (const {button, open, path: fetcherPath, title} of FIRST_USES) {
     context,
     page,
   }) => {
+    const requested: string[] = [];
     const loaded: string[] = [];
+    page.on('request', (request) => {
+      requested.push(new URL(request.url()).pathname);
+    });
     page.on('requestfinished', (request) => {
       loaded.push(new URL(request.url()).pathname);
     });
@@ -115,7 +121,8 @@ for (const {button, open, path: fetcherPath, title} of FIRST_USES) {
       .poll(() => loaded.join(' '))
       .toContain(`/assets${fetcherPath}-`);
 
-    expect(loaded).not.toContain(`${fetcherPath}.data`);
+    // Started requests, so one still in flight or failed counts too.
+    expect(requested).not.toContain(`${fetcherPath}.data`);
     await expect(page.getByRole('link')).toHaveCount(0);
 
     await context.route('**', async (route) => route.abort());
@@ -155,3 +162,25 @@ for (const {delay, title} of [
     await expect(draft).toHaveValue('unsaved words');
   });
 }
+
+test('code that always fails does not reload again for a new address of its route', async ({
+  context,
+  page,
+}) => {
+  let documentCount = 0;
+  page.on('domcontentloaded', () => {
+    documentCount += 1;
+  });
+  await context.route('**/assets/search-*', async (route) => route.abort());
+  await page.goto(`${origin}page?item=1`);
+  await expect.poll(() => documentCount).toBe(2);
+  const draft = page.getByRole('textbox', {name: 'Draft'});
+  await draft.fill('unsaved words');
+
+  await page.getByRole('button', {name: 'Next item'}).click();
+  // Nothing on the page shows that no download follows, so allow time for one.
+  await setTimeout(1000);
+
+  expect(documentCount).toBe(2);
+  await expect(draft).toHaveValue('unsaved words');
+});

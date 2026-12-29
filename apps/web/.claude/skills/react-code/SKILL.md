@@ -36,7 +36,9 @@ Reasons and examples: `wiki/concepts/Data Loading.md`.
 `app/middleware/keep-page.ts` keeps the page and shows a message when a data request gets a 5xx or no answer. These cases are yours:
 
 - A failed post ends with `actionData` or `fetcher.data` as `null`, not an error. Close a dialog, clear a form or show "saved" only on a result that says it worked, never because the state is `idle` again or there are no errors.
-- Render `<PrepareFetcher path="/resources/search" />` (`~/components/prepare-fetcher`) for each path a fetcher loads from or posts to, `fetcher.Form` included. A route with a param needs one for each address (`/items/1`, `/items/2`). Without it, a failure at the fetcher's first use replaces the page and loses what the user typed. Put it in the page itself, never in a dialog that opens later.
+- Render `<PrepareFetcher path="/resources/search" />` (`~/components/prepare-fetcher`) for each path a fetcher loads from or posts to, `fetcher.Form` included. A route with a param needs one for each address, each with the route's pattern (`path="/items/1" routePattern="/items/:id"`), or code that never downloads reloads the page once per address. Without it, a failure at the fetcher's first use replaces the page and loses what the user typed. Put it in the page itself, never in a dialog that opens later.
+- On a long list, do not prepare one address per row: React Router looks up none of a page's links once their paths pass its manifest URL limit. Page the list, or post to one address with the id in the form data.
+- Do not export `clientMiddleware` from a fetcher's route, or from a layout only it uses: `PrepareFetcher` cannot download it ahead, so a failure at first use replaces the page.
 - A failed `fetcher.load` leaves the fetcher `idle` with no new data. Load from an effect once per address, never whenever there is no data, or the effect requests again and again while the server fails.
 - A loader with no data returns `null`, never nothing: a page whose loader returned nothing is lost when its reload fails.
 - Let a `clientLoader` or `clientAction` throw. Catching its error and returning empty data hides the failure.

@@ -1,11 +1,26 @@
-import {useFetcher} from 'react-router';
+import {useState} from 'react';
+import {useFetcher, useSearchParams} from 'react-router';
 import PrepareFetcher from '~/components/prepare-fetcher';
 
 const Page = () => {
   const fetcher = useFetcher();
+  const [searchParams] = useSearchParams();
+  const [item, setItem] = useState(() => searchParams.get('item'));
 
   return (
     <main>
+      {item !== null && (
+        <>
+          <PrepareFetcher
+            key={item}
+            path={`/items/${item}`}
+            routePattern="/items/:id"
+          />
+          <button onClick={() => setItem('2')} type="button">
+            Next item
+          </button>
+        </>
+      )}
       <PrepareFetcher path="/search" />
       <PrepareFetcher path="/save" />
       <input aria-label="Draft" />

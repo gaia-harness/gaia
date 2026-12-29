@@ -5,6 +5,11 @@ import {canUseDOM} from '~/utils/dom';
 type PrepareFetcherProps = {
   /** What the fetcher loads or posts to, such as `/resources/search`. */
   path: string;
+  /**
+   * The pattern of a route with a param, such as `/items/:id`. Its addresses
+   * download the same code, so they share one failed-download marker.
+   */
+  routePattern?: string;
 };
 
 const canPrepare = (marker: string): boolean => {
@@ -47,13 +52,13 @@ const markFailedDownload = (marker: string): void => {
  * Router otherwise does both at the fetcher's first use, where no middleware
  * sees them fail, so a connection that fails there costs the user the page.
  */
-const PrepareFetcher = ({path}: PrepareFetcherProps) => {
+const PrepareFetcher = ({path, routePattern}: PrepareFetcherProps) => {
   // `useHref` renders this again once the route is found. The compiler would
   // then reuse the `PrefetchPageLinks` below, which had found no route.
   'use no memo';
 
   const page = useHref(path);
-  const marker = `prepare-fetcher:${path}`;
+  const marker = `prepare-fetcher:${routePattern ?? path}`;
 
   // No dependencies: the tags come with a later render.
   useEffect(() => markFailedDownload(marker));
