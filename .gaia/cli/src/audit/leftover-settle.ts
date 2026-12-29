@@ -6,7 +6,6 @@ import type {Acceptance} from './accept.js';
 import {AuditStop} from './audit-stop.js';
 import {authoredLines} from './authored-lines.js';
 import {NOT_CHALLENGED_TEXT, publicName} from './challenge.js';
-import {isTestRowOf} from './comment-format.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
 import {unsettledQuestion} from './finding-notes.js';
 import {isSettled} from './finding-threads-store.js';
@@ -296,7 +295,6 @@ export const settleLeftovers = (context: FlowContext): void => {
     if (
       !finding.isSecurity &&
       finding.file !== PR_BODY_FILE &&
-      !leftovers.some((leftover) => isTestRowOf(leftover, finding)) &&
       LEFT_STANDING.includes(finding.outcome)
     ) {
       leftovers.push(

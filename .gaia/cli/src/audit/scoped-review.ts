@@ -8,7 +8,6 @@ import {CLI_BUNDLES} from './bundle-check.js';
 import {changedByFixes} from './fix-siblings.js';
 import {changedPaths} from './path-classes.js';
 import {
-  fixedWeakTests,
   heldRunFindings,
   recheckRunFindings,
   writeReviewScope,
@@ -266,10 +265,7 @@ const narrowFixRange = (
     );
   }
 
-  const recheck = [
-    ...fixRecheckFindings(context),
-    ...(isOwnFix ? fixedWeakTests(context.state.findings) : []),
-  ];
+  const recheck = fixRecheckFindings(context);
   const recheckIds = new Set(recheck.map(({id}) => id));
   const priorFindings = [
     ...recheck,

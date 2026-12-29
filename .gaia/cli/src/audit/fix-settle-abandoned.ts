@@ -124,7 +124,7 @@ const markOverrun = (
 };
 
 // No rerun takes these again, so each is settled here, as after an undo that
-// stood. A weak test's fix that the verifier refused still says `fixed`.
+// stood.
 const settleLeftOut = (
   session: FixSession,
   findings: readonly Finding[],

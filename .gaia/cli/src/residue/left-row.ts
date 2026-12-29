@@ -57,8 +57,6 @@ export type LeftRow = {
   summary: string;
   /** Why the finding is still in the code; none when its list gives no reason or it is on the pull request's description. */
   tag?: string;
-  /** The test a test-value row is about, whose line comment words it otherwise. */
-  testName?: string;
 };
 
 /** Whether a rerun shows the row's finding in the earlier run too. */
@@ -83,7 +81,7 @@ const CUT_CHARACTERS = 160;
 export type RowLinks = {
   /** The address of the finding's line comment on the pull request, when it has one. */
   commentUrl?: (
-    row: Pick<LeftRow, 'file' | 'lines' | 'summary' | 'testName'>
+    row: Pick<LeftRow, 'file' | 'lines' | 'summary'>
   ) => string | undefined;
   /** What the rows leave out; absent, nothing. */
   cut?: DetailCut;

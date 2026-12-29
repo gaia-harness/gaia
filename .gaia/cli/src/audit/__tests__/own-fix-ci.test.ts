@@ -125,8 +125,7 @@ describe("the default audit's own fix and CI", () => {
 
       expect(fixesOf(run)).toHaveLength(3);
       expect(fixesOf(run).at(-1)).toBe('fix ci ci#1');
-      // The light route reviews a CI fix in a scripted step, not a model call.
-      expect(run.specs).toHaveLength(route === 'default' ? 3 : 2);
+      expect(run.specs).toHaveLength(3);
     }
   );
 
@@ -248,7 +247,7 @@ describe("the default audit's own fix and CI", () => {
       ci: [red],
       judge: {'ci#1': {decision: 'redirect'}},
       leaves: {ci: {outcome: 'open'}},
-      reviews: [[]],
+      reviews: [[], [], []],
       route: 'light',
     });
 

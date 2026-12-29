@@ -80,31 +80,6 @@ describe("the default audit's review of its own fix", () => {
     });
   });
 
-  test('hands the reviewer the weak test its fix was asked to tighten', async () => {
-    const run = ownFixRun({
-      findings: [
-        {
-          severity: 'Minor',
-          source: 'test-value',
-          summary: 'Weak test: it reads one row',
-        },
-      ],
-      reviews: [[]],
-    });
-
-    await run.run();
-
-    expect(
-      readFileSync(
-        path.join(
-          run.context.auditFolder,
-          'own-fix-review-1-prior-findings.json'
-        ),
-        'utf8'
-      )
-    ).toContain('Weak test: it reads one row');
-  });
-
   test('repairs faulty code the fix wrote when it is Critical', async () => {
     const run = ownFixRun({
       reviews: [

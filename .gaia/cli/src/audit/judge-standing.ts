@@ -9,6 +9,7 @@ import {MAXIMUM_CI_FIXES} from './ci-verdict.js';
 import {firstSentence} from './comment-format.js';
 import {redirectFinding} from './direction-check.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
+import {settleHeldBreaks} from './fix-breaks.js';
 import type {JudgeRuling} from './judge.js';
 import {isProtectedCritical, parkProtectedCritical} from './leftover-settle.js';
 import {isRedirectLeft} from './own-fix-review.js';
@@ -131,9 +132,9 @@ const parkOnRuling = async (
   );
 };
 
-// A redirect is a repair: one of a red required check takes one of the run's CI
-// fixes and any other takes the light route's one. The reviews after the first
-// CI fix exist for CI alone, so they buy no other finding a fix.
+// A redirect is a repair: one of a check red on a commit the audit pushed takes
+// one of the run's CI fixes, and any other takes the light route's one. The
+// reviews of a later CI fix exist for CI alone, so they buy no other finding a fix.
 const redirectIfLeft = async (
   flow: Flow,
   redirected: {finding: Finding; ruling: JudgeRuling}
@@ -211,6 +212,8 @@ export const judgeStanding = async (flow: Flow, why: string): Promise<void> => {
         const reason = firstSentence(ruling.reasoning);
 
         finding.refutation = {by: 'Judge', reason};
+        // Here, so a later ruling that parks leaves the marks in the record.
+        settleHeldBreaks(context);
       } else {
         // eslint-disable-next-line no-await-in-loop -- a redirect's fix and review must finish before the next ruling
         await redirectIfLeft(flow, {finding, ruling});
@@ -218,6 +221,8 @@ export const judgeStanding = async (flow: Flow, why: string): Promise<void> => {
     }
   }
 
+  // A challenger of a redirect's review can end a hold too.
+  settleHeldBreaks(context);
   await context.syncThreads?.();
 
   // The redirects above are the last retry of anything this bound fixed,

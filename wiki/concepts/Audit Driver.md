@@ -12,7 +12,7 @@ tags: [concept, audit, review]
 
 ## Routes
 
-- **Default**: one review and one fix round. It fixes the Critical and Major findings, the Minors and weak tests on the pull request's own lines, and a Minor on any line that breaks a stated requirement of the pull request. Other Minors are only recorded.
+- **Default**: one review and one fix round. It fixes the Critical and Major findings. Of the Minors not held as security, it fixes each one on the pull request's own lines that is not listed because no user would notice it ([[#Minors the audit only lists]]), and each one on any line that breaks a stated requirement of the pull request. Other Minors are only recorded.
 - **`--specialist`**: adds challengers, a PR review and the advisory tools (react-doctor, knip, the dependency advisories). A small change wholly inside the web app may take a lighter route without the challengers and the PR review. An unattended run with the autonomy switch on starts this route by itself when the specialist-audit signal fires. With a person present, the session asks before the run when the changed paths alone fire it ([[PR Merge Workflow#Run it]]).
 - **`--wording`**, beside either of these: also checks the wording the audit's own fixes wrote, and fixes what it finds. Add it only when a person asks for it.
 
@@ -82,10 +82,20 @@ Commit every file the branch needs before the audit. The checks read a file that
 
 A default audit reviews what it committed, unless that changed only comments and docs. The lighter specialist route does the same for its first fix. The reviewer is a new read-only session that never sees what the fixer said. `.gaia/audit/prompts/review-own-fix.md` says what it reports.
 
-A run makes at most two of these reviews, with one repair between them. A break the second review finds parks the run. A fix of a red required check is reviewed past that bound, and a break its review finds then parks the run too.
+A run makes at most two of these reviews, with one repair between them. A fix of a red required check is reviewed past that bound. A break found when no repair is left parks the run, unless it is a Minor the audit only lists.
+
+A Minor that the audit's own fix broke is only listed when it is rare and harmless or no user would notice it. Any other is repaired while the run has a repair left, and parks the run when it has none. For a Minor not held as a security finding, the full specialist audit follows the same rule in every review of a fix.
 
 - **The next run** takes up a break that was still there when the run parked. No other parked finding is held this way, nor is a break held as a security finding: when the next run audits in full, such a finding counts again only when the new review raises it.
 - **An earlier record that cannot be read**: when the reason names one, every run keeps parking until a person moves or deletes that file.
+
+## Minors the audit only lists
+
+A review can show that no user would notice a Minor and that it breaks no stated requirement. The audit then lists it in the residuals, tagged `No user would notice`: it never fixes it and never parks on it. `.gaia/audit/prompts/record-only.md` says what the review must show, who counts as a user, and which Minors it may never list this way. When the review leaves any of that open, the Minor is handled as [[#Routes]] says.
+
+- **Weak tests**: one that the test judge finds is listed the same way. When a stated requirement asks for a case that no test really proves, the review reports that, and the audit fixes it.
+- **A later run** keeps a listed Minor listed, unless a later review raises its severity, marks it as security or says that it breaks a stated requirement.
+- **Known limit**: a later review of the whole branch can report the same defect in other words. It is then judged as a new finding, and may be fixed.
 
 ## Notes
 

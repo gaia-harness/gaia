@@ -42,25 +42,13 @@ export const rowLocation = ({
   line,
 }: Pick<Finding, 'file' | 'line'>): string => `${file || '-'}:${line ?? 0}`;
 
-/** The summary of the finding the test judge raises on a weak test. */
-export const weakTestSummary = (testName: string): string =>
-  `Weak test: ${testName}`;
-
-/** Whether `leftover` is the last worthiness pass's row of the weak test `finding` is about. */
-export const isTestRowOf = (
-  {path, test}: Leftover,
-  {file, testName}: Pick<Finding, 'file' | 'testName'>
-): boolean =>
-  testName !== undefined && test?.fullName === testName && path === file;
-
 /** Whether `leftover` is the row recorded for `finding`. */
 export const isLeftoverOf = (
   leftover: Leftover,
-  finding: Pick<Finding, 'file' | 'line' | 'summary' | 'testName'>
+  finding: Pick<Finding, 'file' | 'line' | 'summary'>
 ): boolean =>
-  isTestRowOf(leftover, finding) ||
-  (`${leftover.path}:${leftover.line}` === rowLocation(finding) &&
-    leftover.summary === finding.summary);
+  `${leftover.path}:${leftover.line}` === rowLocation(finding) &&
+  leftover.summary === finding.summary;
 
 /** Text safe inside one list item: no pipe escape, which a code span would show. */
 export const listText = (text: string): string =>

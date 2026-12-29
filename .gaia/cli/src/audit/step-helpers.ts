@@ -54,6 +54,18 @@ export const git = (
   ...args: string[]
 ): ProcessResult => context.effects.run('git', ['-C', context.root, ...args]);
 
+/** The commit id at HEAD, SHA-1 or SHA-256; empty when git cannot give one. */
+export const headCommit = (
+  context: Pick<FlowContext, 'effects' | 'root'>
+): string => {
+  const head = git(context, 'rev-parse', 'HEAD');
+  const commit = head.stdout.trim();
+
+  return head.exitCode === 0 && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(commit) ?
+      commit
+    : '';
+};
+
 /** A file's text at a revision; undefined when it does not exist there. */
 export const showAt = (
   context: Pick<FlowContext, 'effects' | 'root'>,
@@ -114,6 +126,12 @@ export const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 export const stringOrEmpty = (value: unknown): string =>
   typeof value === 'string' ? value : '';
+
+/** Whether a review classes `entry` as security by its category, flag or none. */
+export const isSecurityCategory = ({
+  category,
+}: Record<string, unknown>): boolean =>
+  stringOrEmpty(category).trim().toLowerCase() === 'security';
 
 /** The strings of a list; empty for anything that is not one. */
 export const stringList = (value: unknown): string[] =>

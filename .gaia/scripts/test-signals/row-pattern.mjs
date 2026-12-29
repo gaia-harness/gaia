@@ -1,5 +1,5 @@
 // The signal helper emits this as `rowPattern`, a JavaScript regular expression
-// source that a row's fullName is tested against.
+// source that matches the fullName of each of its rows.
 
 // The tokens vitest's formatTitle substitutes into a `.each`/`.for` title: a
 // printf token (`%s`, `%#`, `%$`, `%%`, ...) and an attribute (`$name`,

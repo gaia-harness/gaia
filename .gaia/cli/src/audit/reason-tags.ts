@@ -29,6 +29,7 @@ export const REASON_TAGS = {
   requirementOutOfReach:
     'Breaks a stated requirement: the audit may not edit a file its fix needs',
   requirementTooLarge: 'Breaks a stated requirement: its fix was too large',
+  unnoticed: 'No user would notice',
   writtenByFix: "Written by the audit's fix",
 } as const;
 
@@ -105,8 +106,8 @@ export const brokenRequirementTag = (
 };
 
 /**
- * The tag of a finding the run left standing and nobody accepted. One the
- * review of an audit's fix recorded keeps that review's reason. Else one whose
+ * The tag of a finding the run left standing and nobody accepted. One a
+ * review recorded keeps that review's reason. Else one whose
  * fix the run may not make (a protected path, past its scope budget, a file no
  * fixer may edit), or that sits outside the lines the pull request wrote, needs its own issue; any
  * other one only a further fix and audit run would settle. One that breaks a

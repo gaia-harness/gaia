@@ -19,7 +19,12 @@ import {
   stopReason,
   withEarlier,
 } from './pr-review-report.js';
-import {minorLimits, notePart, wordingRepair} from './prompt-parts.js';
+import {
+  minorLimits,
+  notePart,
+  recordOnlyPart,
+  wordingRepair,
+} from './prompt-parts.js';
 import {isCarried} from './re-report.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
@@ -132,6 +137,7 @@ const attemptReview = async (
     }),
     ...minorLimits(context, path.join(paths.bundle, DESIGN_CHOICES_COPY)),
     ...notePart(context),
+    ...recordOnlyPart(context),
     ...wordingRepair(context),
     ...(paths.recheck === undefined ? [] : [paths.recheck]),
     `Time limit: ${deadlineSecondsFor(PR_REVIEW_KIND)} seconds`,

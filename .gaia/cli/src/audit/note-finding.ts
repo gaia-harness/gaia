@@ -5,7 +5,7 @@
  */
 import {citedLine} from './re-report.js';
 import type {FlowContext} from './state.js';
-import {stringOrEmpty} from './step-helpers.js';
+import {isSecurityCategory, stringOrEmpty} from './step-helpers.js';
 
 /** The word a review gives as the severity of a note. */
 const NOTE_SEVERITY = 'note';
@@ -40,10 +40,7 @@ const isHarmlessMinor = ({
 export const withSecurityMark = (
   entry: Record<string, unknown>
 ): Record<string, unknown> =>
-  (
-    (isGradedNote(entry) || isHarmlessMinor(entry)) &&
-    stringOrEmpty(entry.category).trim().toLowerCase() === 'security'
-  ) ?
+  (isGradedNote(entry) || isHarmlessMinor(entry)) && isSecurityCategory(entry) ?
     {...entry, security: true}
   : entry;
 
