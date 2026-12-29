@@ -14,6 +14,8 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+## [2.4.4] - 2026-12-29
+
 ### Added
 
 - **An audit shows its findings on the pull request as soon as it has found them:** `gaia audit run` now posts one GitHub review before it starts to fix, with a short comment on each finding that sits on a line of the diff, then replies with the commit or the reason and resolves the thread. A security finding is only counted. The `GAIA-Audit progress` status now also names the model at work (#4332, #4317).
@@ -25,7 +27,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 - **Each audit run is one review, with its summary on top:** the summary is now the body of the run's GitHub review, not a separate comment that a rerun overwrote. Each finding has one row with its details folded, what became of it and a link to its line comment; fixed findings sit together in one collapsed group. A new run no longer overwrites the earlier runs' findings: it collapses the reviews your account posted for them as outdated. While you have an unsubmitted review of your own on the pull request, GitHub may refuse the audit's, and the summary is then posted as an ordinary comment. **Action required:** if a script of yours looks for the audit's summary among a pull request's comments, look among its reviews too (#4317).
 - **A pull request shows its whole cost in one table:** the `## Build cost` sentence in the pull request body is now a `## Cost` table with a row for the build, one for each audit run, and a total. An earlier audit run that finished no longer counts as part of the build, a cost that is not known says why, and the total stays at `-` until an audit ends clean. **Action required:** if a script of yours runs `bash .gaia/scripts/usage.sh pr <n> --line`, use `--json`; `pr` now refuses `--line` (#4317).
-- **A pull request is reviewed once, in the audit:** Claude no longer runs a cleanup review before a commit, a `/code-review` before an audit, or a separate review of your tests before and after it. `gaia audit run` now judges the changed tests beside its own review and tightens the weak ones the pull request wrote; a test is still never deleted without your yes (#4644).
+- **A pull request is reviewed once, in the audit:** Claude no longer runs a cleanup review before a commit, a `/code-review` before an audit, or a separate review of your tests before and after it. `gaia audit run` now judges the changed tests beside its own review and tightens the weak ones the pull request wrote, and this review of the tests still never deletes one without your yes (#4644).
 - **The audit fixes everything it found in one round:** Critical, Major and Minor findings and weak tests are now fixed together and checked together, where each kind had a round and a set of checks of its own. A fix that fails a check is taken back alone where possible. For a fix that changes only comments or docs, the audit no longer reruns the typecheck, the tests or the build. The commit hook no longer repeats, for the audit's own commits, the typecheck and the tests that the audit just passed, unless code changed since; every other commit still gets the whole hook (#4635).
 - **The audit reviews its own fixes:** a separate review in `gaia audit run` now reads the code its own fixes changed, with the tests. What a fix broke is repaired once and reviewed again, and if it is still broken the audit parks and names it. Each review cost 1.10 to 1.90 USD and took about 4 to 5 minutes, measured on one commit; an audit that fixes nothing pays nothing more (#4657).
 - **The audit has a level below Minor, the Note:** a finding that is true but rare and harmless, where the worst outcome is trying again or rewording a command, is now at most one line in the audit's summary. It is never fixed, starts no review, asks you nothing and never holds up a merge, and `/gaia-residue` does not offer it. Security findings, lost work and misleading statements are never Notes (#4606).
@@ -50,7 +52,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 - **The audit no longer guesses from a finding's wording which files its fix may edit:** a review now lists the other files its fix has to change, at most 8, and the fix may edit those. Before, the audit matched words such as "the fixer prompt" to file names, which could let a fix edit a file nobody asked for, or stop the run on one that was asked for. A file a finding only describes in words is no longer included (#4524).
 - **An audit rerun starts its first review sooner:** planning a rerun now checks all changed files against the protected paths in one step, not one file at a time (#4588).
 - **The audit no longer takes two findings for one without proof:** an accept of a finding that had no summary no longer settles another one in the same file, a new Minor is no longer folded into an earlier one when git cannot compare their file, and the pull request's own lines are recognized in files git shows as binary or converted. The summary's count of withheld security findings no longer drops for the wrong finding, and when two accepted wording contradictions quote the same text, fixing one no longer removes the other's `Kept by decision` row (#4596, #4599, #4601).
-- **The cost of a pull request no longer warns about usage that is not missing:** `usage.sh pr <n>` printed `unflushed: N file(s)` beside complete figures, counting the project's other sessions and transcripts that were already recorded and had only moved between folders. It now names only transcripts of the pull request's own sessions with usage still to record. Warnings left over from an earlier version clear by themselves the next time a session starts.
+- **The cost of a pull request no longer warns about usage that is not missing:** `usage.sh pr <n>` printed `unflushed: N file(s)` beside complete figures, counting the project's other sessions and transcripts that were already recorded and had only moved between folders. It now names only transcripts of the pull request's own sessions with usage still to record. Warnings left over from an earlier version clear by themselves the next time a session starts (#4666).
 
 ## [2.4.3] - 2026-12-27
 
@@ -1238,7 +1240,8 @@ GAIA v1.0.0 is the inaugural public release of the GAIA React workflow, a Claude
 - **Quality gate.** Mandatory pre-commit pipeline: simplify, localization check, typecheck, lint, unit tests, E2E tests, dev smoke test, build. Zero warnings tolerated.
 - **Release tooling.** Tag-triggered `release.yml` builds a scrubbed tarball; `create-gaia` bootstrapper consumes it via `npx create-gaia@latest my-app`.
 
-[Unreleased]: https://github.com/gaia-harness/gaia/compare/v2.4.3...HEAD
+[Unreleased]: https://github.com/gaia-harness/gaia/compare/v2.4.4...HEAD
+[2.4.4]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.4
 [2.4.3]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.3
 [2.4.2]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.2
 [2.4.1]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.1
