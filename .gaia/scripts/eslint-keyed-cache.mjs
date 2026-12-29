@@ -9,6 +9,7 @@
  * change before ESLint exits, by an edit or by its own `--fix`, keeps no cache,
  * even when an edit to a file whose content counts is undone by then. A file
  * added and deleted again within the run goes unnoticed.
+ * A run that fails keeps no cache either.
  * Nor is the cache of a run killed before that check kept: a marker file names
  * it to the next run, which drops it, and ESLint is killed with the run. A run
  * that finds a marker for its own key still standing uses no cache.
@@ -18,7 +19,7 @@
  *
  * `--seed-from` starts the run from a copy of the cache another directory holds
  * for the same key, and changes nothing there. lint-staged uses it to reuse the
- * verdicts of `pnpm lint` without deleting that run's cache.
+ * verdicts of an earlier lint without deleting that run's cache.
  *
  * The working directory names the package being linted, and `eslint` must be on
  * PATH; a package script provides both.
@@ -270,22 +271,21 @@ const prepareCache = (cacheDirectory, seedDirectory) => {
 };
 
 /**
- * Drops the run's cache unless the inputs still hash to its key and none whose
- * content counts was written since the marker: its verdicts may come from other
+ * Whether the inputs still hash to the run's key and none whose content counts
+ * was written since the marker: otherwise its verdicts may come from other
  * sources, and an undone edit brings the key back.
  */
-const discardIfInputsChanged = ({file, key, marker}) => {
-  let isUnchanged = false;
-
+const areInputsUnchanged = ({key, marker}) => {
   try {
     // The marker's time, not the clock's: file times can lag `Date.now()`.
     const changedAfter = statSync(marker).mtimeMs;
-    isUnchanged = hashInputs(process.cwd(), {changedAfter}) === key;
+
+    return hashInputs(process.cwd(), {changedAfter}) === key;
   } catch (error) {
     console.error(`eslint-keyed-cache: dropping the cache: ${error.message}`);
+
+    return false;
   }
-  if (!isUnchanged) rmSync(file, {force: true});
-  rmSync(marker, {force: true});
 };
 
 /**
@@ -345,7 +345,12 @@ const cacheArguments =
   cache ? ['--cache', '--cache-location', cache.file] : [];
 const result = await runEslint([...cacheArguments, ...eslintArguments]);
 
-if (cache) discardIfInputsChanged(cache);
+if (cache) {
+  const isReusable = result.status === 0 && areInputsUnchanged(cache);
+
+  if (!isReusable) rmSync(cache.file, {force: true});
+  rmSync(cache.marker, {force: true});
+}
 
 if (result.error) {
   console.error(`eslint-keyed-cache: ${result.error.message}`);

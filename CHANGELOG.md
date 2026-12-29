@@ -14,6 +14,10 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+### Changed
+
+- **A commit no longer lints again what just passed:** the Quality Gate's lint of your changed files now keeps its result, and the commit hook reuses it when nothing the lint reads has changed since. A lint that failed or fixed something is never reused (#4677).
+
 ### Removed
 
 - **`gaia audit run --loop` is gone:** the flag ran an experimental review-and-fix loop that was never meant to clear a merge, and it now fails as an unknown flag. The default audit and `--specialist` work as before. The merge gate refuses a clean result left by an old `--loop` run: run `gaia audit run --pr <n>` for that pull request instead (#4233).
@@ -22,7 +26,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Changed
 
-- **A search field or inline save no longer loses the page when its first request fails:** when the connection dropped before a `useFetcher` had been used on a page, the page was replaced and everything typed was lost. A new component, `PrepareFetcher`, gets the fetcher ready while the page is open, and Claude now adds it to the page for each fetcher it writes. **Action required:** on each page of yours that uses a fetcher, render `<PrepareFetcher path="/resources/search" />` with the path the fetcher loads from or posts to (#4678).
+- **A dropped connection no longer clears what users typed in a search field or inline save:** if the connection dropped the first time a `useFetcher` was used on a page, the app could show an error page or reload, clearing what they had typed. A new component, `PrepareFetcher`, prevents this, and Claude now includes it for each fetcher it writes. **Action required:** on each page of yours that uses a fetcher, render `<PrepareFetcher path="/resources/search" />` with the path the fetcher loads from or posts to (#4678).
 - **The audit works in a private repository on GitHub's free plan:** `gaia audit run` refused to start there on every pull request, because GitHub answers that the plan has no branch rules. For a pull request into your default branch, it now waits for GAIA's own CI jobs instead (`Vitest and Playwright`, `Shellcheck and bats` and `Value sets`, where your project has them) and fixes one that fails, and the wait before a merge uses the same jobs. GitHub still blocks no merge on this plan, so its merge button can land a pull request with no clean audit or with red CI. **Action required:** only in such a repository, the audit still refuses the pull request that brings this update, and Claude cannot merge it, so check it with `gh pr checks <N>` and merge it once from your own terminal with `gh pr merge <N> --squash --delete-branch`. On a branch cut before the update, run `git fetch origin && git merge origin/main` (or your default branch) before its audit (#4679).
 
 ### Fixed
