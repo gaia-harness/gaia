@@ -1,4 +1,8 @@
+// gaia-line-limit: exempt until this file is split
 import {describe, expect, test} from 'vitest';
+import {runDefaultFlow} from '../default-flow.js';
+import {harness as defaultHarness} from './default-flow-harness.js';
+import {finding} from './fix-world.js';
 import {write} from './gate-manifest-repo.js';
 import {
   broken,
@@ -9,6 +13,7 @@ import {
   reported,
   SOURCE,
 } from './own-fix-world.js';
+import type {ScriptedCi} from './run-harness.js';
 
 describe("the default audit's own fix and CI", () => {
   test('names the red check when the CI fix leaves its finding open', async () => {
@@ -232,6 +237,144 @@ describe("the default audit's own fix and CI", () => {
     );
     // With no finding, the review's fix round is handed nothing to repair.
     expect(fixesOf(run)).toEqual(['fix review ', 'fix ci ci#1']);
+  });
+
+  test('gives a reopened CI finding its second fix by redirect on the light route', async () => {
+    const red: ScriptedCi = {
+      findings: [{severity: 'Critical', summary: 'check x fails'}],
+      kind: 'new-failures',
+    };
+    const run = ownFixRun({
+      ci: [red],
+      judge: {'ci#1': {decision: 'redirect'}},
+      leaves: {ci: {outcome: 'open'}},
+      reviews: [[]],
+      route: 'light',
+    });
+
+    await run.run();
+
+    expect(fixesOf(run).slice(1)).toEqual([
+      'fix ci ci#1',
+      'fix judge-redirect-ci-1 ci#1',
+    ]);
+  });
+
+  // The check passes on the head the review reopened its finding on.
+  test('does not park on an uncommitted repair of a CI finding whose check passed', async () => {
+    const run = ownFixRun({
+      ci: [RED],
+      edits: [
+        (world) => {
+          write(world.root, SOURCE, 'const a = 2;\n');
+        },
+        undefined,
+      ],
+      findings: [],
+      leaves: {'fix-review': {outcome: 'recorded'}},
+      reviews: [
+        [
+          reported({
+            file: 'src/a.ts',
+            id: 'ci#1',
+            severity: 'Critical',
+            summary: 'check x is not repaired',
+            worked_before: false,
+          }),
+        ],
+      ],
+    });
+
+    await run.run();
+
+    expect(fixesOf(run)).toEqual(['fix ci ci#1', 'fix fix-review ci#1']);
+  });
+
+  test('names the check that is red, not the reopened one, when the repair commits nothing', async () => {
+    const run = ownFixRun({
+      ci: [
+        RED,
+        {
+          findings: [{id: 'ci#2', summary: 'check y fails'}],
+          kind: 'new-failures',
+        },
+      ],
+      edits: [
+        (world) => {
+          write(world.root, SOURCE, 'const a = 2;\n');
+        },
+        undefined,
+      ],
+      findings: [],
+      leaves: {'fix-review': {outcome: 'open'}},
+      reviews: [
+        [
+          reported({
+            file: 'src/a.ts',
+            id: 'ci#1',
+            severity: 'Critical',
+            summary: 'check x is not repaired',
+            worked_before: false,
+          }),
+        ],
+      ],
+    });
+
+    await expect(run.run()).rejects.toMatchObject(
+      parkedOn(/^CI red: check y fails$/)
+    );
+    expect(fixesOf(run).at(-1)).toBe('fix fix-review ci#1,ci#2');
+  });
+
+  test('offers the protected CI finding when its fix commits nothing', async () => {
+    const run = ownFixRun({
+      ci: [
+        {
+          findings: [{severity: 'Critical', summary: 'check x fails'}],
+          kind: 'new-failures',
+        },
+      ],
+      edits: [undefined],
+      findings: [],
+      leaves: {ci: {outcome: 'protected'}},
+    });
+
+    await expect(run.run()).rejects.toMatchObject({
+      ...parkedOn(/only fix edits a protected path; CI red: check x fails/),
+      stopping: [expect.objectContaining({id: 'ci#1'})],
+    });
+  });
+
+  test('checks the merge base before parking on an uncommitted CI fix', async () => {
+    const {context, log, steps} = defaultHarness({});
+    const red = finding({id: 'ci#1', source: 'ci', summary: 'check x fails'});
+
+    await expect(
+      runDefaultFlow(context, {
+        ...steps,
+        recordPreexisting: async (_context, findings) => {
+          log.push('preexisting');
+
+          return [...findings];
+        },
+        runFix: async (_context, label) => {
+          log.push(`fix ${label}`);
+
+          return {
+            after: 'head-1',
+            before: 'head-1',
+            heldOut: [],
+            isCommitted: false,
+          };
+        },
+        waitForCi: async () => {
+          context.state.findings.push(red);
+
+          return {findings: [red], kind: 'new-failures'};
+        },
+      })
+    ).rejects.toMatchObject(parkedOn(/CI red: check x fails/));
+    expect(log.slice(log.indexOf('fix ci'))).toContain('preexisting');
   });
 
   test('repairs a break found beside a CI wait that parks', async () => {

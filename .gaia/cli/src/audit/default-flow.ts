@@ -137,6 +137,7 @@ const checkHead = async (
   {fix, reviews}: {fix?: FixOutcome; reviews: OwnFixReviews}
 ): Promise<{
   failures: readonly Finding[];
+  isCiGreen: boolean;
   isCiSkipped: boolean;
   toRepair: readonly Finding[];
 }> => {
@@ -209,6 +210,7 @@ const checkHead = async (
 
   return {
     failures: ci?.kind === 'new-failures' ? ci.findings : [],
+    isCiGreen: ci?.kind === 'green',
     isCiSkipped: isCiSkipped && !isLateWait,
     toRepair,
   };
@@ -237,7 +239,8 @@ const repairTargets = (
 // audit's own commits and CI found takes one fix. A check red on a commit the
 // audit pushed gets up to `MAXIMUM_CI_FIXES`, whatever reviews are spent:
 // `reviewOwnFixes` reads each fix, and once the reviews are spent a break it
-// finds parks the run. A CI fix that commits nothing ends the run.
+// finds parks the run. A CI fix that commits nothing on a head whose check was
+// not seen to pass ends the run.
 const settleHead = async (
   context: FlowContext,
   steps: DefaultFlowSteps
@@ -249,10 +252,11 @@ const settleHead = async (
 
   for (;;) {
     // eslint-disable-next-line no-await-in-loop -- each check reads the head the fix before it left
-    const {failures, isCiSkipped, toRepair} = await checkHead(context, steps, {
-      fix,
-      reviews,
-    });
+    const {failures, isCiGreen, isCiSkipped, toRepair} = await checkHead(
+      context,
+      steps,
+      {fix, reviews}
+    );
     const isLast = areReviewsSpent(reviews);
 
     if (isLast) parkOnSpentReviews(context, failures, isCiSkipped);
@@ -286,7 +290,14 @@ const settleHead = async (
     await steps.runProseCheck(context, fix.before);
     parkOnDiscardedTest(context);
 
-    parkOnUncommittedCiFix(context, targets, fix.before);
+    // eslint-disable-next-line no-await-in-loop -- as above
+    await parkOnUncommittedCiFix(context, {
+      before: fix.before,
+      failures,
+      isCiGreen,
+      recordPreexisting: steps.recordPreexisting,
+      targets,
+    });
     parkOnFixBreaks(context);
   }
 };

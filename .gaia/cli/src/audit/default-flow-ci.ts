@@ -24,13 +24,16 @@ export const parkOnOpenCi = (context: FlowContext): void => {
 // would take it, and when a CI fix has committed nothing and the run ends.
 const parkBeforeCiFix = (
   context: FlowContext,
-  failures: readonly Finding[]
+  failures: readonly Finding[],
+  isLeftOut: (finding: Finding) => boolean = ({source}) => source === 'ci'
 ): void => {
   const [first] = failures;
 
   if (first === undefined) return;
 
-  const findings = context.state.findings.filter(({source}) => source !== 'ci');
+  const findings = context.state.findings.filter(
+    (finding) => !isLeftOut(finding)
+  );
 
   try {
     parkOnStanding({...context, state: {...context.state, findings}});
@@ -48,26 +51,50 @@ const parkBeforeCiFix = (
 };
 
 /**
- * Parks when a fix that took a CI finding left HEAD at `before`: CI has nothing
- * new to read, so the check stays red. A break of the audit's own fix and any
- * other standing finding are named beside it.
+ * Parks when a fix that took a CI finding left HEAD at `before` with the check
+ * not seen to pass there: CI has nothing new to read, so it stays red. A wait
+ * that read green on that head leaves a reopened finding nothing to prove it.
+ * The park names the check `failures` read red, or else the one a target holds.
+ * A break of the audit's own fix and any other standing finding, a CI one the
+ * fix settled short of repair included, are named beside it, once
+ * `recordPreexisting` has read the merge base for what the park would list.
  */
-export const parkOnUncommittedCiFix = (
+export const parkOnUncommittedCiFix = async (
   context: FlowContext,
-  targets: readonly Finding[],
-  before: string
-): void => {
-  const ciTargets = targets.filter(({source}) => source === 'ci');
-  const [red] = ciTargets;
+  {
+    before,
+    failures,
+    isCiGreen,
+    recordPreexisting,
+    targets,
+  }: {
+    before: string;
+    failures: readonly Finding[];
+    isCiGreen: boolean;
+    recordPreexisting: (
+      context: FlowContext,
+      findings: readonly Finding[]
+    ) => Promise<unknown>;
+    targets: readonly Finding[];
+  }
+): Promise<void> => {
+  const held = targets.find(({source}) => source === 'ci');
 
-  if (red === undefined) return;
+  if (isCiGreen || held === undefined) return;
 
   if (gitText(context, 'rev-parse', 'HEAD') !== before) return;
 
+  const red = failures[0] ?? held;
   const reason = `CI red: ${red.summary}`;
 
+  await recordPreexisting(context, context.state.findings);
+
   parkOnFixBreaks(context, {also: reason});
-  parkBeforeCiFix(context, ciTargets);
+  parkBeforeCiFix(
+    context,
+    [red],
+    ({outcome, source}) => source === 'ci' && outcome === 'open'
+  );
 
   throw new AuditStop('parked', reason);
 };

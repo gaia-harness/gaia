@@ -43714,14 +43714,15 @@ var parkOnRuling = async ({ context, steps }, finding, {
 var redirectIfLeft = async (flow, redirected) => {
   const { ciFixes, ownFixReviews } = flow;
   const countedCiFixes = redirected.finding.source === "ci" && ciFixes?.isRedPushed === true ? ciFixes : void 0;
-  if (ownFixReviews !== void 0 && !isRedirectLeft(ownFixReviews) || countedCiFixes !== void 0 && countedCiFixes.spent >= MAXIMUM_CI_FIXES) {
+  const boundReviews = countedCiFixes === void 0 ? ownFixReviews : void 0;
+  if (boundReviews !== void 0 && !isRedirectLeft(boundReviews) || countedCiFixes !== void 0 && countedCiFixes.spent >= MAXIMUM_CI_FIXES || ciFixes?.isLaterRound === true && redirected.finding.source !== "ci") {
     await parkOnRuling(flow, redirected.finding, {
       reason: `the judge asked for another fix of ${redirected.finding.id} and the run has none left`,
       secured: "the judge asked for another fix of a security finding and the run has none left"
     });
     return;
   }
-  if (ownFixReviews !== void 0) ownFixReviews.isRepairSpent = true;
+  if (boundReviews !== void 0) boundReviews.isRepairSpent = true;
   if (countedCiFixes !== void 0) countedCiFixes.spent += 1;
   await followRedirect(flow, redirected);
 };
@@ -45097,13 +45098,14 @@ var namingCheck = async (summary, review) => {
   } catch (error62) {
     if (error62 instanceof AuditStop && error62.verdict === "parked") {
       error62.message = `${error62.message}; CI red: ${summary}`;
+      Object.assign(error62, { isUnfinishedOnly: false });
     }
     throw error62;
   }
 };
 var ciPath = async (flow) => {
   const { context, ownFixReviews, steps } = flow;
-  const ciFixes = { isRedPushed: false, spent: 0 };
+  const ciFixes = { isLaterRound: false, isRedPushed: false, spent: 0 };
   const ciFlow = { ...flow, ciFixes };
   await steps.recordPreexisting(context, context.state.findings);
   parkOnLeftovers(context);
@@ -45115,6 +45117,7 @@ var ciPath = async (flow) => {
     const summary = waited.findings[0]?.summary ?? "a required check";
     ciFixes.isRedPushed = gitText(context, "rev-parse", "HEAD") !== context.preAuditHead;
     ciFixes.spent += Number(ciFixes.isRedPushed);
+    ciFixes.isLaterRound = round > 1;
     const fix = await fixAndHold(ciFlow, label, waited.findings);
     if (ownFixReviews !== void 0) ownFixReviews.isCiFixNext = true;
     await namingCheck(summary, async () => {
@@ -46009,10 +46012,12 @@ var parkOnOpenCi = (context) => {
     throw new AuditStop("parked", `CI red: ${red.summary}`);
   }
 };
-var parkBeforeCiFix = (context, failures) => {
+var parkBeforeCiFix = (context, failures, isLeftOut = ({ source }) => source === "ci") => {
   const [first] = failures;
   if (first === void 0) return;
-  const findings = context.state.findings.filter(({ source }) => source !== "ci");
+  const findings = context.state.findings.filter(
+    (finding) => !isLeftOut(finding)
+  );
   try {
     parkOnStanding({ ...context, state: { ...context.state, findings } });
   } catch (error62) {
@@ -46025,14 +46030,25 @@ var parkBeforeCiFix = (context, failures) => {
     );
   }
 };
-var parkOnUncommittedCiFix = (context, targets, before) => {
-  const ciTargets = targets.filter(({ source }) => source === "ci");
-  const [red] = ciTargets;
-  if (red === void 0) return;
+var parkOnUncommittedCiFix = async (context, {
+  before,
+  failures,
+  isCiGreen,
+  recordPreexisting: recordPreexisting2,
+  targets
+}) => {
+  const held = targets.find(({ source }) => source === "ci");
+  if (isCiGreen || held === void 0) return;
   if (gitText(context, "rev-parse", "HEAD") !== before) return;
+  const red = failures[0] ?? held;
   const reason = `CI red: ${red.summary}`;
+  await recordPreexisting2(context, context.state.findings);
   parkOnFixBreaks(context, { also: reason });
-  parkBeforeCiFix(context, ciTargets);
+  parkBeforeCiFix(
+    context,
+    [red],
+    ({ outcome, source }) => source === "ci" && outcome === "open"
+  );
   throw new AuditStop("parked", reason);
 };
 var parkOnSpentReviews = (context, failures, isCiSkipped) => {
@@ -46126,6 +46142,7 @@ var checkHead = async (context, steps, { fix, reviews }) => {
   ]);
   return {
     failures: ci?.kind === "new-failures" ? ci.findings : [],
+    isCiGreen: ci?.kind === "green",
     isCiSkipped: isCiSkipped && !isLateWait,
     toRepair
   };
@@ -46145,10 +46162,11 @@ var settleHead = async (context, steps) => {
   let fix;
   let ciFixes = 0;
   for (; ; ) {
-    const { failures, isCiSkipped, toRepair } = await checkHead(context, steps, {
-      fix,
-      reviews
-    });
+    const { failures, isCiGreen, isCiSkipped, toRepair } = await checkHead(
+      context,
+      steps,
+      { fix, reviews }
+    );
     const isLast = areReviewsSpent(reviews);
     if (isLast) parkOnSpentReviews(context, failures, isCiSkipped);
     parkOnUnfixableCi(context, failures, ciFixes);
@@ -46167,7 +46185,13 @@ var settleHead = async (context, steps) => {
     parkOnDiscardedTest(context);
     await steps.runProseCheck(context, fix.before);
     parkOnDiscardedTest(context);
-    parkOnUncommittedCiFix(context, targets, fix.before);
+    await parkOnUncommittedCiFix(context, {
+      before: fix.before,
+      failures,
+      isCiGreen,
+      recordPreexisting: steps.recordPreexisting,
+      targets
+    });
     parkOnFixBreaks(context);
   }
 };

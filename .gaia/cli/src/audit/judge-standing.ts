@@ -128,8 +128,9 @@ const parkOnRuling = async (
   );
 };
 
-// A redirect is a repair: on the light route it takes the one there is, and one
-// of a red required check takes one of the run's CI fixes.
+// A redirect is a repair: one of a red required check takes one of the run's CI
+// fixes and any other takes the light route's one. The reviews after the first
+// CI fix exist for CI alone, so they buy no other finding a fix.
 const redirectIfLeft = async (
   flow: Flow,
   redirected: {finding: Finding; ruling: JudgeRuling}
@@ -140,9 +141,13 @@ const redirectIfLeft = async (
       ciFixes
     : undefined;
 
+  const boundReviews = countedCiFixes === undefined ? ownFixReviews : undefined;
+
   if (
-    (ownFixReviews !== undefined && !isRedirectLeft(ownFixReviews)) ||
-    (countedCiFixes !== undefined && countedCiFixes.spent >= MAXIMUM_CI_FIXES)
+    (boundReviews !== undefined && !isRedirectLeft(boundReviews)) ||
+    (countedCiFixes !== undefined &&
+      countedCiFixes.spent >= MAXIMUM_CI_FIXES) ||
+    (ciFixes?.isLaterRound === true && redirected.finding.source !== 'ci')
   ) {
     await parkOnRuling(flow, redirected.finding, {
       reason: `the judge asked for another fix of ${redirected.finding.id} and the run has none left`,
@@ -153,7 +158,7 @@ const redirectIfLeft = async (
     return;
   }
 
-  if (ownFixReviews !== undefined) ownFixReviews.isRepairSpent = true;
+  if (boundReviews !== undefined) boundReviews.isRepairSpent = true;
 
   if (countedCiFixes !== undefined) countedCiFixes.spent += 1;
 

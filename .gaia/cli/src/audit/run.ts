@@ -188,7 +188,8 @@ const isBoundSpent = ({ownFixReviews}: Flow): boolean =>
   ownFixReviews !== undefined && !isRedirectLeft(ownFixReviews);
 
 // The review of a CI fix can park before CI is read again, on a reason that says
-// nothing of the check, so the check is added to it.
+// nothing of the check, so the check is added to it. A red check blocks the
+// merge, so the park is no longer only an unfinished one.
 const namingCheck = async (
   summary: string,
   review: () => Promise<void>
@@ -198,6 +199,7 @@ const namingCheck = async (
   } catch (error) {
     if (error instanceof AuditStop && error.verdict === 'parked') {
       error.message = `${error.message}; CI red: ${summary}`;
+      Object.assign(error, {isUnfinishedOnly: false});
     }
 
     throw error;
@@ -211,7 +213,7 @@ const namingCheck = async (
  */
 export const ciPath = async (flow: Flow): Promise<void> => {
   const {context, ownFixReviews, steps} = flow;
-  const ciFixes = {isRedPushed: false, spent: 0};
+  const ciFixes = {isLaterRound: false, isRedPushed: false, spent: 0};
   const ciFlow: Flow = {...flow, ciFixes};
 
   await steps.recordPreexisting(context, context.state.findings);
@@ -230,6 +232,7 @@ export const ciPath = async (flow: Flow): Promise<void> => {
     ciFixes.isRedPushed =
       gitText(context, 'rev-parse', 'HEAD') !== context.preAuditHead;
     ciFixes.spent += Number(ciFixes.isRedPushed);
+    ciFixes.isLaterRound = round > 1;
 
     /* eslint-disable no-await-in-loop -- each fix reads what CI said of the one before it */
     const fix = await fixAndHold(ciFlow, label, waited.findings);
