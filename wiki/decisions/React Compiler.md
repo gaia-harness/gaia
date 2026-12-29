@@ -4,7 +4,7 @@ status: active
 priority: 1
 date: 2026-10-05
 created: 2026-10-05
-updated: 2026-12-23
+updated: 2026-12-29
 tags: [decision, react, compiler, build, performance]
 ---
 
@@ -45,7 +45,7 @@ Update-phase renders on theme switching fall from 1240 to 680, a 45.2 percent re
 
 ## Compile coverage
 
-Every GAIA-owned component and hook the client build loads compiles in the build; the few the build never loads (used only by tests or stories) are proven through the Storybook or Vitest compile. No file needs a `"use no memo"` opt-out.
+Every GAIA-owned component and hook compiles, except `PrepareFetcher`, which opts out with `'use no memo'` (reason in the file). Those the client build loads compile in the build; the few others it never loads (used only by tests or stories) are proven through the Storybook or Vitest compile.
 
 ## Adopters
 
