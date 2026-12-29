@@ -987,15 +987,25 @@ describe('after the bound', () => {
     expect(run.context.state.isEveryStageRun).toBe(false);
   });
 
-  test('CI still red after its fix parks', async () => {
+  test('CI still red after its first fix gets a second, reviewed too, and parks after that', async () => {
     const red: ScriptedCi = {
       findings: [{file: 'Lint', severity: 'Critical'}],
       kind: 'new-failures',
     };
-    const run = harness({ci: [red, red]});
+    const run = harness({ci: [red, red, red]});
 
     await parksWith(run, /CI red/);
-    expect(run.log.filter((line) => line === 'ci')).toHaveLength(2);
+    expect(
+      run.log.filter((line) => /^(?:ci$|fix ci|review ci)/u.test(line))
+    ).toEqual([
+      'ci',
+      'fix ci',
+      expect.stringMatching(/^review ci-fix-review/u),
+      'ci',
+      'fix ci-2',
+      expect.stringMatching(/^review ci-2-fix-review/u),
+      'ci',
+    ]);
   });
 
   test('a Minor still open at the end is recorded as a leftover, never parked', async () => {

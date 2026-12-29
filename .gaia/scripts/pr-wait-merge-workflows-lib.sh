@@ -88,10 +88,10 @@ read_branch_rules() {
   return 0
 }
 
-# Prints the newest run of each workflow in REQUIRED_WORKFLOWS on the commit
-# <expression> names (a SHA, `heads/<branch>` or `refs/pull/<n>/head`), one JSON
-# line each. One with no run there prints nothing. Returns 1 when the runs
-# cannot be read.
+# Prints the run that counts for each workflow in REQUIRED_WORKFLOWS (see
+# NEWEST_JQ) on the commit <expression> names (a SHA, `heads/<branch>` or
+# `refs/pull/<n>/head`), one JSON line each. One with no such run there prints
+# nothing. Returns 1 when the runs cannot be read.
 read_required_workflow_runs() {
   local runs
   if [ -n "$REPO" ]; then

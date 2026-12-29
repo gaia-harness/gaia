@@ -1,5 +1,5 @@
 import {describe, expect, test} from 'vitest';
-import {readStartChecks} from '../ci.js';
+import {readStartChecks} from '../ci-start.js';
 import {OLD_HEAD, setup} from './ci-fixture.js';
 
 // A check run as GitHub reports it: `app` and `status` say who runs it and how
@@ -134,6 +134,29 @@ test('the refusal names a job that holds the audit, so a stuck one can be found'
   expect(
     readStartChecks(context, OLD_HEAD, {isEveryRowRequired: true}).problem
   ).toContain('such as stuck job;');
+});
+
+test('the refusal gives the command for a check GitHub left unfinished after its run ended', () => {
+  const {context} = setup({
+    heads: {
+      [OLD_HEAD]: {
+        runs: [
+          {
+            ...GREEN,
+            status: 'in_progress',
+            url: 'https://github.com/o/r/actions/runs/99/job/5',
+          },
+        ],
+      },
+    },
+    jobs: '1 completed',
+    required: ['build'],
+    wait: {exitCode: 0},
+  });
+
+  expect(
+    readStartChecks(context, OLD_HEAD, {isEveryRowRequired: true}).problem
+  ).toContain('gh run rerun --job 5');
 });
 
 describe('a required check beside whatever else runs on the head', () => {

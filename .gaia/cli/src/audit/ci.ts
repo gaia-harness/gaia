@@ -1,19 +1,11 @@
 /**
- * The audit's reads of CI: whether a run may start, what CI found on the head
- * it reviews, collected before its first fix, and the wait after its last push.
+ * The audit's reads of CI: what CI found on the head it reviews, collected
+ * before its first fix, and the wait after its last push.
  * `ci-verdict.ts` judges what failed.
  */
 import path from 'node:path';
 import {AuditStop, unfinishedPark} from './audit-stop.js';
-import type {CiSpan} from './ci-checks.js';
-import {
-  ciSpansOf,
-  isAnyRowPending,
-  isUnfinished,
-  readRows,
-  readSettledRows,
-  stateOf,
-} from './ci-checks.js';
+import {isAnyRowPending, readRows, stateOf} from './ci-checks.js';
 import {
   AUDIT_STATUS,
   isNoneFailingNow,
@@ -21,6 +13,8 @@ import {
   readRequiredNames,
 } from './ci-required.js';
 import {isStopped, rerunFailedChecks, rerunStuckChecks} from './ci-rerun.js';
+import {settleStale, watchStale} from './ci-stale.js';
+import type {StaleReruns} from './ci-stale.js';
 import {
   failingOf,
   judgeFailures,
@@ -30,7 +24,6 @@ import {
   unreadable,
 } from './ci-verdict.js';
 import type {CiVerdict, FinishedChecks} from './ci-verdict.js';
-import type {CiReadContext} from './ci-workflows.js';
 import {TIMED_OUT_EXIT} from './effects.js';
 import {isHeadMoved, leftHead} from './head-check.js';
 import type {Finding, FlowContext} from './state.js';
@@ -59,69 +52,6 @@ const conflictPark = (): AuditStop =>
 // Both waits take this stage name, so progress and the stage-time events show them as one stage.
 export const CI_WAIT_STAGE = 'Waiting for CI';
 
-export type StartChecks = {
-  /** When CI ran on the head, if GitHub says. */
-  ciBefore?: CiSpan[];
-  /** Why the audit may not start. */
-  problem?: string;
-};
-
-/**
- * Whether an audit may start on `head`, and when CI ran there. It may start
- * whatever its checks say, as long as they can be read: the run collects them
- * before its first fix. With `isEveryRowRequired`, for a start that waits for no
- * CI of its own, every required check must already have passed there.
- */
-export const readStartChecks = (
-  context: CiReadContext,
-  head: string,
-  {isEveryRowRequired = false}: {isEveryRowRequired?: boolean} = {}
-): StartChecks => {
-  const required = readRequiredNames(context);
-  const rows =
-    required === undefined ? undefined : (
-      readSettledRows(context, head, required)
-    );
-
-  if (required === undefined || rows === undefined) {
-    return {
-      problem: `cannot read PR ${context.pr}'s required checks with gh`,
-    };
-  }
-
-  if (!isEveryRowRequired) {
-    return {ciBefore: ciSpansOf(rows, required, context.effects.now())};
-  }
-
-  const red = required.find((name) => stateOf(rows, name) === 'fail');
-
-  if (red !== undefined) {
-    return {
-      problem: `required check ${red} is red or cancelled on the head; fix or rerun it, then run the audit again`,
-    };
-  }
-
-  const unfinished = required.find((name) => isUnfinished(rows, name));
-
-  if (unfinished !== undefined) {
-    return {
-      problem:
-        rows.some((row) => row.name === unfinished) ?
-          `required check ${unfinished} has not passed on the head yet; wait for every required check to pass, then run the audit again`
-        : `required check ${unfinished} has no run on the head yet and may be waiting for the GitHub Actions jobs still queued or running there, such as ${rows.find((row) => row.isRunningAction)?.name}; wait for them to finish, or cancel one that is stuck, then run the audit again`,
-    };
-  }
-
-  // Waiting never ends a check that has not started.
-  const unstarted = required.find((name) => stateOf(rows, name) === 'pending');
-
-  return unstarted === undefined ?
-      {ciBefore: ciSpansOf(rows, required, context.effects.now())}
-    : {
-        problem: `required check ${unstarted} has no run on the head; start one there (workflow_dispatch where its workflow allows it) before an accepted park can end. If nothing can start it, an accept cannot end an audit of this pull request: delete .gaia/local/protected/audit/accept-${head}.json and run the audit again for a full audit`,
-      };
-};
-
 // A stopped audit's flow is not cancelled, so a loop that went on would keep the
 // process up.
 const waitToReadAgain = async (context: FlowContext): Promise<void> => {
@@ -135,15 +65,22 @@ const waitToReadAgain = async (context: FlowContext): Promise<void> => {
 /**
  * The commit's checks once every required one has finished: the wait script
  * stops at the first failure, and one fix takes them all. Undefined when the
- * bound ran out.
+ * bound ran out. A stale check has its job started again (`watchStale`).
  */
 const finishedChecks = async (
   context: FlowContext,
-  head: string
+  head: string,
+  reruns: StaleReruns
 ): Promise<FinishedChecks | undefined> => {
   const required = readRequiredNames(context);
 
   if (required === undefined) throw unreadable();
+
+  const settleRows = watchStale(context, {
+    intervalSeconds: WAIT_INTERVAL_SECONDS,
+    required,
+    reruns,
+  });
 
   for (let attempt = 1; ; attempt += 1) {
     const rows = readRows(context, head, required);
@@ -155,6 +92,8 @@ const finishedChecks = async (
     if (!isAnyPending) return {required, rows};
 
     if (attempt >= WAIT_ATTEMPTS) return undefined;
+
+    if (settleRows(rows)) context.stage?.(CI_WAIT_STAGE);
 
     // eslint-disable-next-line no-await-in-loop -- each read waits out the interval after the one before it
     await waitToReadAgain(context);
@@ -206,7 +145,9 @@ const requireMergeable = async (context: FlowContext): Promise<void> => {
 // `nothing-required` where the base branch requires no check but could.
 const waitOnce = async (
   context: FlowContext
-): Promise<'failed' | 'green' | 'nothing-required' | 'unfinished'> => {
+): Promise<
+  'failed' | 'green' | 'nothing-required' | 'stale' | 'unfinished'
+> => {
   context.stage?.(CI_WAIT_STAGE);
   const waited = await context.effects.runAsync(
     'bash',
@@ -262,6 +203,8 @@ const waitOnce = async (
     );
   }
 
+  if (waited.exitCode === 7) return 'stale';
+
   throw new AuditStop(
     'interrupted',
     `the CI wait stopped (exit ${waited.exitCode})`
@@ -288,16 +231,24 @@ const rerunStuck = async (
   if (rerun?.isFinished !== true) throw unfinishedPark('CI did not finish');
 };
 
+type Spent = {
+  /** The failed checks were asked to run again. */
+  failed: boolean;
+  stale: StaleReruns;
+  /** The checks that never finished were restarted. */
+  stuck: boolean;
+  /** The wait was repeated for a failure that had gone by the time it was read. */
+  unnamed: boolean;
+};
+
 // One failed read: `rerun` when CI is to be waited for again, `unfinished` when
-// some check has not ended, else the verdict. `spent.failed` is set once the
-// failed checks were asked to run again, and `spent.unnamed` once the wait was
-// repeated for a failure that had gone by the time it was read.
+// some check has not ended, else the verdict.
 const settleFailure = async (
   context: FlowContext,
   head: string,
-  spent: {failed: boolean; unnamed: boolean}
+  spent: Spent
 ): Promise<'rerun' | 'unfinished' | CiVerdict | {kind: 'green'}> => {
-  const checks = await finishedChecks(context, head);
+  const checks = await finishedChecks(context, head, spent.stale);
 
   if (checks === undefined) return 'unfinished';
 
@@ -348,13 +299,19 @@ const settleFailure = async (
 /**
  * Reads the required checks of `head` to their end, with at most one attempt to
  * restart those that never finished. Those that failed are rerun once, and may
- * be rerun once more after that attempt, whether or not it restarted a run.
+ * be rerun once more after that attempt, whether or not it restarted a run. A
+ * stale check has its job started again once.
  */
 const readCi = async (
   context: FlowContext,
   head: string
 ): Promise<'nothing-required' | CiVerdict | {kind: 'green'}> => {
-  const spent = {failed: false, stuck: false, unnamed: false};
+  const spent: Spent = {
+    failed: false,
+    stale: {isReread: false, names: new Set()},
+    stuck: false,
+    unnamed: false,
+  };
 
   for (;;) {
     // eslint-disable-next-line no-await-in-loop -- each wait follows the one before it
@@ -382,6 +339,8 @@ const readCi = async (
       await rerunStuck(context, head);
       // A check that fails from here gets a rerun, even when no run was restarted.
       spent.failed = false;
+    } else if (waited === 'stale') {
+      settleStale(context, head, spent.stale);
     } else if (waited !== 'rerun') {
       return waited;
     }

@@ -112,19 +112,19 @@ describe('runDefaultFlow', () => {
     expect(log).not.toContain('ci');
   });
 
-  test('a new CI failure gets one fix and one more wait; still red parks', async () => {
+  test('a new CI failure gets two fixes, each with another wait; still red parks', async () => {
     const failure = {
       findings: [finding({id: 'ci#1', source: 'ci', summary: 'check x fails'})],
       kind: 'new-failures' as const,
     };
-    const {context, log, steps} = harness({ci: [failure, failure]});
+    const {context, log, steps} = harness({ci: [failure, failure, failure]});
 
     await expect(runDefaultFlow(context, steps)).rejects.toThrow(AuditStop);
-    expect(log.slice(-5)).toEqual([
+    expect(log.filter((entry) => /^(?:ci$|fix ci)/u.test(entry))).toEqual([
       'ci',
       'fix ci ci#1',
-      'prose since c0',
-      'worthiness after ci',
+      'ci',
+      'fix ci ci#1',
       'ci',
     ]);
   });

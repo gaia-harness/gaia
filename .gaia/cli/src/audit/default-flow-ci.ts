@@ -1,5 +1,7 @@
 /** The default audit's parks on a required check that is still red. */
 import {AuditStop} from './audit-stop.js';
+import {MAXIMUM_CI_FIXES} from './ci-verdict.js';
+import {parkOnFixBreaks} from './leftover-settle.js';
 import type {Finding, FlowContext} from './state.js';
 
 export const openCiFindings = ({state}: FlowContext): Finding[] =>
@@ -16,19 +18,19 @@ export const parkOnOpenCi = (context: FlowContext): void => {
   }
 };
 
+/** Parks on a check still red once `ciFixes` fixes took a red check, naming a break left beside it too. */
 export const parkOnUnfixableCi = (
+  context: FlowContext,
   failures: readonly Finding[],
-  {
-    isCiFixSpent,
-    isLast,
-    toRepair,
-  }: {isCiFixSpent: boolean; isLast: boolean; toRepair: readonly Finding[]}
+  ciFixes: number
 ): void => {
   const [first] = failures;
 
-  if (first === undefined) return;
+  if (first === undefined || ciFixes < MAXIMUM_CI_FIXES) return;
 
-  if (isLast || (isCiFixSpent && toRepair.length === 0)) {
-    throw new AuditStop('parked', `CI red: ${first.summary}`);
-  }
+  const reason = `CI red: ${first.summary}`;
+
+  parkOnFixBreaks(context, {also: reason});
+
+  throw new AuditStop('parked', reason);
 };

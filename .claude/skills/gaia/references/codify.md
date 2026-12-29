@@ -227,6 +227,7 @@ When any `git` or `gh` command below fails, print its error and end the run. Do 
    - `GREEN`: go on. Unless stderr says that GAIA's own CI jobs stood in for the required checks, when `gh pr checks <N> --required` lists no check but `GAIA-Audit`, or none at all, first wait with `gh run watch <run id>` for the workflow runs `gh pr checks <N>` lists, and treat a failed one as `CHECK_FAILED`. `gh pr checks` also exits non-zero when a check failed or is pending, or none is listed: here that does not end the run.
    - `TIMEOUT`: when stderr says that no required check is declared, first wait for the workflow runs as under `GREEN`. Otherwise go on.
    - `CHECK_FAILED`: read the check's log, say which and why, and end the run with the pull request open.
+   - `STALE_CHECK`: do what that page's `## Post-merge verification before cleanup` says for it, then come back to this step.
    - `CONFLICTING`: repair it by steps 1 and 2 of that page's `### Conflict found mid-wait`, then come back to this step.
    - `MERGED`: go to step 8.
    - `CLOSED` or exit 2: print what stderr says and end the run.

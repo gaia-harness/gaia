@@ -2,8 +2,9 @@
 # shellcheck shell=bash
 #
 # What pr-wait-merge.sh reads beyond the checks `gh pr checks --required` lists:
-# the --until-green verdict, and in every mode the workflows a ruleset requires,
-# read by pr-wait-merge-workflows-lib.sh, sourced below. required-ci-checks.sh
+# the --until-green verdict, and in every mode the checks GitHub never marked
+# finished and the workflows a ruleset requires, read by
+# pr-wait-merge-workflows-lib.sh, sourced below. required-ci-checks.sh
 # sources it for read_declared_required alone, with REPO set and no PR.
 # The audit sources it for what a branch requires and for the runs of required
 # workflows, with REPO empty and no PR.
@@ -31,6 +32,13 @@ GREEN_JQ='. as $checks | [$declared[] | . as $name | select([$checks[] | select(
 # ruleset's checks, so the names reach the green filter as jq literals.
 # shellcheck disable=SC2016
 PROTECTION_JQ='.protection.required_status_checks.contexts // [] | .[] | tojson'
+
+# Names the Actions job behind each check that has not finished. A check another
+# service posts has no job to start again.
+# shellcheck disable=SC2016
+PENDING_JOBS_JQ='.[] | select(.bucket == "pending") | .name as $name | (.link // "") | capture("/actions/runs/(?<run>[0-9]+)/job/(?<job>[0-9]+)") | "\(.run) \(.job) \($name)"'
+SUSPECT_CHECKS=""
+STALE_CHECKS=""
 
 green_library_directory="${BASH_SOURCE[0]%/*}"
 [ "$green_library_directory" != "${BASH_SOURCE[0]}" ] || green_library_directory="."
@@ -91,7 +99,7 @@ EOF
 # required checks: the jobs /setup-gaia would register if it did. A project with
 # none of them leaves DECLARED_REQUIRED at `[]`, and so does a <base> other than
 # the default branch, since the shipped tests workflow runs only for pull
-# requests into that one.
+# requests into the branch it names, `main`.
 resolve_declared_required() {
   local repository owner_and_name jobs=""
   read_declared_required "$1" || return 1
@@ -116,7 +124,7 @@ read_pull_request_checks() {
   local arguments=(pr checks "$PR")
   [ -z "$REPO" ] || arguments+=(--repo "$REPO")
   [ "$CHECKS_STAND_IN" = yes ] || arguments+=(--required)
-  gh "${arguments[@]}" --json name,bucket --jq "$1"
+  gh "${arguments[@]}" --json name,bucket,link --jq "$1"
 }
 
 # 0 when a required check that `gh pr checks --required` cannot show has failed:
@@ -187,6 +195,63 @@ until_green_reached() {
   [ "$WORKFLOWS_VERDICT" = passed ] && return 0
   GREEN_BLOCKER="$WORKFLOWS_NOTE"
   return 1
+}
+
+# Prints `<run id> <job id> <check name>` for each required check GitHub still
+# lists as unfinished although the Actions run behind it has ended. GitHub can
+# finish a job and never mark its check completed, and then no wait sees it
+# finish. It lags by seconds on every job, so one read proves nothing.
+read_unfinished_checks_of_ended_runs() {
+  local pending filter='.' run_id job_id name run_status ended_runs=" " live_runs=" "
+  local view_arguments=(--json status --jq .status)
+  [ -z "$REPO" ] || view_arguments+=(--repo "$REPO")
+  [ "$CHECKS_STAND_IN" != yes ] ||
+    filter="$DECLARED_REQUIRED as \$declared | map(select(.name as \$name | \$declared | index([\$name])))"
+  pending=$(read_pull_request_checks "$filter | $PENDING_JOBS_JQ" 2>/dev/null)
+  while read -r run_id job_id name; do
+    [ -n "$name" ] || continue
+    case "$ended_runs$live_runs" in
+      *" $run_id "*) ;;
+      *)
+        run_status=$(gh run view "$run_id" "${view_arguments[@]}" 2>/dev/null)
+        if [ "$run_status" = completed ]; then
+          ended_runs="$ended_runs$run_id "
+        else
+          live_runs="$live_runs$run_id "
+        fi
+        ;;
+    esac
+    case "$ended_runs" in
+      *" $run_id "*) printf '%s %s %s\n' "$run_id" "$job_id" "$name" ;;
+    esac
+  done <<<"$pending"
+}
+
+# Sets STALE_CHECKS to the checks of read_unfinished_checks_of_ended_runs that
+# the read before this one listed too, and returns 0 when there is one. A job
+# that was started again has a new id, so it counts from its own first read.
+stale_check_found() {
+  local now line
+  now=$(read_unfinished_checks_of_ended_runs)
+  STALE_CHECKS=""
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    case $'\n'"$SUSPECT_CHECKS"$'\n' in
+      *$'\n'"$line"$'\n'*) STALE_CHECKS="${STALE_CHECKS:+$STALE_CHECKS$'\n'}$line" ;;
+    esac
+  done <<<"$now"
+  SUSPECT_CHECKS="$now"
+  [ -n "$STALE_CHECKS" ]
+}
+
+# What STALE_CHECK means and the command that starts each job again.
+explain_stale_checks() {
+  local run_id job_id name
+  while read -r run_id job_id name; do
+    printf 'GitHub still lists the required check "%s" as running, although its Actions\n' "$name"
+    printf 'run %s has ended, so waiting longer changes nothing. Start the job again, then\n' "$run_id"
+    printf 'run this wait again:\n  gh run rerun --job %s%s\n' "$job_id" "${REPO:+ --repo $REPO}"
+  done <<<"$STALE_CHECKS"
 }
 
 # The last line of a TIMEOUT: what stood in the way of GREEN, or, in a wait for

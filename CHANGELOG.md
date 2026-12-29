@@ -18,6 +18,12 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 - **A commit no longer lints again what just passed:** the Quality Gate's lint of your changed files now keeps its result, and the commit hook reuses it when nothing the lint reads has changed since. A lint that failed or fixed something is never reused (#4677).
 
+- **The audit tries a second time when its own fix leaves CI red:** when a required check failed on a commit `gaia audit run` pushed, the run gave it one fix, or none when its other fixes had used up their reviews, and then stopped for you. It now gives the check up to two fixes, each with its own review, and the second is told that the first did not work (#4212).
+
+### Fixed
+
+- **A CI job GitHub never marks finished no longer stalls an audit or a merge:** GitHub can finish a job and leave its check listed as running, and `gaia audit run` then waited up to 90 minutes and stopped. It now notices within minutes, starts that one job again and goes on. The wait before a merge stops early instead and prints the command that starts the job again (#4683).
+
 ### Removed
 
 - **`gaia audit run --loop` is gone:** the flag ran an experimental review-and-fix loop that was never meant to clear a merge, and it now fails as an unknown flag. The default audit and `--specialist` work as before. The merge gate refuses a clean result left by an old `--loop` run: run `gaia audit run --pr <n>` for that pull request instead (#4233).

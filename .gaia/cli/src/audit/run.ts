@@ -8,7 +8,8 @@
  * challengers, unless the review raises a Critical or Major
  * other than an accepted one or a recorded sibling, which switches to the
  * specialist route. Both then run the final gate, the last worthiness pass and the
- * CI wait; the light route's bound holds through them (`Flow.ownFixReviews`).
+ * CI wait; the light route's bound holds through them (`Flow.ownFixReviews`),
+ * except that a red required check still gets its reviewed fixes (`ciPath`).
  * When the run checks wording (`isWordingChecked`), a prose fix's commit goes to
  * `reviewOnce`, and what its review commits is prose-checked in turn out of the
  * same prose checks, a pass left one check getting a second so its fix is
@@ -27,6 +28,7 @@ import {unfinishedPark} from './audit-stop.js';
 import {firstReviews, reviewOnce, specialistRounds} from './bounded-rounds.js';
 import type {FirstFindings} from './bounded-rounds.js';
 import {openFixBreaks} from './carried-breaks.js';
+import {MAXIMUM_CI_FIXES} from './ci-verdict.js';
 import {checkingWording} from './false-wording.js';
 import {excludeUntracked} from './fix-exclude.js';
 import {recordUnchangedSiblings} from './fix-siblings.js';
@@ -60,6 +62,7 @@ import {firstReviewRange} from './scoped-review.js';
 import {isSettledOutsideRun} from './signal.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, logEvent} from './state.js';
+import {gitText} from './step-helpers.js';
 import {newSuiteState} from './suite.js';
 import {reviewWithTestJudge} from './test-judge.js';
 
@@ -184,35 +187,48 @@ export const proseCheck = async (
 const isBoundSpent = ({ownFixReviews}: Flow): boolean =>
   ownFixReviews !== undefined && !isRedirectLeft(ownFixReviews);
 
-/** The CI wait, with one reviewed fix of new failures; a run that will park parks before it. */
+/**
+ * The CI wait, with up to `MAXIMUM_CI_FIXES` reviewed fixes of a red required
+ * check, whatever the light route has spent; a run that will park parks before it.
+ */
 export const ciPath = async (flow: Flow): Promise<void> => {
-  const {context, steps} = flow;
+  const {context, ownFixReviews, steps} = flow;
 
   await steps.recordPreexisting(context, context.state.findings);
   parkOnLeftovers(context);
 
-  const first = await steps.waitForCi(context);
+  let waited = await steps.waitForCi(context);
 
-  if (first.kind === 'green') return;
+  for (
+    let fixes = 1;
+    fixes <= MAXIMUM_CI_FIXES && waited.kind === 'new-failures';
+    fixes += 1
+  ) {
+    const label = fixes === 1 ? 'ci' : `ci-${fixes}`;
 
-  if (isBoundSpent(flow)) {
-    throw park(`CI red: ${first.findings[0]?.summary ?? 'a required check'}`);
+    /* eslint-disable no-await-in-loop -- each fix reads what CI said of the one before it */
+    const fix = await fixAndHold(flow, label, waited.findings);
+
+    if (ownFixReviews !== undefined) ownFixReviews.isCiFixNext = true;
+
+    await reviewOnce(flow, label, fix);
+    delete ownFixReviews?.isCiFixNext;
+    await proseCheck(flow, `${label}-prose`, fix.before);
+
+    // The pass before the wait has not read a test that fix changed.
+    if (fix.isCommitted) {
+      await steps.runWorthiness(context, {isAfterLaterFix: true});
+    }
+
+    // CI has said all it will of a commit no fix moved.
+    if (gitText(context, 'rev-parse', 'HEAD') === fix.before) break;
+
+    waited = await steps.waitForCi(context);
+    /* eslint-enable no-await-in-loop */
   }
 
-  const fix = await fixAndHold(flow, 'ci', first.findings);
-
-  await reviewOnce(flow, 'ci', fix);
-  await proseCheck(flow, 'ci-prose', fix.before);
-
-  // The pass before the wait has not read a test that fix changed.
-  if (fix.isCommitted) {
-    await steps.runWorthiness(context, {isAfterLaterFix: true});
-  }
-
-  const second = await steps.waitForCi(context);
-
-  if (second.kind === 'new-failures') {
-    throw park(`CI red: ${second.findings[0]?.summary ?? 'a required check'}`);
+  if (waited.kind === 'new-failures') {
+    throw park(`CI red: ${waited.findings[0]?.summary ?? 'a required check'}`);
   }
 };
 

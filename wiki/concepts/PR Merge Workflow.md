@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-04-20
-updated: 2026-12-29
+updated: 2026-12-30
 tags: [concept, ci, review]
 ---
 
@@ -193,6 +193,7 @@ bash .gaia/scripts/pr-wait-merge.sh --pr <N>
 - `CHECK_FAILED` (4): name the failing check, or the workflow the script names.
 - `TIMEOUT` (5): the pull request is still open. Say so, and do not switch off the branch.
 - `CLOSED` (6): report that it closed without merging.
+- `STALE_CHECK` (7): GitHub lost track of a finished CI job, so no wait can succeed. Run the command the script prints, once for each check, then wait again. When the same check comes back stale, stop and report it.
 - Exit 2: report what could not be read, and claim nothing about the pull request's state.
 
 ### Conflict found mid-wait

@@ -71,16 +71,50 @@ describe("the default audit's own fix and CI", () => {
     expect(run.log.at(-1)).toBe('ci');
   });
 
-  test('parks on a red CI once both reviews are spent', async () => {
+  test.each(['default', 'light'] as const)(
+    'fixes a red CI after both reviews are spent, on the %s route',
+    async (route) => {
+      const run = ownFixRun({
+        ci: route === 'default' ? [{kind: 'green'}, RED] : [RED],
+        reviews: [[broken()], [], []],
+        route,
+      });
+
+      await run.run();
+
+      expect(fixesOf(run)).toHaveLength(3);
+      expect(fixesOf(run).at(-1)).toBe('fix ci ci#1');
+      // The light route reviews a CI fix in a scripted step, not a model call.
+      expect(run.specs).toHaveLength(route === 'default' ? 3 : 2);
+    }
+  );
+
+  test('parks on a check still red after two fixes, the one that also took a break counted', async () => {
     const run = ownFixRun({
-      ci: [{kind: 'green'}, RED],
-      reviews: [[broken()], []],
+      ci: [RED, RED, RED],
+      reviews: [[broken()], [], []],
     });
 
     await expect(run.run()).rejects.toMatchObject(
       parkedOn(/CI red: check x fails/)
     );
-    expect(fixesOf(run)).toHaveLength(2);
+    expect(fixesOf(run)).toEqual([
+      'fix review first-review#1',
+      'fix fix-review own-fix-review-1#1,ci#1',
+      'fix ci ci#1',
+    ]);
+  });
+
+  test('parks on a break the review of a CI fix finds once both reviews are spent', async () => {
+    const run = ownFixRun({
+      ci: [{kind: 'green'}, RED],
+      reviews: [[broken()], [], [broken({summary: 'the first row is gone'})]],
+    });
+
+    await expect(run.run()).rejects.toMatchObject(
+      parkedOn(/still broken: .*own-fix-review-3#1/)
+    );
+    expect(fixesOf(run)).toHaveLength(3);
   });
 
   test('repairs a break found beside a CI wait that parks', async () => {
@@ -106,19 +140,6 @@ describe("the default audit's own fix and CI", () => {
         /still broken: .*own-fix-review-2#1; required checks fail on the base too/
       )
     );
-  });
-
-  test('the light route makes no third fix for a red CI', async () => {
-    const run = ownFixRun({
-      ci: [RED],
-      reviews: [[broken()], []],
-      route: 'light',
-    });
-
-    await expect(run.run()).rejects.toMatchObject(
-      parkedOn(/CI red: check x fails/)
-    );
-    expect(fixesOf(run)).toHaveLength(2);
   });
 
   test("reviews a CI fix that is the audit's first commit, and repairs what it broke", async () => {

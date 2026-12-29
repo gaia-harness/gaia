@@ -32610,16 +32610,16 @@ var runBoundedAsync = async (context, timeoutSeconds, command) => {
 var draftBeforePush = (context) => {
   const { effects, pr, root, state } = context;
   if (state.draft !== void 0) return;
-  const gh2 = (...args) => effects.run("gh", ["pr", ...args], {
+  const gh = (...args) => effects.run("gh", ["pr", ...args], {
     cwd: root,
     timeoutSeconds: GH_TIMEOUT_SECONDS
   });
-  const read = gh2("view", String(pr), "--json", "isDraft", "--jq", ".isDraft");
+  const read = gh("view", String(pr), "--json", "isDraft", "--jq", ".isDraft");
   if (read.exitCode === 0 && read.stdout.trim() === "true") {
     state.draft = "unchanged";
     return;
   }
-  const converted = read.exitCode === 0 ? gh2("ready", String(pr), "--undo") : read;
+  const converted = read.exitCode === 0 ? gh("ready", String(pr), "--undo") : read;
   state.draft = converted.exitCode === 0 ? "converted" : "unchanged";
   logEvent(context, {
     kind: "draft",
@@ -38286,17 +38286,14 @@ var parseLines = (text) => text.split("\n").filter((line) => line.trim() !== "")
     return [];
   }
 });
+var isCompletedRun = ({ state, status }) => typeof state === "string" && (typeof status !== "string" || status === "completed");
 var checkRunState = (conclusion) => {
   if (typeof conclusion !== "string") return "pending";
   if (PASSING_CONCLUSIONS.has(conclusion)) return "pass";
   if (STOPPED_CONCLUSIONS.has(conclusion)) return "stopped";
   return FAILING_CONCLUSIONS.has(conclusion) ? "fail" : "pending";
 };
-var isRunningAction = ({
-  app,
-  state,
-  status
-}) => app === "github-actions" && typeof state !== "string" && status !== "waiting";
+var isRunningAction = (row) => row.app === "github-actions" && !isCompletedRun(row) && row.status !== "waiting";
 var commitStatusState = (state) => {
   if (state === "success") return "pass";
   return state === "failure" || state === "error" ? "fail" : "pending";
@@ -38317,6 +38314,7 @@ var toRow = (toState) => (row) => ({
 });
 var runRow = (row) => ({
   ...toRow(checkRunState)(row),
+  ...!isCompletedRun(row) && { state: "pending" },
   ...typeof row.completed_at === "string" && { completedAt: row.completed_at },
   ...typeof row.started_at === "string" && { startedAt: row.started_at },
   isActionsRun: row.app === "github-actions",
@@ -38561,7 +38559,7 @@ var stuckRuns = (rows, stuck) => {
   ).flatMap(({ url: url2 }) => runIdOf(url2) ?? []);
   return [...new Set(runs)];
 };
-var gh = (context, ...args) => {
+var runGh2 = (context, ...args) => {
   const result = context.effects.run("gh", ["run", ...args], {
     cwd: context.root,
     timeoutSeconds: GH_TIMEOUT_SECONDS
@@ -38569,7 +38567,7 @@ var gh = (context, ...args) => {
   return { isOk: result.exitCode === 0, stdout: result.stdout.trim() };
 };
 var attemptOf = (context, run84) => {
-  const { stdout } = gh(
+  const { stdout } = runGh2(
     context,
     "view",
     run84,
@@ -38586,7 +38584,7 @@ var restart = async (context, run84, { head, required: required2 }) => {
   if (stuck === void 0) return { isLeftCancelled: false, run: run84 };
   const ended = { hasEnded: true, isLeftCancelled: false, run: run84 };
   if (stuck.isCompleted) return ended;
-  const isCancelled = gh(context, "cancel", run84).isOk;
+  const isCancelled = runGh2(context, "cancel", run84).isOk;
   if (!isCancelled && attemptOf(context, run84)?.isCompleted === true) {
     return ended;
   }
@@ -38600,7 +38598,7 @@ var restart = async (context, run84, { head, required: required2 }) => {
     () => attemptOf(context, run84)?.isCompleted === true
   );
   const replaced = isEnded ? readRows(context, head, required2)?.filter((row) => runIdOf(row.url) === run84).map(({ id }) => id) : void 0;
-  if (isStopped(context) || !gh(context, "rerun", run84).isOk) {
+  if (isStopped(context) || !runGh2(context, "rerun", run84).isOk) {
     return { isLeftCancelled: isCancelled, run: run84 };
   }
   state.ciLeftCancelled = state.ciLeftCancelled?.filter((left) => left !== run84);
@@ -38661,7 +38659,7 @@ var rerunFailedChecks = async (context, failed) => {
         () => attemptOf(context, run84)?.isCompleted !== false
       );
       const number4 = attemptOf(context, run84)?.number;
-      return isEnded && number4 !== void 0 && gh(context, "rerun", run84, "--failed").isOk ? [{ number: number4, run: run84 }] : [];
+      return isEnded && number4 !== void 0 && runGh2(context, "rerun", run84, "--failed").isOk ? [{ number: number4, run: run84 }] : [];
     })
   );
   const restarts = started.flat();
@@ -38679,6 +38677,77 @@ var rerunFailedChecks = async (context, failed) => {
     })
   );
   return isFinished ? "finished" : "unfinished";
+};
+
+// src/audit/ci-stale.ts
+var STALE_CHECK_SPACING_SECONDS = 120;
+var staleChecks = (context, rows, required2) => {
+  const pending = rows.filter(({ name, state }) => state === "pending" && required2.includes(name)).flatMap(({ name, url: url2 }) => {
+    const [, run84, job] = /\/actions\/runs\/(\d+)\/job\/(\d+)/.exec(url2) ?? [];
+    return run84 === void 0 || job === void 0 ? [] : [{ job, name, run: run84 }];
+  });
+  const ended = new Set(
+    [...new Set(pending.map(({ run: run84 }) => run84))].filter(
+      (run84) => attemptOf(context, run84)?.isCompleted === true
+    )
+  );
+  return pending.filter(({ run: run84 }) => ended.has(run84));
+};
+var describeStale = (stale) => stale.map(
+  ({ job, name, run: run84 }) => `GitHub still lists required check ${name} as running although its Actions run ${run84} has ended; start the job again with \`gh run rerun --job ${job}\``
+).join("; ");
+var rerunStaleChecks = (context, stale, { names }) => {
+  const left = stale.filter(
+    ({ job, name }) => names.has(name) || !runGh2(context, "rerun", "--job", job).isOk
+  );
+  logEvent(context, {
+    checks: stale,
+    kind: "ci-rerun-stale",
+    notRestarted: left.map(({ name }) => name)
+  });
+  if (left.length > 0) {
+    throw unfinishedPark(
+      `CI did not finish: ${describeStale(left)}, then run the audit again`
+    );
+  }
+  context.stage?.("Restarting a CI job GitHub left unfinished");
+  for (const { name } of stale) names.add(name);
+};
+var settleStale = (context, head, reruns) => {
+  const required2 = readRequiredNames(context);
+  const rows = required2 && readRows(context, head, required2);
+  if (required2 === void 0 || rows === void 0) {
+    throw unfinishedPark("CI did not finish");
+  }
+  const stale = staleChecks(context, rows, required2);
+  if (stale.length > 0) {
+    rerunStaleChecks(context, stale, reruns);
+  } else if (reruns.isReread) {
+    throw unfinishedPark("CI did not finish");
+  } else {
+    reruns.isReread = true;
+  }
+};
+var watchStale = (context, {
+  intervalSeconds,
+  required: required2,
+  reruns
+}) => {
+  let reads = 0;
+  let suspects = [];
+  return (rows) => {
+    const isDue2 = reads * intervalSeconds % STALE_CHECK_SPACING_SECONDS === 0;
+    reads += 1;
+    if (!isDue2) return false;
+    const now = staleChecks(context, rows, required2);
+    const stale = now.filter(
+      ({ job }) => suspects.some((suspect) => suspect.job === job)
+    );
+    suspects = now;
+    if (stale.length === 0) return false;
+    rerunStaleChecks(context, stale, reruns);
+    return true;
+  };
 };
 
 // src/audit/ci-log-tail.ts
@@ -38727,6 +38796,7 @@ var tailPerJob = (lines2, {
 };
 
 // src/audit/ci-verdict.ts
+var MAXIMUM_CI_FIXES = 2;
 var unreadable = () => new AuditStop("parked", "CI failed and its checks could not be read");
 var unnamedFailure = (isNoneFailing) => new AuditStop(
   "parked",
@@ -38801,6 +38871,9 @@ var withoutCancelled = (context, { required: required2, rows }) => {
   return read.filter(({ state }) => state !== "stopped");
 };
 var failingOf = ({ required: required2, rows }) => required2.filter((name) => stateOf(rows, name) === "fail");
+var uncuredNote = ({ state }, name) => state.findings.some(
+  ({ file: file2, outcome, source }) => source === "ci" && file2 === name && outcome === "fixed"
+) ? "An earlier fix of this audit was to repair this check, and it still fails. Find what that fix missed. The new failure:\n" : "";
 var judgeFailures = (context, checks, redOnBase) => {
   const { required: required2 } = checks;
   const rows = withoutCancelled(context, checks);
@@ -38849,7 +38922,7 @@ var judgeFailures = (context, checks, redOnBase) => {
       "ci",
       blamed.map(({ log, name }) => ({
         category: "ci",
-        failure_scenario: log,
+        failure_scenario: `${uncuredNote(context, name)}${log}`,
         file: name,
         severity: "Critical",
         summary: `required check ${name} fails, and does not fail on the base branch`
@@ -38875,49 +38948,27 @@ var WAIT_DEADLINE_SECONDS = (WAIT_BOUND_MINUTES + 15) * 60;
 var MERGEABLE_ATTEMPTS = 10;
 var conflictPark = () => new AuditStop("parked", "the base branch conflicts with the pull request");
 var CI_WAIT_STAGE = "Waiting for CI";
-var readStartChecks = (context, head, { isEveryRowRequired = false } = {}) => {
-  const required2 = readRequiredNames(context);
-  const rows = required2 === void 0 ? void 0 : readSettledRows(context, head, required2);
-  if (required2 === void 0 || rows === void 0) {
-    return {
-      problem: `cannot read PR ${context.pr}'s required checks with gh`
-    };
-  }
-  if (!isEveryRowRequired) {
-    return { ciBefore: ciSpansOf(rows, required2, context.effects.now()) };
-  }
-  const red = required2.find((name) => stateOf(rows, name) === "fail");
-  if (red !== void 0) {
-    return {
-      problem: `required check ${red} is red or cancelled on the head; fix or rerun it, then run the audit again`
-    };
-  }
-  const unfinished = required2.find((name) => isUnfinished(rows, name));
-  if (unfinished !== void 0) {
-    return {
-      problem: rows.some((row) => row.name === unfinished) ? `required check ${unfinished} has not passed on the head yet; wait for every required check to pass, then run the audit again` : `required check ${unfinished} has no run on the head yet and may be waiting for the GitHub Actions jobs still queued or running there, such as ${rows.find((row) => row.isRunningAction)?.name}; wait for them to finish, or cancel one that is stuck, then run the audit again`
-    };
-  }
-  const unstarted = required2.find((name) => stateOf(rows, name) === "pending");
-  return unstarted === void 0 ? { ciBefore: ciSpansOf(rows, required2, context.effects.now()) } : {
-    problem: `required check ${unstarted} has no run on the head; start one there (workflow_dispatch where its workflow allows it) before an accepted park can end. If nothing can start it, an accept cannot end an audit of this pull request: delete .gaia/local/protected/audit/accept-${head}.json and run the audit again for a full audit`
-  };
-};
 var waitToReadAgain = async (context) => {
   await sleep(context, WAIT_INTERVAL_SECONDS * 1e3);
   if (isStopped(context)) {
     throw new AuditStop("interrupted", "the CI wait was stopped");
   }
 };
-var finishedChecks = async (context, head) => {
+var finishedChecks = async (context, head, reruns) => {
   const required2 = readRequiredNames(context);
   if (required2 === void 0) throw unreadable();
+  const settleRows = watchStale(context, {
+    intervalSeconds: WAIT_INTERVAL_SECONDS,
+    required: required2,
+    reruns
+  });
   for (let attempt = 1; ; attempt += 1) {
     const rows = readRows(context, head, required2);
     if (rows === void 0) throw unreadable();
     const isAnyPending = required2.some((name) => isAnyRowPending(rows, name));
     if (!isAnyPending) return { required: required2, rows };
     if (attempt >= WAIT_ATTEMPTS) return void 0;
+    if (settleRows(rows)) context.stage?.(CI_WAIT_STAGE);
     await waitToReadAgain(context);
   }
 };
@@ -38989,6 +39040,7 @@ var waitOnce = async (context) => {
       "the pull request was closed without merging"
     );
   }
+  if (waited.exitCode === 7) return "stale";
   throw new AuditStop(
     "interrupted",
     `the CI wait stopped (exit ${waited.exitCode})`
@@ -39005,7 +39057,7 @@ var rerunStuck = async (context, head) => {
   if (rerun?.isFinished !== true) throw unfinishedPark("CI did not finish");
 };
 var settleFailure = async (context, head, spent) => {
-  const checks = await finishedChecks(context, head);
+  const checks = await finishedChecks(context, head, spent.stale);
   if (checks === void 0) return "unfinished";
   if (failingOf(checks).length === 0) {
     context.state.ciNotOurs = [];
@@ -39030,7 +39082,12 @@ var settleFailure = async (context, head, spent) => {
   return judgeFailures(context, checks, redOnBase);
 };
 var readCi = async (context, head) => {
-  const spent = { failed: false, stuck: false, unnamed: false };
+  const spent = {
+    failed: false,
+    stale: { isReread: false, names: /* @__PURE__ */ new Set() },
+    stuck: false,
+    unnamed: false
+  };
   for (; ; ) {
     const first = await waitOnce(context);
     let waited = first;
@@ -39046,6 +39103,8 @@ var readCi = async (context, head) => {
       spent.stuck = true;
       await rerunStuck(context, head);
       spent.failed = false;
+    } else if (waited === "stale") {
+      settleStale(context, head, spent.stale);
     } else if (waited !== "rerun") {
       return waited;
     }
@@ -43421,8 +43480,10 @@ var hasCode = (context, { after, before }) => {
   return paths === void 0 || selectCodeChanges(context, paths, { since: before, until: after }).length > 0;
 };
 var takeLaterReview = (context, reviews, { fix, label }) => {
+  const isCiFix = reviews.isCiFixNext === true;
+  delete reviews.isCiFixNext;
   if (!hasCode(context, fix)) return false;
-  if (areReviewsSpent(reviews)) {
+  if (!isCiFix && areReviewsSpent(reviews)) {
     throw unfinishedPark(
       `the ${label} fix changed code after both fix reviews were spent`
     );
@@ -44995,23 +45056,25 @@ var proseCheck = async (flow, label, since) => {
 };
 var isBoundSpent = ({ ownFixReviews }) => ownFixReviews !== void 0 && !isRedirectLeft(ownFixReviews);
 var ciPath = async (flow) => {
-  const { context, steps } = flow;
+  const { context, ownFixReviews, steps } = flow;
   await steps.recordPreexisting(context, context.state.findings);
   parkOnLeftovers(context);
-  const first = await steps.waitForCi(context);
-  if (first.kind === "green") return;
-  if (isBoundSpent(flow)) {
-    throw park2(`CI red: ${first.findings[0]?.summary ?? "a required check"}`);
+  let waited = await steps.waitForCi(context);
+  for (let fixes = 1; fixes <= MAXIMUM_CI_FIXES && waited.kind === "new-failures"; fixes += 1) {
+    const label = fixes === 1 ? "ci" : `ci-${fixes}`;
+    const fix = await fixAndHold(flow, label, waited.findings);
+    if (ownFixReviews !== void 0) ownFixReviews.isCiFixNext = true;
+    await reviewOnce(flow, label, fix);
+    delete ownFixReviews?.isCiFixNext;
+    await proseCheck(flow, `${label}-prose`, fix.before);
+    if (fix.isCommitted) {
+      await steps.runWorthiness(context, { isAfterLaterFix: true });
+    }
+    if (gitText(context, "rev-parse", "HEAD") === fix.before) break;
+    waited = await steps.waitForCi(context);
   }
-  const fix = await fixAndHold(flow, "ci", first.findings);
-  await reviewOnce(flow, "ci", fix);
-  await proseCheck(flow, "ci-prose", fix.before);
-  if (fix.isCommitted) {
-    await steps.runWorthiness(context, { isAfterLaterFix: true });
-  }
-  const second = await steps.waitForCi(context);
-  if (second.kind === "new-failures") {
-    throw park2(`CI red: ${second.findings[0]?.summary ?? "a required check"}`);
+  if (waited.kind === "new-failures") {
+    throw park2(`CI red: ${waited.findings[0]?.summary ?? "a required check"}`);
   }
 };
 var finishFlow = async (flow) => {
@@ -45891,16 +45954,12 @@ var parkOnOpenCi = (context) => {
     throw new AuditStop("parked", `CI red: ${red.summary}`);
   }
 };
-var parkOnUnfixableCi = (failures, {
-  isCiFixSpent,
-  isLast,
-  toRepair
-}) => {
+var parkOnUnfixableCi = (context, failures, ciFixes) => {
   const [first] = failures;
-  if (first === void 0) return;
-  if (isLast || isCiFixSpent && toRepair.length === 0) {
-    throw new AuditStop("parked", `CI red: ${first.summary}`);
-  }
+  if (first === void 0 || ciFixes < MAXIMUM_CI_FIXES) return;
+  const reason = `CI red: ${first.summary}`;
+  parkOnFixBreaks(context, { also: reason });
+  throw new AuditStop("parked", reason);
 };
 
 // src/audit/default-flow.ts
@@ -45994,7 +46053,7 @@ var repairTargets = (context, {
 var settleHead = async (context, steps) => {
   const reviews = startOwnFixReviews(context.preAuditHead);
   let fix;
-  let isCiFixSpent = false;
+  let ciFixes = 0;
   for (; ; ) {
     const { failures, isCiSkipped, toRepair } = await checkHead(context, steps, {
       fix,
@@ -46002,7 +46061,7 @@ var settleHead = async (context, steps) => {
     });
     const isLast = areReviewsSpent(reviews);
     if (isLast) parkOnFixBreaks(context, { isEveryStageRun: true });
-    parkOnUnfixableCi(failures, { isCiFixSpent, isLast, toRepair });
+    parkOnUnfixableCi(context, failures, ciFixes);
     const isRepair = !isLast && toRepair.length > 0;
     const targets = isRepair ? repairTargets(context, { failures, toRepair }) : failures;
     if (targets.length === 0) {
@@ -46011,7 +46070,7 @@ var settleHead = async (context, steps) => {
       parkOnOpenCi(context);
       parkOnLeftovers(context);
     }
-    isCiFixSpent ||= failures.length > 0;
+    ciFixes += Number(targets.some(({ source }) => source === "ci"));
     fix = await steps.runFix(context, isRepair ? "fix-review" : "ci", targets);
     parkOnDiscardedTest(context);
     await steps.runProseCheck(context, fix.before);
@@ -50777,6 +50836,44 @@ var runGatePaths = (args, io = realIo) => {
 
 // src/audit/preflight.ts
 import path103 from "node:path";
+
+// src/audit/ci-start.ts
+var readStartChecks = (context, head, { isEveryRowRequired = false } = {}) => {
+  const required2 = readRequiredNames(context);
+  const rows = required2 === void 0 ? void 0 : readSettledRows(context, head, required2);
+  if (required2 === void 0 || rows === void 0) {
+    return {
+      problem: `cannot read PR ${context.pr}'s required checks with gh`
+    };
+  }
+  if (!isEveryRowRequired) {
+    return { ciBefore: ciSpansOf(rows, required2, context.effects.now()) };
+  }
+  const red = required2.find((name) => stateOf(rows, name) === "fail");
+  if (red !== void 0) {
+    return {
+      problem: `required check ${red} is red or cancelled on the head; fix or rerun it, then run the audit again`
+    };
+  }
+  const unfinished = required2.find((name) => isUnfinished(rows, name));
+  if (unfinished !== void 0) {
+    const stale = staleChecks(context, rows, [unfinished]);
+    if (stale.length > 0) {
+      return {
+        problem: `${describeStale(stale)} when that has lasted some minutes, wait for the check to pass, then run the audit again`
+      };
+    }
+    return {
+      problem: rows.some((row) => row.name === unfinished) ? `required check ${unfinished} has not passed on the head yet; wait for every required check to pass, then run the audit again` : `required check ${unfinished} has no run on the head yet and may be waiting for the GitHub Actions jobs still queued or running there, such as ${rows.find((row) => row.isRunningAction)?.name}; wait for them to finish, or cancel one that is stuck, then run the audit again`
+    };
+  }
+  const unstarted = required2.find((name) => stateOf(rows, name) === "pending");
+  return unstarted === void 0 ? { ciBefore: ciSpansOf(rows, required2, context.effects.now()) } : {
+    problem: `required check ${unstarted} has no run on the head; start one there (workflow_dispatch where its workflow allows it) before an accepted park can end. If nothing can start it, an accept cannot end an audit of this pull request: delete .gaia/local/protected/audit/accept-${head}.json and run the audit again for a full audit`
+  };
+};
+
+// src/audit/preflight.ts
 var pullRequestSchema2 = external_exports.object({
   baseRefName: external_exports.string(),
   headRefOid: external_exports.string(),

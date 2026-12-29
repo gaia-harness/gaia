@@ -231,9 +231,9 @@ const repairTargets = (
 };
 
 // Checks the head until nothing is left to fix. What the first review of the
-// audit's own commits and CI found takes one fix. A CI failure gets one of its
-// own, and goes again only with what a review found, never once no review is
-// left to read the fix.
+// audit's own commits and CI found takes one fix. A red check gets up to
+// `MAXIMUM_CI_FIXES`, whatever reviews are spent: `reviewOwnFixes` reads each,
+// and once the reviews are spent a break it finds parks the run.
 const settleHead = async (
   context: FlowContext,
   steps: DefaultFlowSteps
@@ -241,7 +241,7 @@ const settleHead = async (
   // Every commit after this one is the audit's own.
   const reviews = startOwnFixReviews(context.preAuditHead);
   let fix: FixOutcome | undefined;
-  let isCiFixSpent = false;
+  let ciFixes = 0;
 
   for (;;) {
     // eslint-disable-next-line no-await-in-loop -- each check reads the head the fix before it left
@@ -253,7 +253,7 @@ const settleHead = async (
 
     if (isLast) parkOnFixBreaks(context, {isEveryStageRun: true});
 
-    parkOnUnfixableCi(failures, {isCiFixSpent, isLast, toRepair});
+    parkOnUnfixableCi(context, failures, ciFixes);
 
     const isRepair = !isLast && toRepair.length > 0;
     const targets =
@@ -269,7 +269,7 @@ const settleHead = async (
       parkOnLeftovers(context);
     }
 
-    isCiFixSpent ||= failures.length > 0;
+    ciFixes += Number(targets.some(({source}) => source === 'ci'));
     // eslint-disable-next-line no-await-in-loop -- as above
     fix = await steps.runFix(context, isRepair ? 'fix-review' : 'ci', targets);
     parkOnDiscardedTest(context);

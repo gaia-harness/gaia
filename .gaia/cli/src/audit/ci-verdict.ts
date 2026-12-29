@@ -31,6 +31,9 @@ export type FinishedChecks = {
   rows: readonly CheckRow[];
 };
 
+/** How many of a run's fixes may take a required check that is red on a commit the run pushed. */
+export const MAXIMUM_CI_FIXES = 2;
+
 export const unreadable = (): AuditStop =>
   new AuditStop('parked', 'CI failed and its checks could not be read');
 
@@ -173,6 +176,18 @@ const withoutCancelled = (
 export const failingOf = ({required, rows}: FinishedChecks): string[] =>
   required.filter((name) => stateOf(rows, name) === 'fail');
 
+// The next fixer sees only its own briefing, so it learns here that an earlier
+// one missed.
+const uncuredNote = ({state}: FlowContext, name: string): string =>
+  (
+    state.findings.some(
+      ({file, outcome, source}) =>
+        source === 'ci' && file === name && outcome === 'fixed'
+    )
+  ) ?
+    'An earlier fix of this audit was to repair this check, and it still fails. Find what that fix missed. The new failure:\n'
+  : '';
+
 /**
  * Judges the failed checks of a commit. `redOnBase` holds the ones that also
  * fail on the base branch.
@@ -242,7 +257,7 @@ export const judgeFailures = (
       'ci',
       blamed.map(({log, name}) => ({
         category: 'ci',
-        failure_scenario: log,
+        failure_scenario: `${uncuredNote(context, name)}${log}`,
         file: name,
         severity: 'Critical',
         summary: `required check ${name} fails, and does not fail on the base branch`,

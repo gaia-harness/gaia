@@ -360,6 +360,26 @@ describe('waitForCi on a check that failed', () => {
     expect(ghRuns()).toEqual(['rerun 99 --failed']);
   });
 
+  test('tells the next fix that an earlier fix of the check did not cure it', async () => {
+    const {context} = stuckOn([failed], [4, 4], {isEnded: true});
+
+    context.state.findings = [
+      {file: 'test', outcome: 'fixed', source: 'ci'},
+    ] as typeof context.state.findings;
+
+    const result = await waitForCi(context);
+
+    expect(result).toMatchObject({
+      findings: [
+        {
+          failure_scenario: expect.stringMatching(
+            /^An earlier fix of this audit was to repair this check, and it still fails/u
+          ) as string,
+        },
+      ],
+    });
+  });
+
   test('is judged as it stands when GitHub refuses the rerun', async () => {
     const {context} = stuckOn([failed], [4, 0], {
       isEnded: true,

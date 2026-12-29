@@ -60,8 +60,9 @@ const stuckRuns = (
 
 type Attempt = {isCompleted: boolean; number: number};
 
-const gh = (
-  context: FlowContext,
+/** `gh run` with `args`. */
+export const runGh = (
+  context: Pick<FlowContext, 'effects' | 'root'>,
   ...args: string[]
 ): {isOk: boolean; stdout: string} => {
   const result = context.effects.run('gh', ['run', ...args], {
@@ -73,8 +74,11 @@ const gh = (
 };
 
 /** The newest attempt of `run`; undefined when it cannot be read. */
-const attemptOf = (context: FlowContext, run: string): Attempt | undefined => {
-  const {stdout} = gh(
+export const attemptOf = (
+  context: Pick<FlowContext, 'effects' | 'root'>,
+  run: string
+): Attempt | undefined => {
+  const {stdout} = runGh(
     context,
     'view',
     run,
@@ -122,7 +126,7 @@ const restart = async (
 
   // A run can end by itself just before this, and then refuses to be cancelled;
   // its status is what counts.
-  const isCancelled = gh(context, 'cancel', run).isOk;
+  const isCancelled = runGh(context, 'cancel', run).isOk;
 
   if (!isCancelled && attemptOf(context, run)?.isCompleted === true) {
     return ended;
@@ -152,7 +156,7 @@ const restart = async (
 
   // Tried even when no read showed the end: a run left cancelled is worse than
   // one that hangs. A stopped audit starts nothing more.
-  if (isStopped(context) || !gh(context, 'rerun', run).isOk) {
+  if (isStopped(context) || !runGh(context, 'rerun', run).isOk) {
     return {isLeftCancelled: isCancelled, run};
   }
 
@@ -302,7 +306,7 @@ export const rerunFailedChecks = async (
       return (
           isEnded &&
             number !== undefined &&
-            gh(context, 'rerun', run, '--failed').isOk
+            runGh(context, 'rerun', run, '--failed').isOk
         ) ?
           [{number, run}]
         : [];
