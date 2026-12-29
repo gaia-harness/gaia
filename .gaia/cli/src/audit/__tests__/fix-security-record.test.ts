@@ -240,7 +240,7 @@ describe('the security writer', () => {
       worldOptions: {writerChecks: [1, 1], writerDelta: [testFile]},
     },
   ])(
-    "the behavior's kind stays in the local event log, never the public PR comment ($path)",
+    "the behavior's kind stays in the local event log, never the public audit summary ($path)",
     async ({note, status, worldOptions}) => {
       const world = newWorld(worldOptions);
       const effects = worldEffects(world);

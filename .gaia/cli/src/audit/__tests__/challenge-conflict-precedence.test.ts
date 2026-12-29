@@ -264,7 +264,7 @@ describe("a requirement conflict: what settles it by the brief's precedence", ()
     expect(await challengeSettling(context, target)).toBeUndefined();
     expect(target.outcome).toBe('disputed');
     expect(target.challengerText).toContain('names are trimmed');
-    // What reaches the record and the PR comment stays cut.
+    // What reaches the record and the audit summary stays cut.
     expect(target.question?.length).toBeLessThanOrEqual(VERDICT_TEXT_LIMIT);
     expect(
       target.notes.find((note) => note.startsWith('challenger:'))?.length

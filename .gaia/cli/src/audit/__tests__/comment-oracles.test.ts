@@ -1,4 +1,4 @@
-/** When an unattended run's comment says what its advisory oracles found. */
+/** When an unattended run's summary says what its advisory oracles found. */
 import {describe, expect, test} from 'vitest';
 import type {AuditSummary} from '../comment.js';
 import {renderComment} from '../comment.js';
