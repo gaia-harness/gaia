@@ -361,15 +361,11 @@ export const dropLoopPark = (context: AcceptContext, head: string): void => {
 };
 
 /**
- * The accepts that settle `head`'s park: defined only when the PR's stopping
- * file holds the findings of a park at this head, reviewed from this merge
- * base, and a person accepted every one of them. A moved base changes the diff, which nobody
- * reviewed. A requirement-conflict park offered only its conflicts, so
- * accepting them settles nothing here: the whole flow runs again, the accepts
- * settle the conflicts it meets, and every other finding is still fixed or
- * parks. A `--loop` park is never settled: the whole flow runs again.
+ * The accept of each finding the park at `head` listed, a conflict park's too;
+ * undefined unless a person accepted every one. It lifts the stop
+ * (`stop-rule.ts`); only `acceptedPark` says whether the park is settled.
  */
-export const acceptedPark = (
+export const acceptsOfEveryFinding = (
   context: AcceptContext & {base: string},
   head: string
 ): Acceptance[] | undefined => {
@@ -379,7 +375,6 @@ export const acceptedPark = (
     stopping?.head !== head ||
     stopping.base !== context.base ||
     settledFindings(stopping).length === 0 ||
-    stopping.isConflictPark === true ||
     isLoopParkHead(context, head)
   ) {
     return undefined;
@@ -392,6 +387,23 @@ export const acceptedPark = (
 
   return cleared.every((accept) => accept !== undefined) ? cleared : undefined;
 };
+
+/**
+ * The accepts that settle `head`'s park: defined only when the PR's stopping
+ * file holds the findings of a park at this head, reviewed from this merge
+ * base, and a person accepted every one of them. A moved base changes the diff, which nobody
+ * reviewed. A requirement-conflict park offered only its conflicts, so
+ * accepting them settles nothing here: the whole flow runs again, the accepts
+ * settle the conflicts it meets, and every other finding is still fixed or
+ * parks. A `--loop` park is never settled: the whole flow runs again.
+ */
+export const acceptedPark = (
+  context: AcceptContext & {base: string},
+  head: string
+): Acceptance[] | undefined =>
+  readStopping(context)?.isConflictPark === true ?
+    undefined
+  : acceptsOfEveryFinding(context, head);
 
 /**
  * Every accept recorded on another head of this PR, as rulings for the

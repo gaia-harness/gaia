@@ -132,7 +132,7 @@ A run writes `record-<head>.json` in `.gaia/local/protected/audit/` in the main 
   - The count the end of the run prints can be too low, and its line can be missing: open the file. When a `security-<pr>.<time>.json` exists too, open each.
   - A Critical or Major one normally parks the run. It does not when a check script proves that the merge base already has the behavior. The proofs are the `security-preexisting-<pr>-*.json` files beside the record.
   - The script runs only in the operating system's sandbox, with no network and no credentials: Seatbelt on macOS, bubblewrap (`bwrap`) on Linux and WSL2. It also needs git 2.41 or newer. Without them nothing is checked and the run parks. That includes a Linux machine that does not allow unprivileged user namespaces, which Ubuntu 24.04 and later restrict by default.
-- **Past runs**: `gaia audit runs --pr <n>` prints each run's time, the total cost and an estimate of the next one, from `runs.jsonl` beside the record. It counts only runs on this machine.
+- **Past runs**: `gaia audit runs --pr <n>` prints a table of the pull request's runs, their total cost and an estimate of the next one, from `runs.jsonl` beside the record. It counts only runs on this machine. When a run does not start and exits 5: [[PR Merge Workflow#Run it]], **The stop**.
 - **The detail of a driver error**, or of a failed command behind a park, is in `events.jsonl` in the run's audit folder (`audit_folder` in the record).
 
 ## When a fix is dropped

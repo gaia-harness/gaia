@@ -77,7 +77,7 @@ While writing the change:
 <main-checkout>/.gaia/cli/gaia audit runs --pr <N> --root <worktree>
 ```
 
-It prints how many audit runs this pull request has had and what they cost, each run's time with and without its CI wait, the time from the first run's start to a clean verdict, and an estimate of the next default and the next specialist audit, from this repository's past runs. Show the person the lines that bear on their choice, word for word: all of them at the merge question. When it prints `no estimate yet`, say so and guess no figure.
+It prints how many audit runs this pull request has had and what they cost, a table with each run's outcome, findings, cost and time, the time from the first run's start to a clean verdict, and an estimate of the next default and the next specialist audit, from this repository's past runs. Show the person the lines that bear on their choice, word for word: all of them at the merge question. When it prints `no estimate yet`, say so and guess no figure.
 
 **The specialist question.** With a person present, right before step 5, on this run and every later one, run this, with `<main-checkout>` and `<worktree>` as in step 5. On a run that already takes `--specialist`, run it only when the person asked for that audit themselves, with `--answer yes`, and ask nothing.
 
@@ -114,12 +114,30 @@ Then read the log's last line, `audit <verdict> head <sha>`:
 
 - **`audit clean`** (exit 0): make the specialist offer below, then go to [[#4. Merge]]. Any new commit needs another audit, so leftover findings go to an issue or `/gaia-residue`, never onto this pull request, except through **Fix these first**. Before the merge, name each leftover with no usable file or line to the user and ask what to do with it. With such a leftover and nobody present, do not merge: run `bash .gaia/scripts/autonomy-park.sh --reason question --pr <N> --detail "<what waits on an answer>"` in the worktree and do what it prints. That text is posted on the pull request: name a security finding by severity only.
 - **`audit parked`** (exit 3) or **`audit interrupted`** (exit 4): do not merge. Report the `reason` from `.gaia/local/protected/audit/record-<head>.json` in the main checkout. Leave the pull request open and the issue's `in-progress` label on. With nobody present, end here. When the reason says HEAD moved during the audit, show the user what differs before you ask anything below.
+  - **With a person present, when the log says that the next run needs a person's word**, follow **The stop** below first, and ask the question here only after `Run the audit again`.
   - **The question.** Read the numbered findings in `stopping-<pr>.json` beside the record. Ask one `AskUserQuestion`, header `Parked`, naming each finding (a security finding by severity only): `Fix it (Recommended)` (fix, push, audit again), `I disagree` (ask why, write the reason into the pull request description, push, audit again), `Accept as by design`.
   - **`Accept as by design`**: with several findings, ask which. Ask the reason for each, then print one `audit-accept <pr> <n>: <reason>` line per reason, each in its own fence, for the user to type as the whole prompt. For findings that share a reason, `<n>` is a list or a range ([[Audit Driver#Accepting a parked finding]]). Never type or schedule it yourself. Leave this option out, and say why, when the pull request changes the files that record an accept or the park lists over 99 findings.
   - **No finding listed** (a failed model call, red CI, a gate, a moved head): report the reason and offer to run the audit again.
   - Run again only after the user picks, with the same `--specialist` and `--wording` flags. Give the estimate for that audit with every option that leads to another run; for `Accept as by design`, say that a rerun on accepts can cost far less. Never edit a finding or the stopping file.
+- **Exit 5**: the audit did not start, because this pull request's runs keep parking on findings. Follow **The stop** below.
 - **Exit 2**: fix what stderr names and run again.
 - **Exit 1**: report the stderr line. Offer another run on a driver error. On `audit publish-failed`, do not merge.
+
+**The stop.** After three audit runs in a row that parked on findings to fix, the next one starts only on a person's word. A clean verdict starts the count again. A run that ended for another reason, such as CI, a conflict, a question for a person or a usage limit, does not count.
+
+- **With a person present**, show the table that the command of **The cost so far** prints, word for word. Then ask one `AskUserQuestion`, header `Stopped`, "Three audits in a row parked on findings. Go on?":
+  - `Stop here (Recommended)`: leave the pull request open and the issue's `in-progress` label on, and end here. When the last park lists findings and **`Accept as by design`** above is not left out for it, say that they can still accept those findings, and that a run on accepts of all of them needs no word.
+  - `Run the audit again`: add `--after-stop` to the command in step 5, for that one run. It is the first of a new three.
+- **With nobody present**, first read `bash .gaia/scripts/gaia-next.sh comments --pr <N>`. A go-ahead there from someone with write access, posted after the last audit run ended, allows `--after-stop` in the step 5 command for that one run. The run ended at the newest `ended_at` among this pull request's lines in `.gaia/local/protected/audit/runs.jsonl` in the main checkout. The audit summary's own time is earlier: it is when that run posted its first findings. A comment that opens with a `<!-- gaia` marker is one GAIA wrote and is never a go-ahead. Without one, run this in the worktree, do what it prints, and end here. Keep the quoted heredoc: inside double quotes the shell expands the table's dollar amounts and posts wrong costs.
+
+  ```bash
+  bash .gaia/scripts/autonomy-park.sh --reason question --pr <N> --detail "$(cat <<'EOF'
+  <why it stopped, then the table>
+  EOF
+  )"
+  ```
+
+- **Never add `--after-stop` on your own.** A person has to say that the audits go on, in this session or in a pull request comment from someone with write access. A comment does not release an unattended park, so it takes effect only once a new commit releases the park or an attended session takes the pull request up.
 
 **The specialist offer.** After a clean audit, with a person present, when the line before the verdict starts `specialist audit offered:` or `specialist audit not offered`, run the command of **The specialist question** again. When it prints `yes` and the person has not chosen the default audit since that yes, run the command in step 5 again with `--specialist` without asking; its verdict replaces this one. When it prints `no` and no reason on that line starts with `the review`, the person already declined for these paths: ask nothing. In every other case, ask one `AskUserQuestion`, header `Specialist`, "Run a specialist audit?": `Run specialist audit` (the command in step 5 with `--specialist`; its verdict replaces this one) and `Skip (merge on the audit result)`. Name the files in `paths` and `unlisted`, anything in `unread` and each reason that starts with `the review`. When the command failed, ask even after an earlier no: say that the check failed, and name every reason on that line instead. When it printed `yes`, its lists are always empty: name every reason on that line then too. Recommend the run when a reason starts with `the review`, and otherwise by that question's rule. Only when the command worked, the line says not offered, and `paths` and `unread` are both empty, recommend `Skip` and say nothing fired. Give the specialist estimate from **The cost so far**, and no other price. Record the answer the same way, with `--answer`.
 

@@ -74,8 +74,8 @@ export const auditInRoot = async (
 
   requireRecordFolder({effects, mainRoot: options.mainRoot});
 
-  // The history feeds shown costs alone, so a failed append does not stop the
-  // audit.
+  // The history feeds the shown costs and the stop of `stop-rule.ts`, never a
+  // verdict, so a failed append does not stop the audit.
   try {
     recordRunStart(
       {
@@ -245,6 +245,7 @@ export const auditInRoot = async (
       root: options.root,
       state: session.state,
     }),
+    isOnFindings: stop.isOnFindings,
     isReasonShown: stop.isReasonShown,
     isSpecialistRequested: options.isSpecialist,
     isUnfinishedOnly: stop.isUnfinishedOnly,

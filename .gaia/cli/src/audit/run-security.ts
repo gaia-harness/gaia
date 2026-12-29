@@ -192,8 +192,7 @@ export const reopenDeferredSecurity = (finding: Finding): void => {
 /**
  * Sets each finding's mark, in place, to its own flag or the set's cover, and
  * returns them: a mark the set gave is taken back once the set no longer
- * covers the finding. Applied as findings enter state, when the leftovers settle,
- * and again before publishing.
+ * covers the finding.
  */
 export const markRunSecurity = <Marked extends Finding>(
   findings: Marked[],

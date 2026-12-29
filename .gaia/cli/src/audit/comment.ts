@@ -49,6 +49,7 @@ import {runBounded} from './gate.js';
 import type {NoteFinding} from './note-finding.js';
 import {oracleLine} from './oracle-notice.js';
 import type {PricedCall} from './price-calls.js';
+import type {ParkMarks} from './run-stop.js';
 import {isStandingSecurity} from './security-record.js';
 import type {SpecialistAuditSignal} from './signal.js';
 import type {
@@ -71,7 +72,7 @@ export const FINDINGS_START = '<!-- gaia-audit-findings:start -->';
 
 export const FINDINGS_END = '<!-- gaia-audit-findings:end -->';
 
-export type AuditSummary = {
+export type AuditSummary = ParkMarks & {
   /** A person's accepts that settled this head's park. */
   accepted: readonly Acceptance[];
   calls: readonly ModelCallRecord[];
@@ -99,13 +100,13 @@ export type AuditSummary = {
   isEveryStageRun: boolean;
   /** The pull request's head is not the audited one, so no finding can be accepted. */
   isHeadMoved?: boolean;
-  /** The park's reason says what the rows of its findings cannot; see `AuditStop`. */
-  isReasonShown?: boolean;
+  /** The next run waits for a person's word (`stop-rule.ts`). */
+  isNextRunStopped?: boolean;
+  /** The park waits on a person's answer; see `AuditState`. */
+  isQuestionPark?: boolean;
   /** `--specialist` was given; names the audit when it stopped before routing. */
   isSpecialistRequested: boolean;
   isUnattended: boolean;
-  /** The park's reason does not itself block the merge; see `AuditStop`. */
-  isUnfinishedOnly?: boolean;
   /** `--wording` was given, so a rerun takes it too. */
   isWordingAsked?: boolean;
   leftovers: readonly Leftover[];

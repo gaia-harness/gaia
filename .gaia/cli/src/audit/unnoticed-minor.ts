@@ -4,6 +4,7 @@
  * broken (`record-only.md`). Its reason tag is the mark every later step, and a
  * later run, reads.
  */
+import {RE_REPORTED_NOTE} from './finding-notes.js';
 import {REASON_TAGS} from './reason-tags.js';
 import type {Finding} from './state.js';
 import {PR_BODY_FILE} from './state.js';
@@ -32,8 +33,9 @@ export const isUnnoticed = ({recordedTag}: Pick<Finding, 'recordedTag'>) =>
  * user would notice it and that it breaks no stated requirement. Any doubt
  * leaves it open: a missing answer, a requirement the entry names even
  * wrongly, a security category or a security mark, so call it once the run's
- * marks are set. When only the mark stops it, the note is kept on the finding
- * for a hold that ends later.
+ * marks are set. When only the mark stops it, the note is kept on the finding:
+ * once the mark goes, a break of the audit's own fix is recorded by it, and any
+ * other such Minor stays open for a fix.
  */
 export const recordUnnoticed = (
   finding: Finding,
@@ -63,6 +65,28 @@ export const recordUnnoticed = (
   finding.outcome = 'recorded';
   finding.recordedTag = REASON_TAGS.unnoticed;
   finding.notes.push(note);
+};
+
+/**
+ * Replaces the kept note with what a re-report's `entry` says. Only a finding
+ * held as security takes a new one, since `recordUnnoticed` would record any
+ * other, an entry naming another file describes another place, and a finding
+ * whose fix did not hold is repaired again.
+ */
+export const retakeNote = (
+  finding: Finding,
+  entry: Record<string, unknown>,
+  isElsewhere: boolean
+): void => {
+  delete finding.unnoticedNote;
+
+  if (
+    !isElsewhere &&
+    finding.isSecurity &&
+    !finding.notes.includes(RE_REPORTED_NOTE)
+  ) {
+    recordUnnoticed(finding, entry);
+  }
 };
 
 /** Gives a finding `recordUnnoticed` recorded back to the fix, saying `why`. */

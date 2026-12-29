@@ -2,8 +2,9 @@
 #
 # The picker's give-up skip. An attended /loop re-runs the picker in the same
 # session, and a pull request whose job ended with no progress (a required check
-# failing on infrastructure the run cannot fix, a wait on a human review) would
-# be handed back every wake. After such an ending gaia-next-give-up.sh records
+# failing on infrastructure the run cannot fix, a wait on a human review), or
+# with a person's `Stop here` to the audit's stop, would be handed back every
+# wake. After such an ending gaia-next-give-up.sh records
 # the PR's head and last-updated time for the branch, and the picker skips that
 # pull request in the same session until either moves: a new commit changes the
 # head, new activity changes the last-updated time. Any other session never

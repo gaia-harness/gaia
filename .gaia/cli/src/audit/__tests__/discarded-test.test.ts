@@ -1,6 +1,7 @@
 import {describe, expect, test} from 'vitest';
 import {AuditStop} from '../audit-stop.js';
 import {runDefaultFlow} from '../default-flow.js';
+import {findingsPark} from '../discarded-test.js';
 import {runFix} from '../fix.js';
 import {settleLeftovers} from '../leftover-settle.js';
 import {
@@ -16,9 +17,11 @@ import {
 
 const behaviors = [{behavior: 'only owners read', kind: 'access'}];
 const testFile = 'apps/web/app/routes/x.test.ts';
-const PARKED = new AuditStop(
-  'parked',
-  'an abandoned fix discarded a failing security test (recorded locally)'
+const PARKED = findingsPark(
+  new AuditStop(
+    'parked',
+    'an abandoned fix discarded a failing security test (recorded locally)'
+  )
 );
 
 // Round 1 holds its security test out and is abandoned at the gate; round 2

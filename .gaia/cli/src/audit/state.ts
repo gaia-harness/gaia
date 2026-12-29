@@ -111,6 +111,8 @@ export type Finding = {
   isAuthored?: boolean;
   /** Carried from an earlier run whose challenger ruled on it. */
   isCarriedChallenged?: boolean;
+  /** Taken from an earlier run's record, so the run table does not count this run as raising it. */
+  isCarriedIn?: boolean;
   /** A challenger ruled on it this run; a `challenger` the driver set is no ruling. */
   isChallenged?: boolean;
   /** Its unchecked direction came from a conflict ruling, so the direction check's own park that offers it for an accept is a conflict park. */
@@ -119,8 +121,8 @@ export type Finding = {
   isDirectionUnchecked?: boolean;
   /**
    * The reviewer's own security flag. `isSecurity` is this flag or the cover of
-   * this run's security set, by file or by words (`run-security.ts`), recomputed
-   * as findings are added, when the leftovers settle, and again before publishing.
+   * this run's security set, by file or by words (`run-security.ts`), which a
+   * later finding or ruling can change.
    */
   isFlaggedSecurity?: boolean;
   /** The review of an audit's fix says that fix wrote the faulty thing and broke nothing with it. */
@@ -167,7 +169,11 @@ export type Finding = {
   summary: string;
   /** The tracked file `file` names, when one matches (`trackedPath`). */
   trackedFile?: string;
-  /** The note its review's two answers give, kept while only a security mark stops it being recorded. */
+  /**
+   * The note its review's two answers give, kept while only a security mark
+   * stops it being recorded. Only a break of the audit's own fix is recorded by
+   * it once the mark goes (`settleBreak`).
+   */
   unnoticedNote?: string;
   /** The `unsettled` line a carried finding's record kept. */
   unsettled?: string;
@@ -295,6 +301,12 @@ export type AuditState = {
    * Unset when HEAD moved during the run (`withMovedHead`).
    */
   isEveryStageRun: boolean;
+  /**
+   * The run parked on a question only a person answers, other than a
+   * requirement conflict (`isConflictPark`): a judge's, or one on approved
+   * wording.
+   */
+  isQuestionPark?: boolean;
   /**
    * The autonomy switch is on, the session is not the terminal CLI, or a plain
    * shell started the run. No session is then counted on to ask a person, so

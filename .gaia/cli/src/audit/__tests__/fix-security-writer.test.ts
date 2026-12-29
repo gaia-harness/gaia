@@ -1,6 +1,7 @@
 import {describe, expect, test} from 'vitest';
 import {AuditStop} from '../audit-stop.js';
 import {renderComment} from '../comment.js';
+import {findingsPark} from '../discarded-test.js';
 import {runFix} from '../fix.js';
 import {settleLeftovers} from '../leftover-settle.js';
 import {threatModelFile} from '../machinery.js';
@@ -246,9 +247,11 @@ describe('the security writer', () => {
     expect(() => {
       settleLeftovers(context);
     }).toThrow(
-      new AuditStop(
-        'parked',
-        'an abandoned fix discarded a failing security test (recorded locally)'
+      findingsPark(
+        new AuditStop(
+          'parked',
+          'an abandoned fix discarded a failing security test (recorded locally)'
+        )
       )
     );
     expect(effects.files.get(`${AUDIT}/events.jsonl`)).toContain(

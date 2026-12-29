@@ -172,6 +172,28 @@ test('several accept lines are each sent as a message of their own', () => {
   );
 });
 
+test('the stop names accepting every finding as a way on only when the park offers an accept', () => {
+  const entries = numberStopping([stopping]);
+  const tooMany = numberStopping(
+    Array.from({length: 100}, (_, index) => ({...stopping, id: `F${index}`}))
+  );
+  const stepsOf = (
+    findings: typeof entries,
+    isAcceptUnavailable = false
+  ): string =>
+    parkSteps(7, findings, {
+      isAcceptUnavailable,
+      rerunFlag: ' --after-stop',
+    }).join('\n');
+  const clause = 'so unless every finding is accepted, the next run needs';
+
+  expect(stepsOf(entries)).toContain(clause);
+
+  for (const text of [stepsOf([]), stepsOf(entries, true), stepsOf(tooMany)]) {
+    expect(text).toContain("so the next run needs a person's word.");
+  }
+});
+
 test('a blocking row says when its finding was not double-checked, a security one without its content', () => {
   const unchallenged = finding({
     challenger: 'not-challenged',

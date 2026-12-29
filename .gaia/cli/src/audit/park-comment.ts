@@ -10,6 +10,7 @@ import type {StoppingFinding} from './accept.js';
 import {findingLocation} from './challenge.js';
 import {codeSpan} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
+import {AFTER_STOP_FLAG} from './stop-rule.js';
 
 /** What a public row says in place of a diverted security finding's detail. */
 export const SECURITY_TEXT =
@@ -61,6 +62,14 @@ const quoteLines = (
 // so a longer list offers no accept at all.
 const HIGHEST_ACCEPT_NUMBER = 99;
 
+const canAccept = (
+  findings: readonly StoppingFinding[],
+  isAcceptUnavailable: boolean
+): boolean =>
+  !isAcceptUnavailable &&
+  findings.length > 0 &&
+  findings.length <= HIGHEST_ACCEPT_NUMBER;
+
 const acceptBullet = (
   pr: number,
   findings: readonly StoppingFinding[],
@@ -98,14 +107,18 @@ const acceptBullet = (
   ];
 };
 
-/** The flags that rerun the audit a run was asked for, each with a space before it; empty for a plain default run. */
+/** The flags the next run needs, each with a space before it: those of the audit this run was asked for, and the one that goes on after the stop. */
 export const rerunFlag = (
-  summary: Pick<AuditSummary, 'isSpecialistRequested' | 'isWordingAsked'>
-): string => {
-  const wording = summary.isWordingAsked === true ? ' --wording' : '';
-
-  return `${summary.isSpecialistRequested ? ' --specialist' : ''}${wording}`;
-};
+  summary: Pick<
+    AuditSummary,
+    'isNextRunStopped' | 'isSpecialistRequested' | 'isWordingAsked'
+  >
+): string =>
+  [
+    summary.isSpecialistRequested ? ' --specialist' : '',
+    summary.isWordingAsked === true ? ' --wording' : '',
+    summary.isNextRunStopped === true ? ` ${AFTER_STOP_FLAG}` : '',
+  ].join('');
 
 type StepOptions = {
   /** The line over the steps; the summary's own heading by default. */
@@ -131,6 +144,12 @@ export const parkSteps = (
   '- **Disagree with it?** Say why in the pull request description. The next audit reads it, though a model still decides whether your reasoning covers this finding.',
   ...acceptBullet(pr, findings, isAcceptUnavailable),
   '',
+  ...(flag.includes(AFTER_STOP_FLAG) ?
+    [
+      `This pull request's audits keep parking on findings, so ${canAccept(findings, isAcceptUnavailable) ? 'unless every finding is accepted, ' : ''}the next run needs a person's word. \`${AFTER_STOP_FLAG}\` gives it: only a person decides to add it.`,
+      '',
+    ]
+  : []),
   'Run the audit again from the checkout that holds this branch:',
   '',
   ...fence(

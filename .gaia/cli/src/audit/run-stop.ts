@@ -1,5 +1,6 @@
 /** How a run ends: what stopped its flow, as the exit code, verdict and reason it publishes. */
 import {AuditStop} from './audit-stop.js';
+import {isFindingsPark} from './discarded-test.js';
 import {leftHead, movedHeadReason} from './head-check.js';
 import {driverErrorReason} from './session-call.js';
 import type {AuditSession} from './session.js';
@@ -13,12 +14,21 @@ export const EXIT = {
   interrupted: 4,
   parked: 3,
   refused: 2,
+  stopped: 5,
 } as const;
+
+/** What a run's summary carries over from its stop as it is. */
+export type ParkMarks = Pick<
+  Stop,
+  'isOnFindings' | 'isReasonShown' | 'isUnfinishedOnly'
+>;
 
 export type Stop = {
   /** A driver error's raw message: for the local event and stderr only. */
   detail?: string;
   exitCode: number;
+  /** See `findingsPark`. */
+  isOnFindings?: boolean;
   /** See `AuditStop`. */
   isReasonShown?: boolean;
   /** See `AuditStop`. */
@@ -36,6 +46,7 @@ export const stopFor = (error: unknown): Stop => {
   if (error instanceof AuditStop) {
     return {
       exitCode: EXIT[error.verdict],
+      isOnFindings: isFindingsPark(error),
       isReasonShown: error.isReasonShown,
       isUnfinishedOnly: error.isUnfinishedOnly,
       reason: message,

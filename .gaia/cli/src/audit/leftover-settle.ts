@@ -334,6 +334,7 @@ export const settleCarriedLeftovers = (
     const finding: Finding = {
       ...carried,
       isAuthored: isCarriedAuthored,
+      isCarriedIn: true,
       outcome: carried.outcome === 'open' ? 'recorded' : carried.outcome,
     };
 

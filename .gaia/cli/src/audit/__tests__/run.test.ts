@@ -993,6 +993,7 @@ describe('after the bound', () => {
 
     await parksWith(run, /the judge parked/);
     expect(run.context.state.isEveryStageRun).toBe(false);
+    expect(run.context.state.isQuestionPark).toBe(true);
   });
 
   test('CI still red after its first fix gets a second, reviewed too, and parks after that', async () => {

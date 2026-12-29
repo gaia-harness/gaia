@@ -328,9 +328,8 @@ export const settleHeldBreaks = (context: FlowContext): void => {
 
 /**
  * Settles each open Minor a fix review of the specialist audit says the fix
- * broke: recorded when it is rare and harmless, else marked, so the run parks
- * unless a later fix repairs it. Its Critical and Major breaks take the
- * challengers and the judge, as any other does, and a Minor held as security
+ * broke, by the rule at the top of this file. Its Critical and Major breaks take
+ * the challengers and the judge, as any other does, and a Minor held as security
  * keeps the security handling until nothing holds it (`settleHeldBreaks`).
  */
 export const settleMinorBreaks = (

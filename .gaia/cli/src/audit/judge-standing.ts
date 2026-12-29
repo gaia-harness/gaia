@@ -8,7 +8,7 @@ import {confirmedFindings, publicName, publicStem} from './challenge.js';
 import {MAXIMUM_CI_FIXES} from './ci-verdict.js';
 import {firstSentence} from './comment-format.js';
 import {redirectFinding} from './direction-check.js';
-import {parkOnDiscardedTest} from './discarded-test.js';
+import {findingsPark, parkOnDiscardedTest} from './discarded-test.js';
 import {settleHeldBreaks} from './fix-breaks.js';
 import type {JudgeRuling} from './judge.js';
 import {isProtectedCritical, parkProtectedCritical} from './leftover-settle.js';
@@ -78,10 +78,13 @@ const followRedirect = async (
 
     if (isProtectedCritical(finding)) parkProtectedCritical(offered);
 
-    throw park(
+    const stop = park(
       `the judge's redirect for ${publicName(finding)} committed nothing`,
       offered
     );
+
+    // It offers nothing only while a failing security test still stands.
+    throw offered.length === 0 ? findingsPark(stop) : stop;
   }
 
   if (isProtectedCritical(finding)) {
@@ -115,18 +118,25 @@ const parkOnRuling = async (
   {context, steps}: Flow,
   finding: Finding,
   {
+    isQuestion = false,
     reason,
     secured = 'the judge parked a security finding (reasoning recorded locally)',
-  }: {reason: string; secured?: string}
+  }: {isQuestion?: boolean; reason: string; secured?: string}
 ): Promise<void> => {
   const unproven = await steps.recordPreexisting(context, [finding]);
 
   if (unproven.length === 0) return;
 
-  throw explainedPark(
+  if (isQuestion) context.state.isQuestionPark = true;
+
+  const stop = explainedPark(
     finding.isSecurity ? secured : reason.slice(0, 300),
     unproven
   );
+
+  // With no question the run had no fix left, which counts toward the stop
+  // whatever raised the finding.
+  throw isQuestion ? stop : findingsPark(stop);
 };
 
 // A redirect is a repair: one of a check red on a commit the audit pushed takes
@@ -201,6 +211,7 @@ export const judgeStanding = async (flow: Flow, why: string): Promise<void> => {
       if (ruling.decision === 'park') {
         // eslint-disable-next-line no-await-in-loop -- the first ruling that parks ends the run, so no later check is paid for
         await parkOnRuling(flow, finding, {
+          isQuestion: true,
           reason: `the judge parked ${finding.id}: ${ruling.reasoning}`,
         });
       } else if (ruling.decision === 'refute') {

@@ -113,20 +113,29 @@ describe('the tally', () => {
   });
 });
 
-describe('the time of each run', () => {
-  test('is given with and without its own CI wait, or says the wait is not known', () => {
+describe('the table of runs', () => {
+  test('has a row for each run, and says what its entry does not hold', () => {
     expect(
       linesOf([
         entry(0, {
           ci_wait_seconds: 1500,
+          findings: {fixed: 4, left: 2, raised: 7},
+          stopped_on_findings: true,
           verdict: 'parked',
           wall_seconds: 2400,
         }),
         entry(55, {ci_wait_seconds: undefined, verdict: 'interrupted'}),
-      ]).filter((line) => line.startsWith('Run '))
+        entry(70, {
+          cost_usd: undefined,
+          ended_at: undefined,
+          verdict: 'interrupted',
+          wall_seconds: undefined,
+        }),
+      ]).filter((line) => /^\| \d/.test(line))
     ).toEqual([
-      'Run 1, parked: 40m00s; 15m00s without the CI wait',
-      'Run 2, interrupted: 10m00s; the CI wait is not known',
+      '| 1 | parked on findings | 7 | 4 | 2 | $2.00 | 40m00s | 15m00s |',
+      '| 2 | interrupted | not known | not known | not known | $2.00 | 10m00s | not known |',
+      '| 3 | no recorded end | not known | not known | not known | not recorded | not known | not known |',
     ]);
   });
 });

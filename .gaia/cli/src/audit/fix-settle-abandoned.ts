@@ -228,6 +228,8 @@ export const settleAbandonedFix = async (
   });
 
   if (isParked && error.guard?.kind === 'approved-wording') {
+    context.state.isQuestionPark = true;
+
     throw new AuditStop(
       'parked',
       'a fix would change maintainer-approved wording',

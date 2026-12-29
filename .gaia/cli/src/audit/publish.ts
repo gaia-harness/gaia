@@ -40,6 +40,7 @@ import {writeSecurityRecord} from './security-record.js';
 import type {RecordVerdict} from './state.js';
 import {appendEvent} from './state.js';
 import {GH_TIMEOUT_SECONDS} from './step-helpers.js';
+import {stopLine} from './stop-rule.js';
 import {summaryBody} from './summary-body.js';
 
 export type PublishContext = {
@@ -178,7 +179,8 @@ export const publishVerdict = (
   dropLoopPark(recordContext, published.head);
 
   // The run history takes a verdict only once the record holds it. It feeds
-  // shown costs alone, so a failed append does not fail the publish.
+  // the shown costs and the stop of `stop-rule.ts`, never a verdict, so a failed
+  // append does not fail the publish.
   const appendRunHistory = (verdict: RecordVerdict): void => {
     try {
       recordRunEnd(context, published, verdict);
@@ -237,6 +239,9 @@ export const publishVerdict = (
       'publish did not finish: the summary, status or ready step failed'
     : published.reason
   );
+
+  // Read after `record` appended this run to the history.
+  published.isNextRunStopped = stopLine(context, pr) !== undefined;
 
   const stoppingTarget = {
     base,

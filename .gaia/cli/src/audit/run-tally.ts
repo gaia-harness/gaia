@@ -7,6 +7,7 @@ import {z} from 'zod';
 import path from 'node:path';
 import {auditLabel, duration, money} from './comment-format.js';
 import type {AuditKind} from './comment-format.js';
+import {runCostText} from './cost-table.js';
 import {auditRecordSchema, listRecords, recordDirectory} from './record.js';
 import type {RecordContext, RunEntry} from './run-record.js';
 import {historyRoutes, readRunEntries} from './run-record.js';
@@ -81,16 +82,21 @@ const olderRuns = (
       ];
     });
 
-/** Every run this machine recorded, on any pull request, oldest first. */
-export const readPastRuns = (context: RecordContext): PastRun[] => {
+/** Every run this machine recorded, on pull request `pr` when given, oldest first. */
+export const readPastRuns = (
+  context: RecordContext,
+  pr?: number
+): PastRun[] => {
   const entries = readRunEntries(context);
   const recorded = new Set(entries.map((entry) => entry.audit_folder));
 
   const runs: PastRun[] = [...entries, ...olderRuns(context, recorded)];
 
-  return runs.toSorted((first, second) =>
-    first.started_at.localeCompare(second.started_at)
-  );
+  return runs
+    .filter((run) => pr === undefined || run.pr === pr)
+    .toSorted((first, second) =>
+      first.started_at.localeCompare(second.started_at)
+    );
 };
 
 const sum = (values: readonly number[]): number =>
@@ -128,21 +134,45 @@ const tallyLine = (runs: readonly PastRun[]): string => {
   ].join(', ');
 };
 
-// One run's own start-to-verdict time, apart from the waits between runs.
-const runTimeLine = (run: PastRun, index: number): string => {
+const outcomeOf = (run: PastRun): string => {
   // A start row holds `interrupted`, which only an end row can confirm.
-  const outcome = run.ended_at === undefined ? 'no recorded end' : run.verdict;
-  const label = `Run ${index + 1}, ${outcome}:`;
+  if (run.ended_at === undefined) return 'no recorded end';
 
-  if (run.wall_seconds === undefined) return `${label} the time is not known`;
-
-  const without =
-    run.ci_wait_seconds === undefined ?
-      'the CI wait is not known'
-    : `${duration(Math.max(0, run.wall_seconds - Math.round(run.ci_wait_seconds)))} without the CI wait`;
-
-  return `${label} ${duration(run.wall_seconds)}; ${without}`;
+  return run.stopped_on_findings === true ? 'parked on findings' : run.verdict;
 };
+
+const NOT_KNOWN = 'not known';
+
+const durationText = (seconds: number | undefined): string =>
+  seconds === undefined ? NOT_KNOWN : duration(Math.max(0, seconds));
+
+/**
+ * One Markdown row for each run. Its time runs from its own start to its
+ * verdict, apart from the waits between runs.
+ */
+export const runsTable = (runs: readonly PastRun[]): string[] => [
+  '| Run | Outcome | Raised | Fixed | Left | Cost | Time | Without the CI wait |',
+  '|---:|---|---:|---:|---:|---:|---:|---:|',
+  ...runs.map((run, index) => {
+    const {ci_wait_seconds: wait, findings, wall_seconds: wall} = run;
+    const cells = [
+      index + 1,
+      outcomeOf(run),
+      findings?.raised ?? NOT_KNOWN,
+      findings?.fixed ?? NOT_KNOWN,
+      findings?.left ?? NOT_KNOWN,
+      runCostText(run),
+      durationText(wall),
+      durationText(
+        wall === undefined || wait === undefined ?
+          undefined
+        : wall - Math.round(wait)
+      ),
+    ];
+
+    return `| ${cells.join(' | ')} |`;
+  }),
+];
 
 // The part of the CI time before `run` that came after the run before it: the
 // checks of a rerun on the same head ended before that one did.
@@ -267,8 +297,8 @@ export const estimateLine = (
 };
 
 /**
- * What `gaia audit runs` prints: the pull request's tally, a line for each
- * run's time, the line from the first run's start to the clean verdict once
+ * What `gaia audit runs` prints: the pull request's tally, a table with a row
+ * for each run, the line from the first run's start to the clean verdict once
  * there is one, then the estimate of each audit a person may pick next.
  */
 export const runsLines = (context: RecordContext, pr: number): string[] => {
@@ -277,7 +307,7 @@ export const runsLines = (context: RecordContext, pr: number): string[] => {
 
   return [
     tallyLine(own),
-    ...own.map(runTimeLine),
+    ...(own.length === 0 ? [] : ['', ...runsTable(own), '']),
     elapsedLine(own),
     estimateLine(past, 'default'),
     estimateLine(past, 'specialist'),

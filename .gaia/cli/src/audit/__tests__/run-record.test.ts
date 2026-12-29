@@ -324,16 +324,6 @@ describe('the run record', () => {
     ).toBeUndefined();
   });
 
-  test('a run with no recorded end is not called interrupted', () => {
-    const effects = fakeEffects({onRun: githubAt(HEAD)});
-
-    recordRunStart(contextFor(effects), HEAD);
-
-    expect(runsLines({effects, mainRoot: '/main'}, 12)[1]).toBe(
-      'Run 1, no recorded end: the time is not known'
-    );
-  });
-
   test('a run says as it starts that there is no estimate yet', async () => {
     await runAudit(passingEffects(), OPTIONS, async () => {});
 

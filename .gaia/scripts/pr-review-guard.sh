@@ -151,8 +151,9 @@ track_scratch_directory() {
 #     security-<n>.<time>.json, security-preexisting-<n>-<time>-<random>.json,
 #     security-seen-<n>, suite-owed-<n>, threads-<n>.json) of another pull request;
 #   - runs.jsonl, the history every pull request's audit appends to. It feeds
-#     the shown costs alone: nothing that decides a verdict, an accept or a
-#     merge may read it, since a reviewer write to it passes here;
+#     the shown costs and the stop on repeated parks: nothing that decides a
+#     verdict, an accept or a merge may read it, since a reviewer write to it
+#     passes here;
 #   - an atomic-write temp file (<name>.tmp.<hex>), an in-flight write no
 #     reader opens; its rename lands as a real file the check sees.
 # Everything else stays, including any file that cannot be attributed. A
