@@ -303,7 +303,7 @@ export type AuditState = {
   /**
    * The autonomy switch is on, the session is not the terminal CLI, or a plain
    * shell started the run. No session is then counted on to ask a person, so
-   * the comments on the PR carry the next steps.
+   * the pull request carries the next steps.
    */
   isUnattended: boolean;
 

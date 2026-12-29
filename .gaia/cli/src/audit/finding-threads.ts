@@ -3,8 +3,8 @@
  * for each finding on its line, answered and resolved as the audit settles it.
  * What a thread is owed comes from the run's own findings and the local thread
  * file, never from what GitHub shows, where anyone may write. Only a summary
- * that did not land reaches the verdict: any other failure is logged, and the
- * next look tries an answer again.
+ * that did not land or was withheld reaches the verdict: any other failure is
+ * logged, and the next look tries an answer again.
  */
 import type {ReviewTarget} from './audit-review.js';
 import {newAuditReview} from './audit-review.js';

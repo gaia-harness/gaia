@@ -1,9 +1,9 @@
 /**
  * One finding as a row of the audit summary's lists: a severity dot and word,
  * the finding's first sentence as a link to its line at the audited head, a
- * line of labels, then the impact, the suggested fix and the location, folded.
- * `lookRowFailureMode` reads it back for the residue
- * reader, so the writer and the reader sit together.
+ * line of labels, then the rest of the problem, the requirement it breaks, the
+ * impact, the suggested fix and the location, folded. `lookRowFailureMode` reads
+ * it back for the residue reader, so the writer and the reader sit together.
  */
 import {
   asSentenceEnd,
@@ -103,7 +103,12 @@ type Severity = keyof typeof SEVERITY_DOTS;
 export const oneLine = (text: string): string =>
   defuseMarkup(text.replaceAll(/\s+/g, ' ')).trim();
 
-const LOOK_FIELD_LABELS = ['Requirement', 'Impact', 'Suggested fix'] as const;
+const LOOK_FIELD_LABELS = [
+  'Rest of the problem',
+  'Requirement',
+  'Impact',
+  'Suggested fix',
+] as const;
 
 // The label each field opens with, which ends the one before it.
 const LOOK_FIELD_SPLIT = new RegExp(
@@ -281,11 +286,9 @@ const hasLine = (row: LeftRow): boolean =>
 /**
  * A row: the dot and severity word, the finding's first sentence linked to its
  * line, then the number, label, reason tag, note, link to its line comment and
- * question when given, and the key. Below it, folded, the requirement it
- * breaks, the impact, the suggested fix and the location. A long impact is
- * shortened.
- * With no impact given, the summary between its first sentence and its fix
- * stands in.
+ * question when given, and the key. Below it, folded, the rest of the problem,
+ * the requirement it breaks, the impact, the suggested fix and the location.
+ * With no impact given, the rest of the problem stands in for it.
  */
 export const leftRowLines = (given: LeftRow, links?: RowLinks): string[] => {
   // An accept recorded with no line adds a 0 beside another accept's real one.
@@ -296,10 +299,9 @@ export const leftRowLines = (given: LeftRow, links?: RowLinks): string[] => {
   const isShort = isDetailCut(links, 'left');
   const detailText = (text: string): string =>
     isShort ? shortened(rowText(text), CUT_CHARACTERS) : rowText(text);
-  const impact =
-    shortened(
-      detailText(row.impact ?? '') || detailText(problem.slice(lead.length))
-    ) || NOT_GIVEN_BY_REVIEW;
+  const rest = detailText(problem.slice(lead.length));
+  const givenImpact = detailText(row.impact ?? '');
+  const impact = givenImpact || rest || NOT_GIVEN_BY_REVIEW;
   const severity = severityOf(row.severity);
   const link = lineLink(links, row);
   const comment = links?.commentUrl?.(row);
@@ -322,6 +324,9 @@ export const leftRowLines = (given: LeftRow, links?: RowLinks): string[] => {
     : hasFile ? `${codeSpan(oneLine(row.file))}${FILE_WITHOUT_LINE}`
     : NO_LINE;
   const detail = [
+    ...(givenImpact === '' || rest === '' ?
+      []
+    : [`  **Rest of the problem:** ${rest}`, '']),
     ...(row.requirement === undefined ?
       []
     : [`  **Requirement:** "${detailText(row.requirement)}"`, '']),
@@ -419,7 +424,7 @@ const lookTitle = (rest: string): {after: string; title: string} => {
 /**
  * A current-look row's failure mode from its flattened text (bullet and HTML
  * comments gone, whitespace collapsed): its title, any unsettled question,
- * then its impact and suggested fix, each ending a sentence. Undefined for a
+ * then each folded field, each ending a sentence. Undefined for a
  * row in an older shape, which opens with no severity dot.
  */
 export const lookRowFailureMode = (flat: string): string | undefined => {

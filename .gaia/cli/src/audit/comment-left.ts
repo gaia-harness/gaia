@@ -269,7 +269,7 @@ export const leftSection = (
     labelOf: (entry) => leftoverLabel(summary, entry),
     ...(links === undefined ? {} : {links}),
   });
-  // Read back as `/gaia-residue` reads the posted comment, so the closing
+  // Read back as `/gaia-residue` reads the posted summary, so the closing
   // lines promise only what it offers.
   const {entries, keyless, malformed} = attributeBody(
     residueText('', [

@@ -368,61 +368,6 @@ describe('earlier runs', () => {
     ).toHaveLength(3);
   });
 
-  test('by another trusted author are collapsed too', () => {
-    const world = threadsWorld();
-
-    world.github.comments.push({
-      authorAssociation: 'MEMBER',
-      body: `${SUMMARY_MARKER}\nanother maintainer’s`,
-      id: 1,
-      isOthers: true,
-    });
-    world.nextRun().end();
-
-    expect(collapsed(world)).toEqual([
-      `${SUMMARY_MARKER}\nanother maintainer’s`,
-    ]);
-  });
-
-  test.for([
-    {authorAssociation: 'NONE', isCollapsed: true, isOthers: false},
-    {authorAssociation: 'OWNER', isCollapsed: true, isOthers: true},
-    {authorAssociation: 'MEMBER', isCollapsed: true, isOthers: true},
-    {authorAssociation: 'COLLABORATOR', isCollapsed: true, isOthers: true},
-    {authorAssociation: 'CONTRIBUTOR', isCollapsed: false, isOthers: true},
-    {
-      authorAssociation: 'FIRST_TIME_CONTRIBUTOR',
-      isCollapsed: false,
-      isOthers: true,
-    },
-    {authorAssociation: 'FIRST_TIMER', isCollapsed: false, isOthers: true},
-    {authorAssociation: 'MANNEQUIN', isCollapsed: false, isOthers: true},
-    {authorAssociation: 'NONE', isCollapsed: false, isOthers: true},
-  ])(
-    'are collapsed only for this account or a trusted author: $authorAssociation, somebody else $isOthers, collapsed $isCollapsed',
-    ({authorAssociation, isCollapsed, isOthers}) => {
-      const world = threadsWorld();
-      const written = {authorAssociation, isOthers};
-      const summaryReview = `${SUMMARY_MARKER}\na summary review`;
-      const runReview = `${RUN_MARKER}other -->\na run's first body`;
-      const summaryComment = `${SUMMARY_MARKER}\na summary comment`;
-
-      world.github.reviews.push(
-        {...written, body: summaryReview, id: 1, isPending: false},
-        {...written, body: runReview, id: 2, isPending: false}
-      );
-      world.github.comments.push({...written, body: summaryComment, id: 3});
-      world.nextRun().end();
-
-      expect(collapsed(world)).toEqual(
-        isCollapsed ? [summaryReview, runReview, summaryComment] : []
-      );
-      expect(
-        world.github.calls.filter((name) => name === 'collapse')
-      ).toHaveLength(isCollapsed ? 3 : 0);
-    }
-  );
-
   test('a refused collapse is logged, and the next run makes it good', () => {
     const world = threadsWorld();
 

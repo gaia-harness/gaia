@@ -9,7 +9,7 @@ import type {AuditSession} from './session.js';
 import {tracked} from './session.js';
 import {snapshotTree} from './tree-check.js';
 
-// The record, comment and status publish the reason, and a driver error's
+// The record, summary and status publish the reason, and a driver error's
 // message carries raw command output. Its class says what kind it was; one that
 // does not look like a name is left out.
 export const driverErrorReason = (error: unknown): string => {

@@ -324,7 +324,7 @@ export const parkedRecordedMajors = (
  * The earlier run's code findings a prose-tier run carries unchecked and still
  * left in the code, under their recorded outcome, less one this run already
  * holds. Its deferred and description findings stay carried: the
- * comment lists those from the record.
+ * summary lists those from the record.
  */
 export const standingPriorFindings = (
   priors: readonly RecordFinding[],

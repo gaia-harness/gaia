@@ -3,8 +3,6 @@ import type {ProcessResult} from '../../util/run-process.js';
 import {fail, ok} from './fake-effects.js';
 
 export type FakeBody = {
-  /** Absent: `OWNER`, or `NONE` on somebody else's. */
-  authorAssociation?: string;
   body: string;
   id: number;
   isMinimized?: boolean;
@@ -43,11 +41,9 @@ export const listed = (
     node: {
       [connection]: {
         nodes: bodies.map((posted) => {
-          const {authorAssociation, body, id, isMinimized, isOthers} = posted;
+          const {body, id, isMinimized, isOthers} = posted;
 
           return {
-            authorAssociation:
-              authorAssociation ?? (isOthers === true ? 'NONE' : 'OWNER'),
             body,
             fullDatabaseId: `${id}`,
             id: `${id}`,

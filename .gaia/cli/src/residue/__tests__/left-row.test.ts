@@ -1,6 +1,6 @@
 import {describe, expect, test} from 'vitest';
 import {leftRowLines, lookRowFailureMode} from '../left-row.js';
-import type {LeftRow} from '../left-row.js';
+import type {LeftRow, RowLinks} from '../left-row.js';
 
 // The reader's input: the row with its bullet and HTML comments gone and its
 // whitespace collapsed.
@@ -20,8 +20,11 @@ const row = (fields: Partial<LeftRow>): LeftRow => ({
   ...fields,
 });
 
-const readBack = (fields: Partial<LeftRow>): string | undefined =>
-  lookRowFailureMode(flatten(leftRowLines(row(fields))));
+const readBack = (
+  fields: Partial<LeftRow>,
+  links?: RowLinks
+): string | undefined =>
+  lookRowFailureMode(flatten(leftRowLines(row(fields), links)));
 
 describe('a row whose finding names a file but no line', () => {
   test('shows the file, says there is no line to link to, and reads back with its fix whole', () => {
@@ -81,6 +84,8 @@ test.each(['Critical', 'Major', 'Minor'])(
         question: 'which wins',
         requirement: 'Keep it.',
         severity,
+        summary:
+          'The id is read before it is set. A rerun hides it. Fix: guard `id`',
       }),
       {
         commentUrl: () => 'https://github.com/o/r/pull/1#discussion_r2',
@@ -98,7 +103,7 @@ test.each(['Critical', 'Major', 'Minor'])(
     );
     expect(lines.at(-1)).toBe('  </details>');
     expect(lookRowFailureMode(flatten(lines))).toBe(
-      'The id is read before it is set. Unsettled: which wins. Requirement: "Keep it." Impact: It throws. Suggested fix: guard `id`.'
+      'The id is read before it is set. Unsettled: which wins. Rest of the problem: A rerun hides it. Requirement: "Keep it." Impact: It throws. Suggested fix: guard `id`.'
     );
   }
 );
@@ -253,29 +258,40 @@ describe('what a title links to', () => {
 
 const LEFT_OUT_NOTE = / \[\.{3} \d+ characters left out \.{3}\] /;
 
-const impactOf = (impact: string, severity = 'Major'): string =>
-  leftRowLines(row({impact, severity}))
+const CUT_LINKS = {
+  cut: 'left',
+  head: 'abc',
+  linkedFile: () => undefined,
+  repositoryUrl: 'https://github.com/o/r',
+} as const;
+
+const impactOf = (
+  impact: string,
+  severity = 'Major',
+  links?: RowLinks
+): string =>
+  leftRowLines(row({impact, severity}), links)
     .find((line) => line.startsWith('  **Impact:** '))
     ?.slice('  **Impact:** '.length) ?? '';
 
 describe('a long impact', () => {
-  test('of 3,000 characters stays whole', () => {
-    const impact = 'a'.repeat(3000);
+  test('stays whole in a body that fits', () => {
+    const impact = 'a'.repeat(20_000);
 
     expect(impactOf(impact)).toBe(impact);
   });
 
   test.each(['Major', 'Minor'])(
-    'of a %s keeps its start and its end around a note, and reads back with its fix',
+    'of a %s, once cut, keeps its start and its end around a note, and reads back with its fix',
     (severity) => {
       const impact = `FIRST ${'word '.repeat(20_000)}LAST`;
-      const shown = impactOf(impact, severity);
+      const shown = impactOf(impact, severity, CUT_LINKS);
 
       expect(shown).toMatch(LEFT_OUT_NOTE);
       expect(shown.startsWith('FIRST word ')).toBe(true);
       expect(shown.endsWith(' word LAST')).toBe(true);
-      expect(shown.length).toBeLessThan(3100);
-      expect(readBack({impact, severity})).toBe(
+      expect(shown.length).toBeLessThan(260);
+      expect(readBack({impact, severity}, CUT_LINKS)).toBe(
         `The id is read before it is set. Impact: ${shown}. Suggested fix: guard \`id\`.`
       );
     }
@@ -289,7 +305,9 @@ describe('a long impact', () => {
     'closes a code span fenced by %s before the note and opens it again after',
     (_case, fence, code) => {
       const [head = '', tail = ''] = impactOf(
-        `${fence}${code.repeat(3000)}${fence}`
+        `${fence}${code.repeat(3000)}${fence}`,
+        'Major',
+        CUT_LINKS
       ).split(LEFT_OUT_NOTE);
 
       expect(head.endsWith(` ${fence}`)).toBe(true);
@@ -300,7 +318,9 @@ describe('a long impact', () => {
 
   test('sees a code span that follows an escaped backtick', () => {
     const [head = '', tail = ''] = impactOf(
-      `\\\`\`${'c'.repeat(9000)}\` and \`<i>\``
+      `\\\`\`${'c'.repeat(9000)}\` and \`<i>\``,
+      'Major',
+      CUT_LINKS
     ).split(LEFT_OUT_NOTE);
 
     expect(head.endsWith('c `')).toBe(true);
@@ -309,7 +329,11 @@ describe('a long impact', () => {
   });
 
   test('shows a tag as text, since its other half may be cut away', () => {
-    const shown = impactOf(`<b>${'a'.repeat(9000)}</b> in \`<i>\``);
+    const shown = impactOf(
+      `<b>${'a'.repeat(9000)}</b> in \`<i>\``,
+      'Major',
+      CUT_LINKS
+    );
 
     expect(shown.startsWith('&lt;b>a')).toBe(true);
     expect(shown.endsWith('a&lt;/b> in `<i>`')).toBe(true);
@@ -322,9 +346,11 @@ describe('a long impact', () => {
     ['a run of backticks', '``'],
   ])('is never cut inside %s', (_case, part) => {
     // Either cut falls one character into the part.
-    const edge = 1499;
+    const edge = 79;
     const [head, tail] = impactOf(
-      `${'a'.repeat(edge)}${part}${'b'.repeat(5000)}${part}${'c'.repeat(edge)}`
+      `${'a'.repeat(edge)}${part}${'b'.repeat(5000)}${part}${'c'.repeat(edge)}`,
+      'Major',
+      CUT_LINKS
     ).split(LEFT_OUT_NOTE);
 
     expect(head).toBe('a'.repeat(edge));

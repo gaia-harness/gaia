@@ -22,7 +22,7 @@ const time = z.iso.datetime();
  * older driver reads a newer one's entries.
  */
 const runEntrySchema = z.object({
-  /** What the pull request's comment calls the run. */
+  /** What the audit summary calls the run. */
   audit: z.literal(auditKinds),
   /** The run's own folder, which no other run shares: it names the run. */
   audit_folder: z.string(),

@@ -36,8 +36,7 @@ export const markerKey = (body: string): string | undefined =>
 
 /**
  * A thread's opening comment, less its marker: what is wrong, on the line that
- * shows the code. The summary's row holds the finding's impact, requirement and
- * suggested fix.
+ * shows the code. The summary's row holds everything else of the finding.
  */
 export const findingText = ({
   severity,
@@ -55,7 +54,7 @@ export const declinedText = (finding: Finding): string =>
 export const acceptedText = ({reason}: Pick<Acceptance, 'reason'>): string =>
   `Accepted as by design: ${asSentenceEnd(listText(reason))}`;
 
-/** `isReworded`: the audit now states the problem in other words, so they are given. */
+/** `isReworded`: the audit now states the problem in other words, so its first sentence is given. */
 export const raisedAgainText = (
   finding: Finding,
   isReworded: boolean

@@ -20,7 +20,7 @@ export type FixGuardFailure =
  * Thrown inside a fix to abandon it: the tree is reset and the findings stay
  * open, except that a refusal `guard` names can park the run or change a
  * finding's outcome (`settleAbandonedFix`).
- * The PR comment prints `shownReason`, never the message: git, hook and
+ * The audit summary prints `shownReason`, never the message: git, hook and
  * verifier output can name a diverted security finding's files.
  */
 export class FixAbandoned extends Error {

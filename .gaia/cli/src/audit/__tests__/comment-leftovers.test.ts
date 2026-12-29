@@ -128,7 +128,7 @@ describe('leftovers round trip', () => {
         'A caller crashes.'
       )
     ).toEqual([
-      'First part. Unsettled: which wins. Impact: A caller crashes. Suggested fix: guard `a.b`.',
+      'First part. Unsettled: which wins. Rest of the problem: Second part with `a.b` code. Impact: A caller crashes. Suggested fix: guard `a.b`.',
     ]);
   });
 

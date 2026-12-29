@@ -11,7 +11,7 @@ import {firstSentence} from './comment-format.js';
 import {comparableFile} from './run-security.js';
 import type {FlowContext} from './state.js';
 
-/** The part of a verdict line the record and the PR comment keep. */
+/** The part of a verdict line the record and the audit summary keep. */
 export const VERDICT_TEXT_LIMIT = 600;
 
 export const challengerKeywords = [

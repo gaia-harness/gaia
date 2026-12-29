@@ -1,6 +1,3 @@
-/** The characters a row shows of one finding's impact, about, unless told fewer. */
-const SHOWN_CHARACTERS = 3000;
-
 // What a cut must notice: a backslash escape, a stray run of backticks or an
 // entity, which it moves past, and a code span, which it closes and opens
 // again. Read from the left, so an escaped backtick opens no span and does not
@@ -42,7 +39,7 @@ const withoutTags = (text: string): string =>
  * closed before the note and opened again after it. Text that fits is
  * returned as it is.
  */
-export const shortened = (text: string, limit = SHOWN_CHARACTERS): string => {
+export const shortened = (text: string, limit: number): string => {
   if (text.length <= limit) return text;
 
   let headEnd = limit / 2;

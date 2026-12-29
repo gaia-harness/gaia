@@ -36,7 +36,7 @@ type WrittenTest = {
 
 const WRITER_CHECK_TIMEOUT_SECONDS = 600;
 
-// The notes reach the public PR comment and name no behavior, so a second
+// The notes reach the public audit summary and name no behavior, so a second
 // behavior with the same outcome would print an identical line.
 const addTestNote = (session: FixSession, note: string): void => {
   if (!session.context.state.tests.includes(note)) {
@@ -253,7 +253,7 @@ const writeOne = async (
   if (!delta.isPassing) {
     revertDelta(session, snapshot);
     // The behavior and its kind describe what is being fixed, so they stay in
-    // the local event log; the tests notes reach the public PR comment.
+    // the local event log; the tests notes reach the public audit summary.
     addTestNote(session, 'A security test edit was refused and reverted.');
     logEvent(session.context, {
       behavior: behavior.behavior,

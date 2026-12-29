@@ -190,8 +190,8 @@ const settlePosted = (
 
 // Adds the links to the comments a post opened, whose ids only the post gives.
 // `relink` gives the body with them, or undefined when it may not be posted. Any
-// failure leaves the posted body, whose rows have no link. True when the linked
-// body replaced it.
+// failure leaves the posted body, without those links. True when the linked body
+// replaced it.
 const linkComments = (
   target: ReviewTarget,
   relink: () => string | undefined

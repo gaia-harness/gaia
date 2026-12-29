@@ -90,7 +90,7 @@ const addedPaths = (before: string, after: string): string[] => {
   );
 };
 
-// A failing suite's park is not unfinished only, so no comment on it can say
+// A failing suite's park is not unfinished only, so its summary cannot say
 // nothing blocks the merge. A timeout is no failure, and the change it left
 // stops the run before its rerun, so the reason names both.
 const treeChangePark = (

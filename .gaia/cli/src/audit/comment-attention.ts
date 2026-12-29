@@ -133,8 +133,8 @@ const blockingTag = ({outcome}: Finding): string | undefined => {
  * under `Also unfixed`, less any already listed as a residual and any with a
  * row under the open requirement questions. An unattended park with several
  * numbers each blocking row but the suite's, since an `audit-accept` line takes
- * the number and none can clear a failing suite. With those lines in this
- * comment (`isWithSteps`), each security finding one names gets a row of its
+ * the number and none can clear a failing suite. With those lines in the
+ * summary (`isWithSteps`), each security finding one names gets a row of its
  * number, severity and any not-double-checked note, never its detail; otherwise
  * the park comment says it.
  */

@@ -70,6 +70,41 @@ test.each(['clean', 'interrupted', 'parked'] as const)(
   }
 );
 
+const longSummary = (outcome: string): string =>
+  `Problem ${outcome}. Second of ${outcome}. Third of ${outcome}. Fix: Repair ${outcome}.`;
+
+test.each(['clean', 'parked'] as const)(
+  'a %s run’s rows hold every sentence of a finding that also gives an impact and a requirement',
+  (verdict) => {
+    const {findings, leftovers} =
+      verdict === 'clean' ? settled() : {findings: FINDINGS, leftovers: []};
+    const requirement = {id: 'R1', text: 'Keep it.'};
+    const text = renderComment(
+      summary({
+        findings: findings.map((each) => ({
+          ...each,
+          failureScenario: 'It throws.',
+          requirement,
+          summary: longSummary(each.outcome),
+        })),
+        leftovers: leftovers.map((each) => ({
+          ...each,
+          impact: 'It throws.',
+          requirement: requirement.text,
+          summary: longSummary(each.class.replace('audit-', '')),
+        })),
+        verdict,
+      })
+    );
+
+    for (const {outcome} of findings) {
+      expect(
+        text.split(`Second of ${outcome}. Third of ${outcome}.`)
+      ).toHaveLength(2);
+    }
+  }
+);
+
 test.each<[string, Parameters<typeof summary>[0]]>([
   [
     'refuted, which a run stopped on',

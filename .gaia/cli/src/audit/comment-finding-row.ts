@@ -60,8 +60,8 @@ export const rowSection = (
 
 /**
  * The number each finding's `audit-accept` line takes, the stopping file's,
- * security findings included. Shown only when a person reads the lines in a
- * comment and there are several; a moved head lists none to accept.
+ * security findings included. Shown only when a person reads the lines on the
+ * pull request and there are several; a moved head lists none to accept.
  */
 export const acceptNumbers = (
   summary: AuditSummary

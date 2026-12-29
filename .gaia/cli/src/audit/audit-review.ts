@@ -2,15 +2,12 @@ import {z} from 'zod';
 /**
  * The one GitHub review of an audit run, and the only place that writes it. It
  * is posted with the first findings and its body replaced by the summary at the
- * end, or posted at the end with the summary, and it collapses what earlier runs
- * posted. Each call waits for its answer, so that no interrupt lands between a
- * post and the id it gives.
+ * end, or posted at the end with the summary, and it collapses this account's
+ * reviews and summary comments of earlier runs. Each call waits for its answer,
+ * so that no interrupt lands between a post and the id it gives.
  */
 import {randomUUID} from 'node:crypto';
-import {
-  SUMMARY_MARKER,
-  TRUSTED_AUTHOR_ASSOCIATIONS,
-} from '../residue/leftovers.js';
+import {SUMMARY_MARKER} from '../residue/leftovers.js';
 import {callApi, callGraphql, readNodes} from './finding-threads-api.js';
 import type {ThreadsGitHub} from './finding-threads-api.js';
 import {isOwnDraftCleared, isPendingRefusal} from './finding-threads-github.js';
@@ -115,7 +112,6 @@ export const postEarlyReview = (
 };
 
 const postedBodySchema = z.object({
-  authorAssociation: z.string(),
   body: z.string(),
   fullDatabaseId: z.union([z.string(), z.number()]).nullable(),
   id: z.string(),
@@ -132,8 +128,7 @@ const readBodies = (
   readNodes(github, pullRequest, {
     call: `read the ${connection}`,
     connection,
-    fields:
-      'id fullDatabaseId isMinimized viewerDidAuthor authorAssociation body',
+    fields: 'id fullDatabaseId isMinimized viewerDidAuthor body',
     node: postedBodySchema,
   });
 
@@ -232,9 +227,9 @@ export const postSummaryReview = (
 };
 
 /**
- * Collapses as outdated, once a run, the reviews and summary comments of
- * earlier runs that still show, whether this account or another trusted author
- * ran them. A reply's review has a marker of its own and stays.
+ * Collapses as outdated, once a run, this account's reviews and summary
+ * comments of earlier runs that still show. A reply's review has a marker of
+ * its own and stays.
  */
 export const collapseEarlier = (target: ReviewTarget): void => {
   const {github, review} = target;
@@ -246,11 +241,10 @@ export const collapseEarlier = (target: ReviewTarget): void => {
   const earlier = (['reviews', 'comments'] as const)
     .flatMap((connection) => readBodies(target, connection) ?? [])
     .filter(
-      ({authorAssociation, body, id, isMinimized, viewerDidAuthor}) =>
+      ({body, id, isMinimized, viewerDidAuthor}) =>
+        viewerDidAuthor &&
         !isMinimized &&
         id !== review.posted?.node &&
-        (viewerDidAuthor ||
-          TRUSTED_AUTHOR_ASSOCIATIONS.has(authorAssociation)) &&
         (body.startsWith(SUMMARY_MARKER) || body.startsWith(RUN_MARKER))
     );
 

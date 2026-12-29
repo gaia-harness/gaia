@@ -290,7 +290,7 @@ const adoptCarried = (
       finding.notes.push('parked past its scope budget: tried again');
     } else if (accept.finding.summary !== finding.summary) {
       // Only the echoed key, or a prose finding's quoted text, matched: the
-      // comment shows both summaries.
+      // audit summary shows both findings' texts.
       finding.echoedAccept = accept.finding.summary;
     }
   }

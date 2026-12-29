@@ -116,7 +116,7 @@ const securityFindingsOn = (
 };
 
 // This run's unfixed security findings on the accepted defect itself, which the
-// comment already counts. One that only shares its words, on another file, is
+// summary already counts. One that only shares its words, on another file, is
 // another problem.
 const standingOnDefect = (
   summary: AuditSummary,
