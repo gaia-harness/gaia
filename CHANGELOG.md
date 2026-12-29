@@ -16,7 +16,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Changed
 
-- **The audit no longer fixes what no user would notice:** `gaia audit run` fixed every Minor finding on your pull request's own lines, and those fixes had to be reviewed in turn. It now lists a Minor under Residuals, tagged `No user would notice`, when the review shows that nobody who uses the change would notice it and that it breaks no stated requirement; a weak test is listed the same way. Accessibility defects, lost input and false statements are still fixed, and so is any Minor the review is unsure about (#4692).
+- **The audit no longer fixes what no user would notice:** `gaia audit run` fixed Minor findings on your pull request's own lines, and those fixes had to be reviewed in turn. It now lists a Minor under Residuals, tagged `No user would notice`, when the review shows that nobody who uses the change would notice it and that it breaks no stated requirement; a weak test is listed the same way. Accessibility defects, lost input and false statements are still fixed, and so is any Minor the review is unsure about (#4692).
 - **A specialist audit parks on what its own fix broke:** when a fix made by `gaia audit run --specialist` breaks something small that a user would notice, the audit now repairs it, or parks when it has no repair left. Until now it could list the break and pass (#4692).
 - **A commit no longer lints again what just passed:** the Quality Gate's lint of your changed files now keeps its result, and the commit hook reuses it when nothing the lint reads has changed since. A lint that failed or fixed something is never reused (#4677).
 

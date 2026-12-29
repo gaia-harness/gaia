@@ -198,7 +198,7 @@ const judgeTests = async (
 
 /**
  * Runs the last worthiness pass; a script that cannot answer is recorded, never
- * parked. `isAfterLaterFix` is the pass after a later fix.
+ * parked.
  */
 export const runWorthiness = async (
   context: FlowContext,
