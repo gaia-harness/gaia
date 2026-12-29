@@ -24,7 +24,7 @@ const parked = (overrides: Partial<AuditSummary> = {}): AuditSummary =>
     ...overrides,
   });
 
-// The sentence under the heading, the comment's fourth line.
+// The sentence under the heading, the summary's fourth line.
 const opening = (text: string): string => text.split('\n', 4)[3] ?? '';
 
 describe('a park with no finding to accept', () => {
@@ -123,7 +123,7 @@ const commentAt = (
       if (isGh(call, 'repo', 'view'))
         return ok('o/r\thttps://github.com/o/r\n');
 
-      return ok(isGh(call, 'pr', 'view') ? `${prHead}\n` : '');
+      return isGh(call, 'pr', 'view') ? ok(`${prHead}\n`) : undefined;
     },
   });
 
@@ -333,11 +333,20 @@ describe('an interrupted run', () => {
 describe('a clean run', () => {
   test('does not say nothing is left when the description holds a finding', () => {
     const text = renderComment(
-      summary({findings: [finding({file: 'PR body', outcome: 'recorded'})]})
+      summary({
+        findings: [
+          finding({
+            file: 'PR body',
+            outcome: 'recorded',
+            requirement: {id: 'Q1', text: 'The body says what was seen.'},
+          }),
+        ],
+      })
     );
 
     expect(opening(text)).toBe('The audit fixed no problem.');
     expect(text).toContain('### In the pull request description');
+    expect(text).toContain('**Requirement:** "The body says what was seen."');
   });
 });
 

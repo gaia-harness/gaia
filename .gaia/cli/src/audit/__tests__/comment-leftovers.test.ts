@@ -13,7 +13,7 @@ import {renderComment, SUMMARY_MARKER} from '../comment.js';
 import {REASON_TAGS} from '../reason-tags.js';
 import {summary} from './comment-fixtures.js';
 
-// The reader trusts only an audit summary comment from a repository
+// The reader trusts only an audit summary from a repository
 // writer, so this helper wraps each body as a MEMBER's summary comment.
 const extractLeftovers = (comments: readonly {body?: null | string}[]) =>
   extractLeftoversFrom(
@@ -70,7 +70,7 @@ describe('leftovers round trip', () => {
     ]);
   });
 
-  test('every leftover in the comment reads back as a residual with its key', () => {
+  test('every leftover in the summary reads back as a residual with its key', () => {
     const comment = renderComment(
       summary({
         leftovers: entries,
@@ -128,7 +128,7 @@ describe('leftovers round trip', () => {
         'A caller crashes.'
       )
     ).toEqual([
-      'First part. Unsettled: which wins. Impact: A caller crashes. Suggested fix: guard `a.b`.',
+      'First part. Unsettled: which wins. Rest of the problem: Second part with `a.b` code. Impact: A caller crashes. Suggested fix: guard `a.b`.',
     ]);
   });
 

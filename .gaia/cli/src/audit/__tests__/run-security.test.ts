@@ -282,7 +282,7 @@ const expectEveryFindingWithheld = ({state: {findings}}: FlowContext): void => {
 
   for (const {id} of findings) expect(text).not.toContain(id);
 
-  // The posted comment, for a park that stopped on every finding.
+  // The posted summary, for a park that stopped on every finding.
   const effects = fakeEffects({onRun: github});
 
   publishVerdict(
@@ -306,7 +306,7 @@ const expectEveryFindingWithheld = ({state: {findings}}: FlowContext): void => {
     expect(comment).not.toContain(file);
   }
 
-  // The comment writes a space in a path as `-`.
+  // The summary writes a space in a path as `-`.
   expect(comment).not.toContain('Next.js');
   expect(comment).not.toContain('src/b.ts');
 
@@ -1001,7 +1001,7 @@ describe('a security finding file spelled another way', () => {
         expect(effects.files.get(`${RECORDS}/security-12.json`)).toContain(
           'the plain report'
         );
-        // The unrelated finding shows the comment does list findings.
+        // The unrelated finding shows the summary does list findings.
         expect(comment).toContain('path=src/z.ts');
         expect(comment).not.toContain('the plain report');
         expect(comment).not.toContain('the flagged report');
@@ -1066,7 +1066,7 @@ describe('two paths that share a prefix up to a space or bracket', () => {
         expect(comment).toContain('the other page report');
         expect(comment).not.toContain('the same page report');
         expect(comment).not.toContain('the flagged report');
-        // The comment writes a space in a path as `-`.
+        // The summary writes a space in a path as `-`.
         expect(comment).toContain(`path=${plain.replaceAll(' ', '-')} line=`);
         expect(comment).not.toContain(flagged.replaceAll(' ', '-'));
       }
@@ -1131,7 +1131,7 @@ describe('a cited file beside another file or a location', () => {
     expect(effects.files.get(`${RECORDS}/security-12.json`)).toContain(
       'the plain report'
     );
-    // The unrelated finding shows the comment does list findings.
+    // The unrelated finding shows the summary does list findings.
     expect(comment).toContain('path=src/z.ts');
     expect(comment).not.toContain('the plain report');
     expect(comment).not.toContain('the flagged report');
@@ -1203,7 +1203,7 @@ describe('a re-report of an earlier finding that flags it security', () => {
       expect(effects.files.get(`${RECORDS}/security-12.json`)).toContain(
         'the earlier report'
       );
-      // The unrelated finding shows the comment does list findings.
+      // The unrelated finding shows the summary does list findings.
       expect(comment).toContain('path=src/z.ts');
 
       for (const keptLocal of [
@@ -1437,7 +1437,7 @@ describe('a cited file matched against the files the repository tracks', () => {
       expect(effects.files.get(`${RECORDS}/security-12.json`)).toContain(
         'the plain report'
       );
-      // The unrelated finding shows the comment does list findings.
+      // The unrelated finding shows the summary does list findings.
       expect(comment).toContain('path=src/z.ts');
       expect(comment).not.toContain('the plain report');
     }
@@ -1499,7 +1499,7 @@ describe('a cited file matched against the files the repository tracks', () => {
       expect(effects.files.get(`${RECORDS}/security-12.json`)).toContain(
         'the absolute report'
       );
-      // The unrelated finding shows the comment does list findings.
+      // The unrelated finding shows the summary does list findings.
       expect(comment).toContain('path=src/z.ts');
       expect(comment).not.toContain('the absolute report');
       expect(comment).not.toContain(tracked);
@@ -1643,11 +1643,11 @@ describe('a cited file matched against the files the repository tracks', () => {
       expect(effects.files.get(`${RECORDS}/security-12.json`)).toContain(
         'the plain report'
       );
-      // The unrelated finding shows the comment does list findings.
+      // The unrelated finding shows the summary does list findings.
       expect(comment).toContain('path=src/z.ts');
       expect(comment).not.toContain('the plain report');
       expect(comment).not.toContain('the flagged report');
-      // The comment writes a space in a path as `-`.
+      // The summary writes a space in a path as `-`.
       expect(comment).not.toContain('Next.js');
     }
   );
@@ -1716,11 +1716,11 @@ describe('a cited file matched against the files the repository tracks', () => {
         expect(effects.files.get(`${RECORDS}/security-12.json`)).toContain(
           'the plain report'
         );
-        // The unrelated finding shows the comment does list findings.
+        // The unrelated finding shows the summary does list findings.
         expect(comment).toContain('path=src/z.ts');
         expect(comment).not.toContain('the plain report');
         expect(comment).not.toContain('the flagged report');
-        // The comment writes a space in a path as `-`.
+        // The summary writes a space in a path as `-`.
         expect(comment).not.toContain('Next.js-Upgrade');
       }
     }

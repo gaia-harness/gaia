@@ -438,7 +438,7 @@ describe('an authored Critical or Major the loop leaves standing', () => {
   });
 });
 
-describe('the full loop in the summary comment', () => {
+describe('the full loop in the summary', () => {
   test('lists a deferred finding in its own span with its criterion tag, never as an untracked residual', async () => {
     const run = harness({
       reviews: {

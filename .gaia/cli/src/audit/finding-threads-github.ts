@@ -6,7 +6,11 @@
  * left is deleted.
  */
 import {z} from 'zod';
-import {callApi, callGraphql} from './finding-threads-api.js';
+import {
+  callGraphql,
+  callGraphqlAsync,
+  readNodes,
+} from './finding-threads-api.js';
 import type {ThreadsGitHub} from './finding-threads-api.js';
 import {landedOf} from './finding-threads-resolve.js';
 import {
@@ -17,10 +21,6 @@ import {
 
 export {setResolved} from './finding-threads-resolve.js';
 
-// Past this many pages of a hundred threads the read gives up, so a cursor that
-// never ends cannot hold the audit.
-const THREAD_PAGES_LIMIT = 50;
-
 const pendingSchema = z.object({
   node: z.object({
     reviews: z.object({
@@ -29,11 +29,11 @@ const pendingSchema = z.object({
   }),
 });
 
-export const deleteReview = async (
+export const deleteReview = (
   github: ThreadsGitHub,
   review: string
-): Promise<boolean> => {
-  const {data, reason} = await callGraphql(
+): boolean => {
+  const {data, reason} = callGraphql(
     github,
     'mutation($review:ID!){deletePullRequestReview(input:{pullRequestReviewId:$review}){pullRequestReview{id}}}',
     {review}
@@ -44,14 +44,20 @@ export const deleteReview = async (
   return data.deletePullRequestReview != null;
 };
 
-// Whether a pending review of the audit's own, left by an interrupted run, a
-// start whose answer was lost or a delete that failed, was there and is gone.
-// GitHub shows a pending review to its author alone.
-const isOwnDraftCleared = async (
+/** Whether GitHub refused a call because the person has a pending review. */
+export const isPendingRefusal = ({reason}: {reason?: string}): boolean =>
+  reason?.includes('one pending review') === true;
+
+/**
+ * Whether a pending review of the audit's own, left by an interrupted run, a
+ * start whose answer was lost or a delete that failed, was there and is gone.
+ * GitHub shows a pending review to its author alone.
+ */
+export const isOwnDraftCleared = (
   github: ThreadsGitHub,
   pullRequest: string
-): Promise<boolean> => {
-  const {data} = await callGraphql(
+): boolean => {
+  const {data} = callGraphql(
     github,
     'query($id:ID!){node(id:$id){... on PullRequest{reviews(states:PENDING,first:10){nodes{id body}}}}}',
     {id: pullRequest}
@@ -67,60 +73,6 @@ const isOwnDraftCleared = async (
   return draft !== undefined && deleteReview(github, draft.id);
 };
 
-// `attempt`, once more when a pending review of the audit's own refused it.
-const pastOwnDraft = async <Result extends {reason?: string}>(
-  github: ThreadsGitHub,
-  pullRequest: string,
-  attempt: () => Promise<Result>
-): Promise<Result> => {
-  const first = await attempt();
-
-  return (
-      first.reason?.includes('one pending review') === true &&
-        (await isOwnDraftCleared(github, pullRequest))
-    ) ?
-      attempt()
-    : first;
-};
-
-export type ThreadComment = {body: string; line: number; path: string};
-
-/**
- * Opens one thread for each of `comments` as one review, on the lines of
- * `commit`. GitHub takes all of them or none. Returns the review's REST id,
- * undefined when the call failed, though one that timed out may still have
- * posted them.
- */
-export const postReview = async (
-  github: ThreadsGitHub,
-  pullRequest: string,
-  {
-    body,
-    comments,
-    commit,
-  }: {body: string; comments: readonly ThreadComment[]; commit: string}
-): Promise<number | undefined> => {
-  const {json, reason} = await pastOwnDraft(github, pullRequest, async () =>
-    callApi(
-      github,
-      ['--method', 'POST', `repos/{owner}/{repo}/pulls/${github.pr}/reviews`],
-      {
-        body,
-        comments: comments.map((comment) => ({...comment, side: 'RIGHT'})),
-        commit_id: commit,
-        event: 'COMMENT',
-      }
-    )
-  );
-  const parsed = z.object({id: z.number().int()}).safeParse(json);
-
-  if (reason === undefined && parsed.success) return parsed.data.id;
-
-  github.onFailure('post a review', reason ?? 'no review id');
-
-  return undefined;
-};
-
 /** A thread the audit opened, by the key its opening comment hides. */
 export type OpenedThread = {
   commentId: number;
@@ -133,31 +85,17 @@ export type OpenedThread = {
 // thread unread.
 const restIdSchema = z.union([z.string(), z.number()]).nullable();
 
-const threadsPageSchema = z.object({
-  node: z.object({
-    reviewThreads: z.object({
-      nodes: z.array(
-        z.object({
-          comments: z.object({
-            nodes: z.array(
-              z.object({
-                body: z.string(),
-                fullDatabaseId: restIdSchema,
-                pullRequestReview: z
-                  .object({fullDatabaseId: restIdSchema})
-                  .nullable(),
-              })
-            ),
-          }),
-          id: z.string(),
-        })
-      ),
-      pageInfo: z.object({
-        endCursor: z.string().nullable(),
-        hasNextPage: z.boolean(),
-      }),
-    }),
+const threadSchema = z.object({
+  comments: z.object({
+    nodes: z.array(
+      z.object({
+        body: z.string(),
+        fullDatabaseId: restIdSchema,
+        pullRequestReview: z.object({fullDatabaseId: restIdSchema}).nullable(),
+      })
+    ),
   }),
+  id: z.string(),
 });
 
 /**
@@ -165,54 +103,41 @@ const threadsPageSchema = z.object({
  * a later comment, so each key's oldest counts. Undefined when a page cannot be
  * read.
  */
-export const readOpenedThreads = async (
+export const readOpenedThreads = (
   github: ThreadsGitHub,
   pullRequest: string
-): Promise<OpenedThread[] | undefined> => {
+): OpenedThread[] | undefined => {
+  const threads = readNodes(github, pullRequest, {
+    call: 'read the threads',
+    connection: 'reviewThreads',
+    fields:
+      'id comments(first:1){nodes{fullDatabaseId body pullRequestReview{fullDatabaseId}}}',
+    node: threadSchema,
+  });
+
+  if (threads === undefined) return undefined;
+
   const opened = new Map<string, OpenedThread>();
-  let after: null | string = null;
 
-  for (let page = 0; page < THREAD_PAGES_LIMIT; page += 1) {
-    // eslint-disable-next-line no-await-in-loop -- each page names the next
-    const {data, reason} = await callGraphql(
-      github,
-      'query($id:ID!,$after:String){node(id:$id){... on PullRequest{reviewThreads(first:100,after:$after){pageInfo{endCursor hasNextPage} nodes{id comments(first:1){nodes{fullDatabaseId body pullRequestReview{fullDatabaseId}}}}}}}}',
-      {after, id: pullRequest}
-    );
-    const parsed = threadsPageSchema.safeParse(data);
+  for (const {comments, id} of threads) {
+    const [first] = comments.nodes;
+    const key = markerKey(first?.body ?? '');
+    const comment = first?.fullDatabaseId ?? undefined;
+    const review = first?.pullRequestReview?.fullDatabaseId ?? undefined;
 
-    if (!parsed.success) {
-      github.onFailure('read the threads', reason ?? 'unexpected answer');
-
-      return undefined;
+    if (
+      comment !== undefined &&
+      key !== undefined &&
+      review !== undefined &&
+      Number(comment) < (opened.get(key)?.commentId ?? Infinity)
+    ) {
+      opened.set(key, {
+        commentId: Number(comment),
+        key,
+        reviewId: Number(review),
+        threadId: id,
+      });
     }
-
-    const {nodes, pageInfo} = parsed.data.node.reviewThreads;
-
-    for (const {comments, id} of nodes) {
-      const [first] = comments.nodes;
-      const key = markerKey(first?.body ?? '');
-      const comment = first?.fullDatabaseId ?? undefined;
-      const review = first?.pullRequestReview?.fullDatabaseId ?? undefined;
-
-      if (
-        comment !== undefined &&
-        key !== undefined &&
-        review !== undefined &&
-        Number(comment) < (opened.get(key)?.commentId ?? Infinity)
-      ) {
-        opened.set(key, {
-          commentId: Number(comment),
-          key,
-          reviewId: Number(review),
-          threadId: id,
-        });
-      }
-    }
-
-    if (!pageInfo.hasNextPage || pageInfo.endCursor === null) break;
-
-    after = pageInfo.endCursor;
   }
 
   return [...opened.values()];
@@ -226,7 +151,7 @@ export const reviewState = async (
   github: ThreadsGitHub,
   review: string
 ): Promise<'gone' | 'pending' | 'sent' | 'unknown'> => {
-  const {data, reason} = await callGraphql(
+  const {data, reason} = await callGraphqlAsync(
     github,
     'query($review:ID!){node(id:$review){... on PullRequestReview{state}}}',
     {review}
@@ -266,7 +191,7 @@ const addReplies = async (
   github: ThreadsGitHub,
   review: string,
   replies: readonly ThreadReply[]
-): ReturnType<typeof callGraphql> => {
+): ReturnType<typeof callGraphqlAsync> => {
   const declared = replies.map(
     (_reply, index) => `$thread${index}:ID!,$body${index}:String!`
   );
@@ -281,7 +206,7 @@ const addReplies = async (
     variables[`body${index}`] = body;
   }
 
-  return callGraphql(
+  return callGraphqlAsync(
     github,
     `mutation($review:ID!,${declared.join(',')}){${answers.join(' ')}}`,
     variables
@@ -293,7 +218,7 @@ const submitReview = async (
   github: ThreadsGitHub,
   review: string
 ): Promise<'sent' | 'unknown' | 'unsent'> => {
-  const {data, reason} = await callGraphql(
+  const {data, reason} = await callGraphqlAsync(
     github,
     'mutation($review:ID!){submitPullRequestReview(input:{pullRequestReviewId:$review,event:COMMENT}){pullRequestReview{id}}}',
     {review}
@@ -310,12 +235,12 @@ const submitReview = async (
 
 // GitHub deletes only a review it did not take, so a delete that fails tells
 // each reply that it may be on the pull request.
-const deleteOrTell = async (
+const deleteOrTell = (
   github: ThreadsGitHub,
   review: string,
   replies: readonly ThreadReply[]
-): Promise<void> => {
-  if (await deleteReview(github, review)) return;
+): void => {
+  if (deleteReview(github, review)) return;
 
   for (const {onUnconfirmed} of replies) onUnconfirmed?.(review);
 };
@@ -333,20 +258,25 @@ export const sendReplies = async (
 ): Promise<ReadonlySet<string>> => {
   if (replies.length === 0) return new Set();
 
-  const started = await pastOwnDraft(github, pullRequest, async () =>
-    callGraphql(
+  const start = async (): ReturnType<typeof callGraphqlAsync> =>
+    callGraphqlAsync(
       github,
       'mutation($id:ID!,$body:String!){addPullRequestReview(input:{pullRequestId:$id,body:$body}){pullRequestReview{id}}}',
       {body: PLAIN_MARKER, id: pullRequest}
-    )
-  );
+    );
+  let started = await start();
+
+  if (isPendingRefusal(started) && isOwnDraftCleared(github, pullRequest)) {
+    started = await start();
+  }
+
   const parsed = startedSchema.safeParse(started.data);
 
   if (!parsed.success) {
     github.onFailure('start the replies', started.reason ?? 'no review id');
     // A call that timed out may still have made the review. Only one carrying
     // the audit's own marker is deleted.
-    await isOwnDraftCleared(github, pullRequest);
+    isOwnDraftCleared(github, pullRequest);
 
     return new Set();
   }
@@ -365,7 +295,7 @@ export const sendReplies = async (
     if (state === 'sent') return landed;
 
     if (state === 'unknown') {
-      await deleteOrTell(
+      deleteOrTell(
         github,
         review,
         replies.filter(({threadId}) => landed.has(threadId))
@@ -376,7 +306,7 @@ export const sendReplies = async (
   }
 
   // Left pending, it would refuse every later post, and a person's own review.
-  await deleteReview(github, review);
+  deleteReview(github, review);
 
   return new Set();
 };

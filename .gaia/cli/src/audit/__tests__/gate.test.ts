@@ -560,7 +560,7 @@ test.each([
     ['advisories'],
   ],
 ])(
-  'runOracles keeps for the comment %s',
+  'runOracles keeps for the summary %s',
   async (_case, rows, advisories, unfinished) => {
     const {context, effects} = gateIn([]);
 

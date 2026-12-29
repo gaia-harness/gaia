@@ -1,5 +1,5 @@
 /**
- * How the summary comment treats a defect a person accepted: whether it may
+ * How the summary treats a defect a person accepted: whether it may
  * still stand in the code, whether its own kept row is withheld as security, and
  * what only the kept line counts.
  */
@@ -116,7 +116,7 @@ const securityFindingsOn = (
 };
 
 // This run's unfixed security findings on the accepted defect itself, which the
-// comment already counts. One that only shares its words, on another file, is
+// summary already counts. One that only shares its words, on another file, is
 // another problem.
 const standingOnDefect = (
   summary: AuditSummary,

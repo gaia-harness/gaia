@@ -78,7 +78,7 @@ const recordFindingSchema = z.strictObject({
   /** It repeats another finding's defect, so an unchanged file is left alone. */
   sibling: z.boolean().optional(),
   summary: z.string(),
-  /** The driver's line on a `recorded` finding left unsettled with no `question`; kept apart because the comment lists a `question` as one somebody must answer. */
+  /** The driver's line on a `recorded` finding left unsettled with no `question`; kept apart because the summary lists a `question` as one somebody must answer. */
   unsettled: z.string().optional(),
 });
 
@@ -151,7 +151,7 @@ export const auditRecordSchema = z.strictObject({
   ancestor: sha.optional(),
   audit_folder: z.string(),
   base: z.string(),
-  /** The run's model cost in USD, as the summary comment prices it. */
+  /** The run's model cost in USD, as the summary prices it. */
   cost_usd: z.number().nonnegative().optional(),
   /** The bundle that wrote the record; the merge gate requires the main checkout's. */
   driver: z.string(),
@@ -228,13 +228,13 @@ export const auditRecordSchema = z.strictObject({
   schema: z.literal(1),
   tier: z.literal(tiers).optional(),
   verdict: z.literal(recordVerdicts),
-  /** The run's wall time in seconds, as the summary comment reports it. */
+  /** The run's wall time in seconds, as the summary reports it. */
   wall_seconds: z.number().int().nonnegative().optional(),
   /**
    * How many standing security findings no accept settles, left out of `findings`,
    * not counting those a park stopped on.
    * A rerun that a person's accepts start at this head never reads them from
-   * here, so its comment adds this count, less one for each file and stated
+   * here, so its summary adds this count, less one for each file and stated
    * problem it covers that the rerun's own stages raised again. The local
    * security record says which it covers; when it does not, none is taken off.
    */

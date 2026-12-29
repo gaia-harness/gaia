@@ -38,9 +38,9 @@ test('a parked full-loop run gives its own flag in the park comment', () => {
   );
 });
 
-// In a session the session asks what to do next, so the comment carries no
+// In a session the session asks what to do next, so the summary carries no
 // rerun command to copy.
-test('a parked run in a session leaves the rerun command out of the summary comment', () => {
+test('a parked run in a session leaves the rerun command out of the summary', () => {
   const effects = fakeEffects({onRun: github});
 
   publishVerdict(contextFor(effects), parkedLoop(false));

@@ -1,8 +1,10 @@
 import type {ProcessResult} from '../../util/run-process.js';
 import type {AuditSummary} from '../comment.js';
+import {createFindingThreads} from '../finding-threads.js';
 import type {PublishContext} from '../publish.js';
+import {emptyAuditState} from '../state.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
-import {argvOf, ok} from './fake-effects.js';
+import {argvOf, isReviewPost, ok} from './fake-effects.js';
 
 /** The audited head every publish fixture uses. */
 export const HEAD = 'a'.repeat(40);
@@ -11,20 +13,33 @@ export const FOLDER = '/main/.gaia/local/runs/feat/x/audit/t';
 
 export const DRIVER = '/main/.gaia/cli/gaia';
 
-export const contextFor = (effects: FakeEffects): PublishContext => ({
-  auditFolder: FOLDER,
-  base: 'b'.repeat(40),
-  driver: DRIVER,
-  effects,
-  machineryRoot: '/machinery',
-  mainRoot: '/main',
-  pr: 12,
-  root: '/main/.claude/worktrees/x',
-  run: {
-    requested_audit: 'default',
-    started_at: '2026-12-06T00:00:00.000Z',
-  },
-});
+export const contextFor = (effects: FakeEffects): PublishContext => {
+  const shared = {
+    auditFolder: FOLDER,
+    base: 'b'.repeat(40),
+    machineryRoot: '/machinery',
+    mainRoot: '/main',
+    pr: 12,
+    root: '/main/.claude/worktrees/x',
+  };
+
+  return {
+    ...shared,
+    driver: DRIVER,
+    effects,
+    run: {
+      requested_audit: 'default',
+      started_at: '2026-12-06T00:00:00.000Z',
+    },
+    threads: createFindingThreads({
+      ...shared,
+      calls: [],
+      preAuditHead: HEAD,
+      pullRequestId: 'PR',
+      state: emptyAuditState(),
+    }),
+  };
+};
 
 export const summary = (
   overrides: Partial<AuditSummary> = {}
@@ -59,6 +74,12 @@ export const isGh = (call: RunCall, ...head: string[]): boolean => {
 
   return command === 'gh' && head.every((part, index) => args[index] === part);
 };
+
+/** Whether a call posts the run's review or replaces its body. */
+export const isSummaryWrite = (call: RunCall): boolean =>
+  isReviewPost(call) ||
+  (call.args.includes('PUT') &&
+    call.args.some((argument) => /\/pulls\/\d+\/reviews\/\d+$/.test(argument)));
 
 /** GitHub's answers for a pull request whose head is `prHead`. */
 export const githubAt =

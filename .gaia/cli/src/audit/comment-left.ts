@@ -1,6 +1,6 @@
 /**
- * The summary comment's residuals list: the problems still in the code after
- * merge that the comment does not withhold as security, one row each with its
+ * The summary's residuals list: the problems still in the code after
+ * merge that the summary does not withhold as security, one row each with its
  * reason tag, then, on an unattended run only,
  * the closing lines: one when `/gaia-residue` can offer a row, one when it
  * cannot. The keyed rows sit in the deferred and leftovers spans the residue tally reads; a row a person kept has no key
@@ -27,11 +27,12 @@ import {
 } from './comment-accepted.js';
 import {
   descriptionFindings,
+  noteWithAccept,
   settlingOf,
   unfixedOutcomes,
 } from './comment-attention.js';
 import {deferredFindings, deferredSection} from './comment-deferred.js';
-import {rowLocation} from './comment-format.js';
+import {isLeftoverOf, rowLocation} from './comment-format.js';
 import {findingLabel, leftoverLabel} from './comment-labels.js';
 import type {ResidualCounts} from './comment-opening.js';
 import {
@@ -48,7 +49,7 @@ import {hasSecurityWords, holdsSecurity, isCoveredBy} from './run-security.js';
 import {isStandingSecurity, problemKey} from './security-record.js';
 import type {Finding, Leftover} from './state.js';
 
-// One level under the comment's own heading.
+// One level under the summary's own heading.
 const RESIDUALS_HEADING = `#${CANON_RESIDUALS}`;
 
 export const RESIDUE_NEXT_STEP =
@@ -65,6 +66,9 @@ const acceptedRow = ({
   file: finding.file || '-',
   ...(impact === undefined ? {} : {impact}),
   lines: [line, ...otherLines],
+  ...(finding.requirement === undefined ?
+    {}
+  : {requirement: finding.requirement.text}),
   severity: finding.severity,
   summary: finding.summary,
   tag: REASON_TAGS.kept,
@@ -79,9 +83,9 @@ const isListedDescription = (
   summary.verdict === 'clean' &&
   descriptionFindings(summary, publicCarried(summary)).some(
     // The same defect at any severity, or one this run settled under the
-    // accept's echoed key, which `Settled by an earlier accept` pairs with the
-    // accepted summary. Any other key match keeps the kept row, so a key
-    // echoed on the wrong defect is still seen.
+    // accept's echoed key, whose description row names the accepted summary.
+    // Any other key match keeps the kept row, so a key echoed on the wrong
+    // defect is still seen.
     (finding) =>
       finding.file === defect.accept.finding.file &&
       (finding.summary === defect.accept.finding.summary ||
@@ -103,7 +107,7 @@ const rowKey = (location: string, words: string): string =>
   `${location}\0${words}`;
 
 /**
- * An earlier run's unfixed findings this run left unchecked and the comment
+ * An earlier run's unfixed findings this run left unchecked and the summary
  * withholds as security: the ones the set covers, or every one when this run
  * raised a security finding, which empties the carried list
  * (`carriedFindings`). No finding of this run counts them. One with a public
@@ -172,7 +176,7 @@ export const withheldProblems = (summary: AuditSummary): string[] => [
 ];
 
 /**
- * How many rows the comment withholds as security that no finding of this run
+ * How many rows the summary withholds as security that no finding of this run
  * counts, those an accepted park withheld included.
  */
 export const withheldRowCount = (summary: AuditSummary): number => {
@@ -199,7 +203,15 @@ const keptRows = (summary: AuditSummary): LeftRow[] => {
   return [
     ...publicLeftovers(summary)
       .filter((entry) => !isTriagedTag(entry.tag))
-      .map((entry) => leftoverRow(entry, leftoverLabel(summary, entry))),
+      .map((entry) => ({
+        ...leftoverRow(entry, leftoverLabel(summary, entry)),
+        ...noteWithAccept(
+          undefined,
+          summary.findings.find(
+            (finding) => !finding.isSecurity && isLeftoverOf(entry, finding)
+          ) ?? {}
+        ),
+      })),
     ...standingDefects(summary)
       .filter(
         (defect) =>
@@ -231,8 +243,8 @@ export const keptSecurityLines = (summary: AuditSummary): string[] => {
 /**
  * The whole list, spans last but for the closing lines: the residue tally reads
  * each span from its last marker, so no model-written text may follow one.
- * `carried` holds the carried findings the comment may show (`publicCarried`).
- * `counts` is what the sentence under the comment's heading reports.
+ * `carried` holds the carried findings the summary may show (`publicCarried`).
+ * `counts` is what the sentence under the summary's heading reports.
  */
 export const leftSection = (
   summary: AuditSummary,
@@ -257,7 +269,7 @@ export const leftSection = (
     labelOf: (entry) => leftoverLabel(summary, entry),
     ...(links === undefined ? {} : {links}),
   });
-  // Read back as `/gaia-residue` reads the posted comment, so the closing
+  // Read back as `/gaia-residue` reads the posted summary, so the closing
   // lines promise only what it offers.
   const {entries, keyless, malformed} = attributeBody(
     residueText('', [

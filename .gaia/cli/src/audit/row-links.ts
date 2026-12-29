@@ -1,5 +1,5 @@
-/** Where the summary comment's titles link, and which rows may link at all. */
-import type {RowLinks} from '../residue/left-row.js';
+/** Where the summary's titles link, and which rows may link at all. */
+import type {LeftRow, RowLinks} from '../residue/left-row.js';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {runBounded} from './gate.js';
 import type {TrackedIndex} from './repo-relative.js';
@@ -103,3 +103,24 @@ export const rowLinks = (
     repositoryUrl: repository.url,
   };
 };
+
+/** The REST id of the line comment a row's finding has on the pull request, this run's or an earlier one's. */
+export type CommentOf = (
+  row: Pick<LeftRow, 'file' | 'lines' | 'summary' | 'testName'>
+) => number | undefined;
+
+/** `links`, with each row linked to its line comment on the pull request as `commentOf` finds it. */
+export const withCommentLinks = (
+  links: RowLinks,
+  pr: number,
+  commentOf: CommentOf
+): RowLinks => ({
+  ...links,
+  commentUrl: (row) => {
+    const comment = commentOf(row);
+
+    return comment === undefined ? undefined : (
+        `${links.repositoryUrl}/pull/${pr}#discussion_r${comment}`
+      );
+  },
+});

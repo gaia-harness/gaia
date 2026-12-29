@@ -7,6 +7,7 @@
  */
 import path from 'node:path';
 import {AuditStop} from './audit-stop.js';
+import {weakTestSummary} from './comment-format.js';
 import {addFindings} from './review.js';
 import {reviewCallSteps} from './run-review.js';
 import {fulfilledOrThrow} from './side-by-side.js';
@@ -59,7 +60,7 @@ const weakTestFindings = (
       file,
       line: Math.max(firstLine, 1),
       severity: 'Minor',
-      summary: `Weak test: ${fullName}`,
+      summary: weakTestSummary(fullName),
     }))
   );
 

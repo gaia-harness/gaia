@@ -3,7 +3,7 @@ type: concept
 title: Token Cost Readout
 status: active
 created: 2026-07-04
-updated: 2026-12-28
+updated: 2026-12-29
 tags: [concept, cost, token-accounting]
 ---
 
@@ -53,7 +53,7 @@ An adopter who needs a price the distributed table lacks or gets wrong writes `.
 
 - **Row replacement.** Each `models.<id>` in the override replaces the whole distributed entry list for that id; ids the override omits keep their distributed rows. `cache_multipliers` is not overridable.
 - **Unparseable override.** A file that is not a JSON object with a `models` object is ignored, and every readout prints `  ! rate override ignored (unparseable): .gaia/local/telemetry/token-rates.override.json` once.
-- **Unpriced models.** A `claude-` model absent from both tables contributes $0. The `usage.sh` readouts that print markers add `  ! lower bound: unpriced model(s) <names>`; the Cost line and the cost box print the plain note "Includes a model GAIA has no price for, so the cost is a minimum." under the figures, and a row with such a model reads `at least $X.XX`. The audit's summary comment counts a call that used such a model at the CLI's own figure, and its cost reads `at least $X.XX` when the CLI gave none, as for any call stopped before it reported its usage. It does the same for a call that used a model priced by prompt size and passed the limit in total, because the CLI reports no size per request. The readouts ignore a key that does not start with `claude-` silently; the audit's summary comment treats it as a model with no price.
+- **Unpriced models.** A `claude-` model absent from both tables contributes $0. The `usage.sh` readouts that print markers add `  ! lower bound: unpriced model(s) <names>`; the Cost line and the cost box print the plain note "Includes a model GAIA has no price for, so the cost is a minimum." under the figures, and a row with such a model reads `at least $X.XX`. The audit's summary counts a call that used such a model at the CLI's own figure, and its cost reads `at least $X.XX` when the CLI gave none, as for any call stopped before it reported its usage. It does the same for a call that used a model priced by prompt size and passed the limit in total, because the CLI reports no size per request. The readouts ignore a key that does not start with `claude-` silently; the audit's summary treats it as a model with no price.
 - **`--rate-table <path>`** on `usage.sh` is a test seam: it replaces the distributed table for that one readout, and the override file still overlays it.
 
 ## The shared pricing lib

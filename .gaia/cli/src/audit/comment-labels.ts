@@ -1,5 +1,5 @@
 /**
- * The `New` or `Carried` label the summary comment's rows show on a rerun. Only a run planned on an earlier run's record (a narrow tier
+ * The `New` or `Carried` label the summary's rows show on a rerun. Only a run planned on an earlier run's record (a narrow tier
  * that does not read the whole branch) can compare with it; any other run labels nothing. Also the source and path a finding line names.
  */
 import path from 'node:path';
@@ -15,7 +15,7 @@ import {PR_BODY_FILE, SUITE_SOURCE, TEST_VALUE_SOURCE} from './state.js';
 // under several spellings.
 const seenAs = (file: string): string => comparableFile(file) || '-';
 
-export const narrowPlan = (summary: AuditSummary) =>
+export const narrowPlan = (summary: Pick<AuditSummary, 'tier'>) =>
   (
     summary.tier === undefined ||
     summary.tier.tier === 'full' ||
@@ -30,7 +30,7 @@ export const narrowPlan = (summary: AuditSummary) =>
  * different one sits in that file), `New` otherwise.
  */
 export const findingLabel = (
-  summary: AuditSummary,
+  summary: Pick<AuditSummary, 'tier'>,
   finding: Partial<Pick<Finding, 'source'>> &
     Pick<Finding, 'file' | 'id' | 'trackedFile'>
 ): RowLabel | undefined => {

@@ -6,23 +6,20 @@ import {
   leftText,
   markerKey,
   PLAIN_MARKER,
-  reviewText,
 } from '../finding-threads-text.js';
 import {REASON_TAGS} from '../reason-tags.js';
 import {finding} from './comment-fixtures.js';
 
 const raised = finding({
-  failureScenario: 'A cart of two rows <!-- gaia-audit-summary --> is short.',
-  summary: 'The total skips the last row. Fix: loop to the end.',
+  failureScenario: 'A cart of two rows is short.',
+  requirement: {id: 'R1', text: 'The total covers every row.'},
+  summary:
+    'The total <!-- gaia-audit-summary --> skips the last row. It happens in `sum()` when the cart has two rows. Fix: loop to the end.',
 });
 
-test('the opening comment gives severity, problem, impact and fix, with no live marker in the text', () => {
+test('the opening comment gives severity and the sentence stating the problem alone, with no live marker in the text', () => {
   expect(findingText(raised)).toBe(
-    [
-      '🔴 **Major** · The total skips the last row.',
-      '**Impact:** A cart of two rows <!- - gaia-audit-summary - -> is short.',
-      '**Suggested fix:** loop to the end.',
-    ].join('\n\n')
+    '🔴 **Major** · The total <!- - gaia-audit-summary - -> skips the last row.'
   );
 });
 
@@ -30,19 +27,6 @@ test('only a comment that opens with the marker gives its key', () => {
   expect(markerKey(`${keyedMarker('ab12')}\ntext`)).toBe('ab12');
   expect(markerKey(`quoted ${keyedMarker('ab12')}`)).toBeUndefined();
   expect(markerKey(`${PLAIN_MARKER}\ntext`)).toBeUndefined();
-});
-
-test('a review says the audit is still running, what found its findings and where the verdict comes', () => {
-  const first = reviewText({
-    count: 2,
-    isFirst: true,
-    models: ['Opus', 'Fable'],
-  });
-
-  expect(first).toContain('still running');
-  expect(first).toContain('found 2 findings');
-  expect(first).toContain('with Opus and Fable');
-  expect(first).toContain('verdict comes in its summary comment');
 });
 
 test('a finding left in the code says why, with its unsettled question', () => {

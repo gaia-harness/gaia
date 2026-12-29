@@ -207,7 +207,7 @@ const publishMoved = (text: string, {isBranchGone = false} = {}) => {
   };
 };
 
-test('the park of a moved HEAD names the branch it must not push, and the comment says HEAD moved beside its findings', () => {
+test('the park of a moved HEAD names the branch it must not push, and the summary says HEAD moved beside its findings', () => {
   const {comment, parkArguments} = publishMoved(
     '--no-comment --unpushed-branch'
   );

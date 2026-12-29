@@ -1,4 +1,4 @@
-/** Machine-local paths beside the comment's own markup, through the real scan script. */
+/** Machine-local paths beside the summary's own markup, through the real scan script. */
 import {expect, test} from 'vitest';
 import {spawnSync} from 'node:child_process';
 import path from 'node:path';

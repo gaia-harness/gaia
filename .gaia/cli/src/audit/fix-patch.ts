@@ -8,7 +8,7 @@ import type {AuditState, Finding} from './state.js';
 import {logEvent} from './state.js';
 import {git, gitText} from './step-helpers.js';
 
-/** A saved fix. Its path is for the terminal only: a finding's note, the comment and the record are published or judged. */
+/** A saved fix. Its path is for the terminal only: a finding's note, the summary and the record are published or judged. */
 export type DroppedFix = {
   /** The commit the patch applies to. */
   base: string;

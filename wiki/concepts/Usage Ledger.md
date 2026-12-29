@@ -3,7 +3,7 @@ type: concept
 title: Usage Ledger
 status: active
 created: 2026-09-30
-updated: 2026-12-28
+updated: 2026-12-29
 tags: [concept, cost, usage, data-contract]
 ---
 
@@ -178,7 +178,7 @@ The `unflushed` marker of the per-PR readout names only sessions already in its 
 
 ## Privacy
 
-No usage data leaves the machine except what the audit publishes to the pull request: the `## Cost` table in its body, with the cost and time of the build and of each audit run, and the audit's own cost and time in its comment and its `GAIA-Audit progress` status. Pricing opens no network connection; the ledger's only network reach is the one `gh pr view` read at merge.
+No usage data leaves the machine except what the audit publishes to the pull request: the `## Cost` table in its body, with the cost and time of the build and of each audit run, and the audit's own cost and time in its summary and its `GAIA-Audit progress` status. Pricing opens no network connection; the ledger's only network reach is the one `gh pr view` read at merge.
 
 ## Pairs with
 

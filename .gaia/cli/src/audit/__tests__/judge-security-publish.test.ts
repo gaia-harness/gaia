@@ -26,6 +26,7 @@ import {
   worldEffects,
 } from './fix-world.js';
 import {withFilesAtHead} from './head-files.js';
+import {quietThreads} from './park-accept-world.js';
 import {sideBySideSteps} from './side-by-side-steps.js';
 
 const HEAD = 'a'.repeat(40);
@@ -52,7 +53,7 @@ const argumentAfter = (
 ): string | undefined => runs.flatMap((run) => run.args).find(isWanted);
 
 type Audit = {
-  /** The model calls made, as the driver collects them for the comment. */
+  /** The model calls made, as the driver collects them for the summary. */
   calls: ModelCallRecord[];
   context: FlowContext;
   reason: string;
@@ -215,6 +216,7 @@ const publishedSurfaces = ({
         requested_audit: 'default',
         started_at: '2026-12-06T00:00:00.000Z',
       },
+      threads: quietThreads,
     },
     summary
   );
@@ -257,7 +259,7 @@ describe('a judge ruling on a security finding', () => {
 
       const {comment, parkDetail, status} = publishedSurfaces(audit);
 
-      // The rulings stay in the audit folder: the comment lists none.
+      // The rulings stay in the audit folder: the summary lists none.
       expect(comment).toContain('GAIA Audit:');
       expect(comment).not.toContain('rulings');
       expect(status).toBeDefined();

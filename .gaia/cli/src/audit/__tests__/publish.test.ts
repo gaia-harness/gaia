@@ -1,5 +1,4 @@
 import {describe, expect, test} from 'vitest';
-import {execFileSync} from 'node:child_process';
 import {
   BUILD_COST_END,
   BUILD_COST_START,
@@ -10,10 +9,7 @@ import {
   SUMMARY_MARKER,
   UNCHECKED_TEXT_PLACEHOLDER,
 } from '../comment.js';
-import {
-  PARK_COMMENT_MARKER,
-  upsertSummaryComment,
-} from '../publish-comments.js';
+import {PARK_COMMENT_MARKER} from '../publish-comments.js';
 import {statusDescription} from '../publish-status.js';
 import {publishVerdict, writeRecord} from '../publish.js';
 import {recordDirectory} from '../record.js';
@@ -110,7 +106,7 @@ describe('scrubForGitHub', () => {
     );
   });
 
-  test('a withheld text keeps its leading marker line, so the next publish finds its comment', () => {
+  test('a withheld text keeps its leading marker line, so a later run still collapses it as a summary', () => {
     const effects = fakeEffects({
       onRun: () => ({exitCode: 2, stderr: 'boom', stdout: ''}),
     });
@@ -150,154 +146,6 @@ describe('withBuildCost', () => {
     expect(withBuildCost(withBuildCost(body, block), block)).toBe(
       `Top.\n\n${block}\n\nBottom.`
     );
-  });
-});
-
-describe('upsertSummaryComment', () => {
-  type Comment = {body: string; id: number; user: {login: string}};
-
-  const marked = (id: number, login: string): Comment => ({
-    body: `${SUMMARY_MARKER}\nsummary`,
-    id,
-    user: {login},
-  });
-  const created = ['POST', 'repos/o/r/issues/12/comments'];
-  const editedOwn = ['PATCH', 'repos/o/r/issues/comments/555'];
-
-  test.each<[string, string | undefined, Comment[], string[]]>([
-    [
-      'only another author wrote one',
-      'someone',
-      [marked(111, 'mallory')],
-      created,
-    ],
-    [
-      'the other author login contains this one',
-      'someone',
-      [marked(111, 'someone-else')],
-      created,
-    ],
-    [
-      'another author wrote one listed before this account wrote its own',
-      'someone',
-      [marked(111, 'mallory'), marked(555, 'someone')],
-      editedOwn,
-    ],
-    [
-      'this account wrote two',
-      'someone',
-      [marked(555, 'someone'), marked(666, 'someone')],
-      editedOwn,
-    ],
-    [
-      'gh api user names no account',
-      undefined,
-      [marked(111, 'mallory'), marked(555, 'someone')],
-      created,
-    ],
-  ])(
-    'edits only a summary comment the `gh api user` account wrote: %s',
-    (_title, login, comments, [method, target]) => {
-      const effects = fakeEffects({
-        onRun: (call) => {
-          if (isGh(call, 'api', 'user')) {
-            return login === undefined ? fail('HTTP 403') : ok(`${login}\n`);
-          }
-
-          const argv = argvOf(call);
-
-          if (!argv.includes('--paginate')) return undefined;
-
-          // The lookup's own filter runs over the PR's comments, as gh would.
-          return ok(
-            execFileSync('jq', ['-r', argv[argv.indexOf('--jq') + 1] ?? '.'], {
-              encoding: 'utf8',
-              input: JSON.stringify(comments),
-            })
-          );
-        },
-      });
-
-      upsertSummaryComment(contextFor(effects), 'o/r', 'body');
-
-      expect(
-        effects.runs
-          .filter((run) => run.args.includes('--method'))
-          .map((run) => run.args)
-      ).toEqual([
-        [
-          'api',
-          '--method',
-          method,
-          target,
-          '-F',
-          `body=@${FOLDER}/pr-comment.md`,
-        ],
-      ]);
-      expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toBe('body');
-    }
-  );
-
-  test('edits the existing summary comment in place with PATCH', () => {
-    const effects = fakeEffects({
-      onRun: (call) => {
-        if (isGh(call, 'api', 'user')) return ok('someone\n');
-
-        return isGh(call, 'api') && call.args.includes('--paginate') ?
-            ok('555\n666\n')
-          : undefined;
-      },
-    });
-
-    upsertSummaryComment(contextFor(effects), 'o/r', 'body');
-
-    const write = effects.runs.at(-1);
-
-    // Another account's comment under the marker is never picked.
-    expect(
-      effects.runs.find((run) => run.args.includes('--paginate'))?.args.at(-1)
-    ).toContain('.user.login == "someone"');
-
-    expect(write?.args).toEqual([
-      'api',
-      '--method',
-      'PATCH',
-      'repos/o/r/issues/comments/555',
-      '-F',
-      `body=@${FOLDER}/pr-comment.md`,
-    ]);
-    expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toBe('body');
-  });
-
-  test('a failed lookup throws rather than posting a duplicate comment', () => {
-    const effects = fakeEffects({
-      onRun: (call) => {
-        if (isGh(call, 'api', 'user')) return ok('someone\n');
-
-        return isGh(call, 'api') && call.args.includes('--paginate') ?
-            fail('offline')
-          : undefined;
-      },
-    });
-
-    expect(() =>
-      upsertSummaryComment(contextFor(effects), 'o/r', 'body')
-    ).toThrow('looking up the summary comment failed: offline');
-    expect(effects.runs.some((run) => run.args.includes('POST'))).toBe(false);
-  });
-
-  test('creates the comment with POST on the first run', () => {
-    const effects = fakeEffects();
-
-    upsertSummaryComment(contextFor(effects), 'o/r', 'body');
-
-    expect(effects.runs.at(-1)?.args.slice(0, 4)).toEqual([
-      'api',
-      '--method',
-      'POST',
-      'repos/o/r/issues/12/comments',
-    ]);
-    expect(effects.runs.at(-1)?.options?.timeoutSeconds).toBeGreaterThan(0);
   });
 });
 
@@ -364,6 +212,46 @@ describe('publishVerdict', () => {
     expect(effects.runs.some((run) => isGh(run, 'pr', 'ready'))).toBe(false);
   });
 
+  test('clean when only the link render is withheld: it publishes, and the folder keeps the posted summary', () => {
+    const answers = githubAt(HEAD);
+    let scans = 0;
+    const effects = fakeEffects({
+      onRun: (call) => {
+        if (
+          !call.args.some((arg) => arg.endsWith('machine-local-ref-lib.sh'))
+        ) {
+          return answers(call);
+        }
+
+        scans += 1;
+
+        return scans === 1 ? ok('') : {exitCode: 2, stderr: 'boom', stdout: ''};
+      },
+    });
+    const context = contextFor(effects);
+
+    publishVerdict(
+      {
+        ...context,
+        threads: {
+          postSummary: (_effects, {render}) => {
+            const posted = render(() => undefined);
+
+            render(() => undefined);
+
+            return posted.isWithheld;
+          },
+        },
+      },
+      summary()
+    );
+
+    const kept = effects.files.get(`${FOLDER}/pr-comment.md`);
+
+    expect(kept).toContain(SUMMARY_MARKER);
+    expect(kept).not.toContain(UNCHECKED_TEXT_PLACEHOLDER);
+  });
+
   test('clean with a withheld summary: the earlier park comment is still deleted', () => {
     const answers = githubAt(HEAD);
     const effects = fakeEffects({
@@ -398,7 +286,7 @@ describe('publishVerdict', () => {
     ]);
   });
 
-  test('the record carries the run cost the comment prices', () => {
+  test('the record carries the run cost the summary prices', () => {
     const effects = fakeEffects({onRun: githubAt(HEAD)});
 
     publishVerdict(
@@ -450,7 +338,7 @@ describe('publishVerdict', () => {
     );
 
     expect(published.reason).toContain('the prose fix left 2 unfixed');
-    // The comment opens its sentence with the reason, capitalized.
+    // The summary opens its sentence with the reason, capitalized.
     expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toContain(
       'The prose fix left 2 unfixed'
     );
@@ -632,7 +520,7 @@ describe('publishVerdict', () => {
     }
   );
 
-  test('interrupted: record and comment only, no status, cost or park', () => {
+  test('interrupted: record and summary only, no status, cost or park', () => {
     const effects = fakeEffects({onRun: githubAt(HEAD)});
 
     publishVerdict(

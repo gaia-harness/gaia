@@ -1,4 +1,4 @@
-/** The audit comment's tests lines. */
+/** The audit summary's tests lines. */
 import {asSentenceEnd, listText, plural} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
 import type {SecurityTestRecord, TestValueRecord} from './state.js';

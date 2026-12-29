@@ -14,19 +14,15 @@ import {
 } from './comment-left.js';
 import {publishedSecuritySet} from './comment-withheld.js';
 import type {AuditSummary} from './comment.js';
-import {renderComment, scrubForGitHubChecked} from './comment.js';
 import type {Effects} from './effects.js';
+import type {FindingThreads} from './finding-threads.js';
 import {runBounded} from './gate.js';
 import {isAcceptedParkKept} from './leftover-settle.js';
 import {movedHead} from './moved-head.js';
 import type {MovedHead} from './moved-head.js';
 import {parkSteps, rerunFlag} from './park-comment.js';
 import {replacedFindings, replacedPark} from './parked-minors.js';
-import {
-  removeParkComment,
-  repositoryView,
-  upsertSummaryComment,
-} from './publish-comments.js';
+import {removeParkComment, repositoryView} from './publish-comments.js';
 import {postStatusAndHandOff} from './publish-status.js';
 import {tierFields} from './record-tier-fields.js';
 import {
@@ -43,6 +39,7 @@ import {writeSecurityRecord} from './security-record.js';
 import type {RecordVerdict} from './state.js';
 import {appendEvent} from './state.js';
 import {GH_TIMEOUT_SECONDS} from './step-helpers.js';
+import {summaryBody} from './summary-body.js';
 
 export type PublishContext = {
   auditFolder: string;
@@ -58,6 +55,8 @@ export type PublishContext = {
   run: RunStart;
   /** Told each head the verdict status landed on, so its progress status closes as finished. */
   settleStatus?: (sha: string) => void;
+  /** Writes the run's one review; see `FindingThreads`. */
+  threads: Pick<FindingThreads, 'postSummary'>;
 };
 
 /** Writes `record-<head>.json`, validated against the record schema. */
@@ -94,17 +93,17 @@ const writeParkStopping = (
 };
 
 /**
- * Publishes a verdict. Parked: the record, the comment, the cost table, the
+ * Publishes a verdict. Parked: the record, the summary, the cost table, the
  * status, then the park. Clean: the same steps then ready, with the clean
  * record written last over a parked one. When the PR's head is no longer the
  * audited head, the verdict is published as a park. Interrupted: the record
- * and the comment only. `securityRecord` is the local security file written.
+ * and the summary only. `securityRecord` is the local security file written.
  */
 export const publishVerdict = (
   context: PublishContext,
   summary: AuditSummary
 ): AuditSummary & {securityRecord?: string} => {
-  const {auditFolder, base, driver, effects, mainRoot, pr} = context;
+  const {auditFolder, base, driver, effects, mainRoot, pr, threads} = context;
   const repositoryNames = repositoryView(context);
   const {name: repository} = repositoryNames;
 
@@ -232,7 +231,7 @@ export const publishVerdict = (
   record(
     isClean ? 'parked' : published.verdict,
     isClean ?
-      'publish did not finish: the comment, status or ready step failed'
+      'publish did not finish: the summary, status or ready step failed'
     : published.reason
   );
 
@@ -270,27 +269,35 @@ export const publishVerdict = (
   // The steps go in the summary only for an unattended park whose own
   // comment was withheld: a person's session asks them otherwise.
   const postSummary = (isWithSteps: boolean): void => {
-    const {isWithheld, text} = scrubForGitHubChecked(
-      {...context, isUnattended: published.isUnattended},
-      renderComment(
-        published,
-        isWithSteps ?
-          parkSteps(pr, stopping, {
-            isAcceptUnavailable: published.isAcceptUnavailable,
-            rerunFlag: rerunFlag(published),
-          })
-        : []
-      )
-    );
+    // A render after the first only adds links.
+    let isLinkRender = false;
+    const isWithheld = threads.postSummary(effects, {
+      isInterrupted: published.verdict === 'interrupted',
+      render: (commentOf) => {
+        const body = summaryBody(context, published, {
+          commentOf,
+          isLinkRender,
+          steps:
+            isWithSteps ?
+              parkSteps(pr, stopping, {
+                isAcceptUnavailable: published.isAcceptUnavailable,
+                rerunFlag: rerunFlag(published),
+              })
+            : [],
+        });
 
-    upsertSummaryComment(context, repository, text);
+        isLinkRender = true;
+
+        return body;
+      },
+    });
 
     // A withheld summary has lost its recorded findings, so a clean verdict
     // stops here as a failed publish: the head's record stays parked, and no
     // status or ready step runs.
     if (isWithheld && isClean) {
       throw new Error(
-        'the summary comment could not be checked for machine-local references, so it was withheld and the clean verdict was not recorded; run the audit again'
+        'the audit summary could not be checked for machine-local references, so it was withheld and the clean verdict was not recorded; run the audit again'
       );
     }
   };

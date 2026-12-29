@@ -136,7 +136,7 @@ const standingDecision = (
     return 'park';
   }
 
-  // The summary comment shows only the reasoning's first sentence. A refute
+  // The summary shows only the reasoning's first sentence. A refute
   // whose reasoning cites file:line, but only after that sentence, would
   // show a row with no evidence for a finding thrown out unreviewed.
   if (

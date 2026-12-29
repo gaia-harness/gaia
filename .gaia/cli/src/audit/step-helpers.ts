@@ -11,7 +11,7 @@ import type {CallResult, CallSpec} from './model.js';
 import {spellings} from './repo-relative.js';
 import type {FlowContext} from './state.js';
 
-/** One GitHub round trip; a minute covers a slow API without hanging the audit. */
+/** One GitHub round trip; a minute covers a slow API without hanging the caller. */
 export const GH_TIMEOUT_SECONDS = 60;
 
 /** `JSON.parse`, or undefined for text that is not JSON. */

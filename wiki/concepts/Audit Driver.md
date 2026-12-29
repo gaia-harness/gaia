@@ -88,7 +88,7 @@ A run makes at most two of these reviews, with one repair between them. A break 
 
 ## Notes
 
-A **Note** is the one level below Minor: a finding that is true but rare and harmless, so not worth a change. The summary comment lists up to five and counts the rest. Never fix, file or track one. `.gaia/audit/prompts/note.md` says what may be one and what never is.
+A **Note** is the one level below Minor: a finding that is true but rare and harmless, so not worth a change. The summary lists up to five and counts the rest. Never fix, file or track one. `.gaia/audit/prompts/note.md` says what may be one and what never is.
 
 Only a review may give this level. No later step lowers a Minor to it.
 
@@ -102,17 +102,22 @@ A failed or cut-off review is never read as one that found nothing: when a secon
 
 ## Finding threads
 
-The run posts each finding as a review thread on its line of the pull request, and answers and resolves the threads itself. A finding on a line outside the diff is in the summary comment alone.
+Each run posts one GitHub review. Its body is the run's summary, and each new finding on a line of the diff has a line comment under it, which the audit answers and resolves itself. A finding on a line outside the diff, or found while fixing, is in the summary alone.
+
+- **A body marked `not final` is no verdict.** The run posts its review before the first fix, with the findings as they stand, and replaces that body with the summary when it ends. With no finding on a line of the diff, it posts the review only at the end.
+- **The newest summary is the one to read.** Each new run collapses your account's reviews and summary comments of earlier runs as outdated.
+- **The summary can be an ordinary comment.** GitHub refuses a new review while the person has an unsubmitted review of their own on the pull request. A run that has posted no review by then posts its summary as a comment.
+- **Details can be missing from a long summary**, never a finding. The whole text is then in `pr-comment-full.md` in the run's audit folder.
 
 - **No thread decides a verdict or a fix.** A reply, an edit or a thread someone resolved changes no verdict and accepts nothing: see [[#Accepting a parked finding]].
 - **A security finding gets no thread.** One marked security after its thread was posted stays public, and the audit writes nothing more about it there.
-- A post that failed is a `finding-threads-failed` event in `events.jsonl` in the run's audit folder. It changes no verdict.
+- A post that failed is a `finding-threads-failed` event in `events.jsonl` in the run's audit folder. It changes no verdict. A summary that cannot be posted is different: the publish fails.
 
 ## The verdict
 
-A run writes `record-<head>.json` in `.gaia/local/protected/audit/` in the main checkout, one summary comment on the pull request, and the `GAIA-Audit` status. While it runs, the `GAIA-Audit progress` status names the stage.
+A run writes `record-<head>.json` in `.gaia/local/protected/audit/` in the main checkout, its summary on the pull request ([[#Finding threads]]), and the `GAIA-Audit` status. While it runs, the `GAIA-Audit progress` status names the stage.
 
-- **A clean run can still leave security findings unfixed.** The comment gives only their count. Their detail is in `security-<pr>.json` beside the record: tell the person, and keep it off the pull request. Never file one as a public issue.
+- **A clean run can still leave security findings unfixed.** The summary gives only their count. Their detail is in `security-<pr>.json` beside the record: tell the person, and keep it off the pull request. Never file one as a public issue.
   - The count the end of the run prints can be too low, and its line can be missing: open the file. When a `security-<pr>.<time>.json` exists too, open each.
   - A Critical or Major one normally parks the run. It does not when a check script proves that the merge base already has the behavior. The proofs are the `security-preexisting-<pr>-*.json` files beside the record.
   - The script runs only in the operating system's sandbox, with no network and no credentials: Seatbelt on macOS, bubblewrap (`bwrap`) on Linux and WSL2. It also needs git 2.41 or newer. Without them nothing is checked and the run parks. That includes a Linux machine that does not allow unprivileged user namespaces, which Ubuntu 24.04 and later restrict by default.

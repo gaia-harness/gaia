@@ -36,7 +36,7 @@ type WrittenTest = {
 
 const WRITER_CHECK_TIMEOUT_SECONDS = 600;
 
-// The notes reach the public PR comment and name no behavior, so a second
+// The notes reach the public audit summary and name no behavior, so a second
 // behavior with the same outcome would print an identical line.
 const addTestNote = (session: FixSession, note: string): void => {
   if (!session.context.state.tests.includes(note)) {
@@ -135,7 +135,7 @@ const holdOutRedTest = (
         file: test.file,
         // A held-out test marks a gap the fix did not close, and its file
         // name often names that gap, so the finding is diverted like any
-        // security finding: the public comment carries only its count.
+        // security finding: the public summary carries only its count.
         security: true,
         severity: 'Major',
         summary: 'security test fails after one code fix',
@@ -253,7 +253,7 @@ const writeOne = async (
   if (!delta.isPassing) {
     revertDelta(session, snapshot);
     // The behavior and its kind describe what is being fixed, so they stay in
-    // the local event log; the tests notes reach the public PR comment.
+    // the local event log; the tests notes reach the public audit summary.
     addTestNote(session, 'A security test edit was refused and reverted.');
     logEvent(session.context, {
       behavior: behavior.behavior,

@@ -26,14 +26,14 @@ import {logEvent} from './state.js';
 import {carryLeftovers} from './worthiness-recorded.js';
 
 // No code review ran, so what the earlier run left in the code still stands
-// and keeps its row. The record carries it forward and the comment labels
+// and keeps its row. The record carries it forward and the summary labels
 // its row `Carried`, unless this run holds a security finding, when the record
 // does not. It is not this run's finding, so it never enters `state.findings`;
 // that is also why it skips `settleLeftovers`, which settles and parks on
 // `state.findings`: parking on a carried Critical or Major would change the
 // verdict a prose run reaches. What `settleLeftovers` does that still applies is done here: a
 // carried finding the security set covers, by its file or its words, gets no
-// public row, and one a person's accept settles gets no row, since the comment lists
+// public row, and one a person's accept settles gets no row, since the summary lists
 // that accept as kept on its own.
 const settleStandingPriors = (
   context: FlowContext,
@@ -65,7 +65,7 @@ export const runProseTier = async (
   if (plan?.tier !== 'prose') throw new Error('the plan is not the prose tier');
 
   const flow: Flow = {context, heldOut: [], steps};
-  // In the plan, since the comment and the record read the carried findings there.
+  // In the plan, since the summary and the record read the carried findings there.
   const priorFindings = plan.priorFindings.map((prior) =>
     withCurrentRequirement(context, prior)
   );

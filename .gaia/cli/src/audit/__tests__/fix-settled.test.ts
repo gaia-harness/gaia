@@ -6,6 +6,7 @@ import {renderComment} from '../comment.js';
 import {runFix} from '../fix.js';
 import {acceptableStopping, settleLeftovers} from '../leftover-settle.js';
 import {namesFile} from '../names-file.js';
+import {REASON_TAGS} from '../reason-tags.js';
 import {addFindings} from '../review.js';
 import {summary as auditSummary} from './comment-fixtures.js';
 import {fixOnce, HEAD_FILES} from './fix-once.js';
@@ -90,7 +91,7 @@ describe('an accept of a finding past its budget', () => {
     }).not.toThrow();
   });
 
-  test('a settle by an echoed key with another summary shows both summaries in the comment', () => {
+  test('a settle by an echoed key with another summary shows both texts in the audit summary', () => {
     const context = flowContext(
       worldEffects(newWorld()),
       scriptedCalls([]).call
@@ -116,6 +117,44 @@ describe('an accept of a finding past its budget', () => {
 
     expect(text).toContain('### Settled by an earlier accept');
     expect(text).toContain('a different defect');
+    expect(text).toContain('Accepted as: the accepted defect.');
+  });
+
+  test('a finding settled by an accept and kept as a residual has one row, which names the accepted summary', () => {
+    const context = flowContext(
+      worldEffects(newWorld()),
+      scriptedCalls([]).call
+    );
+    const accepts = acceptedOverBudget('the accepted defect');
+
+    context.state.everyAccept = accepts;
+    addFindings(context, 'review', [
+      {
+        file: 'src/a.ts',
+        id: accepts.map((accept) => acceptKey(accept))[0],
+        severity: 'Major',
+        summary: 'a different defect',
+      },
+    ]);
+    settleAcceptedOverBudget(accepts, context.state.findings);
+
+    const text = renderComment(
+      auditSummary({
+        findings: context.state.findings,
+        leftovers: [
+          {
+            class: 'audit-scope-exceeded',
+            line: 0,
+            path: 'src/a.ts',
+            summary: 'a different defect',
+            tag: REASON_TAGS.kept,
+          },
+        ],
+        verdict: 'clean',
+      })
+    );
+
+    expect(text).not.toContain('### Settled by an earlier accept');
     expect(text).toContain('Accepted as: the accepted defect.');
   });
 

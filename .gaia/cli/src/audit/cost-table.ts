@@ -42,7 +42,7 @@ const runNames = {
   specialist: 'Specialist audit',
 } as const satisfies Record<AuditKind, string>;
 
-// To the second at any length, unlike the comment's `duration`: the rows have to
+// To the second at any length, unlike the summary's `duration`: the rows have to
 // add up to the total.
 const exactDuration = (totalSeconds: number): string => {
   const hours = Math.floor(totalSeconds / 3600);

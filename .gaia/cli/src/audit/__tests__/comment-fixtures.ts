@@ -1,4 +1,4 @@
-/** The summary comment's test inputs, shared by the suites that render it. */
+/** The summary's test inputs, shared by the suites that render it. */
 import type {AuditSummary} from '../comment.js';
 import type {RecordFinding} from '../record.js';
 import type {SpecialistAuditSignal} from '../signal.js';

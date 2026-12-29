@@ -335,7 +335,7 @@ describe('the suite beside a fix review', () => {
     };
 
     expect(await stopOf(run)).toMatchObject({verdict: 'parked'});
-    // Left open, so the comment lists it as blocking the merge.
+    // Left open, so the summary lists it as blocking the merge.
     expect(suiteFinding(run)?.outcome).toBe('open');
   });
 });

@@ -1,5 +1,5 @@
 /**
- * The full loop's deferred findings in the summary comment: tracked work, so
+ * The full loop's deferred findings in the summary: tracked work, so
  * they sit in their own span, outside the residuals span, where the
  * residue tally reads their keys as deferred.
  */
@@ -42,7 +42,7 @@ export const deferralTag = (finding: Finding): ReasonTag => {
 };
 
 // A narrow run can carry an earlier run's deferred findings in its record
-// without re-reporting them; the row is rebuilt from the record so the comment,
+// without re-reporting them; the row is rebuilt from the record so the summary,
 // which the residue tally reads, keeps the debt key.
 const carriedRow = (prior: RecordFinding): Finding => ({
   category: 'defect',

@@ -1,8 +1,8 @@
 /** The threads' GitHub calls: one review for a batch, and nothing of a person's touched. */
 import {expect, test} from 'vitest';
+import {newAuditReview, postEarlyReview} from '../audit-review.js';
 import type {ThreadsGitHub} from '../finding-threads-api.js';
 import {
-  postReview,
   readOpenedThreads,
   sendReplies,
   setResolved,
@@ -26,7 +26,7 @@ const setup = (): {
   return {
     failures,
     github: {
-      effects: fakeEffects({onRunAsync: world.answer}),
+      effects: fakeEffects({onRun: world.answer}),
       onFailure: (call) => {
         failures.push(call);
       },
@@ -47,16 +47,18 @@ const batch = {
   commit: COMMIT,
 };
 
-const opened = async (github: ThreadsGitHub): Promise<string[]> => {
-  await postReview(github, 'PR', batch);
-  const threads = await readOpenedThreads(github, 'PR');
+const post = (github: ThreadsGitHub): boolean =>
+  postEarlyReview({github, pullRequest: 'PR', review: newAuditReview()}, batch);
 
-  return (threads ?? []).map(({threadId}) => threadId);
+const opened = (github: ThreadsGitHub): string[] => {
+  post(github);
+
+  return (readOpenedThreads(github, 'PR') ?? []).map(({threadId}) => threadId);
 };
 
-test('findings arrive as one review and are found again by the key they hide', async () => {
+test('findings arrive as one review and are found again by the key they hide', () => {
   const {failures, github, world} = setup();
-  await postReview(github, 'PR', batch);
+  post(github);
 
   const [first, second] = world.threads.map(({id}) => id);
 
@@ -76,26 +78,26 @@ test('findings arrive as one review and are found again by the key they hide', a
 
   expect(world.reviews).toHaveLength(1);
   expect(world.threads[1]).toMatchObject({commit: COMMIT, line: 1});
-  expect(await readOpenedThreads(github, 'PR')).toMatchObject([
+  expect(readOpenedThreads(github, 'PR')).toMatchObject([
     {key: 'k1', threadId: first},
     {key: 'k2', threadId: second},
   ]);
   expect(failures).toEqual([]);
 });
 
-test('a refused batch is one call, with no request for each comment', async () => {
+test('a refused batch is one call, with no request for each comment', () => {
   const {failures, github, world} = setup();
 
   world.outside.add('src/a.ts:2');
 
-  expect(await postReview(github, 'PR', batch)).toBeUndefined();
+  expect(post(github)).toBe(false);
   expect(world.calls).toEqual(['post']);
   expect(failures).toEqual(['post a review']);
 });
 
 test('replies arrive as one review, and only those that landed are returned', async () => {
   const {failures, github, world} = setup();
-  const [first = '', second = ''] = await opened(github);
+  const [first = '', second = ''] = opened(github);
   const landed = await sendReplies(github, 'PR', [
     {body: 'one', threadId: first},
     {body: 'lost', threadId: 'T0'},
@@ -119,7 +121,7 @@ test.each(['reply', 'submit'] as const)(
   'a refused %s leaves no pending review behind',
   async (refused) => {
     const {github, world} = setup();
-    const [first = ''] = await opened(github);
+    const [first = ''] = opened(github);
 
     world.refused.add(refused);
 
@@ -137,7 +139,7 @@ test.each<[string, 'submit' | 'submit-answer', number]>([
   'while GitHub cannot say what became of a review, one %s',
   async (_name, refused, heldCount) => {
     const {github, world} = setup();
-    const [first = ''] = await opened(github);
+    const [first = ''] = opened(github);
     const held: string[] = [];
 
     world.refused.add(refused).add('state');
@@ -161,7 +163,7 @@ test('a pending review an interrupted run left is cleared, and a person’s is n
 
   world.reviews.push({body: PLAIN_MARKER, id: 1, isPending: true});
 
-  const [first = ''] = await opened(github);
+  const [first = ''] = opened(github);
 
   expect(first).not.toBe('');
 
@@ -169,7 +171,7 @@ test('a pending review an interrupted run left is cleared, and a person’s is n
 
   world.reviews.push(draft);
 
-  expect(await postReview(github, 'PR', batch)).toBeUndefined();
+  expect(post(github)).toBe(false);
   expect(
     await sendReplies(github, 'PR', [{body: 'one', threadId: first}])
   ).toEqual(new Set());
@@ -178,7 +180,7 @@ test('a pending review an interrupted run left is cleared, and a person’s is n
 
 test('a start that lost its answer leaves no pending review behind', async () => {
   const {github, world} = setup();
-  const [first = ''] = await opened(github);
+  const [first = ''] = opened(github);
 
   world.refused.add('start-answer');
   await sendReplies(github, 'PR', [{body: 'one', threadId: first}]);
@@ -189,14 +191,15 @@ test('a start that lost its answer leaves no pending review behind', async () =>
 test('every call to GitHub has a time limit of a minute at most', async () => {
   const {github, world} = setup();
   const effects = github.effects as FakeEffects;
-  const [first = ''] = await opened(github);
+  const [first = ''] = opened(github);
 
   await sendReplies(github, 'PR', [{body: 'one', threadId: first}]);
   await setResolved(github, [{isResolved: true, threadId: first}]);
 
+  // A bounded run takes its limit as the argument after its script's name.
   const limits = effects.runs
     .filter((call) => argvOf(call)[0] === 'gh')
-    .map(({options}) => options?.timeoutSeconds);
+    .map(({args, options}) => options?.timeoutSeconds ?? Number(args[3]));
 
   expect(limits).toHaveLength(world.calls.length);
 
@@ -208,7 +211,7 @@ test('every call to GitHub has a time limit of a minute at most', async () => {
 
 test('threads are resolved and reopened, and a refused one is left out', async () => {
   const {github, world} = setup();
-  const [first = '', second = ''] = await opened(github);
+  const [first = '', second = ''] = opened(github);
 
   await setResolved(github, [{isResolved: true, threadId: second}]);
 

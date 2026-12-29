@@ -143,7 +143,7 @@ describe('the security writer', () => {
     );
   });
 
-  test('the PR comment counts a held-out security test, never naming its file or title', async () => {
+  test('the audit summary counts a held-out security test, never naming its file or title', async () => {
     const world = newWorld({securityRuns: [1, 1]});
     const effects = worldEffects(world);
     const {call} = scriptedCalls([

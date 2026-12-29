@@ -2,6 +2,21 @@
 
 The audit fixed 1 problem. 2 residuals remain, both Minor.
 
+<details><summary>Fixed: 1 finding</summary>
+
+- 🔴 **Major** · [a | pipe and newline.](https://github.com/gaia-harness/gaia/blob/c3c6337b637946304aa6bafb8a0006a7b6ed9ba6/src/fixed.ts#L1)<br>New
+  <details><summary>Impact and suggested fix</summary>
+
+  **Impact:** not given by the review
+
+  **Suggested fix:** not given by the review
+
+  `src/fixed.ts:1`
+
+  </details>
+
+</details>
+
 ### Residuals (found, not fixed)
 
 - 🔵 **Minor** · [The new exception names no line it applies to and no place its measurement is kept.](https://github.com/gaia-harness/gaia/blob/c3c6337b637946304aa6bafb8a0006a7b6ed9ba6/wiki/concepts/Coding%20Guidelines.md?plain=1#L15)<br>New · Needs a design decision

@@ -28,7 +28,7 @@ const threadStatements = [
 const threadSchema = z.object({
   /** The opening comment's REST id, once GitHub's threads were read. */
   commentId: z.number().int().optional(),
-  /** The problems the thread's text states besides `shownProblem`. */
+  /** The whole problems whose first sentences the thread's text gave before `shownProblem`. */
   earlierProblems: z.array(z.string()).optional(),
   file: z.string(),
   isResolved: z.boolean(),
@@ -44,7 +44,7 @@ const threadSchema = z.object({
   /** The REST id of the review that opened it; none until GitHub is known to hold it. */
   reviewId: z.number().int().optional(),
   said: z.literal(threadStatements),
-  /** The problem as the thread's text last stated it. */
+  /** The whole problem whose first sentence the thread's text last gave. */
   shownProblem: z.string(),
   /** The GraphQL id replies and resolving take, once GitHub's threads were read. */
   threadId: z.string().optional(),

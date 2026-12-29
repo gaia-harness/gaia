@@ -1,13 +1,16 @@
 /** A pull request whose findings get threads: the run's state, a GitHub in memory, and a diff of lines 1 to 50 of each file, one of them in a real top-level `a/` folder. */
 import type {AuditSummary} from '../comment.js';
+import {SUMMARY_MARKER} from '../comment.js';
 import type {FindingThreads} from '../finding-threads.js';
 import {createFindingThreads} from '../finding-threads.js';
+import type {CommentOf} from '../row-links.js';
 import type {AuditState, Finding, ModelCallRecord} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import {finding, summary} from './comment-fixtures.js';
 import type {FakeEffects} from './fake-effects.js';
 import {argvOf, fakeEffects, ok} from './fake-effects.js';
 import {readEvents} from './gate-events.js';
+import {isGh} from './publish-world.js';
 import type {FakeGitHub} from './threads-github-world.js';
 import {fakeGitHub} from './threads-github-world.js';
 
@@ -46,7 +49,13 @@ export type ThreadsWorld = {
     state?: Partial<AuditState>,
     calls?: readonly ModelCallRecord[]
   ) => {
+    /** Ends clean: the run's last answers, then those of its verdict. */
     close: (published?: Partial<AuditSummary>) => Promise<void>;
+    /** Writes the run's summary, which holds `text`; a `text` that gives none is one withheld. */
+    end: (
+      text?: ((commentOf: CommentOf) => string | undefined) | string,
+      isInterrupted?: boolean
+    ) => boolean;
     state: AuditState;
     sync: () => Promise<void>;
   };
@@ -58,7 +67,9 @@ export const threadsWorld = (): ThreadsWorld => {
   const github = fakeGitHub();
   const effects = fakeEffects({
     onRun: (call) =>
-      argvOf(call).includes('--unified=3') ? ok(PULL_REQUEST_DIFF) : undefined,
+      argvOf(call).includes('--unified=3') ? ok(PULL_REQUEST_DIFF)
+      : isGh(call, 'repo', 'view') ? ok('o/r\thttps://github.com/o/r\n')
+      : github.answer(call),
     onRunAsync: github.answer,
   });
 
@@ -78,6 +89,7 @@ export const threadsWorld = (): ThreadsWorld => {
         machineryRoot: '/machinery',
         mainRoot: '/main',
         pr: 12,
+        preAuditHead: RAISED_AT,
         pullRequestId: 'PR',
         root: '/tree',
         state,
@@ -85,10 +97,22 @@ export const threadsWorld = (): ThreadsWorld => {
 
       return {
         close: async (published = {}) =>
-          threads.close(
+          threads.answer(
             effects,
             summary({...state, reviewedHead: RAISED_AT, ...published})
           ),
+        end: (text = 'the verdict', isInterrupted = false) =>
+          threads.postSummary(effects, {
+            isInterrupted,
+            render: (commentOf) => {
+              const shown = typeof text === 'string' ? text : text(commentOf);
+
+              return {
+                isWithheld: shown === undefined,
+                text: `${SUMMARY_MARKER}\n${shown ?? '[withheld]'}`,
+              };
+            },
+          }),
         state,
         sync: async () => threads.sync(effects),
       };

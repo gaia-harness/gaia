@@ -150,16 +150,20 @@ describe('a later run', () => {
   };
 
   test.each<[string, object, string | undefined]>([
-    ['a full review', {}, 'The audit no longer finds this.'],
+    [
+      'a full review',
+      {},
+      'The audit no longer raises this as a finding to fix.',
+    ],
     [
       'a review of the file’s changes',
       {tier: delta},
-      'The audit no longer finds this.',
+      'The audit no longer raises this as a finding to fix.',
     ],
     [
       'a review handed the finding',
       {tier: {...delta, paths: [], priorFindings: [prior]}},
-      'The audit no longer finds this.',
+      'The audit no longer raises this as a finding to fix.',
     ],
     [
       'a review of other files',
@@ -186,7 +190,7 @@ describe('a later run', () => {
     [
       'a whole PR review after a wording plan',
       {hasPrReviewRun: true, tier: {...delta, tier: 'prose'}},
-      'The audit no longer finds this.',
+      'The audit no longer raises this as a finding to fix.',
     ],
     ['no review', {reviewedHead: undefined}, undefined],
   ])(

@@ -65,7 +65,6 @@ describe('security findings', () => {
     await later.close();
 
     expect(world.shown()).toEqual([{isResolved: true, texts: [opening]}]);
-    expect(world.github.reviews).toHaveLength(1);
   });
 
   test('one reworded since gets no word more when a later security finding states the words it shows', async () => {
@@ -158,12 +157,16 @@ describe('security findings', () => {
     const raised = raise();
     const run = world.nextRun({findings: [raised]});
 
+    // The first look at the ids fails, so the next one asks again.
+    world.github.refused.add('read');
     await run.sync();
     settleFixed(run.state, raised);
 
-    const answer = world.effects.runAsync;
+    const {run: answer} = world.effects;
 
-    world.effects.runAsync = async (command, args, options) => {
+    world.github.refused.clear();
+
+    world.effects.run = (command, args, options) => {
       raised.isFlaggedSecurity = true;
 
       return answer(command, args, options);

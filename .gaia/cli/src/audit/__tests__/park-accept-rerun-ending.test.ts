@@ -144,7 +144,7 @@ describe('accepts', () => {
     expect(state.accepted).toEqual(emptyAuditState().accepted);
   });
 
-  test('a rerun on the accepted head publishes clean with no model call, the accepts in the record and the comment', async () => {
+  test('a rerun on the accepted head publishes clean with no model call, the accepts in the record and the summary', async () => {
     const effects = published(parked);
 
     seedAccepts(effects, HEAD, [1, 2]);

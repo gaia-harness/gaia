@@ -1,7 +1,7 @@
 /**
  * The level below Minor: a true finding that is rare and harmless. It never
  * joins the audit's findings, so no step can fix, challenge, park on, carry or
- * tally it; only the summary comment lists it.
+ * tally it; only the summary lists it.
  */
 import {citedLine} from './re-report.js';
 import type {FlowContext} from './state.js';
@@ -78,7 +78,7 @@ export const readNote = (
   };
 };
 
-/** Keeps `note` for the summary comment. */
+/** Keeps `note` for the summary. */
 export const addNote = (
   {state}: Pick<FlowContext, 'state'>,
   note: NoteFinding

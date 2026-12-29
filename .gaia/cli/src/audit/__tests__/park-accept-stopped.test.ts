@@ -31,7 +31,7 @@ describe('a park that stopped on findings', () => {
     expect(parkArguments(effects)).toContain('--no-comment');
   });
 
-  test('interactive: the summary comment lists what blocks the merge, leaves the question to the session, and no park comment is posted', () => {
+  test('interactive: the summary lists what blocks the merge, leaves the question to the session, and no park comment is posted', () => {
     const effects = published({
       ...parked,
       findings: [...parked.stoppingFindings],
@@ -52,7 +52,7 @@ describe('a park that stopped on findings', () => {
     expect(effects.files.has(`${FOLDER}/park-comment.md`)).toBe(false);
   });
 
-  test('unattended: the park script posts the rendered park comment, and the summary comment carries no steps', () => {
+  test('unattended: the park script posts the rendered park comment, and the summary carries no steps', () => {
     const effects = published({...parked, isUnattended: true});
     const park = effects.files.get(`${FOLDER}/park-comment.md`) ?? '';
     const parkCall = parkArguments(effects);

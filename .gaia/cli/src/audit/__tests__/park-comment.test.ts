@@ -32,7 +32,7 @@ test('the unattended park comment opens on the stop line, closes on where the re
       '',
       ...parkBlock(7, findings, {reason: parked.reason}),
       '',
-      'The rest of what needs you is in the audit summary comment. Updated 2026-01-02 03:04 UTC, commit abcdef1.',
+      'The rest of what needs you is in the audit summary. Updated 2026-01-02 03:04 UTC, commit abcdef1.',
     ].join('\n')}\n`
   );
 });

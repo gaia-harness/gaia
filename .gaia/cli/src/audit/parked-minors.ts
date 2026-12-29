@@ -324,7 +324,7 @@ export const parkedRecordedMajors = (
  * The earlier run's code findings a prose-tier run carries unchecked and still
  * left in the code, under their recorded outcome, less one this run already
  * holds. Its deferred and description findings stay carried: the
- * comment lists those from the record.
+ * summary lists those from the record.
  */
 export const standingPriorFindings = (
   priors: readonly RecordFinding[],
@@ -352,7 +352,7 @@ export const isKeptDeferred = (
 
 /**
  * What a cut-short park left standing, for the specialist rerun that a person's
- * accepts start: held in its state from the start, so its comment lists each
+ * accepts start: held in its state from the start, so its summary lists each
  * and a second park's record keeps it. Only an authored Minor the park left
  * open, which no fix settled, stays open for the rerun's fix.
  */

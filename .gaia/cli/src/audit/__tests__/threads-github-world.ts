@@ -1,18 +1,28 @@
 /**
- * A pull request's reviews and threads in memory, answering the `gh` calls of
- * the finding threads as GitHub does: a review with one bad line is refused
- * whole, a person has one pending review at most, and a mutation of several
- * fields gives null for the refused one and exits 1.
+ * A pull request's reviews, threads and comments in memory, answering the `gh`
+ * calls of the audit's review as GitHub does: a review with one bad line is
+ * refused whole, a person has one pending review at most, and a mutation of
+ * several fields gives null for the refused one and exits 1.
  */
 import type {ProcessResult} from '../../util/run-process.js';
 import type {RunCall} from './fake-effects.js';
 import {argvOf, fail, ok} from './fake-effects.js';
+import {
+  eachField,
+  fields,
+  listed,
+  ONE_PENDING,
+  refusal,
+} from './threads-github-answers.js';
+import type {FakeBody, Variables} from './threads-github-answers.js';
 
 export type FakeGitHub = {
   /** Answers a `gh api` call of the threads; undefined for any other command. */
   answer: (call: RunCall) => ProcessResult | undefined;
   /** Each call answered, by its name, in order. */
   calls: string[];
+  /** The pull request's ordinary comments. */
+  comments: FakeBody[];
   /** Lines the diff lacks, as `path:line`. */
   outside: Set<string>;
   refused: Set<RefusedCall>;
@@ -20,10 +30,13 @@ export type FakeGitHub = {
   threads: FakeThread[];
 };
 
-/** The calls a test can make GitHub refuse; `answer`, `start-answer` and `submit-answer` take a post, a start or a submit and lose its answer. */
+/** The calls a test can make GitHub refuse; `bodies` is the list of reviews. `answer`, `start-answer` and `submit-answer` take a post, a start or a submit and lose its answer. */
 export type RefusedCall =
   | 'answer'
+  | 'bodies'
+  | 'collapse'
   | 'delete'
+  | 'edit'
   | 'post'
   | 'read'
   | 'reply'
@@ -34,11 +47,7 @@ export type RefusedCall =
   | 'submit'
   | 'submit-answer';
 
-type FakeReview = {
-  body: string;
-  id: number;
-  isPending: boolean;
-};
+type FakeReview = FakeBody & {isPending: boolean};
 
 type FakeThread = {
   /** The opening comment, then each reply. */
@@ -50,45 +59,10 @@ type FakeThread = {
   path: string;
 };
 
-const UNPROCESSABLE = 'gh: Unprocessable Entity (HTTP 422)';
-const ONE_PENDING = 'User can only have one pending review per pull request';
-
-const refusal = (message: string): ProcessResult => ({
-  ...fail(UNPROCESSABLE),
-  stdout: JSON.stringify({errors: [message]}),
-});
-
-const fields = (
-  data: Record<string, unknown>,
-  message = 'refused'
-): ProcessResult => {
-  const isRefused = Object.values(data).includes(null);
-
-  return {
-    ...(isRefused ? fail(`gh: ${message}`) : ok()),
-    stdout: JSON.stringify({data, ...(isRefused && {errors: [{message}]})}),
-  };
-};
-
-type Variables = Record<string, string>;
-
-// Each aliased field of a document, answered by `one`.
-const eachField = (
-  query: string,
-  one: (index: string) => object | undefined
-): ProcessResult =>
-  fields(
-    Object.fromEntries(
-      [...query.matchAll(/item(\d+):/g)].map(([, index = '']) => [
-        `item${index}`,
-        one(index) ?? null,
-      ])
-    )
-  );
-
 export const fakeGitHub = (): FakeGitHub => {
   const world: Omit<FakeGitHub, 'answer'> = {
     calls: [],
+    comments: [],
     outside: new Set(),
     refused: new Set(),
     reviews: [],
@@ -114,12 +88,12 @@ export const fakeGitHub = (): FakeGitHub => {
 
     const {
       body,
-      comments,
-      commit_id: commit,
+      comments = [],
+      commit_id: commit = '',
     } = JSON.parse(input) as {
       body: string;
-      comments: {body: string; line: number; path: string}[];
-      commit_id: string;
+      comments?: {body: string; line: number; path: string}[];
+      commit_id?: string;
     };
 
     if (comments.some(({line, path}) => world.outside.has(`${path}:${line}`))) {
@@ -142,7 +116,24 @@ export const fakeGitHub = (): FakeGitHub => {
 
     return world.refused.has('answer') ?
         fail('timed out')
-      : ok(JSON.stringify({id}));
+      : ok(JSON.stringify({id, node_id: `${id}`}));
+  };
+
+  // Replaces the body of a review or a comment.
+  const edit = (
+    bodies: readonly FakeBody[],
+    id: number,
+    input: string
+  ): ProcessResult => {
+    const edited = bodies.find((entry) => entry.id === id);
+
+    if (world.refused.has('edit') || edited === undefined) {
+      return fail('gh: HTTP 502');
+    }
+
+    edited.body = (JSON.parse(input) as {body: string}).body;
+
+    return ok(JSON.stringify({id}));
   };
 
   const start = ({body}: Variables): ProcessResult => {
@@ -194,6 +185,9 @@ export const fakeGitHub = (): FakeGitHub => {
         ['addPullRequestReview', 'start'],
         ['esolveReviewThread', 'resolve'],
         ['reviewThreads', 'read'],
+        ['minimizeComment', 'collapse'],
+        ['reviews(first:100', 'bodies'],
+        ['comments(first:100', 'comments'],
         ['on PullRequestReview{state}', 'state'],
         ['reviews(states:PENDING', 'drafts'],
       ] as const
@@ -202,6 +196,30 @@ export const fakeGitHub = (): FakeGitHub => {
     world.calls.push(named ?? 'unknown');
 
     switch (named) {
+      case 'bodies': {
+        return world.refused.has('bodies') ?
+            fail('gh: HTTP 502')
+          : listed('reviews', world.reviews);
+      }
+
+      case 'collapse': {
+        const collapsed = [...world.reviews, ...world.comments].find(
+          ({id}) => id === Number(variables.id)
+        );
+
+        if (world.refused.has('collapse') || collapsed === undefined) {
+          return fields({minimizeComment: null});
+        }
+
+        collapsed.isMinimized = true;
+
+        return fields({minimizeComment: {}});
+      }
+
+      case 'comments': {
+        return listed('comments', world.comments);
+      }
+
       case 'delete': {
         const id = Number(variables.review);
         const isSubmitted = world.reviews.some(
@@ -320,6 +338,30 @@ export const fakeGitHub = (): FakeGitHub => {
       world.calls.push('post');
 
       return post(input);
+    }
+
+    const target = args.find((argument) => argument.startsWith('repos/{'));
+
+    if (target?.endsWith('/comments') === true) {
+      const id = takeId();
+
+      world.calls.push('comment');
+      world.comments.push({
+        body: (JSON.parse(input) as {body: string}).body,
+        id,
+      });
+
+      return ok(JSON.stringify({id, node_id: `${id}`}));
+    }
+
+    if (args.includes('PUT') || args.includes('PATCH')) {
+      world.calls.push('edit');
+
+      return edit(
+        args.includes('PUT') ? world.reviews : world.comments,
+        Number(target?.split('/').at(-1)),
+        input
+      );
     }
 
     return undefined;

@@ -303,7 +303,7 @@ export type AuditState = {
   /**
    * The autonomy switch is on, the session is not the terminal CLI, or a plain
    * shell started the run. No session is then counted on to ask a person, so
-   * the comments on the PR carry the next steps.
+   * the pull request carries the next steps.
    */
   isUnattended: boolean;
 
@@ -321,7 +321,7 @@ export type AuditState = {
     signal: string;
   }[];
   leftovers: Leftover[];
-  /** The rare and harmless findings, kept apart from `findings` so that only the summary comment reads them. */
+  /** The rare and harmless findings, kept apart from `findings` so that only the summary reads them. */
   noteFindings?: readonly NoteFinding[];
   /** What the advisory oracles found, once they ran: surfaced high or critical advisories, and the oracles with no result. */
   oracles?: {advisories: number; unfinished: readonly string[]};
@@ -351,7 +351,7 @@ export type AuditState = {
   securityTests: SecurityTestRecord[];
   /**
    * The test-value rows the run started with, kept after publishing folds them
-   * into `leftovers`, so the comment can label them as carried.
+   * into `leftovers`, so the summary can label them as carried.
    */
   seededTestRows?: readonly Leftover[];
   /** The head the specialist-audit signal read; set with the signal. */
@@ -372,7 +372,7 @@ export type AuditState = {
   tier?: TierPlan;
   /**
    * Every accept recorded on this pull request when none can count: they
-   * settle nothing, but a security one's words still stay out of the comment.
+   * settle nothing, but a security one's words still stay out of the summary.
    */
   withheldAccepts?: Acceptance[];
   /**
@@ -390,7 +390,7 @@ export type AuditState = {
   withheldProblems?: readonly string[];
 };
 
-/** One fix as the run recorded it, for the judge and the comment. */
+/** One fix as the run recorded it, for the judge and the summary. */
 export type FixRecord = {
   after: string;
   before: string;

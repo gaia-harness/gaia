@@ -1,4 +1,4 @@
-/** When an unattended run's comment says what its advisory oracles found. */
+/** When an unattended run's summary says what its advisory oracles found. */
 import {describe, expect, test} from 'vitest';
 import type {AuditSummary} from '../comment.js';
 import {renderComment} from '../comment.js';
@@ -64,7 +64,7 @@ test('an advisory for a package named like an oracle leaves that oracle failed',
   expect(oracleOutcome(table)).toEqual({advisories: 1, unfinished: ['knip']});
 });
 
-test("a person's session reports them, so its comment does not", () => {
+test("a person's session reports them, so its summary does not", () => {
   expect(
     commentWith({
       isUnattended: false,

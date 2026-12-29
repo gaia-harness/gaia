@@ -187,6 +187,7 @@ export const leftoverRow = (
     ...(entry.severity === undefined ? {} : {severity: entry.severity}),
     summary: entry.summary,
     tag,
+    ...(entry.test === undefined ? {} : {testName: entry.test.fullName}),
   };
 };
 

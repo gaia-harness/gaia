@@ -30,4 +30,4 @@ On a no-op, dispatch once more. A second no-op is a HALT: stop and say why. Neve
 bash .gaia/scripts/worthiness-step.sh record --root <RESOLVED_ROOT> --verdicts <verdict file> --expect <route file>
 ```
 
-Then retry the merge. Name each `fix` and `delete` verdict in your report with its `artifact`, because it reaches no summary comment. Never tighten or delete the test on this pull request.
+Then retry the merge. Name each `fix` and `delete` verdict in your report with its `artifact`, because it reaches no audit summary. Never tighten or delete the test on this pull request.

@@ -16,7 +16,7 @@ import {git, gitText} from './step-helpers.js';
 import {owedCommit, settleSuiteOwed} from './suite-owed.js';
 import {snapshotTree} from './tree-check.js';
 
-/** How the reason of a park on a failing test suite starts; the comment says each blocks the merge. */
+/** How the reason of a park on a failing test suite starts; the summary says each blocks the merge. */
 export const suiteFailureReasons = {
   changedTree: 'the test suite failed and changed the tree it ran in',
   owed: 'the full test suite fails',
@@ -90,7 +90,7 @@ const addedPaths = (before: string, after: string): string[] => {
   );
 };
 
-// A failing suite's park is not unfinished only, so no comment on it can say
+// A failing suite's park is not unfinished only, so its summary cannot say
 // nothing blocks the merge. A timeout is no failure, and the change it left
 // stops the run before its rerun, so the reason names both.
 const treeChangePark = (

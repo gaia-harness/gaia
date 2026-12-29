@@ -120,7 +120,7 @@ describe('attribution cache', () => {
       title: 'a cache stamped v5 reads as empty',
     },
     {
-      // v7 attributions joined every summary comment, so they hold leftovers a later run fixed.
+      // v7 attributions joined every summary comment, so they can hold leftovers a later run fixed.
       setup: (root) => {
         writeAttributionCache(root, {
           ...emptyAttributionCache(),

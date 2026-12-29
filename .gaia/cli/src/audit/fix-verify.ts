@@ -37,7 +37,7 @@ const VERIFIER_TIMEOUT_SECONDS = 600;
 
 /**
  * Runs the pinned verifier's check on the fixer's latest result. A refusal
- * that lost a test or an assertion is recorded for the comment.
+ * that lost a test or an assertion is recorded for the summary.
  */
 const verify = async (
   session: FixSession,

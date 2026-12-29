@@ -4151,9 +4151,9 @@ var applyToken = ({
   const field2 = lookupOwn(valueFlags, token);
   if (field2 === void 0)
     return { message: `unknown flag: ${token}`, ok: false };
-  const taken = takeValue(argv, index + 1, token);
-  if (!taken.ok) return taken;
-  state.collected[field2] = taken.value;
+  const taken2 = takeValue(argv, index + 1, token);
+  if (!taken2.ok) return taken2;
+  state.collected[field2] = taken2.value;
   return { advance: 1, ok: true };
 };
 var parseValueFlags = (argv, valueFlags) => {
@@ -24215,7 +24215,7 @@ var recordFindingSchema = external_exports.strictObject({
   /** It repeats another finding's defect, so an unchanged file is left alone. */
   sibling: external_exports.boolean().optional(),
   summary: external_exports.string(),
-  /** The driver's line on a `recorded` finding left unsettled with no `question`; kept apart because the comment lists a `question` as one somebody must answer. */
+  /** The driver's line on a `recorded` finding left unsettled with no `question`; kept apart because the summary lists a `question` as one somebody must answer. */
   unsettled: external_exports.string().optional()
 });
 var ownFixRecordFields = ({
@@ -24259,7 +24259,7 @@ var auditRecordSchema = external_exports.strictObject({
   ancestor: sha.optional(),
   audit_folder: external_exports.string(),
   base: external_exports.string(),
-  /** The run's model cost in USD, as the summary comment prices it. */
+  /** The run's model cost in USD, as the summary prices it. */
   cost_usd: external_exports.number().nonnegative().optional(),
   /** The bundle that wrote the record; the merge gate requires the main checkout's. */
   driver: external_exports.string(),
@@ -24334,13 +24334,13 @@ var auditRecordSchema = external_exports.strictObject({
   schema: external_exports.literal(1),
   tier: external_exports.literal(tiers).optional(),
   verdict: external_exports.literal(recordVerdicts),
-  /** The run's wall time in seconds, as the summary comment reports it. */
+  /** The run's wall time in seconds, as the summary reports it. */
   wall_seconds: external_exports.number().int().nonnegative().optional(),
   /**
    * How many standing security findings no accept settles, left out of `findings`,
    * not counting those a park stopped on.
    * A rerun that a person's accepts start at this head never reads them from
-   * here, so its comment adds this count, less one for each file and stated
+   * here, so its summary adds this count, less one for each file and stated
    * problem it covers that the rerun's own stages raised again. The local
    * security record says which it covers; when it does not, none is taken off.
    */
@@ -27107,9 +27107,9 @@ import { readFileSync } from "node:fs";
 import path5 from "node:path";
 
 // src/util/lines-left.ts
-var linesLeft = (from, taken) => {
+var linesLeft = (from, taken2) => {
   const available = /* @__PURE__ */ new Map();
-  for (const line of taken) {
+  for (const line of taken2) {
     available.set(line, (available.get(line) ?? 0) + 1);
   }
   return from.filter((line) => {
@@ -28718,6 +28718,7 @@ var rowLocation = ({
   file: file2,
   line
 }) => `${file2 || "-"}:${line ?? 0}`;
+var weakTestSummary = (testName) => `Weak test: ${testName}`;
 var isTestRowOf = ({ path: path215, test }, { file: file2, testName }) => testName !== void 0 && test?.fullName === testName && path215 === file2;
 var isLeftoverOf = (leftover, finding) => isTestRowOf(leftover, finding) || `${leftover.path}:${leftover.line}` === rowLocation(finding) && leftover.summary === finding.summary;
 var listText = (text) => defuseMarkup(text).replaceAll(/\s+/g, " ").trim();
@@ -28775,7 +28776,6 @@ var firstSentence = (text) => {
 import path13 from "node:path";
 
 // src/residue/shortened.ts
-var SHOWN_CHARACTERS = 3e3;
 var PARTS = String.raw`\\.|(\x60+)(?!\x60).+?(?<!\x60)\1(?!\x60)|\x60+|&#?\w{1,31};`;
 var partAt = (text, at) => {
   for (const { 0: part2, 1: fence2 = "", index } of text.matchAll(
@@ -28793,10 +28793,10 @@ var withoutTags = (text) => text.replaceAll(
   new RegExp(`${PARTS}|<`, "gu"),
   (part2) => part2 === "<" ? "&lt;" : part2
 );
-var shortened = (text) => {
-  if (text.length <= SHOWN_CHARACTERS) return text;
-  let headEnd = SHOWN_CHARACTERS / 2;
-  let tailStart = text.length - SHOWN_CHARACTERS / 2;
+var shortened = (text, limit) => {
+  if (text.length <= limit) return text;
+  let headEnd = limit / 2;
+  let tailStart = text.length - limit / 2;
   while (isInsidePair(text, headEnd)) headEnd -= 1;
   while (isInsidePair(text, tailStart)) tailStart += 1;
   const headPart = partAt(text, headEnd);
@@ -28825,8 +28825,16 @@ var SEVERITY_DOTS = {
   Major: "\u{1F534}",
   Minor: "\u{1F535}"
 };
+var DETAIL_CUTS = ["none", "fixed", "declined", "left"];
+var isDetailCut = (links, cut) => DETAIL_CUTS.indexOf(links?.cut ?? "none") >= DETAIL_CUTS.indexOf(cut);
+var CUT_CHARACTERS = 160;
 var oneLine = (text) => defuseMarkup(text.replaceAll(/\s+/g, " ")).trim();
-var LOOK_FIELD_LABELS = ["Requirement", "Impact", "Suggested fix"];
+var LOOK_FIELD_LABELS = [
+  "Rest of the problem",
+  "Requirement",
+  "Impact",
+  "Suggested fix"
+];
 var LOOK_FIELD_SPLIT = new RegExp(
   String.raw`\*\*(${LOOK_FIELD_LABELS.join("|")}):\*\*`
 );
@@ -28845,6 +28853,10 @@ var leadOf = (problem) => problem.slice(
     )
   ).length
 );
+var shortProblem = (problem) => {
+  const lead = leadOf(problem);
+  return lead === "" ? problem : asSentenceEnd(lead);
+};
 var NOT_GIVEN_BY_REVIEW = "not given by the review";
 var NO_LINE = "No line to link to.";
 var FILE_WITHOUT_LINE = ` \xB7 ${NO_LINE}`;
@@ -28897,17 +28909,21 @@ var leftRowLines = (given, links) => {
   const row = { ...given, lines: given.lines.filter((line) => line > 0) };
   const { fix, problem } = splitFix(row.summary);
   const lead = leadOf(problem);
-  const title = rowText(lead === "" ? problem : asSentenceEnd(lead));
-  const impact = shortened(
-    rowText(row.impact ?? "") || rowText(problem.slice(lead.length))
-  ) || NOT_GIVEN_BY_REVIEW;
+  const title = rowText(shortProblem(problem));
+  const isShort = isDetailCut(links, "left");
+  const detailText = (text) => isShort ? shortened(rowText(text), CUT_CHARACTERS) : rowText(text);
+  const rest = detailText(problem.slice(lead.length));
+  const givenImpact = detailText(row.impact ?? "");
+  const impact = givenImpact || rest || NOT_GIVEN_BY_REVIEW;
   const severity = severityOf(row.severity);
   const link = lineLink(links, row);
+  const comment = links?.commentUrl?.(row);
   const labels = [
     row.number === void 0 ? "" : `Finding ${row.number}`,
     row.label ?? "",
     row.tag ?? "",
     row.note === void 0 ? "" : rowText(row.note),
+    comment === void 0 ? "" : `[Line comment](${comment})`,
     // Last, since it may hold the separator and is read to the line's end.
     row.question === void 0 ? "" : `Unsettled: ${asSentenceEnd(rowText(row.question))}`
   ].filter((label) => label !== "");
@@ -28915,24 +28931,26 @@ var leftRowLines = (given, links) => {
   const hasFile = row.file !== "" && row.file !== "-";
   const location2 = hasLine(row) ? codeSpan(oneLine(`${row.file}:${row.lines.join(", ")}`)) : hasFile ? `${codeSpan(oneLine(row.file))}${FILE_WITHOUT_LINE}` : NO_LINE;
   const detail = [
-    ...row.requirement === void 0 ? [] : [`  **Requirement:** "${rowText(row.requirement)}"`, ""],
+    ...givenImpact === "" || rest === "" ? [] : [`  **Rest of the problem:** ${rest}`, ""],
+    ...row.requirement === void 0 ? [] : [`  **Requirement:** "${detailText(row.requirement)}"`, ""],
     `  **Impact:** ${impact}`,
     "",
-    `  **Suggested fix:** ${fix === void 0 ? NOT_GIVEN_BY_REVIEW : rowText(fix)}`,
+    `  **Suggested fix:** ${fix === void 0 ? NOT_GIVEN_BY_REVIEW : detailText(fix)}`,
     "",
     `  ${location2}`
   ];
   const shownTitle = link === void 0 ? linkText(title) : `[${linkText(title)}](${link})`;
   const labelLine = labels.length === 0 ? "" : `<br>${labels.join(" \xB7 ")}`;
   const head = `- ${rowSeverity(severity)} \xB7 ${shownTitle}${labelLine}${key}`;
-  return severity === "Minor" ? [
+  if (row.isBare === true) return [head, "", `  ${location2}`, ""];
+  return [
     head,
     `  ${ROW_FOLD_OPEN}`,
     "",
     ...detail,
     "",
     `  ${FOLDED_DETAIL_CLOSE}`
-  ] : [head, "", ...detail, ""];
+  ];
 };
 var withoutLocation2 = (field2) => {
   const trimmed = field2.trim();
@@ -30738,6 +30756,8 @@ var stoppingFindingSchema = external_exports.object({
   isSecurityByWords: external_exports.boolean().optional(),
   line: external_exports.number().int().optional(),
   number: external_exports.number().int().positive(),
+  /** The stated requirement it breaks, never a security finding's; the accept copies it. */
+  requirement: requirementSchema.pick({ id: true, text: true }).optional(),
   severity: external_exports.literal(severities),
   summary: external_exports.string()
 });
@@ -30785,6 +30805,7 @@ var numberStopping = (findings, runFindings = findings) => severities.flatMap(
   ...finding.isSecurity && !isHeldAsSecurity(runFindings, finding) ? { isSecurityByWords: true } : {},
   ...finding.line === void 0 ? {} : { line: finding.line },
   number: index + 1,
+  ...finding.isSecurity || finding.requirement === void 0 ? {} : { requirement: finding.requirement },
   severity: finding.severity,
   summary: finding.summary
 }));
@@ -31014,7 +31035,7 @@ var threadStatements = [
 var threadSchema = external_exports.object({
   /** The opening comment's REST id, once GitHub's threads were read. */
   commentId: external_exports.number().int().optional(),
-  /** The problems the thread's text states besides `shownProblem`. */
+  /** The whole problems whose first sentences the thread's text gave before `shownProblem`. */
   earlierProblems: external_exports.array(external_exports.string()).optional(),
   file: external_exports.string(),
   isResolved: external_exports.boolean(),
@@ -31030,7 +31051,7 @@ var threadSchema = external_exports.object({
   /** The REST id of the review that opened it; none until GitHub is known to hold it. */
   reviewId: external_exports.number().int().optional(),
   said: external_exports.literal(threadStatements),
-  /** The problem as the thread's text last stated it. */
+  /** The whole problem whose first sentence the thread's text last gave. */
   shownProblem: external_exports.string(),
   /** The GraphQL id replies and resolving take, once GitHub's threads were read. */
   threadId: external_exports.string().optional(),
@@ -31159,11 +31180,11 @@ var matchThreads = (context, {
   threads
 }) => {
   const matched = /* @__PURE__ */ new Map();
-  const taken = /* @__PURE__ */ new Set();
+  const taken2 = /* @__PURE__ */ new Set();
   const take2 = (finding, thread) => {
     if (thread === void 0) return;
     matched.set(finding, thread);
-    taken.add(thread);
+    taken2.add(thread);
   };
   for (const finding of findings) take2(finding, known.get(finding));
   const passes = [
@@ -31178,7 +31199,7 @@ var matchThreads = (context, {
         take2(
           finding,
           threads.find(
-            (thread) => !taken.has(thread) && isMatch(thread, finding)
+            (thread) => !taken2.has(thread) && isMatch(thread, finding)
           )
         );
       }
@@ -31193,7 +31214,7 @@ var matchThreads = (context, {
       take2(
         finding,
         threads.find(
-          (thread) => taken.has(thread) && (!isSettled(finding) || thread.isResolved && isAbout(thread, finding)) && (thread.reviewId !== void 0 || isAbout(thread, finding)) && isRaisedAgain(context, {
+          (thread) => taken2.has(thread) && (!isSettled(finding) || thread.isResolved && isAbout(thread, finding)) && (thread.reviewId !== void 0 || isAbout(thread, finding)) && isRaisedAgain(context, {
             finding,
             holders: findings.filter(
               (holder) => matched.get(holder) === thread
@@ -33404,6 +33425,7 @@ var DRIVER_OWNED_FILES = [
   "oracles/**",
   "park-comment.md",
   "pr-body.md",
+  "pr-comment-full.md",
   "pr-comment.md",
   "read-only-settings.json",
   "test-judge/route.json",
@@ -41082,7 +41104,7 @@ var holdOutRedTest = (session, test, { preRed, snapshot }) => {
         file: test.file,
         // A held-out test marks a gap the fix did not close, and its file
         // name often names that gap, so the finding is diverted like any
-        // security finding: the public comment carries only its count.
+        // security finding: the public summary carries only its count.
         security: true,
         severity: "Major",
         summary: "security test fails after one code fix"
@@ -44023,7 +44045,7 @@ var weakTestFindings = (context, elements) => {
       file: file2,
       line: Math.max(firstLine, 1),
       severity: "Minor",
-      summary: `Weak test: ${fullName}`
+      summary: weakTestSummary(fullName)
     }))
   );
   for (const [index, finding] of added.entries()) {
@@ -46729,7 +46751,7 @@ var withoutTotal = (block3) => block3.replace(TOTAL_ROW, NO_TOTAL_ROW);
 import path92 from "node:path";
 var time3 = external_exports.iso.datetime();
 var runEntrySchema = external_exports.object({
-  /** What the pull request's comment calls the run. */
+  /** What the audit summary calls the run. */
   audit: external_exports.literal(auditKinds),
   /** The run's own folder, which no other run shares: it names the run. */
   audit_folder: external_exports.string(),
@@ -47180,57 +47202,8 @@ var emptyBriefLine = (summary) => {
   return emptySources === "" ? void 0 : `No requirement ${outcome} ${emptySources}; the audit judged against the code alone.${droppedRequirementsNote(sources)}`;
 };
 
-// src/audit/record-tier-fields.ts
-var uncheckedPriors = (published) => {
-  const plan = published.tier;
-  const narrow = plan === void 0 || plan.tier === "full" ? void 0 : plan;
-  const unreported = (narrow?.priorFindings ?? []).filter(
-    ({ id }) => !published.findings.some((finding) => finding.id === id)
-  );
-  if (narrow === void 0) return [];
-  if (narrow.tier === "prose") return unreported;
-  if (published.hasPrReviewRun === true) return [];
-  return unreported.filter((finding) => finding.file === PR_BODY_FILE);
-};
-var carriedFindings2 = (published) => holdsSecurity(published.findings) ? [] : uncheckedPriors(published);
-var tierFields = (published, withheldDeferred = 0) => {
-  const plan = published.tier ?? { reason: "", tier: "full" };
-  const narrow = plan.tier === "full" ? void 0 : plan;
-  const reviewedHead = published.findings.some((finding) => finding.isSecurity) ? void 0 : published.reviewedHead;
-  const prReviewedHead = published.prReviewedHead ?? narrow?.prReviewedHead;
-  return {
-    ...narrow === void 0 ? {} : { ancestor: narrow.ancestor },
-    findings: [
-      ...carriedFindings2(published),
-      ...recheckFindings(published.findings)
-    ],
-    pr_reviewed: prReviewedHead !== void 0,
-    ...prReviewedHead === void 0 ? {} : { pr_reviewed_head: prReviewedHead },
-    reviewed: reviewedHead !== void 0,
-    ...reviewedHead === void 0 ? {} : { reviewed_head: reviewedHead },
-    tier: plan.tier,
-    ...withheldDeferred === 0 ? {} : { withheld_deferred: withheldDeferred }
-  };
-};
-
-// src/audit/comment-withheld.ts
-var publishedSecuritySet = (summary) => runSecuritySet(summary.findings, recordedAccepts(summary));
-var keptRowSecuritySet = (summary) => {
-  const set2 = publishedSecuritySet(summary);
-  const files = /* @__PURE__ */ new Set([
-    ...set2.files,
-    ...recordedAccepts(summary).filter(
-      ({ finding }) => finding.isSecurity && finding.isSecurityByWords !== true
-    ).map(({ finding }) => comparableFile(finding.file))
-  ]);
-  return { ...set2, files, isEveryFile: set2.isEveryFile || files.has("") };
-};
-var publicCarried = (summary) => {
-  const set2 = publishedSecuritySet(summary);
-  return carriedFindings2(summary).filter(
-    (prior) => !hasSecurityWords(set2, prior.summary)
-  );
-};
+// src/audit/audit-review.ts
+import { randomUUID as randomUUID4 } from "node:crypto";
 
 // src/residue/key.ts
 var KEY_PATTERN = /<!-- gaia-debt-key: (v1 class=[^ ]+ path=[^>]+ line=\d+) -->/;
@@ -47585,7 +47558,8 @@ var leftoverRow = (entry, label) => {
     ...entry.requirement === void 0 ? {} : { requirement: entry.requirement },
     ...entry.severity === void 0 ? {} : { severity: entry.severity },
     summary: entry.summary,
-    tag
+    tag,
+    ...entry.test === void 0 ? {} : { testName: entry.test.fullName }
   };
 };
 var renderLeftovers = (entries, { labelOf, links } = {}) => {
@@ -47593,6 +47567,99 @@ var renderLeftovers = (entries, { labelOf, links } = {}) => {
     (entry) => leftRowLines(leftoverRow(entry, labelOf?.(entry)), links)
   );
   return [LEFTOVERS_START, ...items, LEFTOVERS_END].join("\n");
+};
+
+// src/audit/finding-threads-api.ts
+var request = (args, body) => ({
+  argv: ["gh", "api", ...args, ...body === void 0 ? [] : ["--input", "-"]],
+  ...body !== void 0 && { input: JSON.stringify(body) }
+});
+var answerOf = ({ exitCode, stderr, stdout }) => ({
+  json: parseJson(stdout),
+  // The body says why GitHub refused; `gh` prints only its status.
+  ...exitCode !== 0 && {
+    reason: `exit ${exitCode}: ${stderr.trim()} ${stdout.trim()}`.slice(0, 500)
+  }
+});
+var callApi = ({ effects, root }, args, body) => answerOf(
+  runBounded({ effects, root }, GH_TIMEOUT_SECONDS, request(args, body))
+);
+var dataSchema = external_exports.object({ data: external_exports.record(external_exports.string(), external_exports.unknown()) });
+var fieldsOf = ({ json: json2, reason }) => {
+  const parsed2 = dataSchema.safeParse(json2);
+  return {
+    data: parsed2.success ? parsed2.data.data : {},
+    ...reason !== void 0 && { reason }
+  };
+};
+var callGraphql = (github, query, variables) => fieldsOf(callApi(github, ["graphql"], { query, variables }));
+var callGraphqlAsync = async ({ effects, root }, query, variables) => fieldsOf(
+  answerOf(
+    await runBoundedAsync(
+      { effects, root },
+      GH_TIMEOUT_SECONDS,
+      request(["graphql"], { query, variables })
+    )
+  )
+);
+var PAGES_LIMIT = 50;
+var readNodes = (github, pullRequest, {
+  call,
+  connection,
+  fields,
+  node: node2
+}) => {
+  const pageSchema = external_exports.object({
+    node: external_exports.object({
+      [connection]: external_exports.object({
+        nodes: external_exports.array(node2),
+        pageInfo: external_exports.object({
+          endCursor: external_exports.string().nullable(),
+          hasNextPage: external_exports.boolean()
+        })
+      })
+    })
+  });
+  const read = [];
+  let after = null;
+  for (let page = 0; page < PAGES_LIMIT; page += 1) {
+    const { data, reason } = callGraphql(
+      github,
+      `query($id:ID!,$after:String){node(id:$id){... on PullRequest{${connection}(first:100,after:$after){pageInfo{endCursor hasNextPage} nodes{${fields}}}}}}`,
+      { after, id: pullRequest }
+    );
+    const parsed2 = pageSchema.safeParse(data);
+    const found = parsed2.success ? parsed2.data.node[connection] : void 0;
+    if (found === void 0) {
+      github.onFailure(call, reason ?? "unexpected answer");
+      return void 0;
+    }
+    read.push(...found.nodes);
+    if (!found.pageInfo.hasNextPage || found.pageInfo.endCursor === null) break;
+    after = found.pageInfo.endCursor;
+  }
+  return read;
+};
+
+// src/audit/finding-threads-resolve.ts
+var landedOf = (items, data) => new Set(
+  items.filter((_item, index) => data[`item${index}`] != null).map(({ threadId }) => threadId)
+);
+var setResolved = async (github, changes) => {
+  if (changes.length === 0) return /* @__PURE__ */ new Set();
+  const declared = changes.map((_change, index) => `$thread${index}:ID!`);
+  const fields = changes.map(
+    ({ isResolved }, index) => `item${index}:${isResolved ? "resolveReviewThread" : "unresolveReviewThread"}(input:{threadId:$thread${index}}){thread{id}}`
+  );
+  const { data, reason } = await callGraphqlAsync(
+    github,
+    `mutation(${declared.join(",")}){${fields.join(" ")}}`,
+    Object.fromEntries(
+      changes.map(({ threadId }, index) => [`thread${index}`, threadId])
+    )
+  );
+  if (reason !== void 0) github.onFailure("resolve or reopen", reason);
+  return landedOf(changes, data);
 };
 
 // src/audit/comment-deferred.ts
@@ -47829,7 +47896,7 @@ var renderParkComment = ({ pr, time: time4 }, {
     rerunFlag: flag
   }),
   "",
-  `The rest of what needs you is in the audit summary comment. Updated ${time4.toISOString().slice(0, 16).replace("T", " ")} UTC, commit ${head.slice(0, 7)}.`
+  `The rest of what needs you is in the audit summary. Updated ${time4.toISOString().slice(0, 16).replace("T", " ")} UTC, commit ${head.slice(0, 7)}.`
 ].join("\n")}
 `;
 
@@ -47870,40 +47937,22 @@ var THREAD_MARKER = "<!-- gaia-audit-thread";
 var PLAIN_MARKER = `${THREAD_MARKER} -->`;
 var KEYED_MARKER = /^<!-- gaia-audit-thread key=(\w+) -->/;
 var keyedMarker = (key) => `${THREAD_MARKER} key=${key} -->`;
+var RUN_MARKER = `${THREAD_MARKER} run=`;
+var runMarker = (run84) => `${RUN_MARKER}${run84} -->`;
 var markerKey = (body) => KEYED_MARKER.exec(body)?.[1];
-var statedText = ({
+var findingText = ({
   severity,
   summary
-}) => `${rowSeverity(severity)} \xB7 ${listText(splitFix(summary).problem)}`;
-var findingText = (finding) => {
-  const { fix } = splitFix(finding.summary);
-  const impact = listText(finding.failureScenario);
-  return [
-    statedText(finding),
-    ...impact === "" ? [] : [`**Impact:** ${impact}`],
-    ...fix === void 0 ? [] : [`**Suggested fix:** ${listText(fix)}`]
-  ].join("\n\n");
-};
-var reviewText = ({
-  count,
-  isEnded = false,
-  isFirst,
-  models
-}) => {
-  const found = plural2(count, isFirst ? "finding" : "more finding");
-  const by = models.length > 0 ? ` with ${listAnd(models)}` : "";
-  const onLines = `It found ${found} on lines of this pull request${by}`;
-  return isEnded ? `**The GAIA audit has ended.** ${onLines}. The verdict is in its summary comment.` : `**The GAIA audit is still running.** ${onLines} and fixes what it can. It answers each thread as it settles the finding. The verdict comes in its summary comment.`;
-};
+}) => `${rowSeverity(severity)} \xB7 ${listText(shortProblem(splitFix(summary).problem))}`;
 var fixedText = (commit2) => `Fixed in ${commit2}.`;
 var FIXED_EARLIER_TEXT = "Fixed in an earlier run of the audit.";
 var declinedText = (finding) => `Not changed. ${refutationNote(finding)}`;
 var acceptedText = ({ reason }) => `Accepted as by design: ${asSentenceEnd(listText(reason))}`;
 var raisedAgainText = (finding, isReworded) => [
   "The audit raised this again.",
-  ...isReworded ? [statedText(finding)] : []
+  ...isReworded ? [findingText(finding)] : []
 ].join("\n\n");
-var GONE_TEXT = "The audit no longer finds this.";
+var GONE_TEXT = "The audit no longer raises this as a finding to fix.";
 var leftText = (finding, leftovers) => {
   const row = leftovers.find((leftover) => isLeftoverOf(leftover, finding));
   const question = unsettledQuestion(finding);
@@ -47912,6 +47961,345 @@ var leftText = (finding, leftovers) => {
     "Left in the code.",
     ...reasons.map((reason) => listText(reason ?? "")).filter((reason) => reason !== "").map(asSentenceEnd)
   ].join(" ");
+};
+
+// src/audit/finding-threads-github.ts
+var pendingSchema = external_exports.object({
+  node: external_exports.object({
+    reviews: external_exports.object({
+      nodes: external_exports.array(external_exports.object({ body: external_exports.string(), id: external_exports.string() }))
+    })
+  })
+});
+var deleteReview = (github, review) => {
+  const { data, reason } = callGraphql(
+    github,
+    "mutation($review:ID!){deletePullRequestReview(input:{pullRequestReviewId:$review}){pullRequestReview{id}}}",
+    { review }
+  );
+  if (reason !== void 0) github.onFailure("delete a pending review", reason);
+  return data.deletePullRequestReview != null;
+};
+var isPendingRefusal = ({ reason }) => reason?.includes("one pending review") === true;
+var isOwnDraftCleared = (github, pullRequest) => {
+  const { data } = callGraphql(
+    github,
+    "query($id:ID!){node(id:$id){... on PullRequest{reviews(states:PENDING,first:10){nodes{id body}}}}}",
+    { id: pullRequest }
+  );
+  const parsed2 = pendingSchema.safeParse(data);
+  const draft = parsed2.success ? parsed2.data.node.reviews.nodes.find(
+    ({ body }) => body.startsWith(THREAD_MARKER)
+  ) : void 0;
+  return draft !== void 0 && deleteReview(github, draft.id);
+};
+var restIdSchema = external_exports.union([external_exports.string(), external_exports.number()]).nullable();
+var threadSchema2 = external_exports.object({
+  comments: external_exports.object({
+    nodes: external_exports.array(
+      external_exports.object({
+        body: external_exports.string(),
+        fullDatabaseId: restIdSchema,
+        pullRequestReview: external_exports.object({ fullDatabaseId: restIdSchema }).nullable()
+      })
+    )
+  }),
+  id: external_exports.string()
+});
+var readOpenedThreads = (github, pullRequest) => {
+  const threads = readNodes(github, pullRequest, {
+    call: "read the threads",
+    connection: "reviewThreads",
+    fields: "id comments(first:1){nodes{fullDatabaseId body pullRequestReview{fullDatabaseId}}}",
+    node: threadSchema2
+  });
+  if (threads === void 0) return void 0;
+  const opened = /* @__PURE__ */ new Map();
+  for (const { comments, id } of threads) {
+    const [first] = comments.nodes;
+    const key = markerKey(first?.body ?? "");
+    const comment = first?.fullDatabaseId ?? void 0;
+    const review = first?.pullRequestReview?.fullDatabaseId ?? void 0;
+    if (comment !== void 0 && key !== void 0 && review !== void 0 && Number(comment) < (opened.get(key)?.commentId ?? Infinity)) {
+      opened.set(key, {
+        commentId: Number(comment),
+        key,
+        reviewId: Number(review),
+        threadId: id
+      });
+    }
+  }
+  return [...opened.values()];
+};
+var reviewState = async (github, review) => {
+  const { data, reason } = await callGraphqlAsync(
+    github,
+    "query($review:ID!){node(id:$review){... on PullRequestReview{state}}}",
+    { review }
+  );
+  const parsed2 = external_exports.object({ node: external_exports.object({ state: external_exports.string() }).nullable() }).safeParse(data);
+  if (!parsed2.success) return "unknown";
+  const { node: node2 } = parsed2.data;
+  if (node2 === null) {
+    return reason === void 0 || reason.includes("Could not resolve") ? "gone" : "unknown";
+  }
+  return node2.state === "PENDING" ? "pending" : "sent";
+};
+var startedSchema = external_exports.object({
+  addPullRequestReview: external_exports.object({
+    pullRequestReview: external_exports.object({ id: external_exports.string() })
+  })
+});
+var addReplies = async (github, review, replies) => {
+  const declared = replies.map(
+    (_reply, index) => `$thread${index}:ID!,$body${index}:String!`
+  );
+  const answers2 = replies.map(
+    (_reply, index) => `item${index}:addPullRequestReviewThreadReply(input:{pullRequestReviewId:$review,pullRequestReviewThreadId:$thread${index},body:$body${index}}){comment{id}}`
+  );
+  const variables = { review };
+  for (const [index, { body, threadId }] of replies.entries()) {
+    variables[`thread${index}`] = threadId;
+    variables[`body${index}`] = body;
+  }
+  return callGraphqlAsync(
+    github,
+    `mutation($review:ID!,${declared.join(",")}){${answers2.join(" ")}}`,
+    variables
+  );
+};
+var submitReview = async (github, review) => {
+  const { data, reason } = await callGraphqlAsync(
+    github,
+    "mutation($review:ID!){submitPullRequestReview(input:{pullRequestReviewId:$review,event:COMMENT}){pullRequestReview{id}}}",
+    { review }
+  );
+  if (data.submitPullRequestReview != null) return "sent";
+  github.onFailure("submit the replies", reason ?? "no answer");
+  const state = await reviewState(github, review);
+  return state === "sent" || state === "unknown" ? state : "unsent";
+};
+var deleteOrTell = (github, review, replies) => {
+  if (deleteReview(github, review)) return;
+  for (const { onUnconfirmed } of replies) onUnconfirmed?.(review);
+};
+var sendReplies = async (github, pullRequest, replies) => {
+  if (replies.length === 0) return /* @__PURE__ */ new Set();
+  const start = async () => callGraphqlAsync(
+    github,
+    "mutation($id:ID!,$body:String!){addPullRequestReview(input:{pullRequestId:$id,body:$body}){pullRequestReview{id}}}",
+    { body: PLAIN_MARKER, id: pullRequest }
+  );
+  let started = await start();
+  if (isPendingRefusal(started) && isOwnDraftCleared(github, pullRequest)) {
+    started = await start();
+  }
+  const parsed2 = startedSchema.safeParse(started.data);
+  if (!parsed2.success) {
+    github.onFailure("start the replies", started.reason ?? "no review id");
+    isOwnDraftCleared(github, pullRequest);
+    return /* @__PURE__ */ new Set();
+  }
+  const review = parsed2.data.addPullRequestReview.pullRequestReview.id;
+  const answered = await addReplies(github, review, replies);
+  const landed = landedOf(replies, answered.data);
+  if (answered.reason !== void 0) {
+    github.onFailure("reply", answered.reason);
+  }
+  if (landed.size > 0) {
+    const state = await submitReview(github, review);
+    if (state === "sent") return landed;
+    if (state === "unknown") {
+      deleteOrTell(
+        github,
+        review,
+        replies.filter(({ threadId }) => landed.has(threadId))
+      );
+      return /* @__PURE__ */ new Set();
+    }
+  }
+  deleteReview(github, review);
+  return /* @__PURE__ */ new Set();
+};
+
+// src/audit/audit-review.ts
+var newAuditReview = () => ({
+  hasCollapsed: false,
+  isUnanswered: false,
+  key: randomUUID4().replaceAll("-", "")
+});
+var postedSchema = external_exports.object({ id: external_exports.number().int(), node_id: external_exports.string() });
+var taken = (review, { json: json2, reason }, isComment) => {
+  const parsed2 = postedSchema.safeParse(json2);
+  if (reason !== void 0 || !parsed2.success) return reason ?? "no id";
+  review.posted = {
+    id: parsed2.data.id,
+    isComment,
+    node: parsed2.data.node_id
+  };
+  return void 0;
+};
+var sendReview = ({ github, pullRequest }, { body, comments, commit: commit2 }) => {
+  const send = () => callApi(
+    github,
+    ["--method", "POST", `repos/{owner}/{repo}/pulls/${github.pr}/reviews`],
+    {
+      body,
+      event: "COMMENT",
+      ...comments.length > 0 && {
+        comments: comments.map((comment) => ({ ...comment, side: "RIGHT" })),
+        commit_id: commit2
+      }
+    }
+  );
+  const first = send();
+  return isPendingRefusal(first) && isOwnDraftCleared(github, pullRequest) ? send() : first;
+};
+var postEarlyReview = (target, post) => {
+  const { github, review } = target;
+  const failure2 = taken(review, sendReview(target, post), false);
+  if (failure2 === void 0) return true;
+  review.isUnanswered = true;
+  github.onFailure("post a review", failure2);
+  return false;
+};
+var postedBodySchema = external_exports.object({
+  body: external_exports.string(),
+  fullDatabaseId: external_exports.union([external_exports.string(), external_exports.number()]).nullable(),
+  id: external_exports.string(),
+  isMinimized: external_exports.boolean(),
+  viewerDidAuthor: external_exports.boolean()
+});
+var readBodies = ({ github, pullRequest }, connection) => readNodes(github, pullRequest, {
+  call: `read the ${connection}`,
+  connection,
+  fields: "id fullDatabaseId isMinimized viewerDidAuthor body",
+  node: postedBodySchema
+});
+var findReview = (target) => {
+  const { review } = target;
+  if (!review.isUnanswered) return;
+  const reviews = readBodies(target, "reviews");
+  if (reviews === void 0) {
+    throw new Error("looking for the audit review failed");
+  }
+  const own2 = reviews.find(
+    ({ body, viewerDidAuthor }) => viewerDidAuthor && body.startsWith(runMarker(review.key))
+  );
+  review.isUnanswered = false;
+  if (own2 !== void 0) {
+    review.posted = {
+      id: Number(own2.fullDatabaseId),
+      isComment: false,
+      node: own2.id
+    };
+  }
+};
+var editReview = ({ github, review: { posted } }, body) => {
+  if (posted === void 0) return "nothing is posted";
+  return callApi(
+    github,
+    posted.isComment ? ["--method", "PATCH", `repos/{owner}/{repo}/issues/comments/${posted.id}`] : [
+      "--method",
+      "PUT",
+      `repos/{owner}/{repo}/pulls/${github.pr}/reviews/${posted.id}`
+    ],
+    { body }
+  ).reason;
+};
+var postSummaryReview = (target, post) => {
+  const { github, review } = target;
+  let hasComments = post.comments.length > 0;
+  let answer = sendReview(target, post);
+  if (hasComments && !isPendingRefusal(answer) && answer.reason?.includes("HTTP 422") === true) {
+    github.onFailure("post the line comments", answer.reason);
+    hasComments = false;
+    answer = sendReview(target, { ...post, comments: [] });
+  }
+  const isComment = isPendingRefusal(answer);
+  if (isComment) {
+    hasComments = false;
+    answer = callApi(
+      github,
+      ["--method", "POST", `repos/{owner}/{repo}/issues/${github.pr}/comments`],
+      { body: post.body }
+    );
+  }
+  const failure2 = taken(review, answer, isComment);
+  if (failure2 !== void 0) {
+    throw new Error(`posting the audit summary failed: ${failure2}`);
+  }
+  return hasComments;
+};
+var collapseEarlier = (target) => {
+  const { github, review } = target;
+  if (review.hasCollapsed) return;
+  review.hasCollapsed = true;
+  const earlier = ["reviews", "comments"].flatMap((connection) => readBodies(target, connection) ?? []).filter(
+    ({ body, id, isMinimized, viewerDidAuthor }) => viewerDidAuthor && !isMinimized && id !== review.posted?.node && (body.startsWith(SUMMARY_MARKER) || body.startsWith(RUN_MARKER))
+  );
+  for (const { id } of earlier) {
+    const { reason } = callGraphql(
+      github,
+      "mutation($id:ID!){minimizeComment(input:{subjectId:$id,classifier:OUTDATED}){minimizedComment{isMinimized}}}",
+      { id }
+    );
+    if (reason !== void 0) {
+      github.onFailure("collapse an earlier review", reason);
+    }
+  }
+};
+
+// src/audit/record-tier-fields.ts
+var uncheckedPriors = (published) => {
+  const plan = published.tier;
+  const narrow = plan === void 0 || plan.tier === "full" ? void 0 : plan;
+  const unreported = (narrow?.priorFindings ?? []).filter(
+    ({ id }) => !published.findings.some((finding) => finding.id === id)
+  );
+  if (narrow === void 0) return [];
+  if (narrow.tier === "prose") return unreported;
+  if (published.hasPrReviewRun === true) return [];
+  return unreported.filter((finding) => finding.file === PR_BODY_FILE);
+};
+var carriedFindings2 = (published) => holdsSecurity(published.findings) ? [] : uncheckedPriors(published);
+var tierFields = (published, withheldDeferred = 0) => {
+  const plan = published.tier ?? { reason: "", tier: "full" };
+  const narrow = plan.tier === "full" ? void 0 : plan;
+  const reviewedHead = published.findings.some((finding) => finding.isSecurity) ? void 0 : published.reviewedHead;
+  const prReviewedHead = published.prReviewedHead ?? narrow?.prReviewedHead;
+  return {
+    ...narrow === void 0 ? {} : { ancestor: narrow.ancestor },
+    findings: [
+      ...carriedFindings2(published),
+      ...recheckFindings(published.findings)
+    ],
+    pr_reviewed: prReviewedHead !== void 0,
+    ...prReviewedHead === void 0 ? {} : { pr_reviewed_head: prReviewedHead },
+    reviewed: reviewedHead !== void 0,
+    ...reviewedHead === void 0 ? {} : { reviewed_head: reviewedHead },
+    tier: plan.tier,
+    ...withheldDeferred === 0 ? {} : { withheld_deferred: withheldDeferred }
+  };
+};
+
+// src/audit/comment-withheld.ts
+var publishedSecuritySet = (summary) => runSecuritySet(summary.findings, recordedAccepts(summary));
+var keptRowSecuritySet = (summary) => {
+  const set2 = publishedSecuritySet(summary);
+  const files = /* @__PURE__ */ new Set([
+    ...set2.files,
+    ...recordedAccepts(summary).filter(
+      ({ finding }) => finding.isSecurity && finding.isSecurityByWords !== true
+    ).map(({ finding }) => comparableFile(finding.file))
+  ]);
+  return { ...set2, files, isEveryFile: set2.isEveryFile || files.has("") };
+};
+var publicCarried = (summary) => {
+  const set2 = publishedSecuritySet(summary);
+  return carriedFindings2(summary).filter(
+    (prior) => !hasSecurityWords(set2, prior.summary)
+  );
 };
 
 // src/audit/finding-threads-due.ts
@@ -47998,271 +48386,6 @@ var threadsDue = ({ context, known, threads }, published) => {
   });
 };
 
-// src/audit/finding-threads-api.ts
-var callApi = async ({ effects, root }, args, body) => {
-  const { exitCode, stderr, stdout } = await runBoundedAsync(
-    { effects, root },
-    GH_TIMEOUT_SECONDS,
-    {
-      argv: [
-        "gh",
-        "api",
-        ...args,
-        ...body === void 0 ? [] : ["--input", "-"]
-      ],
-      ...body !== void 0 && { input: JSON.stringify(body) }
-    }
-  );
-  return {
-    json: parseJson(stdout),
-    // The body says why GitHub refused; `gh` prints only its status.
-    ...exitCode !== 0 && {
-      reason: `exit ${exitCode}: ${stderr.trim()} ${stdout.trim()}`.slice(
-        0,
-        500
-      )
-    }
-  };
-};
-var dataSchema = external_exports.object({ data: external_exports.record(external_exports.string(), external_exports.unknown()) });
-var callGraphql = async (github, query, variables) => {
-  const answer = await callApi(github, ["graphql"], { query, variables });
-  const parsed2 = dataSchema.safeParse(answer.json);
-  return {
-    data: parsed2.success ? parsed2.data.data : {},
-    ...answer.reason !== void 0 && { reason: answer.reason }
-  };
-};
-
-// src/audit/finding-threads-resolve.ts
-var landedOf = (items, data) => new Set(
-  items.filter((_item, index) => data[`item${index}`] != null).map(({ threadId }) => threadId)
-);
-var setResolved = async (github, changes) => {
-  if (changes.length === 0) return /* @__PURE__ */ new Set();
-  const declared = changes.map((_change, index) => `$thread${index}:ID!`);
-  const fields = changes.map(
-    ({ isResolved }, index) => `item${index}:${isResolved ? "resolveReviewThread" : "unresolveReviewThread"}(input:{threadId:$thread${index}}){thread{id}}`
-  );
-  const { data, reason } = await callGraphql(
-    github,
-    `mutation(${declared.join(",")}){${fields.join(" ")}}`,
-    Object.fromEntries(
-      changes.map(({ threadId }, index) => [`thread${index}`, threadId])
-    )
-  );
-  if (reason !== void 0) github.onFailure("resolve or reopen", reason);
-  return landedOf(changes, data);
-};
-
-// src/audit/finding-threads-github.ts
-var THREAD_PAGES_LIMIT = 50;
-var pendingSchema = external_exports.object({
-  node: external_exports.object({
-    reviews: external_exports.object({
-      nodes: external_exports.array(external_exports.object({ body: external_exports.string(), id: external_exports.string() }))
-    })
-  })
-});
-var deleteReview = async (github, review) => {
-  const { data, reason } = await callGraphql(
-    github,
-    "mutation($review:ID!){deletePullRequestReview(input:{pullRequestReviewId:$review}){pullRequestReview{id}}}",
-    { review }
-  );
-  if (reason !== void 0) github.onFailure("delete a pending review", reason);
-  return data.deletePullRequestReview != null;
-};
-var isOwnDraftCleared = async (github, pullRequest) => {
-  const { data } = await callGraphql(
-    github,
-    "query($id:ID!){node(id:$id){... on PullRequest{reviews(states:PENDING,first:10){nodes{id body}}}}}",
-    { id: pullRequest }
-  );
-  const parsed2 = pendingSchema.safeParse(data);
-  const draft = parsed2.success ? parsed2.data.node.reviews.nodes.find(
-    ({ body }) => body.startsWith(THREAD_MARKER)
-  ) : void 0;
-  return draft !== void 0 && deleteReview(github, draft.id);
-};
-var pastOwnDraft = async (github, pullRequest, attempt) => {
-  const first = await attempt();
-  return first.reason?.includes("one pending review") === true && await isOwnDraftCleared(github, pullRequest) ? attempt() : first;
-};
-var postReview = async (github, pullRequest, {
-  body,
-  comments,
-  commit: commit2
-}) => {
-  const { json: json2, reason } = await pastOwnDraft(
-    github,
-    pullRequest,
-    async () => callApi(
-      github,
-      ["--method", "POST", `repos/{owner}/{repo}/pulls/${github.pr}/reviews`],
-      {
-        body,
-        comments: comments.map((comment) => ({ ...comment, side: "RIGHT" })),
-        commit_id: commit2,
-        event: "COMMENT"
-      }
-    )
-  );
-  const parsed2 = external_exports.object({ id: external_exports.number().int() }).safeParse(json2);
-  if (reason === void 0 && parsed2.success) return parsed2.data.id;
-  github.onFailure("post a review", reason ?? "no review id");
-  return void 0;
-};
-var restIdSchema = external_exports.union([external_exports.string(), external_exports.number()]).nullable();
-var threadsPageSchema = external_exports.object({
-  node: external_exports.object({
-    reviewThreads: external_exports.object({
-      nodes: external_exports.array(
-        external_exports.object({
-          comments: external_exports.object({
-            nodes: external_exports.array(
-              external_exports.object({
-                body: external_exports.string(),
-                fullDatabaseId: restIdSchema,
-                pullRequestReview: external_exports.object({ fullDatabaseId: restIdSchema }).nullable()
-              })
-            )
-          }),
-          id: external_exports.string()
-        })
-      ),
-      pageInfo: external_exports.object({
-        endCursor: external_exports.string().nullable(),
-        hasNextPage: external_exports.boolean()
-      })
-    })
-  })
-});
-var readOpenedThreads = async (github, pullRequest) => {
-  const opened = /* @__PURE__ */ new Map();
-  let after = null;
-  for (let page = 0; page < THREAD_PAGES_LIMIT; page += 1) {
-    const { data, reason } = await callGraphql(
-      github,
-      "query($id:ID!,$after:String){node(id:$id){... on PullRequest{reviewThreads(first:100,after:$after){pageInfo{endCursor hasNextPage} nodes{id comments(first:1){nodes{fullDatabaseId body pullRequestReview{fullDatabaseId}}}}}}}}",
-      { after, id: pullRequest }
-    );
-    const parsed2 = threadsPageSchema.safeParse(data);
-    if (!parsed2.success) {
-      github.onFailure("read the threads", reason ?? "unexpected answer");
-      return void 0;
-    }
-    const { nodes, pageInfo } = parsed2.data.node.reviewThreads;
-    for (const { comments, id } of nodes) {
-      const [first] = comments.nodes;
-      const key = markerKey(first?.body ?? "");
-      const comment = first?.fullDatabaseId ?? void 0;
-      const review = first?.pullRequestReview?.fullDatabaseId ?? void 0;
-      if (comment !== void 0 && key !== void 0 && review !== void 0 && Number(comment) < (opened.get(key)?.commentId ?? Infinity)) {
-        opened.set(key, {
-          commentId: Number(comment),
-          key,
-          reviewId: Number(review),
-          threadId: id
-        });
-      }
-    }
-    if (!pageInfo.hasNextPage || pageInfo.endCursor === null) break;
-    after = pageInfo.endCursor;
-  }
-  return [...opened.values()];
-};
-var reviewState = async (github, review) => {
-  const { data, reason } = await callGraphql(
-    github,
-    "query($review:ID!){node(id:$review){... on PullRequestReview{state}}}",
-    { review }
-  );
-  const parsed2 = external_exports.object({ node: external_exports.object({ state: external_exports.string() }).nullable() }).safeParse(data);
-  if (!parsed2.success) return "unknown";
-  const { node: node2 } = parsed2.data;
-  if (node2 === null) {
-    return reason === void 0 || reason.includes("Could not resolve") ? "gone" : "unknown";
-  }
-  return node2.state === "PENDING" ? "pending" : "sent";
-};
-var startedSchema = external_exports.object({
-  addPullRequestReview: external_exports.object({
-    pullRequestReview: external_exports.object({ id: external_exports.string() })
-  })
-});
-var addReplies = async (github, review, replies) => {
-  const declared = replies.map(
-    (_reply, index) => `$thread${index}:ID!,$body${index}:String!`
-  );
-  const answers2 = replies.map(
-    (_reply, index) => `item${index}:addPullRequestReviewThreadReply(input:{pullRequestReviewId:$review,pullRequestReviewThreadId:$thread${index},body:$body${index}}){comment{id}}`
-  );
-  const variables = { review };
-  for (const [index, { body, threadId }] of replies.entries()) {
-    variables[`thread${index}`] = threadId;
-    variables[`body${index}`] = body;
-  }
-  return callGraphql(
-    github,
-    `mutation($review:ID!,${declared.join(",")}){${answers2.join(" ")}}`,
-    variables
-  );
-};
-var submitReview = async (github, review) => {
-  const { data, reason } = await callGraphql(
-    github,
-    "mutation($review:ID!){submitPullRequestReview(input:{pullRequestReviewId:$review,event:COMMENT}){pullRequestReview{id}}}",
-    { review }
-  );
-  if (data.submitPullRequestReview != null) return "sent";
-  github.onFailure("submit the replies", reason ?? "no answer");
-  const state = await reviewState(github, review);
-  return state === "sent" || state === "unknown" ? state : "unsent";
-};
-var deleteOrTell = async (github, review, replies) => {
-  if (await deleteReview(github, review)) return;
-  for (const { onUnconfirmed } of replies) onUnconfirmed?.(review);
-};
-var sendReplies = async (github, pullRequest, replies) => {
-  if (replies.length === 0) return /* @__PURE__ */ new Set();
-  const started = await pastOwnDraft(
-    github,
-    pullRequest,
-    async () => callGraphql(
-      github,
-      "mutation($id:ID!,$body:String!){addPullRequestReview(input:{pullRequestId:$id,body:$body}){pullRequestReview{id}}}",
-      { body: PLAIN_MARKER, id: pullRequest }
-    )
-  );
-  const parsed2 = startedSchema.safeParse(started.data);
-  if (!parsed2.success) {
-    github.onFailure("start the replies", started.reason ?? "no review id");
-    await isOwnDraftCleared(github, pullRequest);
-    return /* @__PURE__ */ new Set();
-  }
-  const review = parsed2.data.addPullRequestReview.pullRequestReview.id;
-  const answered = await addReplies(github, review, replies);
-  const landed = landedOf(replies, answered.data);
-  if (answered.reason !== void 0) {
-    github.onFailure("reply", answered.reason);
-  }
-  if (landed.size > 0) {
-    const state = await submitReview(github, review);
-    if (state === "sent") return landed;
-    if (state === "unknown") {
-      await deleteOrTell(
-        github,
-        review,
-        replies.filter(({ threadId }) => landed.has(threadId))
-      );
-      return /* @__PURE__ */ new Set();
-    }
-  }
-  await deleteReview(github, review);
-  return /* @__PURE__ */ new Set();
-};
-
 // src/audit/comment.ts
 import path97 from "node:path";
 
@@ -48275,6 +48398,13 @@ var unfixedOutcomes = /* @__PURE__ */ new Set([
   "scope-exceeded"
 ]);
 var settlingOf = (summary) => summary.everyAccept === void 0 && summary.headAccepts === void 0 ? summary.accepted : settlingAccepts(summary);
+var noteWithAccept = (note, { echoedAccept }) => {
+  const notes = [
+    note,
+    echoedAccept === void 0 ? void 0 : `Accepted as: ${asSentenceEnd(listText(echoedAccept))}`
+  ].filter((each) => each !== void 0);
+  return notes.length === 0 ? {} : { note: notes.join(" \xB7 ") };
+};
 var unfixedOf = (summary, priors) => priors.filter(
   ({ outcome }) => outcome !== void 0 && unfixedOutcomes.has(outcome)
 ).map(asPriorFinding).filter(
@@ -48306,11 +48436,10 @@ var unfixedSections = (summary, { isWithSteps }) => {
       finding,
       (standing) => standing.isAuthored ?? summary.isAuthored?.(standing) ?? true
     );
+    const note = finding.outcome === "disputed" ? refutationNote(finding) : stopping.has(finding.id) ? uncheckedField(finding).note : void 0;
     return findingRow(summary, finding, {
       ...numberField(numbers, finding),
-      ...stopping.has(finding.id) ? uncheckedField(finding) : {},
-      // A run can stop on a finding the requirements contradict.
-      ...finding.outcome === "disputed" ? { note: refutationNote(finding) } : {},
+      ...noteWithAccept(note, finding),
       ...question === void 0 ? {} : { question: listText(question) },
       ...tag === void 0 ? {} : { tag }
     });
@@ -48342,14 +48471,22 @@ var descriptionFindings = (summary, carried) => [
 );
 var descriptionSection = (summary, carried) => {
   const rows = descriptionFindings(summary, carried).flatMap(
-    (finding) => findingRow(summary, {
-      failureScenario: ("failureScenario" in finding ? finding.failureScenario : finding.failure_scenario) ?? "",
-      file: finding.file,
-      id: finding.id ?? "",
-      ...finding.line === void 0 ? {} : { line: finding.line },
-      severity: finding.severity,
-      summary: finding.summary
-    })
+    (finding) => findingRow(
+      summary,
+      {
+        failureScenario: ("failureScenario" in finding ? finding.failureScenario : finding.failure_scenario) ?? "",
+        file: finding.file,
+        id: finding.id ?? "",
+        ...finding.line === void 0 ? {} : { line: finding.line },
+        ...finding.requirement === void 0 ? {} : { requirement: finding.requirement },
+        severity: finding.severity,
+        summary: finding.summary
+      },
+      noteWithAccept(
+        void 0,
+        "echoedAccept" in finding ? finding : { echoedAccept: void 0 }
+      )
+    )
   );
   return rowSection("### In the pull request description", rows);
 };
@@ -48371,7 +48508,10 @@ var blockingQuestionsSection = (summary) => {
     ].filter((note) => note !== void 0);
     return findingRow(summary, finding, {
       ...numberField(numbers, finding),
-      ...notes.length === 0 ? {} : { note: notes.join(" \xB7 ") },
+      ...noteWithAccept(
+        notes.length === 0 ? void 0 : notes.join(" \xB7 "),
+        finding
+      ),
       question: listText(unsettledQuestion(finding) ?? "")
     });
   });
@@ -48380,30 +48520,20 @@ var blockingQuestionsSection = (summary) => {
     ...hasSecurityQuestion(summary) ? [SECURITY_QUESTION_LINE] : []
   ]);
 };
+var isListedElsewhere = (summary, finding) => {
+  const isKept = summary.leftovers.some(
+    (leftover) => !isTriagedTag(leftover.tag) && isLeftoverOf(leftover, finding)
+  );
+  if (isKept) return true;
+  const isUnfixed = unfixedOutcomes.has(finding.outcome);
+  return summary.verdict === "clean" ? isUnfixed && finding.file === PR_BODY_FILE : isUnfixed || summary.stoppingFindings.some(({ id }) => id === finding.id);
+};
 var echoedAcceptSection = (summary) => rowSection(
   "### Settled by an earlier accept",
   summary.findings.flatMap(
-    ({ echoedAccept, ...finding }) => echoedAccept === void 0 || finding.isSecurity ? [] : findingRow(summary, finding, {
-      note: `Accepted as: ${asSentenceEnd(listText(echoedAccept))}`
-    })
+    (finding) => finding.echoedAccept === void 0 || finding.isSecurity || isListedElsewhere(summary, finding) ? [] : findingRow(summary, finding, noteWithAccept(void 0, finding))
   )
 );
-var refutedSection = (summary) => {
-  const stopping = new Set(summary.stoppingFindings.map(({ id }) => id));
-  return rowSection(
-    "### Refuted",
-    summary.findings.filter(
-      (finding) => (finding.outcome === "refuted" || finding.outcome === "disputed") && !stopping.has(finding.id) && !finding.isSecurity
-    ).flatMap(
-      (finding) => findingRow(summary, finding, {
-        note: refutationNote(finding)
-      })
-    )
-  );
-};
-
-// src/audit/comment-accepted.ts
-import path95 from "node:path";
 
 // src/audit/accept-defects.ts
 var severityRank2 = ({ finding }) => severities.indexOf(finding.severity);
@@ -48454,6 +48584,7 @@ var findingsEnding = (defect, findings) => {
 };
 
 // src/audit/comment-accepted.ts
+import path95 from "node:path";
 var hasEnded = (summary, defect, ending) => findingsEnding(defect, summary.findings).some(
   ({ outcome }) => outcome === ending
 );
@@ -48498,6 +48629,68 @@ var keptUncounted = (summary, defect, set2) => {
   return !isSecurityAccept && (!isWithheld(summary, defect, set2) || hasEnded(summary, defect, "disputed") || isShown(summary, defect)) ? 0 : Math.max(0, defect.count - standingOnDefect(summary, defect).length);
 };
 
+// src/audit/comment-closed.ts
+var closedAs = (summary, outcomes) => {
+  const stopping = new Set(summary.stoppingFindings.map(({ id }) => id));
+  return summary.findings.filter(
+    (finding) => outcomes.includes(finding.outcome) && !finding.isSecurity && finding.echoedAccept === void 0 && !stopping.has(finding.id)
+  );
+};
+var fixedSection = (summary) => {
+  const fixed = closedAs(summary, ["fixed"]);
+  if (fixed.length === 0) return [];
+  return [
+    `<details><summary>Fixed: ${plural2(fixed.length, "finding")}</summary>`,
+    "",
+    ...fixed.flatMap(
+      (finding) => findingRow(summary, finding, {
+        isBare: isDetailCut(summary.links, "fixed"),
+        ...finding.fixCommit !== void 0 && {
+          note: fixedText(finding.fixCommit)
+        }
+      })
+    ),
+    "",
+    "</details>",
+    ""
+  ];
+};
+var refutedSection = (summary) => {
+  const kept = new Set(
+    summary.verdict === "clean" ? standingDefects(summary).flatMap(
+      (defect) => findingsEnding(defect, summary.findings)
+    ) : []
+  );
+  return rowSection(
+    "### Refuted",
+    closedAs(summary, ["disputed", "refuted"]).filter((finding) => finding.outcome === "disputed" || !kept.has(finding)).flatMap(
+      (finding) => findingRow(summary, finding, {
+        isBare: isDetailCut(summary.links, "declined"),
+        note: refutationNote(finding)
+      })
+    )
+  );
+};
+
+// src/audit/comment-fit.ts
+var BODY_LIMIT = 65536;
+var fittedBody = (render, cuts = DETAIL_CUTS) => {
+  for (const cut of cuts) {
+    const body = render(cut);
+    if (body.text.length <= BODY_LIMIT) return { body, cut };
+  }
+  return void 0;
+};
+var CUT_TEXT = {
+  declined: "the details of the fixed and refuted findings are left out",
+  fixed: "the details of the fixed findings are left out",
+  left: "the details of the fixed and refuted findings are left out, and those of the others are shortened"
+};
+var cutLines = (cut = "none") => cut === "none" ? [] : [
+  `To fit GitHub's size limit, ${CUT_TEXT[cut]}. The full text is in the audit's folder on the computer that ran it.`,
+  ""
+];
+
 // src/audit/comment-left.ts
 var RESIDUALS_HEADING = `#${CANON_RESIDUALS}`;
 var RESIDUE_NEXT_STEP = "Run /gaia-residue after merging to decide on these.";
@@ -48510,15 +48703,16 @@ var acceptedRow = ({
   file: finding.file || "-",
   ...impact === void 0 ? {} : { impact },
   lines: [line, ...otherLines],
+  ...finding.requirement === void 0 ? {} : { requirement: finding.requirement.text },
   severity: finding.severity,
   summary: finding.summary,
   tag: REASON_TAGS.kept
 });
 var isListedDescription = (summary, defect) => summary.verdict === "clean" && descriptionFindings(summary, publicCarried(summary)).some(
   // The same defect at any severity, or one this run settled under the
-  // accept's echoed key, which `Settled by an earlier accept` pairs with the
-  // accepted summary. Any other key match keeps the kept row, so a key
-  // echoed on the wrong defect is still seen.
+  // accept's echoed key, whose description row names the accepted summary.
+  // Any other key match keeps the kept row, so a key echoed on the wrong
+  // defect is still seen.
   (finding) => finding.file === defect.accept.finding.file && (finding.summary === defect.accept.finding.summary || "echoedAccept" in finding && finding.echoedAccept !== void 0 && isKeyOf(defect, finding.id))
 );
 var publicLeftovers = (summary) => {
@@ -48569,7 +48763,15 @@ var withheldRowCount = (summary) => {
 var keptRows = (summary) => {
   const set2 = keptRowSecuritySet(summary);
   return [
-    ...publicLeftovers(summary).filter((entry) => !isTriagedTag(entry.tag)).map((entry) => leftoverRow(entry, leftoverLabel(summary, entry))),
+    ...publicLeftovers(summary).filter((entry) => !isTriagedTag(entry.tag)).map((entry) => ({
+      ...leftoverRow(entry, leftoverLabel(summary, entry)),
+      ...noteWithAccept(
+        void 0,
+        summary.findings.find(
+          (finding) => !finding.isSecurity && isLeftoverOf(entry, finding)
+        ) ?? {}
+      )
+    })),
     ...standingDefects(summary).filter(
       (defect) => !isWithheld(summary, defect, set2) && !hasEnded(summary, defect, "disputed") && !isShown(summary, defect) && !isListedDescription(summary, defect)
     ).map(acceptedRow)
@@ -48931,9 +49133,9 @@ var renderComment = (summary, steps = []) => {
     ...lineBlock(oracleLine(summary)),
     ...isClean ? descriptionSection(summary, carried) : [
       ...blockingQuestionsSection(summary),
-      ...unfixedSections(summary, { isWithSteps: steps.length > 0 }),
-      ...refutedSection(summary)
+      ...unfixedSections(summary, { isWithSteps: steps.length > 0 })
     ],
+    ...refutedSection(summary),
     ...echoedAcceptSection(summary),
     ...bulletSection(
       "### Required checks that fail for a reason the pull request did not cause",
@@ -48948,12 +49150,14 @@ var renderComment = (summary, steps = []) => {
     ],
     // A park lists it under the open requirement questions.
     ...isClean && hasSecurityQuestion(summary) ? [SECURITY_QUESTION_NOTE, ""] : [],
-    // Before the leftovers span too: these lines are model-written.
+    // Before the deferred and leftovers spans: these lines are model-written.
+    ...fixedSection(summary),
     ...notesSection(summary),
     ...block(left.lines),
     // After the leftovers span, which a reader takes from its last marker, so
     // the steps must hold no model-written text.
     ...block(steps),
+    ...cutLines(summary.links?.cut),
     ...costLines(summary),
     "",
     renderFindingsBlock(summary)
@@ -49070,10 +49274,10 @@ ${checked.text}`;
 };
 
 // src/audit/finding-threads-answer.ts
-var lookUpIds = async (run84, github) => {
+var lookUpIds = (run84, github) => {
   const missing = run84.threads.filter(({ threadId }) => threadId === void 0);
   if (missing.length === 0) return true;
-  const opened = await readOpenedThreads(github, run84.context.pullRequestId);
+  const opened = readOpenedThreads(github, run84.context.pullRequestId);
   if (opened === void 0) return false;
   for (const { key, ...ids } of opened) {
     const thread = missing.find((entry) => entry.key === key);
@@ -49108,8 +49312,7 @@ var confirmReplies = async (run84, github) => {
   );
   for (const review of reviews) {
     const state = await reviewState(github, review);
-    const isSettled2 = state === "sent" || state === "gone" || // eslint-disable-next-line no-await-in-loop -- as above
-    state === "pending" && await deleteReview(github, review);
+    const isSettled2 = state === "sent" || state === "gone" || state === "pending" && deleteReview(github, review);
     if (isSettled2) {
       release2(run84, review, state === "sent");
       saveThreads(run84, github);
@@ -49151,7 +49354,7 @@ var answerThreads = async (run84, github, published) => {
   };
   await confirmReplies(run84, github);
   if (takeDue().length === 0) return;
-  await lookUpIds(run84, github);
+  lookUpIds(run84, github);
   const owed = takeDue().flatMap((due) => {
     const { threadId } = due.thread;
     return threadId === void 0 ? [] : [{ ...due, threadId }];
@@ -49161,7 +49364,31 @@ var answerThreads = async (run84, github, published) => {
 };
 
 // src/audit/finding-threads-open.ts
-import { randomUUID as randomUUID4 } from "node:crypto";
+import { randomUUID as randomUUID5 } from "node:crypto";
+
+// src/audit/comment-early.ts
+var renderEarlyBody = ({
+  findings,
+  hiddenCount,
+  models,
+  ...rowContext
+}) => {
+  const by = models.length > 0 ? ` with ${listAnd(models)}` : "";
+  const hidden = hiddenCount === 0 ? "" : ` Security findings, not shown: ${hiddenCount}.`;
+  const rows = severities.flatMap(
+    (severity) => findings.filter((finding) => finding.severity === severity).flatMap(
+      (finding) => findingRow(
+        rowContext,
+        finding,
+        finding.outcome === "refuted" || finding.outcome === "disputed" ? { note: refutationNote(finding) } : {}
+      )
+    )
+  );
+  return rowSection(
+    `**GAIA audit findings, not final.** The audit found ${plural2(findings.length, "finding")}${by}.${hidden}`,
+    rows
+  ).join("\n").trimEnd();
+};
 
 // src/audit/finding-threads-anchor.ts
 var PULL_REQUEST_DIFF = [
@@ -49204,21 +49431,203 @@ var pullRequestLines = (context, head) => {
 };
 var isInDiff = (lines2, file2, line) => lines2.get(file2)?.some(({ first, last }) => line >= first && line <= last) === true;
 
+// src/audit/publish-comments.ts
+var COMMENT_LOOKUP_TIMEOUT_SECONDS = 180;
+var repositoryView = (context) => {
+  const view = succeeded(
+    "gh repo view",
+    runBounded(context, GH_TIMEOUT_SECONDS, [
+      "gh",
+      "repo",
+      "view",
+      "--json",
+      "nameWithOwner,url",
+      "--jq",
+      "[.nameWithOwner, .url] | @tsv"
+    ])
+  );
+  const [name = "", url2 = ""] = view.stdout.trim().split("	");
+  if (name === "") throw new Error("gh repo view failed: no repository name");
+  return {
+    name,
+    url: /^https:\/\/[^\s"<>]+$/.test(url2) ? url2 : `https://github.com/${name}`
+  };
+};
+var PARK_COMMENT_MARKER = "<!-- gaia:autonomy-park -->";
+var EARLIER_QUESTION_HEADLINE = "**Parked: a question only a human can answer.**";
+var accountLogin = (context) => {
+  const account = context.effects.run("gh", ["api", "user", "--jq", ".login"], {
+    cwd: context.root,
+    timeoutSeconds: GH_TIMEOUT_SECONDS
+  });
+  const login = account.stdout.trim();
+  return account.exitCode === 0 && /^[\w-]+(?:\[bot\])?$/.test(login) ? login : void 0;
+};
+var ownMarkerFilter = (login, marker, except) => {
+  const exclusion = except === void 0 ? "" : ` and ((.body // "") | startswith(${JSON.stringify(except)}) | not)`;
+  return `.[] | select(.user.login == "${login}" and ((.body // "") | startswith("${marker}"))${exclusion}) | .id`;
+};
+var removeParkComment = (context, repository) => {
+  const { effects, pr, root } = context;
+  const bounded = { cwd: root, timeoutSeconds: GH_TIMEOUT_SECONDS };
+  const login = accountLogin(context);
+  if (login === void 0) return;
+  const found = runBounded(context, COMMENT_LOOKUP_TIMEOUT_SECONDS, [
+    "gh",
+    "api",
+    `repos/${repository}/issues/${pr}/comments`,
+    "--paginate",
+    "--jq",
+    ownMarkerFilter(
+      login,
+      PARK_COMMENT_MARKER,
+      `${PARK_COMMENT_MARKER}
+${EARLIER_QUESTION_HEADLINE}`
+    )
+  ]);
+  if (found.exitCode !== 0) return;
+  for (const id of found.stdout.split("\n").filter((line) => line !== "")) {
+    effects.run(
+      "gh",
+      [
+        "api",
+        "--method",
+        "DELETE",
+        `repos/${repository}/issues/comments/${id}`
+      ],
+      bounded
+    );
+  }
+};
+
+// src/audit/row-links.ts
+var rowLinks = (context, { head, prHead, repository }) => {
+  let isHeld2 = prHead === head ? true : void 0;
+  let tracked2;
+  const unchanged2 = /* @__PURE__ */ new Map();
+  const fileAtHead2 = (cited) => {
+    if (tracked2 === void 0) {
+      tracked2 = { files: /* @__PURE__ */ new Set(), longest: 0 };
+      const listing = git(
+        context,
+        ...gitZArgs("ls-tree", ["-r", "--name-only", head])
+      );
+      if (listing.exitCode === 0) {
+        growIndex(tracked2, splitZStream(listing.stdout));
+      }
+    }
+    return trackedPath(cited, tracked2);
+  };
+  const isOnGitHub = () => {
+    if (isHeld2 === void 0) {
+      const commit2 = runBounded(context, GH_TIMEOUT_SECONDS, [
+        "gh",
+        "api",
+        `repos/${repository.name}/commits/${head}`,
+        "--jq",
+        ".sha"
+      ]);
+      isHeld2 = commit2.exitCode === 0 && commit2.stdout.trim() === head;
+    }
+    return isHeld2;
+  };
+  const isUnchanged = (file2, raisedAt) => {
+    if (raisedAt === head) return true;
+    const key = `${raisedAt}\0${file2}`;
+    const known = unchanged2.get(key);
+    if (known !== void 0) return known;
+    const diff = git(
+      context,
+      "diff",
+      "--name-only",
+      "--no-ext-diff",
+      raisedAt,
+      head,
+      "--",
+      // Literal, so a glob character in the name matches no other file.
+      `:(literal)${file2}`
+    );
+    const isSame = diff.exitCode === 0 && diff.stdout.trim() === "";
+    unchanged2.set(key, isSame);
+    return isSame;
+  };
+  return {
+    head,
+    linkedFile: (cited, raisedAt) => {
+      if (raisedAt === void 0) return void 0;
+      const file2 = fileAtHead2(cited);
+      return file2 !== void 0 && isUnchanged(file2, raisedAt) && isOnGitHub() ? file2 : void 0;
+    },
+    repositoryUrl: repository.url
+  };
+};
+var withCommentLinks = (links, pr, commentOf) => ({
+  ...links,
+  commentUrl: (row) => {
+    const comment = commentOf(row);
+    return comment === void 0 ? void 0 : `${links.repositoryUrl}/pull/${pr}#discussion_r${comment}`;
+  }
+});
+
+// src/audit/finding-threads-links.ts
+var holdersOf = (run84, thread) => [...run84?.known ?? []].filter(([, held]) => held === thread).map(([finding]) => finding);
+var commentOfRun = (run84) => ({ file: file2, lines: lines2, summary, testName }) => {
+  const linkable = (run84?.threads ?? []).filter(
+    (thread) => thread.commentId !== void 0 && !thread.isSecurity
+  );
+  const ofTest = testName === void 0 ? void 0 : linkable.findLast(
+    (thread) => isAbout(thread, { file: file2, summary: weakTestSummary(testName) })
+  );
+  if (ofTest !== void 0) return ofTest.commentId;
+  const threads = linkable.filter(
+    (thread) => isAbout(thread, { file: file2, summary })
+  );
+  const onLine = threads.find(({ line }) => lines2.includes(line));
+  return (onLine ?? threads.findLast((thread) => {
+    const holders = holdersOf(run84, thread);
+    return lines2.every((line) => line <= 0) || threads.length === 1 && holders.length === 0 || holders.some(({ line = 0 }) => lines2.includes(line));
+  }))?.commentId;
+};
+var earlyLinks = (run84, github) => {
+  const context = { effects: github.effects, root: run84.context.root };
+  try {
+    return withCommentLinks(
+      rowLinks(context, {
+        head: run84.context.preAuditHead,
+        prHead: void 0,
+        repository: repositoryView(context)
+      }),
+      github.pr,
+      commentOfRun(run84)
+    );
+  } catch (error62) {
+    github.onFailure("read the repository", String(error62));
+    return void 0;
+  }
+};
+
 // src/audit/finding-threads-open.ts
-var placedIn = ({ context, linesAt }, { effects, onFailure }, finding) => {
-  const { file: cited, line, raisedAt, trackedFile: file2 } = finding;
-  if (cited === PR_BODY_FILE || file2 === void 0 || line === void 0 || raisedAt === void 0) {
+var placedIn = (run84, { effects, onFailure }, findings) => {
+  const context = { ...run84.context, effects };
+  const { preAuditHead } = context;
+  const cited = findings.flatMap((finding) => {
+    const { file: file2, line, raisedAt, trackedFile } = finding;
+    if (file2 === PR_BODY_FILE || trackedFile === void 0) return [];
+    const shifted = lineAt(
+      context,
+      { file: trackedFile, line, raisedAt },
+      preAuditHead
+    );
+    return shifted === void 0 ? [] : [{ file: trackedFile, finding, line: shifted }];
+  });
+  if (cited.length === 0) return [];
+  run84.lines ??= pullRequestLines(context, preAuditHead);
+  const { lines: lines2 } = run84;
+  if (lines2 === void 0) {
+    onFailure("read the pull request diff", `git gave none at ${preAuditHead}`);
     return [];
   }
-  if (!linesAt.has(raisedAt)) {
-    const read = pullRequestLines({ ...context, effects }, raisedAt);
-    if (read === void 0) {
-      onFailure("read the pull request diff", `git gave none at ${raisedAt}`);
-    }
-    linesAt.set(raisedAt, read);
-  }
-  const lines2 = linesAt.get(raisedAt);
-  return lines2 !== void 0 && isInDiff(lines2, file2, line) ? [{ file: file2, finding, line, raisedAt }] : [];
+  return cited.filter(({ file: file2, line }) => isInDiff(lines2, file2, line));
 };
 var FINDING_KINDS = /* @__PURE__ */ new Set(["pr-review", "prose-check", "review"]);
 var findingModels = ({ calls, machineryRoot }, { effects }) => [
@@ -49226,78 +49635,205 @@ var findingModels = ({ calls, machineryRoot }, { effects }) => [
     calls.filter(({ kind }) => FINDING_KINDS.has(kind)).map(({ model }) => shownModel({ effects, machineryRoot }, model)).filter((model) => model !== void 0)
   )
 ];
-var postBatch = async (run84, github, {
-  commit: commit2,
-  isEnded,
-  placed
-}) => {
+var openEntries = (run84, placed) => {
+  for (const entry of placed) {
+    const { file: file2, finding, line } = entry;
+    if (!run84.known.has(finding)) {
+      const problem = statedProblem(finding.summary);
+      const thread = {
+        file: file2,
+        isResolved: false,
+        isSecurity: false,
+        key: randomUUID5().replaceAll("-", ""),
+        line,
+        problem,
+        raisedAt: run84.context.preAuditHead,
+        said: "found",
+        shownProblem: problem
+      };
+      run84.known.set(finding, thread);
+      run84.threads.push(thread);
+      run84.opening.push({ ...entry, thread });
+    }
+  }
+};
+var dropEntries = (run84, isDropped) => {
+  const gone = new Set(
+    run84.opening.filter(isDropped).map(({ thread }) => {
+      run84.dropped.add(thread.key);
+      return thread;
+    })
+  );
+  run84.opening = run84.opening.filter(({ thread }) => !gone.has(thread));
+  run84.threads = run84.threads.filter((thread) => !gone.has(thread));
+  for (const [finding, thread] of run84.known) {
+    if (gone.has(thread)) run84.known.delete(finding);
+  }
+};
+var openingComments = (run84, github) => {
   const isSecurityNow = securityTest(run84.context);
-  const opening = placed.filter(({ finding }) => !isSecurityNow(finding)).flatMap((entry) => {
-    const key = randomUUID4().replaceAll("-", "");
-    const body = markedText(run84, github, {
-      marker: keyedMarker(key),
-      text: findingText(entry.finding)
-    });
-    return body === void 0 ? [] : [{ ...entry, body, key }];
-  });
-  if (opening.length === 0) return;
-  const threads = opening.map(({ file: file2, finding, key, line, raisedAt }) => {
-    const problem = statedProblem(finding.summary);
-    const thread = {
-      file: file2,
-      isResolved: false,
-      isSecurity: false,
-      key,
-      line,
-      problem,
-      raisedAt,
-      said: "found",
-      shownProblem: problem
-    };
-    run84.known.set(finding, thread);
-    return thread;
-  });
-  run84.threads.push(...threads);
+  const bodies = new Map(
+    run84.opening.flatMap((opening) => {
+      const { finding, thread } = opening;
+      const body = thread.isSecurity || isSecurityNow(finding) ? void 0 : markedText(run84, github, {
+        marker: keyedMarker(thread.key),
+        text: findingText(finding)
+      });
+      return body === void 0 ? [] : [[opening, body]];
+    })
+  );
+  dropEntries(run84, (opening) => !bodies.has(opening));
   saveThreads(run84, github);
-  const text = reviewText({
-    count: opening.length,
-    isEnded,
-    isFirst: !run84.hasPosted,
-    models: run84.hasPosted ? [] : findingModels(run84.context, github)
+  return [...bodies].map(([{ file: file2, finding, line, thread }, body]) => {
+    thread.shownProblem = statedProblem(finding.summary);
+    return { body, line, path: file2 };
   });
-  const reviewId = await postReview(github, run84.context.pullRequestId, {
-    body: `${PLAIN_MARKER}
-${text}`,
-    comments: opening.map(({ body, file: file2, line }) => ({ body, line, path: file2 })),
-    commit: commit2
-  });
-  if (reviewId === void 0) return;
-  run84.hasPosted = true;
-  for (const thread of threads) thread.reviewId = reviewId;
+};
+var confirmEntries = (run84, github, reviewId) => {
+  if (run84.opening.length === 0) return;
+  for (const { thread } of run84.opening) thread.reviewId = reviewId;
+  run84.opening = [];
   saveThreads(run84, github);
 };
-var openThreads = async (run84, github, isEnded = false) => {
-  const { context, known, linesAt } = run84;
-  const placed = context.state.findings.filter((finding) => !known.has(finding)).flatMap((finding) => placedIn(run84, github, finding));
-  for (const [commit2, lines2] of linesAt) {
-    if (lines2 === void 0) linesAt.delete(commit2);
+var settlePosted = (run84, { github, review: { posted } }) => {
+  if (posted === void 0) return;
+  confirmEntries(run84, github, posted.id);
+  lookUpIds(run84, github);
+};
+var linkComments = (target, relink) => {
+  try {
+    const body = relink();
+    const failure2 = body === void 0 ? "the linked text cannot be posted" : editReview(target, body);
+    if (failure2 === void 0) return true;
+    target.github.onFailure("link the line comments", failure2);
+  } catch (error62) {
+    target.github.onFailure("link the line comments", String(error62));
   }
-  for (const commit2 of new Set(placed.map(({ raisedAt }) => raisedAt))) {
-    await postBatch(run84, github, {
-      commit: commit2,
-      isEnded,
-      placed: placed.filter(({ raisedAt }) => raisedAt === commit2)
+  return false;
+};
+var openReview = (run84, target) => {
+  const { context } = run84;
+  const { github, review } = target;
+  if (github.effects.isStopped?.() === true || review.posted !== void 0 || review.isUnanswered || context.state.fixes.length > 0) {
+    return;
+  }
+  const { findings, tier } = context.state;
+  const isSecurityNow = securityTest(context);
+  const visible = findings.filter((finding) => !isSecurityNow(finding));
+  const placed = placedIn(run84, github, visible);
+  if (placed.length === 0) return;
+  const links = earlyLinks(run84, github);
+  const render = () => {
+    const text = fittedBody(
+      (cut) => ({
+        text: markedText(run84, github, {
+          marker: runMarker(review.key),
+          text: renderEarlyBody({
+            findings: visible,
+            hiddenCount: findings.length - visible.length,
+            links: links && { ...links, cut },
+            models: findingModels(context, github),
+            tier
+          })
+        }) ?? ""
+      }),
+      ["none", "left"]
+    )?.body.text;
+    return text === "" ? void 0 : text;
+  };
+  const body = render();
+  openEntries(run84, placed);
+  if (body === void 0) return;
+  const comments = openingComments(run84, github);
+  if (postEarlyReview(target, { body, comments, commit: context.preAuditHead })) {
+    settlePosted(run84, target);
+    linkComments(target, render);
+    collapseEarlier(target);
+  }
+};
+var unlessThreadsFail = (github, step) => {
+  try {
+    return step();
+  } catch (error62) {
+    github.onFailure("update the threads", String(error62));
+    return void 0;
+  }
+};
+var lateComments = ({ isInterrupted, run: run84 }, github) => {
+  if (run84 === void 0 || isInterrupted) return [];
+  const { findings, fixes } = run84.context.state;
+  if (fixes.length === 0) {
+    const isSecurityNow = securityTest(run84.context);
+    openEntries(
+      run84,
+      placedIn(
+        run84,
+        github,
+        findings.filter((finding) => !isSecurityNow(finding))
+      )
+    );
+  }
+  return run84.opening.length === 0 ? [] : openingComments(run84, github);
+};
+var postLate = (target, post) => {
+  const { github } = target;
+  const { isInterrupted, render, run: run84 } = post;
+  const comments = unlessThreadsFail(github, () => lateComments(post, github)) ?? [];
+  const posted = render(commentOfRun(run84));
+  const hasComments = postSummaryReview(target, {
+    body: posted.text,
+    comments,
+    commit: run84?.context.preAuditHead ?? ""
+  });
+  if (run84 === void 0) return posted.isWithheld;
+  if (hasComments) {
+    unlessThreadsFail(github, () => {
+      settlePosted(run84, target);
+    });
+    const isLinked = linkComments(target, () => {
+      const linked = render(commentOfRun(run84));
+      return linked.isWithheld ? void 0 : linked.text;
+    });
+    return posted.isWithheld && !isLinked;
+  }
+  if (!isInterrupted && run84.opening.length > 0) {
+    unlessThreadsFail(github, () => {
+      dropEntries(run84, () => true);
+      saveThreads(run84, github);
     });
   }
+  return posted.isWithheld;
+};
+var writeSummary = (target, post) => {
+  const { github, review } = target;
+  const { render, run: run84 } = post;
+  let isWithheld2;
+  findReview(target);
+  if (review.posted === void 0) {
+    isWithheld2 = postLate(target, post);
+  } else {
+    if (run84 !== void 0) {
+      unlessThreadsFail(github, () => {
+        settlePosted(run84, target);
+      });
+    }
+    const body = render(commentOfRun(run84));
+    const failure2 = editReview(target, body.text);
+    if (failure2 !== void 0) {
+      throw new Error(`posting the audit summary failed: ${failure2}`);
+    }
+    ({ isWithheld: isWithheld2 } = body);
+  }
+  collapseEarlier(target);
+  return isWithheld2;
 };
 
 // src/audit/finding-threads.ts
 var finishThreads = async (threads, effects, published) => {
-  await threads.sync(effects, published !== void 0);
-  await threads.recordIds(effects);
-  if (published !== void 0) await threads.close(effects, published);
+  await threads.answer(effects);
+  if (published?.verdict === "clean") await threads.answer(effects, published);
 };
-var openRun = async (context, github) => {
+var openRun = (context, github) => {
   const threads = readThreads({ ...context, effects: github.effects });
   if (threads === void 0) {
     github.onFailure("read the local thread file", "it cannot be read");
@@ -49306,13 +49842,12 @@ var openRun = async (context, github) => {
   const run84 = {
     context,
     dropped: /* @__PURE__ */ new Set(),
-    hasPosted: false,
     known: /* @__PURE__ */ new Map(),
-    linesAt: /* @__PURE__ */ new Map(),
+    opening: [],
     threads
   };
   if (threads.some(({ reviewId }) => reviewId === void 0)) {
-    if (!await lookUpIds(run84, github)) return void 0;
+    if (!lookUpIds(run84, github)) return void 0;
     for (const { key, reviewId } of threads) {
       if (reviewId === void 0) run84.dropped.add(key);
     }
@@ -49322,38 +49857,61 @@ var openRun = async (context, github) => {
   return run84;
 };
 var createFindingThreads = (context) => {
+  const review = newAuditReview();
   let run84;
-  const guarded = async (effects, step) => {
-    const onFailure = (call, reason) => {
-      logEvent(
-        { auditFolder: context.auditFolder, effects },
-        { call, kind: "finding-threads-failed", reason }
-      );
-    };
+  const targetWith = (effects) => ({
+    github: {
+      effects,
+      onFailure: (call, reason) => {
+        logEvent(
+          { auditFolder: context.auditFolder, effects },
+          { call, kind: "finding-threads-failed", reason }
+        );
+      },
+      pr: context.pr,
+      root: context.root
+    },
+    pullRequest: context.pullRequestId,
+    review
+  });
+  const guarded = async ({ github }, step) => {
     try {
-      const github = { effects, onFailure, pr: context.pr, root: context.root };
-      run84 ??= await openRun(context, github);
-      if (run84 !== void 0) await step(run84, github);
+      run84 ??= openRun(context, github);
+      if (run84 !== void 0) await step(run84);
     } catch (error62) {
-      onFailure("update the threads", String(error62));
+      github.onFailure("update the threads", String(error62));
+    }
+  };
+  const refreshedRun = ({ github }) => {
+    try {
+      run84 ??= openRun(context, github);
+      if (run84 !== void 0) refreshThreads(run84, github);
+      return run84;
+    } catch (error62) {
+      github.onFailure("update the threads", String(error62));
+      return void 0;
     }
   };
   return {
-    close: async (effects, published) => {
-      if (published.verdict !== "clean") return;
+    answer: async (effects, published) => {
+      const target = targetWith(effects);
       await guarded(
-        effects,
-        async (opened, github) => answerThreads(opened, github, published)
+        target,
+        async (opened) => answerThreads(opened, target.github, published)
       );
     },
-    recordIds: async (effects) => guarded(effects, async (opened, github) => {
-      if (opened.hasPosted) await lookUpIds(opened, github);
-    }),
-    sync: async (effects, isEnded) => guarded(effects, async (opened, github) => {
-      refreshThreads(opened, github);
-      await openThreads(opened, github, isEnded);
-      await answerThreads(opened, github);
-    })
+    postSummary: (effects, post) => {
+      const target = targetWith(effects);
+      return writeSummary(target, { ...post, run: refreshedRun(target) });
+    },
+    sync: async (effects) => {
+      const target = targetWith(effects);
+      await guarded(target, async (opened) => {
+        refreshThreads(opened, target.github);
+        openReview(opened, target);
+        await answerThreads(opened, target.github);
+      });
+    }
   };
 };
 
@@ -49529,7 +50087,7 @@ import path102 from "node:path";
 
 // src/audit/park.ts
 var PARK_DETAIL_MAX_BYTES = 2e3;
-var FALLBACK_PARK_DETAIL = "the audit parked; the audit summary comment on this pull request says why";
+var FALLBACK_PARK_DETAIL = "the audit parked; the audit summary on this pull request says why";
 var cutToBytes = (text, limit) => {
   let cut = "";
   let bytes = 0;
@@ -49583,122 +50141,20 @@ var movedHeadFields = (moved, statusReasonLimit) => ({
   parkReason: reasonThenNote(
     moved.runReason,
     moved.park,
-    (reason, taken) => cutToBytes(reason, PARK_DETAIL_MAX_BYTES - taken)
+    (reason, taken2) => cutToBytes(reason, PARK_DETAIL_MAX_BYTES - taken2)
   ),
   statusReason: moved.status === void 0 ? void 0 : reasonThenNote(
     moved.runReason,
     moved.status,
-    (reason, taken) => reason.slice(0, statusReasonLimit - taken)
+    (reason, taken2) => reason.slice(0, statusReasonLimit - taken2)
   )
 });
 
-// src/audit/publish-comments.ts
-import path99 from "node:path";
-var COMMENT_LOOKUP_TIMEOUT_SECONDS = 180;
-var repositoryView = (context) => {
-  const view = succeeded(
-    "gh repo view",
-    runBounded(context, GH_TIMEOUT_SECONDS, [
-      "gh",
-      "repo",
-      "view",
-      "--json",
-      "nameWithOwner,url",
-      "--jq",
-      "[.nameWithOwner, .url] | @tsv"
-    ])
-  );
-  const [name = "", url2 = ""] = view.stdout.trim().split("	");
-  if (name === "") throw new Error("gh repo view failed: no repository name");
-  return {
-    name,
-    url: /^https:\/\/[^\s"<>]+$/.test(url2) ? url2 : `https://github.com/${name}`
-  };
-};
-var PARK_COMMENT_MARKER = "<!-- gaia:autonomy-park -->";
-var EARLIER_QUESTION_HEADLINE = "**Parked: a question only a human can answer.**";
-var accountLogin = (context) => {
-  const account = context.effects.run("gh", ["api", "user", "--jq", ".login"], {
-    cwd: context.root,
-    timeoutSeconds: GH_TIMEOUT_SECONDS
-  });
-  const login = account.stdout.trim();
-  return account.exitCode === 0 && /^[\w-]+(?:\[bot\])?$/.test(login) ? login : void 0;
-};
-var ownMarkerFilter = (login, marker, except) => {
-  const exclusion = except === void 0 ? "" : ` and ((.body // "") | startswith(${JSON.stringify(except)}) | not)`;
-  return `.[] | select(.user.login == "${login}" and ((.body // "") | startswith("${marker}"))${exclusion}) | .id`;
-};
-var removeParkComment = (context, repository) => {
-  const { effects, pr, root } = context;
-  const bounded = { cwd: root, timeoutSeconds: GH_TIMEOUT_SECONDS };
-  const login = accountLogin(context);
-  if (login === void 0) return;
-  const found = runBounded(context, COMMENT_LOOKUP_TIMEOUT_SECONDS, [
-    "gh",
-    "api",
-    `repos/${repository}/issues/${pr}/comments`,
-    "--paginate",
-    "--jq",
-    ownMarkerFilter(
-      login,
-      PARK_COMMENT_MARKER,
-      `${PARK_COMMENT_MARKER}
-${EARLIER_QUESTION_HEADLINE}`
-    )
-  ]);
-  if (found.exitCode !== 0) return;
-  for (const id of found.stdout.split("\n").filter((line) => line !== "")) {
-    effects.run(
-      "gh",
-      [
-        "api",
-        "--method",
-        "DELETE",
-        `repos/${repository}/issues/comments/${id}`
-      ],
-      bounded
-    );
-  }
-};
-var upsertSummaryComment = (context, repository, body) => {
-  const { auditFolder, effects, pr, root } = context;
-  const bodyFile = path99.join(auditFolder, "pr-comment.md");
-  const login = accountLogin(context);
-  const found = login === void 0 ? void 0 : succeeded(
-    "looking up the summary comment",
-    runBounded(context, COMMENT_LOOKUP_TIMEOUT_SECONDS, [
-      "gh",
-      "api",
-      `repos/${repository}/issues/${pr}/comments`,
-      "--paginate",
-      "--jq",
-      ownMarkerFilter(login, SUMMARY_MARKER)
-    ])
-  );
-  const existing = found?.stdout.trim().split("\n", 1)[0] ?? "";
-  effects.writeFile(bodyFile, body);
-  const write2 = existing === "" ? ["api", "--method", "POST", `repos/${repository}/issues/${pr}/comments`] : [
-    "api",
-    "--method",
-    "PATCH",
-    `repos/${repository}/issues/comments/${existing}`
-  ];
-  succeeded(
-    "posting the summary comment",
-    // One gh call with no grandchild, so the spawn's own deadline bounds it.
-    effects.run("gh", [...write2, "-F", `body=@${bodyFile}`], {
-      cwd: root,
-      timeoutSeconds: GH_TIMEOUT_SECONDS
-    })
-  );
-};
-
 // src/audit/publish-status.ts
-import path101 from "node:path";
+import path100 from "node:path";
 
 // src/audit/park-comment-arguments.ts
-import path100 from "node:path";
+import path99 from "node:path";
 var parkCommentArguments = (context, parkScript, park3) => {
   const { auditFolder, effects, pr } = context;
   const unrendered = { flags: ["--no-comment"], isParkCommentRendered: false };
@@ -49706,7 +50162,7 @@ var parkCommentArguments = (context, parkScript, park3) => {
     return { flags: [], isParkCommentRendered: false };
   }
   if (!park3.isUnattended) return unrendered;
-  const bodyFile = path100.join(auditFolder, "park-comment.md");
+  const bodyFile = path99.join(auditFolder, "park-comment.md");
   const { isWithheld: isWithheld2, text: body } = scrubForGitHubChecked(
     context,
     renderParkComment(
@@ -49752,14 +50208,14 @@ var statusDescription = ({
 var postStatusAndHandOff = (context, target, summary) => {
   const { moved, postSummary, repository, statusHead, stopping } = target;
   const { auditFolder, effects, machineryRoot, pr, root } = context;
-  const gaiaVersion = (effects.readFile(path101.join(root, ".gaia/VERSION")) ?? "").trim();
+  const gaiaVersion = (effects.readFile(path100.join(root, ".gaia/VERSION")) ?? "").trim();
   const reason = scrubForGitHub(context, summary.reason);
   const fields = moved && movedHeadFields(
     { ...moved, runReason: scrubForGitHub(context, moved.runReason) },
     STATUS_DESCRIPTION_LIMIT - PARKED_PREFIX.length
   );
   const detail = summary.verdict === "parked" ? checkedParkDetail(context, fields?.parkReason ?? reason) : "";
-  const parkScript = path101.join(machineryRoot, ".gaia/scripts/autonomy-park.sh");
+  const parkScript = path100.join(machineryRoot, ".gaia/scripts/autonomy-park.sh");
   const isParkable = summary.unpushedBranch === void 0 || effects.readFile(parkScript)?.includes("--unpushed-branch") === true && git(
     context,
     "rev-parse",
@@ -49832,66 +50288,44 @@ var postStatusAndHandOff = (context, target, summary) => {
   );
 };
 
-// src/audit/row-links.ts
-var rowLinks = (context, { head, prHead, repository }) => {
-  let isHeld2 = prHead === head ? true : void 0;
-  let tracked2;
-  const unchanged2 = /* @__PURE__ */ new Map();
-  const fileAtHead2 = (cited) => {
-    if (tracked2 === void 0) {
-      tracked2 = { files: /* @__PURE__ */ new Set(), longest: 0 };
-      const listing = git(
-        context,
-        ...gitZArgs("ls-tree", ["-r", "--name-only", head])
-      );
-      if (listing.exitCode === 0) {
-        growIndex(tracked2, splitZStream(listing.stdout));
-      }
-    }
-    return trackedPath(cited, tracked2);
-  };
-  const isOnGitHub = () => {
-    if (isHeld2 === void 0) {
-      const commit2 = runBounded(context, GH_TIMEOUT_SECONDS, [
-        "gh",
-        "api",
-        `repos/${repository.name}/commits/${head}`,
-        "--jq",
-        ".sha"
-      ]);
-      isHeld2 = commit2.exitCode === 0 && commit2.stdout.trim() === head;
-    }
-    return isHeld2;
-  };
-  const isUnchanged = (file2, raisedAt) => {
-    if (raisedAt === head) return true;
-    const key = `${raisedAt}\0${file2}`;
-    const known = unchanged2.get(key);
-    if (known !== void 0) return known;
-    const diff = git(
-      context,
-      "diff",
-      "--name-only",
-      "--no-ext-diff",
-      raisedAt,
-      head,
-      "--",
-      // Literal, so a glob character in the name matches no other file.
-      `:(literal)${file2}`
+// src/audit/summary-body.ts
+import path101 from "node:path";
+var summaryBody = (context, summary, {
+  commentOf,
+  isLinkRender = false,
+  steps
+}) => {
+  const { auditFolder, effects, pr } = context;
+  let whole = "";
+  const fitted = fittedBody((cut) => {
+    const checked = scrubForGitHubChecked(
+      { ...context, isUnattended: summary.isUnattended },
+      renderComment(
+        {
+          ...summary,
+          ...summary.links !== void 0 && {
+            links: { ...withCommentLinks(summary.links, pr, commentOf), cut }
+          }
+        },
+        steps
+      )
     );
-    const isSame = diff.exitCode === 0 && diff.stdout.trim() === "";
-    unchanged2.set(key, isSame);
-    return isSame;
-  };
-  return {
-    head,
-    linkedFile: (cited, raisedAt) => {
-      if (raisedAt === void 0) return void 0;
-      const file2 = fileAtHead2(cited);
-      return file2 !== void 0 && isUnchanged(file2, raisedAt) && isOnGitHub() ? file2 : void 0;
-    },
-    repositoryUrl: repository.url
-  };
+    if (cut === "none") whole = checked.text;
+    return checked;
+  });
+  if (fitted?.cut !== "none") {
+    effects.writeFile(path101.join(auditFolder, "pr-comment-full.md"), whole);
+  }
+  if (fitted === void 0) {
+    throw new Error("the audit summary is over the size limit of GitHub");
+  }
+  if (!(isLinkRender && fitted.body.isWithheld)) {
+    effects.writeFile(
+      path101.join(auditFolder, "pr-comment.md"),
+      fitted.body.text
+    );
+  }
+  return fitted.body;
 };
 
 // src/audit/publish.ts
@@ -49912,7 +50346,7 @@ var writeParkStopping = (context, published, replace) => {
   }
 };
 var publishVerdict = (context, summary) => {
-  const { auditFolder, base, driver, effects, mainRoot, pr } = context;
+  const { auditFolder, base, driver, effects, mainRoot, pr, threads } = context;
   const repositoryNames = repositoryView(context);
   const { name: repository } = repositoryNames;
   markRunSecurity([...summary.findings], publishedSecuritySet(summary));
@@ -50004,7 +50438,7 @@ var publishVerdict = (context, summary) => {
   const isClean = published.verdict === "clean";
   record3(
     isClean ? "parked" : published.verdict,
-    isClean ? "publish did not finish: the comment, status or ready step failed" : published.reason
+    isClean ? "publish did not finish: the summary, status or ready step failed" : published.reason
   );
   const stoppingTarget = {
     base,
@@ -50029,20 +50463,25 @@ var publishVerdict = (context, summary) => {
     [...published.findings, ...withheldPriors(published)]
   );
   const postSummary = (isWithSteps) => {
-    const { isWithheld: isWithheld2, text } = scrubForGitHubChecked(
-      { ...context, isUnattended: published.isUnattended },
-      renderComment(
-        published,
-        isWithSteps ? parkSteps(pr, stopping, {
-          isAcceptUnavailable: published.isAcceptUnavailable,
-          rerunFlag: rerunFlag(published)
-        }) : []
-      )
-    );
-    upsertSummaryComment(context, repository, text);
+    let isLinkRender = false;
+    const isWithheld2 = threads.postSummary(effects, {
+      isInterrupted: published.verdict === "interrupted",
+      render: (commentOf) => {
+        const body = summaryBody(context, published, {
+          commentOf,
+          isLinkRender,
+          steps: isWithSteps ? parkSteps(pr, stopping, {
+            isAcceptUnavailable: published.isAcceptUnavailable,
+            rerunFlag: rerunFlag(published)
+          }) : []
+        });
+        isLinkRender = true;
+        return body;
+      }
+    });
     if (isWithheld2 && isClean) {
       throw new Error(
-        "the summary comment could not be checked for machine-local references, so it was withheld and the clean verdict was not recorded; run the audit again"
+        "the audit summary could not be checked for machine-local references, so it was withheld and the clean verdict was not recorded; run the audit again"
       );
     }
   };
@@ -50485,13 +50924,10 @@ var auditInRoot = async (effects, {
     state,
     temporaryRoot,
     threads: createFindingThreads({
-      auditFolder: preflight.auditFolder,
-      base: preflight.base,
+      ...preflight,
       calls,
-      machineryRoot: preflight.machineryRoot,
       mainRoot: options.mainRoot,
       pr: options.pr,
-      pullRequestId: preflight.pullRequestId,
       root: options.root,
       state
     })
@@ -50611,7 +51047,8 @@ var auditInRoot = async (effects, {
         pr: options.pr,
         root: options.root,
         run: run84,
-        settleStatus: progress.settle
+        settleStatus: progress.settle,
+        threads
       },
       summary
     );
@@ -52962,10 +53399,10 @@ var parseArguments = (args) => {
       if (!VALUE_FLAGS.has(flag)) {
         return { message: `unknown argument: ${flag}`, ok: false };
       }
-      const taken = takeNonFlagValue(args, index, flag);
-      if (!taken.ok) return { message: taken.message, ok: false };
+      const taken2 = takeNonFlagValue(args, index, flag);
+      if (!taken2.ok) return { message: taken2.message, ok: false };
       index += 1;
-      const problem = applyFlag(options, flag, taken.value);
+      const problem = applyFlag(options, flag, taken2.value);
       if (problem !== void 0) return { message: problem, ok: false };
     }
   }
@@ -53026,9 +53463,9 @@ var parseRootArguments = (args) => {
     const flag = args[index] ?? "";
     index += 1;
     if (flag === "--root") {
-      const taken = takeNonFlagValue(args, index, flag);
-      if (!taken.ok) return { message: taken.message, ok: false };
-      root = taken.value;
+      const taken2 = takeNonFlagValue(args, index, flag);
+      if (!taken2.ok) return { message: taken2.message, ok: false };
+      root = taken2.value;
       index += 1;
     } else if (flag !== "--json") {
       return { message: `unknown argument: ${flag}`, ok: false };
@@ -56133,10 +56570,10 @@ var parseArguments2 = (args) => {
     if (setter === void 0) {
       return { message: `unknown argument: ${flag}`, ok: false };
     }
-    const taken = takeNonFlagValue(args, index, flag);
-    if (!taken.ok) return { message: taken.message, ok: false };
+    const taken2 = takeNonFlagValue(args, index, flag);
+    if (!taken2.ok) return { message: taken2.message, ok: false };
     index += 1;
-    setter(taken.value);
+    setter(taken2.value);
   }
   return { ok: true, options };
 };
@@ -57536,9 +57973,9 @@ var parseFlags = (argv) => {
     if (token !== "--query") {
       return { message: `unknown flag: ${token}`, ok: false };
     }
-    const taken = takeValue(argv, index + 1, token);
-    if (!taken.ok) return taken;
-    query = taken.value;
+    const taken2 = takeValue(argv, index + 1, token);
+    if (!taken2.ok) return taken2;
+    query = taken2.value;
   }
   if (query === void 0) return { message: "--query is required", ok: false };
   if (query !== "true" && query !== "false") {
@@ -57661,16 +58098,16 @@ var parseLocales = (raw) => {
   return [head, ...tail];
 };
 var handleLocalesFlag = (argv, index) => {
-  const taken = takeValue(argv, index, "--locales");
-  if (!taken.ok) return taken;
-  const parsed2 = parseLocales(taken.value);
+  const taken2 = takeValue(argv, index, "--locales");
+  if (!taken2.ok) return taken2;
+  const parsed2 = parseLocales(taken2.value);
   if (parsed2 === null) return { message: "invalid --locales list", ok: false };
   return { ok: true, outcome: { kind: "locales", value: parsed2 } };
 };
 var handleStripFlag = (argv, index) => {
-  const taken = takeValue(argv, index, "--strip");
-  if (!taken.ok) return taken;
-  const parsed2 = parseBool(taken.value);
+  const taken2 = takeValue(argv, index, "--strip");
+  if (!taken2.ok) return taken2;
+  const parsed2 = parseBool(taken2.value);
   if (parsed2 === null) {
     return { message: '--strip must be "true" or "false"', ok: false };
   }
@@ -57893,16 +58330,16 @@ var splitPackageFlag = (rawArgv, subcommand) => {
   for (let index = 0; index < rawArgv.length; index += 1) {
     const token = rawArgv[index];
     if (token === "--package") {
-      const taken = takeNonFlagValue(rawArgv, index + 1, "--package");
-      if (!taken.ok) {
+      const taken2 = takeNonFlagValue(rawArgv, index + 1, "--package");
+      if (!taken2.ok) {
         structuredError({
           code: "invalid_arguments",
-          message: taken.message,
+          message: taken2.message,
           subcommand
         });
         return void 0;
       }
-      packageName2 = taken.value;
+      packageName2 = taken2.value;
       index += 1;
     } else {
       argv.push(token);
@@ -58074,14 +58511,14 @@ var parseFlags3 = (argv) => {
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
     if (token === "--title") {
-      const taken = takeValue(argv, index + 1, "--title");
-      if (!taken.ok) return taken;
-      title = taken.value;
+      const taken2 = takeValue(argv, index + 1, "--title");
+      if (!taken2.ok) return taken2;
+      title = taken2.value;
       index += 1;
     } else if (token === "--kebab") {
-      const taken = takeValue(argv, index + 1, "--kebab");
-      if (!taken.ok) return taken;
-      kebab = taken.value;
+      const taken2 = takeValue(argv, index + 1, "--kebab");
+      if (!taken2.ok) return taken2;
+      kebab = taken2.value;
       index += 1;
     } else {
       return { message: `unknown flag: ${token}`, ok: false };
@@ -58251,9 +58688,9 @@ var parseFlags4 = (argv) => {
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
     if (token === "--title") {
-      const taken = takeValue(argv, index + 1, "--title");
-      if (!taken.ok) return taken;
-      title = taken.value;
+      const taken2 = takeValue(argv, index + 1, "--title");
+      if (!taken2.ok) return taken2;
+      title = taken2.value;
       index += 1;
     } else {
       return { message: `unknown flag: ${token}`, ok: false };
@@ -58717,29 +59154,29 @@ var takeSandboxRecommended = (argv, index, current) => {
       ok: false
     };
   }
-  const taken = takeValue(argv, index, SANDBOX_RECOMMENDED_FLAG);
-  if (!taken.ok) return taken;
-  if (taken.value !== "true" && taken.value !== "false") {
+  const taken2 = takeValue(argv, index, SANDBOX_RECOMMENDED_FLAG);
+  if (!taken2.ok) return taken2;
+  if (taken2.value !== "true" && taken2.value !== "false") {
     return {
       message: `${SANDBOX_RECOMMENDED_FLAG} must be one of: true, false`,
       ok: false
     };
   }
-  return { ok: true, value: taken.value === "true" };
+  return { ok: true, value: taken2.value === "true" };
 };
 var takeIsolationPolicy = (argv, index, current) => {
   if (current !== void 0) {
     return { message: `${ISOLATION_POLICY_FLAG} specified twice`, ok: false };
   }
-  const taken = takeValue(argv, index, ISOLATION_POLICY_FLAG);
-  if (!taken.ok) return taken;
-  if (!isIsolationPolicy(taken.value)) {
+  const taken2 = takeValue(argv, index, ISOLATION_POLICY_FLAG);
+  if (!taken2.ok) return taken2;
+  if (!isIsolationPolicy(taken2.value)) {
     return {
       message: `${ISOLATION_POLICY_FLAG} must be one of: ${ISOLATION_POLICIES.join(", ")}`,
       ok: false
     };
   }
-  return { ok: true, value: taken.value };
+  return { ok: true, value: taken2.value };
 };
 var parseFlags5 = (argv) => {
   let sandboxRecommended;
@@ -58747,13 +59184,13 @@ var parseFlags5 = (argv) => {
   for (let index = 0; index < argv.length; index += 2) {
     const token = argv[index];
     if (token === SANDBOX_RECOMMENDED_FLAG) {
-      const taken = takeSandboxRecommended(argv, index + 1, sandboxRecommended);
-      if (!taken.ok) return taken;
-      sandboxRecommended = taken.value;
+      const taken2 = takeSandboxRecommended(argv, index + 1, sandboxRecommended);
+      if (!taken2.ok) return taken2;
+      sandboxRecommended = taken2.value;
     } else if (token === ISOLATION_POLICY_FLAG) {
-      const taken = takeIsolationPolicy(argv, index + 1, isolationPolicy);
-      if (!taken.ok) return taken;
-      isolationPolicy = taken.value;
+      const taken2 = takeIsolationPolicy(argv, index + 1, isolationPolicy);
+      if (!taken2.ok) return taken2;
+      isolationPolicy = taken2.value;
     } else {
       return { message: `unknown flag: ${token}`, ok: false };
     }
@@ -58864,9 +59301,9 @@ var parseFlags6 = (argv) => {
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
     if (token === "--from-step") {
-      const taken = takeValue(argv, index + 1, "--from-step");
-      if (!taken.ok) return taken;
-      const parsed2 = Number.parseInt(taken.value, 10);
+      const taken2 = takeValue(argv, index + 1, "--from-step");
+      if (!taken2.ok) return taken2;
+      const parsed2 = Number.parseInt(taken2.value, 10);
       if (!Number.isInteger(parsed2) || parsed2 < 1 || parsed2 > STEP_ORDER.length) {
         return {
           message: `--from-step must be an integer between 1 and ${STEP_ORDER.length}`,
@@ -59161,10 +59598,10 @@ var parseArgs = (argv) => {
     if (setter !== void 0) {
       setter(parsed2);
     } else if (VALUED_FLAGS.has(token)) {
-      const taken = takeNonFlagValue(argv, index + 1, token);
-      if (!taken.ok) return usageError3(taken.message);
+      const taken2 = takeNonFlagValue(argv, index + 1, token);
+      if (!taken2.ok) return usageError3(taken2.message);
       index += 1;
-      const problem = applyValued(parsed2, token, taken.value);
+      const problem = applyValued(parsed2, token, taken2.value);
       if (problem !== null) return usageError3(problem);
     } else {
       return usageError3(`unknown argument: ${token}`);
@@ -62453,7 +62890,7 @@ var resolveStorageRoots = ({ repoRoot }) => {
 };
 
 // src/storage/project-id.ts
-import { randomUUID as randomUUID5 } from "node:crypto";
+import { randomUUID as randomUUID6 } from "node:crypto";
 import {
   existsSync as existsSync32,
   mkdirSync as mkdirSync12,
@@ -62476,7 +62913,7 @@ var readOrCreateProjectId = (roots) => {
     mkdirSync12(parent, { mode: 493, recursive: true });
   }
   rmSync6(roots.legacyProjectIdPath, { force: true });
-  const id = randomUUID5();
+  const id = randomUUID6();
   writeFileSync7(filePath, `${id}
 `, { mode: 420 });
   return id;
@@ -62576,15 +63013,15 @@ var FIELDS_BY_EVENT = {
 };
 var NON_NEGATIVE_INT_RE = /^\d+$/u;
 var applyEventToken = (argv, index) => {
-  const taken = takeNonFlagValue(argv, index + 1, "--event");
-  if (!taken.ok) return taken;
-  if (!isPingEvent(taken.value)) {
+  const taken2 = takeNonFlagValue(argv, index + 1, "--event");
+  if (!taken2.ok) return taken2;
+  if (!isPingEvent(taken2.value)) {
     return {
       message: `--event must be one of: ${PING_EVENTS.join(", ")}`,
       ok: false
     };
   }
-  return { event: taken.value, ok: true };
+  return { event: taken2.value, ok: true };
 };
 var parseArgvTokens = (argv) => {
   let event;
@@ -62597,9 +63034,9 @@ var parseArgvTokens = (argv) => {
       event = applied.event;
       index += 1;
     } else if (token !== void 0) {
-      const taken = takeNonFlagValue(argv, index + 1, token);
-      if (!taken.ok) return taken;
-      provided.set(token, taken.value);
+      const taken2 = takeNonFlagValue(argv, index + 1, token);
+      if (!taken2.ok) return taken2;
+      provided.set(token, taken2.value);
       index += 1;
     }
   }
@@ -64268,9 +64705,9 @@ var tokenize = (argv) => {
     if (token === "--json") {
       json2 = true;
     } else if (token !== void 0) {
-      const taken = takeNonFlagValue(argv, index + 1, token);
-      if (!taken.ok) return taken;
-      provided.set(token, taken.value);
+      const taken2 = takeNonFlagValue(argv, index + 1, token);
+      if (!taken2.ok) return taken2;
+      provided.set(token, taken2.value);
       index += 1;
     }
   }
@@ -71160,14 +71597,14 @@ var parseArgs11 = (argv) => {
     if (token === "--clear") {
       clear = true;
     } else if (token === "--source") {
-      const taken = takeSourceValue(argv, index + 1);
-      if (!("ok" in taken)) return taken;
-      source = taken.value;
+      const taken2 = takeSourceValue(argv, index + 1);
+      if (!("ok" in taken2)) return taken2;
+      source = taken2.value;
       index += 1;
     } else if (token === "--skip") {
-      const taken = takeSkipValue(argv, index + 1);
-      if (!("ok" in taken)) return taken;
-      skipRaw = taken.value;
+      const taken2 = takeSkipValue(argv, index + 1);
+      if (!("ok" in taken2)) return taken2;
+      skipRaw = taken2.value;
       index += 1;
     } else {
       return { error: `unknown flag: ${token}` };
@@ -73541,9 +73978,9 @@ var applyToken4 = ({
   const handler = lookupOwn(VALUE_FLAGS7, token);
   if (handler === void 0)
     return { message: `unknown flag: ${token}`, ok: false };
-  const taken = takeValue(argv, index + 1, token);
-  if (!taken.ok) return taken;
-  handler(state, taken.value);
+  const taken2 = takeValue(argv, index + 1, token);
+  if (!taken2.ok) return taken2;
+  handler(state, taken2.value);
   return { advance: 1, ok: true };
 };
 var parseFlags14 = (argv) => {
@@ -75584,10 +76021,10 @@ var parseArguments5 = (argv) => {
     if (seen.has(token))
       return { message: `${token} given more than once`, ok: false };
     if (isValueFlag2) {
-      const taken = takeNonFlagValue(argv, index + 1, token);
-      if (!taken.ok) return taken;
+      const taken2 = takeNonFlagValue(argv, index + 1, token);
+      if (!taken2.ok) return taken2;
       index += 1;
-      seen.set(token, taken.value);
+      seen.set(token, taken2.value);
     } else {
       seen.set(token, "");
     }
@@ -77248,9 +77685,9 @@ var parseFlags15 = (argv) => {
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
     if (token === "--since") {
-      const taken = takeValue(argv, index + 1, "--since");
-      if (!taken.ok) return taken;
-      since = taken.value;
+      const taken2 = takeValue(argv, index + 1, "--since");
+      if (!taken2.ok) return taken2;
+      since = taken2.value;
       index += 1;
     } else if (token === "--json") {
       json2 = true;
@@ -77658,12 +78095,12 @@ var parseFlags16 = (argv) => {
     if (token !== "--max-distance") {
       return { message: `unknown flag: ${token}`, ok: false };
     }
-    const taken = takeValue(argv, index + 1, "--max-distance");
-    if (!taken.ok) return taken;
-    const parsed2 = Number.parseInt(taken.value, 10);
+    const taken2 = takeValue(argv, index + 1, "--max-distance");
+    if (!taken2.ok) return taken2;
+    const parsed2 = Number.parseInt(taken2.value, 10);
     if (Number.isNaN(parsed2) || parsed2 < 1) {
       return {
-        message: `--max-distance must be a positive integer (got: "${taken.value}")`,
+        message: `--max-distance must be a positive integer (got: "${taken2.value}")`,
         ok: false
       };
     }

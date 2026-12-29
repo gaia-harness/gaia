@@ -1,11 +1,11 @@
-/** The summary comment's warning when the audit's sources left no requirement. */
+/** The summary's warning when the audit's sources left no requirement. */
 import type {BriefSources} from './brief.js';
 import {listAnd, plural} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
 import type {QuoteDrop} from './requirement-quotes.js';
 
 // The distiller writes the id; one outside its `Q<n>` form is not echoed into
-// the comment.
+// the summary.
 const requirementId = (id: string): string =>
   /^Q\d{1,4}$/.test(id) ? id : 'a requirement';
 

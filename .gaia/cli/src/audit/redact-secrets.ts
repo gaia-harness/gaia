@@ -55,7 +55,7 @@ const redactOne = async (
 
 /**
  * Replaces any requirement text or quote the secret-write hook would refuse to
- * write, so a key pasted into a prompt never reaches the PR comment. A hook
+ * write, so a key pasted into a prompt never reaches the pull request. A hook
  * that cannot run, or runs past its timeout, redacts too: posting an
  * unchecked line is the unsafe direction. Once one run times out the hook is
  * not run again in the call, and every later check counts as unchecked.

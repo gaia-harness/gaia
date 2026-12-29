@@ -1,5 +1,5 @@
 /**
- * The summary comment's frame: the verdict heading, the sentence under it built
+ * The summary's frame: the verdict heading, the sentence under it built
  * from counts with no model call, the one line on sources the audit did not
  * use, and the closing cost line.
  */
@@ -34,7 +34,7 @@ export const verdictHeading = (summary: AuditSummary): string =>
 const costText = (summary: AuditSummary): string =>
   `${summary.pricedCalls.some((call) => call.isMinimum) ? 'at least ' : ''}${money(totalCost(summary))}`;
 
-/** The line that closes the comment, as `## Cost` closes a pull request body. */
+/** The line that closes the summary, as `## Cost` closes a pull request body. */
 export const costLines = (summary: AuditSummary): string[] => [
   '---',
   '',
@@ -144,7 +144,7 @@ const asSentence = (text: string): string =>
 // The reason the run stopped, as a sentence.
 const reasonSentence = ({reason}: AuditSummary): string => asSentence(reason);
 
-// Whether the comment may say nothing it found blocks the merge: the park's
+// Whether the summary may say nothing it found blocks the merge: the park's
 // own reason does not, the review ran, and no Critical, Major, security finding or
 // break of the audit's own fix is left, a residual included.
 const isNothingSeriousLeft = (
@@ -205,7 +205,7 @@ const sessionSentence = ({isHeadMoved}: AuditSummary): string =>
  * The sentence under the heading. A person in the session that ran a parked
  * audit is told the session asks, or offers a rerun when there is no finding
  * to accept. An unattended park's steps are in its park comment, or in the
- * summary comment when the park comment is not posted.
+ * summary when the park comment is not posted.
  */
 export const openingSentence = (
   summary: AuditSummary,

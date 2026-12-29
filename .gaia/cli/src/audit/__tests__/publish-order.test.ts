@@ -10,15 +10,22 @@ import {
 import {publishVerdict} from '../publish.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
 import {argvOf, fail, fakeEffects, ok} from './fake-effects.js';
-import {contextFor, HEAD, isGh, parkDetail, summary} from './publish-world.js';
+import {
+  contextFor,
+  HEAD,
+  isGh,
+  isSummaryWrite,
+  parkDetail,
+  summary,
+} from './publish-world.js';
 
 const RECORD = `/main/.gaia/local/protected/audit/record-${HEAD}.json`;
 
 const isStatus = (call: RunCall): boolean =>
   call.args.includes('context=GAIA-Audit');
 
-// A scan of the park detail alone: the summary comment's scan reads the
-// marker-led comment body.
+// A scan of the park detail alone: the summary's scan reads the
+// marker-led summary body.
 const isDetailScan = (call: RunCall): boolean => {
   const argv = argvOf(call);
 
@@ -52,11 +59,7 @@ const recordVerdict = (effects: FakeEffects): string | undefined =>
 
 describe('a clean record is written only once publish has landed', () => {
   test.each<[string, (call: RunCall) => boolean, string]>([
-    [
-      'the summary comment',
-      (call) => call.args.some((a) => a.startsWith('body=@')),
-      'posting the summary comment failed',
-    ],
+    ['the summary', isSummaryWrite, 'posting the audit summary failed'],
     ['the GAIA-Audit status', isStatus, 'posting GAIA-Audit failed'],
     ['gh pr ready', (call) => isGh(call, 'pr', 'ready'), 'gh pr ready failed'],
   ])(
@@ -95,29 +98,14 @@ describe('a clean record is written only once publish has landed', () => {
   });
 });
 
-const isSummaryWrite = (call: RunCall): boolean =>
-  call.args.some((argument) => argument.startsWith('body=@'));
-
 const parkedUnattended = () =>
   summary({isUnattended: true, reason: 'it stopped', verdict: 'parked'});
 
-describe('the summary comment of an unattended park', () => {
-  test('an account gh cannot name never gets a second summary comment', () => {
+test('an unattended park writes one summary, whether or not gh can name its account', () => {
+  for (const account of [fail('HTTP 403'), ok('someone\n')]) {
     const effects = fakeEffects({
       onRun: github((call) =>
-        isGh(call, 'api', 'user') ? fail('HTTP 403') : undefined
-      ),
-    });
-
-    publishVerdict(contextFor(effects), parkedUnattended());
-
-    expect(effects.runs.filter(isSummaryWrite)).toHaveLength(1);
-  });
-
-  test('an account gh can name gets one summary comment too, and the park stands', () => {
-    const effects = fakeEffects({
-      onRun: github((call) =>
-        isGh(call, 'api', 'user') ? ok('someone\n') : undefined
+        isGh(call, 'api', 'user') ? account : undefined
       ),
     });
 
@@ -125,7 +113,7 @@ describe('the summary comment of an unattended park', () => {
 
     expect(effects.runs.filter(isSummaryWrite)).toHaveLength(1);
     expect(recordVerdict(effects)).toBe('parked');
-  });
+  }
 });
 
 const RECORDS = '/main/.gaia/local/protected/audit';

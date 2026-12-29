@@ -210,7 +210,7 @@ describe('runAudit', () => {
     expect(parkCall(effects)).toBeUndefined();
   });
 
-  test('a run that moved files aside says where, in the comment and in its closing lines', async () => {
+  test('a run that moved files aside says where, in the summary and in its closing lines', async () => {
     const effects = passingEffects(({command}) =>
       command === 'find' ? ok('/audit/set-aside/a/notes.txt\n') : undefined
     );

@@ -131,7 +131,7 @@ export const auditFlow: AuditFlow = async (session) => {
   // stages run.
   if (accepted !== undefined) {
     // Every accept on this head, so one an earlier park of it collected still
-    // reaches the record and the comment.
+    // reaches the record and the summary.
     state.accepted = readAccepts(acceptContext, preflight.preAuditHead);
     appendEvent(effects, preflight.auditFolder, {
       count: accepted.length,
@@ -154,10 +154,10 @@ export const auditFlow: AuditFlow = async (session) => {
       state.withheldDeferred = parkedWithheldDeferred(parked);
 
       // The parked run's Minors, and the Critical and Major ones it recorded,
-      // are still in the code, so the clean record and comment keep them, less
+      // are still in the code, so the clean record and summary keep them, less
       // a deferred one a person's accept settles at this head.
       // Every head's accepts, as a rerun that reads them as rulings carries
-      // them, so the comment keeps an earlier head's kept findings too.
+      // them, so the summary keeps an earlier head's kept findings too.
       state.headAccepts = state.accepted;
       state.everyAccept = withEarlierAccepts(state.accepted);
 
@@ -188,7 +188,8 @@ export const auditFlow: AuditFlow = async (session) => {
         }
       );
       // No stage runs to raise the parked run's other leftovers again, and
-      // the comment is edited in place, so they come from its record.
+      // this run's summary replaces the parked run's as the newest, so they come
+      // from its record.
       state.leftovers.push(...parkedLeftovers(parked));
       await requireOwedSuite(suiteContext);
 
@@ -212,7 +213,7 @@ export const auditFlow: AuditFlow = async (session) => {
   // This head's own accepts are rulings too: they did not end the run above,
   // and a person's ruling still binds the judging, except a security accept,
   // which `acceptRulings` drops. When no accept can count, they are read only to
-  // keep a security one's words out of the comment.
+  // keep a security one's words out of the summary.
   if (state.isAcceptUnavailable) {
     state.withheldAccepts = withEarlierAccepts(
       readAccepts(acceptContext, preflight.preAuditHead)
@@ -243,7 +244,7 @@ export const auditFlow: AuditFlow = async (session) => {
 
   state.requirements = brief.requirements;
   state.sources = brief.sources;
-  // The summary comment names little of what the brief was built from, so the
+  // The summary names little of what the brief was built from, so the
   // run's own log keeps it all.
   appendEvent(effects, preflight.auditFolder, {
     kind: 'brief-sources',

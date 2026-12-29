@@ -51,7 +51,6 @@ export const readersOf = (noteFindings: ReturnType<typeof kept>[]) => {
           body,
           createdAt: '2026-12-20T00:00:00Z',
           id: 'IC_1',
-          includesCreatedEdit: false,
         },
       ],
       createdAt: '2026-12-20T00:00:00Z',

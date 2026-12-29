@@ -42,6 +42,16 @@ export type RunAsyncHandler = (
 
 type RunHandler = (call: RunCall) => ProcessResult | undefined;
 
+/** Whether a call posts a review on the pull request. */
+export const isReviewPost = (call: RunCall): boolean => {
+  const argv = argvOf(call);
+
+  return (
+    argv.includes('POST') &&
+    argv.some((argument) => /\/pulls\/\d+\/reviews$/.test(argument))
+  );
+};
+
 // Clear of the detached children's fake pids.
 const FIRST_RUN_PID = 9000;
 
@@ -78,8 +88,8 @@ export const protectionAnswer = (
 /**
  * `onRun` answers each `run`, and each `runAsync` `onRunAsync` leaves
  * unanswered; an unanswered one exits 0 with no output, except that `mktemp`
- * prints its template. `onSpawn` decides
- * each detached child.
+ * prints its template and a review's post its id. `onSpawn` decides each
+ * detached child.
  */
 export const fakeEffects = (
   options: {
@@ -137,7 +147,9 @@ export const fakeEffects = (
 
       return (
         options.onRun?.(call) ??
-        ok(command === 'mktemp' ? `${args.at(-1) ?? ''}\n` : '')
+        (isReviewPost(call) ?
+          ok('{"id":1,"node_id":"R1"}')
+        : ok(command === 'mktemp' ? `${args.at(-1) ?? ''}\n` : ''))
       );
     },
     runAsync: async (command, args, runOptions) => {

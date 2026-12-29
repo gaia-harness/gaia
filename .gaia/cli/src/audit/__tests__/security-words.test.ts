@@ -1,5 +1,5 @@
 /**
- * A security finding's words stay out of the summary comment wherever they come
+ * A security finding's words stay out of the summary wherever they come
  * back: on another file, under another list, or on a later run a person's
  * accept is all that remembers it by. Whatever is withheld is still counted.
  */
@@ -256,7 +256,7 @@ describe('words a person accepted as security on an earlier head', () => {
       'a finding settled under an echoed key',
       {findings: [plain({echoedAccept: 'Another defect.'})]},
     ],
-  ])('stay out of the comment as %s, and are counted', (_name, overrides) => {
+  ])('stay out of the summary as %s, and are counted', (_name, overrides) => {
     const comment = publishedComment({everyAccept, ...overrides});
 
     expect(comment).not.toContain('unsigned name');
@@ -305,7 +305,7 @@ describe('words a person accepted as security on an earlier head', () => {
 });
 
 describe('an earlier run’s finding on a prose run that fixed a security finding', () => {
-  test('is counted when the security finding covers it, so the comment never says nothing is left', () => {
+  test('is counted when the security finding covers it, so the summary never says nothing is left', () => {
     const comment = publishedComment({
       findings: [flagged({outcome: 'fixed'})],
       tier: prosePlan([

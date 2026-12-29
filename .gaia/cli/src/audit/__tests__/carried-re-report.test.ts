@@ -288,7 +288,7 @@ test('a carried deferred Minor a review re-reports stays deferred outside the fu
 
   settleLeftovers(context);
   expect(context.state.leftovers).toEqual([]);
-  // Not a leftover, so the summary comment shows it only in the deferred rows.
+  // Not a leftover, so the summary shows it only in the deferred rows.
   expect(deferredSection(context.state.findings).join('\n')).toContain(
     '- 🔵 **Minor** · carried.<br>Would need another audit run <!-- gaia-debt-key: v1 class=audit-deferred path=src/b.ts line=0 -->'
   );

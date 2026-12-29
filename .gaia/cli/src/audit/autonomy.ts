@@ -5,8 +5,8 @@ import type {AuditState, FlowContext} from './state.js';
  * Reads the autonomy switch and the session's kind in one probe.
  * `isUnattendedAutonomy` needs the switch on and a headless session: a fix then
  * records protected paths. `isUnattended` needs the switch on or a run not
- * started from the terminal CLI, a plain shell included: the comments then
- * carry the next steps. The entrypoint is read before the library is sourced,
+ * started from the terminal CLI, a plain shell included: the pull request then
+ * carries the next steps. The entrypoint is read before the library is sourced,
  * so a library that cannot be loaded never reads such a run as attended.
  */
 export const autonomyFacts = (

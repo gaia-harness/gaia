@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-10-01
-updated: 2026-12-28
+updated: 2026-12-29
 tags: [concept, claude, workflow, doctrine]
 ---
 
@@ -65,7 +65,7 @@ Three places end differently on purpose:
 
 - The worthiness step (`.claude/skills/gaia/references/worthiness-step.md`) halts: its caller wrote the code under judgment, and an absent verdict is not a keep.
 - The PR review (`.claude/skills/gaia/references/pr-review.md`) records the review as not run and stops `needs-human`: the main thread has seen the audit's findings, so its own review would not be independent.
-- The security-test writer of `gaia audit run` has no fallback, because the author of the code never writes its security tests. The summary comment lists the test as one that could not be written.
+- The security-test writer of `gaia audit run` has no fallback, because the author of the code never writes its security tests. The audit's summary lists the test as one that could not be written.
 
 ## What the hooks inject
 

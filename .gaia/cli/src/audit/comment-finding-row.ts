@@ -1,5 +1,5 @@
 /**
- * The parts a finding's row in the audit comment is built from: the row
+ * The parts a finding's row in the audit summary is built from: the row
  * itself, its accept number and notes, and the section the rows sit in.
  */
 import {leftRowLines} from '../residue/left-row.js';
@@ -11,9 +11,9 @@ import type {AuditSummary} from './comment.js';
 import {NOT_DOUBLE_CHECKED} from './park-comment.js';
 import type {Finding} from './state.js';
 
-/** One finding's row in the comment's lists, with its link and its label on a rerun. */
+/** One finding's row in the summary's lists, with its link and its label on a rerun. */
 export const findingRow = (
-  summary: AuditSummary,
+  summary: Pick<AuditSummary, 'links' | 'tier'>,
   finding: Pick<
     Finding,
     | 'failureScenario'
@@ -25,7 +25,7 @@ export const findingRow = (
     | 'severity'
     | 'summary'
   >,
-  extra: Pick<LeftRow, 'note' | 'number' | 'question' | 'tag'> = {}
+  extra: Pick<LeftRow, 'isBare' | 'note' | 'number' | 'question' | 'tag'> = {}
 ): string[] => {
   const label = findingLabel(summary, finding);
 
@@ -49,10 +49,7 @@ export const findingRow = (
   );
 };
 
-/**
- * A Critical or Major row already ends in a blank line; one blank line closes
- * the section either way.
- */
+/** A row with no fold ends in a blank line; one blank line closes the section either way. */
 export const rowSection = (
   heading: string,
   rows: readonly string[]
@@ -63,8 +60,8 @@ export const rowSection = (
 
 /**
  * The number each finding's `audit-accept` line takes, the stopping file's,
- * security findings included. Shown only when a person reads the lines in a
- * comment and there are several; a moved head lists none to accept.
+ * security findings included. Shown only when a person reads the lines on the
+ * pull request and there are several; a moved head lists none to accept.
  */
 export const acceptNumbers = (
   summary: AuditSummary

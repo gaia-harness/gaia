@@ -1,4 +1,4 @@
-/** The files a branch leaves over a length limit under an exemption comment: counted in the pull request's comment and named at the terminal, so that none is exempted unseen. */
+/** The files a branch leaves over a length limit under an exemption comment: counted in the audit summary and named at the terminal, so that none is exempted unseen. */
 import {createTextAtBase} from '../fitness/base-text.js';
 import {isRenameSourceFor} from '../fitness/rules/line-limit.js';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
@@ -42,7 +42,7 @@ export const exemptedFiles = (
     });
 };
 
-/** The comment's section on the exempted files; empty when there are none. It names none, since a name can point at a security finding. */
+/** The summary's section on the exempted files; empty when there are none. It names none, since a name can point at a security finding. */
 export const exemptedSection = ({
   exemptedFiles: files = [],
 }: AuditSummary): string[] =>

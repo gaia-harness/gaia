@@ -24,15 +24,12 @@ type Owed = Due & {threadId: string};
  * Gives each thread the ids that replies and resolving take, which the post's
  * answer does not hold. False when GitHub's threads cannot be read.
  */
-export const lookUpIds = async (
-  run: ThreadsRun,
-  github: ThreadsGitHub
-): Promise<boolean> => {
+export const lookUpIds = (run: ThreadsRun, github: ThreadsGitHub): boolean => {
   const missing = run.threads.filter(({threadId}) => threadId === undefined);
 
   if (missing.length === 0) return true;
 
-  const opened = await readOpenedThreads(github, run.context.pullRequestId);
+  const opened = readOpenedThreads(github, run.context.pullRequestId);
 
   if (opened === undefined) return false;
 
@@ -96,8 +93,7 @@ const confirmReplies = async (
     const isSettled =
       state === 'sent' ||
       state === 'gone' ||
-      // eslint-disable-next-line no-await-in-loop -- as above
-      (state === 'pending' && (await deleteReview(github, review)));
+      (state === 'pending' && deleteReview(github, review));
 
     if (isSettled) {
       release(run, review, state === 'sent');
@@ -172,7 +168,7 @@ export const answerThreads = async (
 
   if (takeDue().length === 0) return;
 
-  await lookUpIds(run, github);
+  lookUpIds(run, github);
 
   // Asked again after the wait, since a finding may be security by now.
   const owed = takeDue().flatMap((due) => {

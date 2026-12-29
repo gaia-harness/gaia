@@ -5,7 +5,6 @@ import {runFlow} from '../run.js';
 import {harness as defaultHarness} from './default-flow-harness.js';
 import {harness as lightHarness} from './run-harness.js';
 
-// What a `route` run does when its reviews also raise `raw`.
 export const outcomeOf = async (
   route: 'default' | 'light' | 'specialist',
   raw: Record<string, unknown>[]

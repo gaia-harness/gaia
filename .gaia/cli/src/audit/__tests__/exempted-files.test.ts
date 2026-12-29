@@ -75,7 +75,7 @@ test("lists nothing outside GAIA's own repository", () => {
   expect(exemptedFiles({base, effects: realEffects, root}, head)).toEqual([]);
 });
 
-test('the comment only counts the files, and the terminal names each', () => {
+test('the summary only counts the files, and the terminal names each', () => {
   const published = summary({
     exemptedFiles: ['src/long.ts', 'src/hole.ts'],
     findings: [
