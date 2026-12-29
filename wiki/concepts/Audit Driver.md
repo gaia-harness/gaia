@@ -73,7 +73,7 @@ An audit reviews while CI runs, but waits for every required check before its fi
 
 ## The checks after a fix
 
-A fix passes the Quality Gate's fix tier ([[Quality Gate#The audit's tiers]]), and a fix to app code also passes `.gaia/scripts/push-knip.sh`.
+A fix passes the Quality Gate's fix tier ([[Quality Gate#The audit's tiers]]), and a fix that changes code also passes `.gaia/scripts/push-knip.sh` before it is committed.
 
 Commit every file the branch needs before the audit. The checks read a file that was untracked when the fix started, or that the clone excludes locally, but the commit leaves it out, so a fix that imports one passes.
 
