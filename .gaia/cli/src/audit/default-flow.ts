@@ -26,6 +26,7 @@ import {
   openCiFindings,
   parkOnOpenCi,
   parkOnSpentReviews,
+  parkOnUncommittedCiFix,
   parkOnUnfixableCi,
 } from './default-flow-ci.js';
 import {checkDirection} from './direction-check.js';
@@ -236,7 +237,7 @@ const repairTargets = (
 // audit's own commits and CI found takes one fix. A check red on a commit the
 // audit pushed gets up to `MAXIMUM_CI_FIXES`, whatever reviews are spent:
 // `reviewOwnFixes` reads each fix, and once the reviews are spent a break it
-// finds parks the run.
+// finds parks the run. A CI fix that commits nothing ends the run.
 const settleHead = async (
   context: FlowContext,
   steps: DefaultFlowSteps
@@ -284,6 +285,8 @@ const settleHead = async (
     // eslint-disable-next-line no-await-in-loop -- as above
     await steps.runProseCheck(context, fix.before);
     parkOnDiscardedTest(context);
+
+    parkOnUncommittedCiFix(context, targets, fix.before);
     parkOnFixBreaks(context);
   }
 };

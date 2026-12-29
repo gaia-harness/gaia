@@ -24,6 +24,41 @@ describe("the default audit's own fix and CI", () => {
     );
   });
 
+  test("parks at once when the CI fix on the pull request's own head commits nothing", async () => {
+    const run = ownFixRun({
+      ci: [RED, RED],
+      edits: [undefined],
+      findings: [],
+      leaves: {ci: {outcome: 'recorded'}},
+    });
+
+    await expect(run.run()).rejects.toMatchObject(
+      parkedOn(/CI red: check x fails/)
+    );
+    expect(fixesOf(run)).toEqual(['fix ci ci#1']);
+  });
+
+  test('names the break and the red check when the repair of both commits nothing', async () => {
+    const run = ownFixRun({
+      ci: [RED],
+      edits: [
+        (world) => {
+          write(world.root, SOURCE, 'const a = 2;\n');
+        },
+        undefined,
+      ],
+      leaves: {'fix-review': {outcome: 'open'}},
+      reviews: [[broken()]],
+    });
+
+    await expect(run.run()).rejects.toMatchObject(
+      parkedOn(/still broken: .*own-fix-review-1#1; CI red: check x fails/)
+    );
+    expect(
+      fixesOf(run).filter((line) => line.startsWith('fix fix-review '))
+    ).toHaveLength(1);
+  });
+
   test("repairs a break in the CI fix that is the audit's first commit while CI is still red", async () => {
     const run = ownFixRun({
       ci: [RED, RED],

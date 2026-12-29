@@ -3,6 +3,7 @@ import {AuditStop} from './audit-stop.js';
 import {MAXIMUM_CI_FIXES} from './ci-verdict.js';
 import {parkOnFixBreaks, parkOnStanding} from './leftover-settle.js';
 import type {Finding, FlowContext} from './state.js';
+import {gitText} from './step-helpers.js';
 
 export const openCiFindings = ({state}: FlowContext): Finding[] =>
   state.findings.filter(
@@ -18,8 +19,9 @@ export const parkOnOpenCi = (context: FlowContext): void => {
   }
 };
 
-// Parks on a standing finding that is not from CI, which no fix takes once the
-// reviews are spent, before a CI fix is paid for.
+// Parks on a standing finding that is not from CI, naming the red check too:
+// before a CI fix is paid for once the reviews are spent, when no other fix
+// would take it, and when a CI fix has committed nothing and the run ends.
 const parkBeforeCiFix = (
   context: FlowContext,
   failures: readonly Finding[]
@@ -43,6 +45,31 @@ const parkBeforeCiFix = (
       error.stopping
     );
   }
+};
+
+/**
+ * Parks when a fix that took a CI finding left HEAD at `before`: CI has nothing
+ * new to read, so the check stays red. A break of the audit's own fix and any
+ * other standing finding are named beside it.
+ */
+export const parkOnUncommittedCiFix = (
+  context: FlowContext,
+  targets: readonly Finding[],
+  before: string
+): void => {
+  const ciTargets = targets.filter(({source}) => source === 'ci');
+  const [red] = ciTargets;
+
+  if (red === undefined) return;
+
+  if (gitText(context, 'rev-parse', 'HEAD') !== before) return;
+
+  const reason = `CI red: ${red.summary}`;
+
+  parkOnFixBreaks(context, {also: reason});
+  parkBeforeCiFix(context, ciTargets);
+
+  throw new AuditStop('parked', reason);
 };
 
 /**

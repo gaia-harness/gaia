@@ -46025,6 +46025,16 @@ var parkBeforeCiFix = (context, failures) => {
     );
   }
 };
+var parkOnUncommittedCiFix = (context, targets, before) => {
+  const ciTargets = targets.filter(({ source }) => source === "ci");
+  const [red] = ciTargets;
+  if (red === void 0) return;
+  if (gitText(context, "rev-parse", "HEAD") !== before) return;
+  const reason = `CI red: ${red.summary}`;
+  parkOnFixBreaks(context, { also: reason });
+  parkBeforeCiFix(context, ciTargets);
+  throw new AuditStop("parked", reason);
+};
 var parkOnSpentReviews = (context, failures, isCiSkipped) => {
   const red = failures[0] ?? (isCiSkipped ? openCiFindings(context)[0] : void 0);
   parkOnFixBreaks(context, {
@@ -46157,6 +46167,7 @@ var settleHead = async (context, steps) => {
     parkOnDiscardedTest(context);
     await steps.runProseCheck(context, fix.before);
     parkOnDiscardedTest(context);
+    parkOnUncommittedCiFix(context, targets, fix.before);
     parkOnFixBreaks(context);
   }
 };
