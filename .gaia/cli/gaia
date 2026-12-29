@@ -38577,15 +38577,12 @@ var readDeclared = (context) => {
   try {
     const [checks = "", isStandIn, ...workflows] = declared.stdout.split("\n");
     const parsed2 = JSON.parse(checks);
-    return Array.isArray(parsed2) ? {
-      isStandIn: isStandIn === "yes",
-      names: [
-        ...parsed2.filter(
-          (name) => typeof name === "string"
-        ),
-        ...workflows.filter((name) => name !== "")
-      ]
-    } : void 0;
+    if (!Array.isArray(parsed2)) return void 0;
+    const names = /* @__PURE__ */ new Set([
+      ...parsed2.filter((name) => typeof name === "string"),
+      ...workflows.filter((name) => name !== "")
+    ]);
+    return { isStandIn: isStandIn === "yes", names: [...names] };
   } catch {
     return void 0;
   }

@@ -72,6 +72,21 @@ describe('waitForCi, with a workflow a ruleset requires', () => {
     });
   });
 
+  test('takes one finding for a workflow that is required twice', async () => {
+    const {context} = setup({
+      declared: [WORKFLOW],
+      failingNow: '0\n',
+      heads: {[NEW_HEAD]: {runs: [passedCheck]}},
+      log: 'test\tleaked key',
+      requiredWorkflows: {[WORKFLOW]: [workflowRun('failure')]},
+      wait: {exitCode: 4},
+    });
+
+    await expect(waitForCi(context)).resolves.toMatchObject({
+      findings: [{file: WORKFLOW}],
+    });
+  });
+
   test('does not call a base branch that requires only a workflow one that requires nothing', async () => {
     const {context} = setup({
       declared: [],

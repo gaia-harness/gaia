@@ -64,17 +64,15 @@ const readDeclared = (context: CiReadContext): DeclaredChecks | undefined => {
     const [checks = '', isStandIn, ...workflows] = declared.stdout.split('\n');
     const parsed: unknown = JSON.parse(checks);
 
-    return Array.isArray(parsed) ?
-        {
-          isStandIn: isStandIn === 'yes',
-          names: [
-            ...parsed.filter(
-              (name): name is string => typeof name === 'string'
-            ),
-            ...workflows.filter((name) => name !== ''),
-          ],
-        }
-      : undefined;
+    if (!Array.isArray(parsed)) return undefined;
+
+    // Two rules, or a rule and branch protection, can require the same name.
+    const names = new Set([
+      ...parsed.filter((name): name is string => typeof name === 'string'),
+      ...workflows.filter((name) => name !== ''),
+    ]);
+
+    return {isStandIn: isStandIn === 'yes', names: [...names]};
   } catch {
     return undefined;
   }

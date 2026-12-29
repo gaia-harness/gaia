@@ -57,7 +57,8 @@ fi
 On a non-zero exit, show the error, record nothing, and tell the user:
 
 ```
-Could not register the CI required checks. Once the default branch has a protection rule, a repository admin can re-run /setup-gaia, or add <contexts, comma-separated> to its required status checks in the repository settings.```
+Could not register the CI required checks. Once the default branch has a protection rule, a repository admin can re-run /setup-gaia, or add <contexts, comma-separated> to its required status checks in the repository settings.
+```
 
 On success, tell the user:
 
