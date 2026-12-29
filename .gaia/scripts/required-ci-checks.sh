@@ -5,19 +5,23 @@
 # project has. The wanted list is the `checks` array of the `required-ci-checks`
 # entry in the setup feature list.
 #
-#   bash .gaia/scripts/required-ci-checks.sh jobs --owner <owner> --repo <repo>
+#   bash .gaia/scripts/required-ci-checks.sh jobs --owner <owner> --repo <repo> [--default-branch-only]
 #   bash .gaia/scripts/required-ci-checks.sh missing --owner <owner> --repo <repo> [--local-jobs]
 #
 # `jobs` prints each wanted check that the tests workflow on GitHub's default
 # branch has as a job, one per line. A check with no job there never reports, so
 # requiring it would block every pull request.
 #
+# With `--default-branch-only` it ignores the workflow in the working directory
+# and reads the feature list of this script's own checkout, so that a wait for
+# the checks of a pull request that adds a job gets an answer. Never register a check from it.
+#
 # `missing` prints the ones among them that the default branch does not require,
 # through branch protection or a ruleset. No output means nothing is missing.
 # With `--local-jobs` it reads this checkout's workflow instead, to report a job
 # an unmerged update brings. Never register a check from that answer.
 #
-# Without `--local-jobs`, both stop when this checkout has a wanted job the
+# Without either option, both stop when this checkout has a wanted job the
 # default branch lacks: the job is new here, or it was removed there.
 #
 # Both need only read access to the repository, so they answer a non-admin too.
@@ -30,7 +34,7 @@
 set -uo pipefail
 
 script_directory="${BASH_SOURCE[0]%/*}"
-usage_line="usage: required-ci-checks.sh jobs --owner <owner> --repo <repo> | missing --owner <owner> --repo <repo> [--local-jobs]"
+usage_line="usage: required-ci-checks.sh jobs --owner <owner> --repo <repo> [--default-branch-only] | missing --owner <owner> --repo <repo> [--local-jobs]"
 
 usage_error() {
   echo "$usage_line" >&2
@@ -43,9 +47,17 @@ shift
 owner=''
 repository=''
 local_jobs=no
+default_branch_only=no
+features_file=.gaia/setup-features.json
 while [ "$#" -gt 0 ]; do
   if [ "$1" = --local-jobs ] && [ "$mode" = missing ]; then
     local_jobs=yes
+    shift
+    continue
+  fi
+  if [ "$1" = --default-branch-only ] && [ "$mode" = jobs ]; then
+    default_branch_only=yes
+    features_file="$script_directory/../setup-features.json"
     shift
     continue
   fi
@@ -64,7 +76,7 @@ esac
 
 # An absent or empty array must fail, because an empty answer means nothing is
 # missing: jq -e exits non-zero when it prints nothing.
-if ! wanted_checks="$(jq -er '.features[] | select(.id == "required-ci-checks") | .checks[]' .gaia/setup-features.json 2>/dev/null)"; then
+if ! wanted_checks="$(jq -er '.features[] | select(.id == "required-ci-checks") | .checks[]' "$features_file" 2>/dev/null)"; then
   echo "could not read the required CI checks listed in .gaia/setup-features.json" >&2
   exit 1
 fi
@@ -100,7 +112,7 @@ print_jobs() {
 jobs="$(print_jobs "$workflow")"
 # The caller takes a shorter or empty answer as final (it registers it, or says
 # nothing is missing), so a job only this checkout has must not give one.
-if [ "$local_jobs" = no ]; then
+if [ "$local_jobs" = no ] && [ "$default_branch_only" = no ]; then
   local_only_jobs=''
   while IFS= read -r check; do
     if [ -n "$check" ] && ! grep -qxF -- "$check" <<<"$jobs"; then
@@ -123,7 +135,7 @@ DECLARED_REQUIRED=''
 GREEN_BLOCKER=''
 # shellcheck source=.gaia/scripts/pr-wait-merge-green-lib.sh
 . "$script_directory/pr-wait-merge-green-lib.sh"
-if ! resolve_declared_required "$default_branch"; then
+if ! read_declared_required "$default_branch"; then
   echo "$GREEN_BLOCKER" >&2
   exit 1
 fi

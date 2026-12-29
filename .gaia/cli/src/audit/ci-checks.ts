@@ -1,7 +1,9 @@
 /**
  * The check rows GitHub reports for one commit, check runs and commit
- * statuses alike, each reduced to one state.
+ * statuses alike, and of each workflow a ruleset requires, each reduced to one
+ * state.
  */
+import {readWorkflowRuns} from './ci-workflows.js';
 import type {FlowContext} from './state.js';
 import {GH_TIMEOUT_SECONDS} from './step-helpers.js';
 
@@ -11,7 +13,7 @@ export type CheckRow = {
   id: number;
   /** A check run of a GitHub Actions job, which can carry annotations. */
   isActionsRun?: boolean;
-  /** A GitHub Actions job that is queued or running, and needs no person to go on. */
+  /** A GitHub Actions job, or a required workflow's run, that is queued or running, and needs no person to go on. */
   isRunningAction?: boolean;
   /** A check run GitHub skipped, which `state` reads as a pass. */
   isSkipped?: boolean;
@@ -95,9 +97,43 @@ const newestPerName = (rows: readonly CheckRow[]): CheckRow[] => {
   return [...newest.values()];
 };
 
+const toRow =
+  (toState: (value: unknown) => CheckState) =>
+  (row: Record<string, unknown>): CheckRow => ({
+    id: typeof row.id === 'number' ? row.id : 0,
+    name: String(row.name),
+    state: toState(row.state),
+    url: typeof row.url === 'string' ? row.url : '',
+  });
+
+const runRow = (row: Record<string, unknown>): CheckRow => ({
+  ...toRow(checkRunState)(row),
+  ...(typeof row.completed_at === 'string' && {completedAt: row.completed_at}),
+  ...(typeof row.started_at === 'string' && {startedAt: row.started_at}),
+  isActionsRun: row.app === 'github-actions',
+  isRunningAction: isRunningAction(row),
+  isSkipped: row.state === 'skipped',
+});
+
+// A workflow run holds jobs, so it carries no annotations, and its own start is
+// its first attempt's: the jobs GitHub lists are the newest attempt's.
+const workflowRow = (run: CheckRow, checks: readonly CheckRow[]): CheckRow => {
+  const jobs = checks.filter(({url}) => runIdOf(url) === runIdOf(run.url));
+  const [startedAt = run.startedAt] = jobs
+    .flatMap((job) => job.startedAt ?? [])
+    .toSorted((first, second) => Date.parse(first) - Date.parse(second));
+
+  return {...run, isActionsRun: false, startedAt};
+};
+
+/**
+ * The rows of `sha`, with one for each workflow among `required` that has a run
+ * there.
+ */
 export const readRows = (
-  context: Pick<FlowContext, 'effects' | 'root'>,
-  sha: string
+  context: Pick<FlowContext, 'effects' | 'machineryRoot' | 'root'>,
+  sha: string,
+  required: readonly string[]
 ): CheckRow[] | undefined => {
   const read = (suffix: string, filter: string): string | undefined => {
     const result = context.effects.run(
@@ -124,28 +160,17 @@ export const readRows = (
     '.[] | {id, name: .context, state, url: .target_url}'
   );
 
-  if (runs === undefined || statuses === undefined) return undefined;
+  const workflows = readWorkflowRuns(context, sha, required);
 
-  const toRow =
-    (toState: (value: unknown) => CheckState) =>
-    (row: Record<string, unknown>): CheckRow => ({
-      id: typeof row.id === 'number' ? row.id : 0,
-      name: String(row.name),
-      state: toState(row.state),
-      url: typeof row.url === 'string' ? row.url : '',
-    });
+  if (runs === undefined || statuses === undefined || workflows === undefined) {
+    return undefined;
+  }
+
+  const checks = parseLines(runs).map((row) => runRow(row));
 
   return [
-    ...parseLines(runs).map((row) => ({
-      ...toRow(checkRunState)(row),
-      ...(typeof row.completed_at === 'string' && {
-        completedAt: row.completed_at,
-      }),
-      ...(typeof row.started_at === 'string' && {startedAt: row.started_at}),
-      isActionsRun: row.app === 'github-actions',
-      isRunningAction: isRunningAction(row),
-      isSkipped: row.state === 'skipped',
-    })),
+    ...checks,
+    ...parseLines(workflows).map((run) => workflowRow(runRow(run), checks)),
     ...newestPerName(parseLines(statuses).map(toRow(commitStatusState))),
   ];
 };
@@ -162,11 +187,11 @@ const MISSING_CHECK_REREAD_SECONDS = 10;
  * Actions jobs ran there and none runs now.
  */
 export const readSettledRows = (
-  context: Pick<FlowContext, 'effects' | 'root'>,
+  context: Pick<FlowContext, 'effects' | 'machineryRoot' | 'root'>,
   sha: string,
   required: readonly string[]
 ): CheckRow[] | undefined => {
-  const rows = readRows(context, sha);
+  const rows = readRows(context, sha, required);
 
   if (
     rows === undefined ||
@@ -182,7 +207,7 @@ export const readSettledRows = (
     timeoutSeconds: GH_TIMEOUT_SECONDS,
   });
 
-  return readRows(context, sha);
+  return readRows(context, sha, required);
 };
 
 // The notice title the required jobs of tests.yml and cli-tests.yml write when

@@ -109,7 +109,7 @@ type Restart = {
 const restart = async (
   context: FlowContext,
   run: string,
-  head: string
+  {head, required}: Pick<Waited, 'head' | 'required'>
 ): Promise<Restart> => {
   const stuck = attemptOf(context, run);
 
@@ -145,7 +145,7 @@ const restart = async (
   // Read before the rerun, so no row here belongs to the new attempt.
   const replaced =
     isEnded ?
-      readRows(context, head)
+      readRows(context, head, required)
         ?.filter((row) => runIdOf(row.url) === run)
         .map(({id}) => id)
     : undefined;
@@ -184,7 +184,7 @@ const hasNewResults = (
     ...rows.filter((row) => runs.has(runIdOf(row.url) ?? '')).map(({id}) => id),
     ...restarts.flatMap((restarted) => restarted.replaced ?? []),
   ]);
-  const now = readRows(context, head);
+  const now = readRows(context, head, required);
 
   return (
     now !== undefined &&
@@ -250,7 +250,7 @@ export const rerunStuckChecks = async (
   // only spend the bound a second time.
   if (required.length === 0 || isStopped(context)) return notRerun;
 
-  const rows = readRows(context, head);
+  const rows = readRows(context, head, required);
 
   if (rows === undefined) return notRerun;
 
@@ -261,7 +261,7 @@ export const rerunStuckChecks = async (
 
   const runs = stuckRuns(rows, stuck);
   const restarts = await Promise.all(
-    runs.map(async (run) => restart(context, run, head))
+    runs.map(async (run) => restart(context, run, {head, required}))
   );
   const started = restarts.filter(({hasEnded}) => hasEnded !== true);
   const isRerun =

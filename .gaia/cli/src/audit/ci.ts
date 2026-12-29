@@ -14,11 +14,10 @@ import {
   readSettledRows,
   stateOf,
 } from './ci-checks.js';
-import type {CiReadContext} from './ci-required.js';
 import {
   AUDIT_STATUS,
   isNoneFailingNow,
-  readDeclaredNames,
+  readNothingRequired,
   readRequiredNames,
 } from './ci-required.js';
 import {isStopped, rerunFailedChecks, rerunStuckChecks} from './ci-rerun.js';
@@ -31,6 +30,7 @@ import {
   unreadable,
 } from './ci-verdict.js';
 import type {CiVerdict, FinishedChecks} from './ci-verdict.js';
+import type {CiReadContext} from './ci-workflows.js';
 import {TIMED_OUT_EXIT} from './effects.js';
 import {isHeadMoved, leftHead} from './head-check.js';
 import type {Finding, FlowContext} from './state.js';
@@ -146,7 +146,7 @@ const finishedChecks = async (
   if (required === undefined) throw unreadable();
 
   for (let attempt = 1; ; attempt += 1) {
-    const rows = readRows(context, head);
+    const rows = readRows(context, head, required);
 
     if (rows === undefined) throw unreadable();
 
@@ -169,7 +169,7 @@ const auditedCommit = ({
 }: Pick<FlowContext, 'preAuditHead' | 'state'>): string =>
   leftHead(state.fixes, preAuditHead);
 
-// `nothing-required` where the base branch requires no check at all.
+// `nothing-required` where the base branch requires no check but could.
 const waitOnce = async (
   context: FlowContext
 ): Promise<'failed' | 'green' | 'nothing-required' | 'unfinished'> => {
@@ -211,9 +211,9 @@ const waitOnce = async (
 
   // The script also exits 5 when the base branch requires nothing, where no
   // wait can prove CI green, and a rerun or another audit would end the same.
-  if (isUnfinishedWait && readDeclaredNames(context)?.length === 0) {
-    return 'nothing-required';
-  }
+  const unrequired = isUnfinishedWait && readNothingRequired(context);
+
+  if (unrequired) return unrequired;
 
   // The deadline's own exit is the same outcome as the script's bound.
   if (isUnfinishedWait) return 'unfinished';
@@ -407,7 +407,7 @@ const settledCi = async (
  * What CI found on the head the run reviewed, for its first fix to take with
  * the review's findings. A fix pushed sooner would cancel the checks still
  * running there. It answers once per reviewed head, and only the first fix gets
- * the findings. A base branch that requires no check has none to collect.
+ * the findings. A base branch that requires nothing has none to collect.
  */
 export const collectCi = async (context: FlowContext): Promise<Finding[]> => {
   if (context.state.isCiCollected) return [];
@@ -425,7 +425,7 @@ export const collectCi = async (context: FlowContext): Promise<Finding[]> => {
  * Waits for CI on the commit the run leaves. Parks when a check does not finish
  * after one rerun, fails for a reason the pull request did not cause or fails
  * without the audit being able to name it, and on a conflict, a closed pull
- * request, a refusal or a base branch that requires no check.
+ * request, a refusal or a base branch that requires no check but could.
  */
 export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
   const result = await settledCi(context);

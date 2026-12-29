@@ -1,23 +1,22 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 #
-# The --until-green half of pr-wait-merge.sh, which sources it and calls
-# until_green_reached once per attempt. It reads the parent's PR and REPO, and
-# the base_branch each attempt's view read sets; it owns DECLARED_REQUIRED and
-# GREEN_BLOCKER, which the parent initializes, reporting GREEN_BLOCKER on
-# TIMEOUT, and DECLARED_OTHER_THAN_AUDIT, which it sets alongside
-# DECLARED_REQUIRED. required-ci-checks.sh sources it for
-# resolve_declared_required alone, with REPO set and no PR.
+# What pr-wait-merge.sh reads beyond the checks `gh pr checks --required` lists:
+# the --until-green verdict, and in every mode the workflows a ruleset requires,
+# read by pr-wait-merge-workflows-lib.sh, sourced below. required-ci-checks.sh
+# sources it for read_declared_required alone, with REPO set and no PR.
+# The audit sources it for what a branch requires and for the runs of required
+# workflows, with REPO empty and no PR.
 #
 # Bash 3.2 compatible. Never `cd`.
 
-# shellcheck disable=SC2034,SC2154  # the globals cross files: PR, REPO and base_branch are the parent's, and the parent reads GREEN_BLOCKER
+# shellcheck disable=SC2034,SC2154  # the globals cross files: PR, REPO, UNTIL_GREEN, CHECKS_JQ, base_branch and mergeable are the parent's
 
-# Run over `gh pr checks --required --json name,bucket` with `$declared` bound
-# to the base branch's declared required contexts. It names each declared
-# context not yet present and passed, because the registered list alone omits a
-# required check whose job has not started: a `needs:` aggregator gets no check
-# run until its dependencies finish, so it is absent, not pending.
+# Run over the rows read_pull_request_checks gives, with `$declared` bound to
+# DECLARED_REQUIRED. It names each declared context not yet present and passed,
+# because the registered list alone omits a required check whose job has not
+# started: a `needs:` aggregator gets no check run until its dependencies finish,
+# so it is absent, not pending.
 #
 # GAIA-Audit is the one declared context an absence does not hold: GREEN means
 # CI is green, and the merge gate decides the audit. The merge hook denies a
@@ -28,12 +27,20 @@
 # ends the wait as CHECK_FAILED like any required check.
 # shellcheck disable=SC2016
 GREEN_JQ='. as $checks | [$declared[] | . as $name | select([$checks[] | select(.name == $name)] | if length == 0 then $name != "GAIA-Audit" else any(.bucket != "pass" and .bucket != "skipping") end)] | if ($declared | length) == 0 then "waiting: no required check is declared" elif length == 0 then "green" else "waiting: " + join(", ") end'
-# Each prints one JSON-encoded context name per line, so the names reach the
-# green filter as jq literals without this script needing jq of its own.
+# Prints one JSON-encoded context name per line, as RULESETS_JQ does for a
+# ruleset's checks, so the names reach the green filter as jq literals.
 # shellcheck disable=SC2016
 PROTECTION_JQ='.protection.required_status_checks.contexts // [] | .[] | tojson'
-# shellcheck disable=SC2016
-RULESETS_JQ='.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context | tojson'
+
+green_library_directory="${BASH_SOURCE[0]%/*}"
+[ "$green_library_directory" != "${BASH_SOURCE[0]}" ] || green_library_directory="."
+# shellcheck source=.gaia/scripts/pr-wait-merge-workflows-lib.sh
+. "$green_library_directory/pr-wait-merge-workflows-lib.sh"
+
+# yes where DECLARED_REQUIRED holds GAIA's own CI jobs because GitHub offers the
+# repository no required checks. `gh pr checks --required` lists none there, so
+# each read matches them by name.
+CHECKS_STAND_IN=no
 
 # `gh api` takes no --repo; GH_REPO is gh's own override for the `{owner}` and
 # `{repo}` placeholders, so the declared set is read from the same repository
@@ -51,30 +58,78 @@ read_api() {
 # both, and DECLARED_OTHER_THAN_AUDIT to those names other than GAIA-Audit,
 # comma-separated, and returns 0. On a failed read it sets GREEN_BLOCKER and
 # returns 1, so the caller retries on the next attempt. It never records an
-# unread set as `[]`, on which the parent ends the wait, reporting that no
-# required check is declared. Both endpoints answer with read access,
-# unlike the protection endpoint proper, which needs admin.
-resolve_declared_required() {
-  local base="$1" protection rulesets names name bare
+# unread set as `[]`, on which, with no required workflow, the parent ends the
+# wait, reporting that no required check is declared. Both endpoints answer with
+# read access, unlike the protection endpoint proper, which needs admin.
+read_declared_required() {
+  local base="$1" protection names name bare
   if ! protection=$(read_api "repos/{owner}/{repo}/branches/$base" "$PROTECTION_JQ") ||
-    ! rulesets=$(read_api "repos/{owner}/{repo}/rules/branches/$base" "$RULESETS_JQ"); then
+    ! read_branch_rules "$base"; then
     GREEN_BLOCKER="the required checks declared for $base (branch protection and rulesets) could not be read"
     return 1
   fi
   names=""
   DECLARED_OTHER_THAN_AUDIT=""
   while IFS= read -r name; do
-    [ -n "$name" ] || continue
+    case "$name" in
+      '"'*) ;;
+      *) continue ;;
+    esac
     names="${names:+$names,}$name"
     [ "$name" = '"GAIA-Audit"' ] && continue
     bare="${name#\"}"
     DECLARED_OTHER_THAN_AUDIT="${DECLARED_OTHER_THAN_AUDIT:+$DECLARED_OTHER_THAN_AUDIT, }${bare%\"}"
   done <<EOF
 $protection
-$rulesets
+$BRANCH_RULES
 EOF
   DECLARED_REQUIRED="[$names]"
   return 0
+}
+
+# read_declared_required, with a stand-in where GitHub offers the repository no
+# required checks: the jobs /setup-gaia would register if it did. A project with
+# none of them leaves DECLARED_REQUIRED at `[]`.
+resolve_declared_required() {
+  local owner_and_name jobs
+  read_declared_required "$1" || return 1
+  [ "$RULES_ARE_UNAVAILABLE" = yes ] && [ "$DECLARED_REQUIRED" = "[]" ] || return 0
+  if ! owner_and_name=$(read_api 'repos/{owner}/{repo}' .full_name) ||
+    ! jobs=$(bash "$green_library_directory/required-ci-checks.sh" jobs --default-branch-only \
+      --owner "${owner_and_name%%/*}" --repo "${owner_and_name#*/}" 2>/dev/null); then
+    DECLARED_REQUIRED=""
+    GREEN_BLOCKER="GitHub offers this repository no required checks, and the CI jobs that stand in for them could not be read"
+    return 1
+  fi
+  [ -n "$jobs" ] || return 0
+  CHECKS_STAND_IN=yes
+  DECLARED_REQUIRED=$(jq -Rsc 'split("\n") | map(select(. != ""))' <<<"$jobs")
+  DECLARED_OTHER_THAN_AUDIT="${jobs//$'\n'/, }"
+}
+
+# Reads the pull request's checks through the filter <1>, the required ones or,
+# where others stand in for them, all: the filter then picks by name.
+read_pull_request_checks() {
+  local arguments=(pr checks "$PR")
+  [ -z "$REPO" ] || arguments+=(--repo "$REPO")
+  [ "$CHECKS_STAND_IN" = yes ] || arguments+=(--required)
+  gh "${arguments[@]}" --json name,bucket --jq "$1"
+}
+
+# 0 when a required check that `gh pr checks --required` cannot show has failed:
+# a workflow a ruleset requires, or a check that stands in for a required one. A
+# stand-in counts only under --until-green: GitHub does not hold a merge for it,
+# so a wait for the merge goes on.
+unlisted_requirement_failed() {
+  local failed
+  required_workflow_failed "$1" && return 0
+  [ "$RULES_ARE_UNAVAILABLE" = yes ] && [ "$UNTIL_GREEN" -eq 1 ] &&
+    [ "$mergeable" = MERGEABLE ] || return 1
+  [ -n "$DECLARED_REQUIRED" ] || resolve_declared_required "$1" || return 1
+  [ "$CHECKS_STAND_IN" = yes ] || return 1
+  # gh exits non-zero while a check is pending or failed, and still answers.
+  failed=$(read_pull_request_checks "$DECLARED_REQUIRED as \$declared | map(select(.name as \$name | \$declared | index([\$name]))) | $CHECKS_JQ" 2>/dev/null)
+  is_non_negative_integer "$failed" && [ "$failed" -gt 0 ]
 }
 
 # 0 when every declared required context is present and passed or skipped. A
@@ -86,13 +141,7 @@ EOF
 required_checks_green() {
   local answer standard_error_file filter="$DECLARED_REQUIRED as \$declared | $GREEN_JQ"
   standard_error_file=$(mktemp "${TMPDIR:-/tmp}/pr-wait-merge.XXXXXX")
-  if [ -n "$REPO" ]; then
-    answer=$(gh pr checks "$PR" --repo "$REPO" --required --json name,bucket \
-      --jq "$filter" 2>"$standard_error_file")
-  else
-    answer=$(gh pr checks "$PR" --required --json name,bucket \
-      --jq "$filter" 2>"$standard_error_file")
-  fi
+  answer=$(read_pull_request_checks "$filter" 2>"$standard_error_file")
   if [ -z "$answer" ] && grep -qE 'no (required )?checks reported' "$standard_error_file"; then
     answer=$(answer_for_no_registered_checks)
   fi
@@ -119,7 +168,8 @@ answer_for_no_registered_checks() {
 }
 
 # Resolves the declared set on the first attempt that can, then holds it for
-# the rest of the bound.
+# the rest of the bound. The workflows' verdict is the one this attempt's
+# failure check read.
 until_green_reached() {
   if [ -z "$DECLARED_REQUIRED" ]; then
     if [ -z "$base_branch" ]; then
@@ -128,5 +178,21 @@ until_green_reached() {
     fi
     resolve_declared_required "$base_branch" || return 1
   fi
-  required_checks_green
+  # A branch can require a workflow and no check at all.
+  if [ "$DECLARED_REQUIRED" != "[]" ] || [ -z "$REQUIRED_WORKFLOWS" ]; then
+    required_checks_green || return 1
+  fi
+  [ "$WORKFLOWS_VERDICT" = passed ] && return 0
+  GREEN_BLOCKER="$WORKFLOWS_NOTE"
+  return 1
+}
+
+# The last line of a TIMEOUT: what stood in the way of GREEN, or, in a wait for
+# the merge itself, what is known of the workflows a ruleset requires.
+explain_timeout() {
+  if [ "$UNTIL_GREEN" -eq 1 ]; then
+    printf 'GREEN was not proved: %s.\n' "${GREEN_BLOCKER:-the pull request never read MERGEABLE}"
+  elif [ -n "$WORKFLOWS_NOTE" ]; then
+    printf 'Note: %s.\n' "$WORKFLOWS_NOTE"
+  fi
 }

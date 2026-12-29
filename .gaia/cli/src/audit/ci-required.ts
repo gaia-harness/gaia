@@ -1,18 +1,14 @@
-/** The checks the pull request's base branch requires. */
-import path from 'node:path';
+/** The checks and workflows the pull request's base branch requires. */
+import type {CiReadContext} from './ci-workflows.js';
+import {requiredLibrary} from './ci-workflows.js';
 import {runBounded} from './gate.js';
 import type {FlowContext} from './state.js';
+import {logEvent} from './state.js';
 import {GH_TIMEOUT_SECONDS} from './step-helpers.js';
 
 // The audit's own status is not a CI check: the driver's publish step posts
 // it after the flow ends.
 export const AUDIT_STATUS = 'GAIA-Audit';
-
-/** What the CI reads need, which the preflight has before any flow starts. */
-export type CiReadContext = Pick<
-  FlowContext,
-  'effects' | 'machineryRoot' | 'pr' | 'root'
->;
 
 /** The branch the pull request merges into; undefined when it cannot be read. */
 export const readBaseBranch = (context: CiReadContext): string | undefined => {
@@ -34,13 +30,20 @@ export const readBaseBranch = (context: CiReadContext): string | undefined => {
   return base.exitCode !== 0 || branch === '' ? undefined : branch;
 };
 
-/**
- * Every required context the base branch declares, the audit's own included,
- * read by the wait script's own library so the set has one reader.
- */
-export const readDeclaredNames = (
-  context: CiReadContext
-): string[] | undefined => {
+type DeclaredChecks = {
+  /**
+   * GitHub offers the repository no required checks, so `names` holds GAIA's own
+   * CI jobs, if the project has any.
+   */
+  isStandIn: boolean;
+  /**
+   * Every required context the base branch declares, the audit's own included,
+   * and every workflow a ruleset requires there.
+   */
+  names: string[];
+};
+
+const readDeclared = (context: CiReadContext): DeclaredChecks | undefined => {
   const baseBranch = readBaseBranch(context);
 
   if (baseBranch === undefined) return undefined;
@@ -49,22 +52,28 @@ export const readDeclaredNames = (
   const declared = runBounded(context, GH_TIMEOUT_SECONDS, [
     'bash',
     '-c',
-    'REPO=""; . "$1" && resolve_declared_required "$2" && printf "%s" "$DECLARED_REQUIRED"',
+    String.raw`REPO=""; . "$1" && resolve_declared_required "$2" && { is_stand_in=$CHECKS_STAND_IN; [ "$DECLARED_REQUIRED" != "[]" ] || is_stand_in=$RULES_ARE_UNAVAILABLE; printf "%s\n%s\n%s" "$DECLARED_REQUIRED" "$is_stand_in" "$REQUIRED_WORKFLOWS"; }`,
     'read-required',
-    path.join(
-      context.machineryRoot,
-      '.gaia/scripts/pr-wait-merge-green-lib.sh'
-    ),
+    requiredLibrary(context),
     baseBranch,
   ]);
 
   if (declared.exitCode !== 0) return undefined;
 
   try {
-    const parsed: unknown = JSON.parse(declared.stdout);
+    const [checks = '', isStandIn, ...workflows] = declared.stdout.split('\n');
+    const parsed: unknown = JSON.parse(checks);
 
     return Array.isArray(parsed) ?
-        parsed.filter((name): name is string => typeof name === 'string')
+        {
+          isStandIn: isStandIn === 'yes',
+          names: [
+            ...parsed.filter(
+              (name): name is string => typeof name === 'string'
+            ),
+            ...workflows.filter((name) => name !== ''),
+          ],
+        }
       : undefined;
   } catch {
     return undefined;
@@ -72,39 +81,74 @@ export const readDeclaredNames = (
 };
 
 /**
+ * What a wait that proved nothing means where no check is there to wait for;
+ * undefined where one is, or when that cannot be read. Where GitHub offers the
+ * repository no required checks, nobody can register one, so the run goes on.
+ */
+export const readNothingRequired = (
+  context: FlowContext
+): 'green' | 'nothing-required' | undefined => {
+  const declared = readDeclared(context);
+
+  if (declared?.names.length !== 0) return undefined;
+
+  if (!declared.isStandIn) return 'nothing-required';
+
+  logEvent(context, {kind: 'ci-not-read', why: 'no check can be required'});
+
+  return 'green';
+};
+
+const FAILING = '(.bucket == "fail" or .bucket == "cancel")';
+
+/**
  * Whether gh shows no required check but the audit's own status failing on the
- * pull request now, by the read the wait script fails on. gh does not list the
- * checks of a workflow a ruleset requires. Undefined when the read does not tell.
+ * pull request now, by the read the wait script fails on. It does not cover the
+ * workflows a ruleset requires, which the rows do. Undefined when the read does
+ * not tell.
  */
 export const isNoneFailingNow = (
   context: CiReadContext
 ): boolean | undefined => {
-  const read = context.effects.run(
-    'gh',
-    [
-      'pr',
-      'checks',
-      String(context.pr),
-      '--required',
-      '--json',
-      'bucket,name',
-      '--jq',
-      `map(select((.bucket == "fail" or .bucket == "cancel") and .name != "${AUDIT_STATUS}")) | length`,
-    ],
-    {cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS}
-  );
+  const count = (filter: string, ...flags: string[]): boolean | undefined => {
+    const read = context.effects.run(
+      'gh',
+      [
+        'pr',
+        'checks',
+        String(context.pr),
+        ...flags,
+        '--json',
+        'bucket,name',
+        '--jq',
+        `map(select(${FAILING} and ${filter})) | length`,
+      ],
+      {cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS}
+    );
+    const failing = read.stdout.trim();
 
-  const count = read.stdout.trim();
+    if (!/^\d+$/.test(failing)) return undefined;
 
-  if (!/^\d+$/.test(count)) return undefined;
+    if (failing !== '0') return false;
 
-  if (count !== '0') return false;
+    return read.exitCode === 0 ? true : undefined;
+  };
+  const isNoneFailing = count(`.name != "${AUDIT_STATUS}"`, '--required');
 
-  return read.exitCode === 0 ? true : undefined;
+  if (isNoneFailing !== undefined) return isNoneFailing;
+
+  // gh lists no required check where others stand in for them.
+  const declared = readDeclared(context);
+
+  return declared?.isStandIn === true ?
+      count(
+        `(.name | IN(${declared.names.map((name) => JSON.stringify(name)).join(', ')}))`
+      )
+    : undefined;
 };
 
-/** The declared contexts CI answers for. */
+/** What the base branch requires that CI answers for. */
 export const readRequiredNames = (
   context: CiReadContext
 ): string[] | undefined =>
-  readDeclaredNames(context)?.filter((name) => name !== AUDIT_STATUS);
+  readDeclared(context)?.names.filter((name) => name !== AUDIT_STATUS);

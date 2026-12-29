@@ -11,19 +11,22 @@
 #
 # --until-green, for a repository with auto-merge off: GREEN means CI is green
 # and the caller merges. Every required check the base branch declares (branch
-# protection and rulesets) has passed or been skipped, and the pull request is
-# mergeable. The merge gate decides the audit, so an absent GAIA-Audit does not
-# hold it; pr-wait-merge-green-lib.sh says why.
+# protection and rulesets) and every workflow a ruleset requires has passed or
+# been skipped, and the pull request is mergeable. The merge gate decides the
+# audit, so an absent GAIA-Audit does not hold it; pr-wait-merge-green-lib.sh
+# says why. Where GitHub offers the repository no required checks, GAIA's own CI
+# jobs on the default branch stand in for them.
 #
 # Exit codes, one per verdict, so a caller branches on the status rather than
 # parsing prose. The verdict token is also printed to stdout on its own line.
 #   0   MERGED        the merge landed
 #   0   GREEN         --until-green only: required checks passed, ready to merge
 #   3   CONFLICTING   the base branch conflicts with the pull request
-#   4   CHECK_FAILED  a REQUIRED check failed or was cancelled
+#   4   CHECK_FAILED  a REQUIRED check or workflow failed or was cancelled
 #   5   TIMEOUT       the attempt bound was spent with the pull request still open,
-#                     or, with --until-green, the base branch declares no
-#                     required check, which ends the wait at once
+#                     or, with --until-green, the base branch requires no
+#                     check or workflow and nothing stands in, which ends
+#                     the wait at once
 #   6   CLOSED        the pull request was closed without merging
 #   2   a refusal rather than a verdict: a usage error, no gh on PATH, or a gh
 #       that never answered across the whole bound (see $reads_ok below)
@@ -106,11 +109,12 @@ Usage: bash .gaia/scripts/$PROGRAM_NAME --pr <number> [--repo <[HOST/]OWNER/REPO
   --interval  seconds to sleep between reads. Default $DEFAULT_INTERVAL.
               Zero is allowed, which polls without sleeping.
   --until-green
-              return GREEN when every required check the base branch declares
-              has passed or been skipped and the pull request is mergeable,
-              for a repository with auto-merge off. An absent GAIA-Audit is
-              left to the merge gate. The caller then runs gh pr merge.
-              Non-required checks are ignored.
+              return GREEN when every check and workflow the base branch
+              requires has passed or been skipped and the pull request is
+              mergeable, for a repository with auto-merge off. Where GitHub
+              offers no required checks, GAIA's own CI jobs stand in for them.
+              An absent GAIA-Audit is left to the merge gate, and other checks
+              are ignored. The caller then runs gh pr merge.
 
 Prints one verdict token on stdout and exits:
   MERGED (0), GREEN (0, --until-green only), CONFLICTING (3), CHECK_FAILED (4),
@@ -318,13 +322,9 @@ while [ "$attempt" -lt "$ATTEMPTS" ]; do
     break
   fi
 
-  # Gated on a state having been read, so an attempt that learned nothing
-  # spends one `gh` call rather than two. Against a `gh` that cannot answer at
-  # all the whole bound is such attempts, and the conditions that produce it,
-  # a rate limit above all, are the ones where doubling the call rate makes
-  # the recovery slower. No verdict changes: with no state read there is
-  # nothing for this arm to resolve against anyway.
-  if [ -n "$state" ] && required_check_failed; then
+  # Gated on a state having been read: under a rate limit, more calls make the
+  # recovery slower.
+  if [ -n "$state" ] && { required_check_failed || unlisted_requirement_failed "$base_branch"; }; then
     verdict="CHECK_FAILED"
     break
   fi
@@ -336,8 +336,8 @@ while [ "$attempt" -lt "$ATTEMPTS" ]; do
     break
   fi
 
-  # The declared set is read once and held, so an empty one can never turn green.
-  if [ "$DECLARED_REQUIRED" = "[]" ]; then
+  # Read once and held, so a branch that requires nothing can never turn green.
+  if [ "$DECLARED_REQUIRED" = "[]" ] && [ -z "$REQUIRED_WORKFLOWS" ]; then
     break
   fi
 
@@ -387,8 +387,7 @@ case "$verdict" in
     exit 3
     ;;
   CHECK_FAILED)
-    printf '%s: a required check on PR #%s failed or was cancelled, so the queued\n' "$PROGRAM_NAME" "$PR" >&2
-    printf 'merge cannot land. Inspect it with: gh pr checks %s --required\n' "$PR" >&2
+    printf '%s: %s\n' "$PROGRAM_NAME" "$(explain_failure)" >&2
     exit 4
     ;;
   *)
@@ -399,9 +398,7 @@ case "$verdict" in
     printf 'merge queued with --auto completes when its checks pass; with none queued,\n' >&2
     printf 'nothing is merging this pull request yet and the wait alone will not change\n' >&2
     printf 'that. Do no local cleanup until gh pr view %s --json state reads MERGED.\n' "$PR" >&2
-    if [ "$UNTIL_GREEN" -eq 1 ]; then
-      printf 'GREEN was not proved: %s.\n' "${GREEN_BLOCKER:-the pull request never read MERGEABLE}" >&2
-    fi
+    explain_timeout >&2
     exit 5
     ;;
 esac
