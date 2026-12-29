@@ -14,6 +14,10 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+### Changed
+
+- **A commit no longer lints again what just passed:** the Quality Gate's lint of your changed files now keeps its result, and the commit hook reuses it when nothing the lint reads has changed since. Any edit in between, or a lint that failed or fixed something, still means a fresh lint (#4677).
+
 ## [2.4.5] - 2026-12-29
 
 ### Changed

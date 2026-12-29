@@ -126,6 +126,14 @@ run_wrapper() {
   [ -z "$KEY" ]
 }
 
+@test "a run that fails keeps no cache" {
+  export ESLINT_STATUS=1
+  run_wrapper
+  [ "$status" -eq 1 ]
+  grep -qF -- "--cache-location " "$ESLINT_ARGUMENTS"
+  [ -z "$KEY" ]
+}
+
 @test "a run whose input changes and changes back while eslint runs keeps no cache" {
   export ESLINT_REVERTS="$PACKAGE/app/provider.ts"
   run_wrapper
@@ -194,7 +202,9 @@ run_wrapper() {
   [ -n "$full" ]
   [ -n "$staged" ]
   grep -qxF -- "$full" <<<"$staged" && return 1
-  # Each staged run starts from that cache, so a commit after a lint is warm.
+  # Each staged run starts from that cache, and the changed-files lint writes
+  # it, so a commit after either lint is warm.
+  [ "$(directories .gaia/scripts/frontend-lint-delta.sh)" = "$full" ]
   runs="$(grep -cF -- 'eslint-keyed-cache.mjs' "$REPO_ROOT/apps/web/.lintstagedrc.json")"
   seeded="$(grep -cF -- " --seed-from $full " "$REPO_ROOT/apps/web/.lintstagedrc.json")"
   [ "$runs" -gt 0 ]

@@ -211,9 +211,11 @@ copy_script_into_fixture() {
   printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s"\n' "$pnpm_arguments" > "$stubs/pnpm"
   chmod +x "$stubs/pnpm"
 
+  keyed_eslint='node ../../.gaia/scripts/eslint-keyed-cache.mjs ./node_modules/.cache/eslint'
+
   run env PATH="$stubs:$PATH" "$SCRIPT" --root "$FIXTURE" --working-tree --base "$BASE"
   [ "$status" -eq 0 ]
-  [ "$(cat "$pnpm_arguments")" = "-C $FIXTURE/apps/web exec eslint --fix --max-warnings=0 --no-warn-ignored -- app/kept.ts" ] || { cat "$pnpm_arguments" >&2; return 1; }
+  [ "$(cat "$pnpm_arguments")" = "-C $FIXTURE/apps/web exec $keyed_eslint --fix --max-warnings=0 --no-warn-ignored -- app/kept.ts" ] || { cat "$pnpm_arguments" >&2; return 1; }
 
   echo "case: a changed member runs its lint script, and its failure fails the run"
   printf 'export const value = 1;\n' > "$FIXTURE/packages/lib/value.ts"
@@ -222,7 +224,7 @@ copy_script_into_fixture() {
   run env PATH="$stubs:$PATH" "$SCRIPT" --root "$FIXTURE" --working-tree --base "$BASE"
   [ "$status" -eq 1 ]
   expected="$(printf '%s\n' "-C $FIXTURE --filter ./packages/lib --if-present --no-bail run lint" \
-    "-C $FIXTURE/apps/web exec eslint --fix --max-warnings=0 --no-warn-ignored -- app/kept.ts")"
+    "-C $FIXTURE/apps/web exec $keyed_eslint --fix --max-warnings=0 --no-warn-ignored -- app/kept.ts")"
   [ "$(cat "$pnpm_arguments")" = "$expected" ] || { cat "$pnpm_arguments" >&2; return 1; }
 
   echo "case: a lint input change runs the whole lint"
