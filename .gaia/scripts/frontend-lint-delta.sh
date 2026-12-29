@@ -15,7 +15,8 @@
 # --working-tree takes the changes since the merge base with --base, or with the
 # default branch without it, uncommitted and untracked files included. It fixes
 # what it can, runs the `lint` script of each other workspace member with a
-# changed file, and lints everything when no base resolves.
+# changed file, and lints everything when no base resolves. It keeps its verdicts
+# in the cache `pnpm lint` uses, where the commit hook's lint-staged finds them.
 # --skip-member leaves that member's `lint` script out, under --working-tree.
 # --plan prints the decision instead of linting: `full`, `none`, or `delta`
 # followed by one changed path per line, relative to apps/web/, then one
@@ -27,8 +28,8 @@
 # apps/web/.prettierignore, apps/web/.gitignore (ESLint ignores what it lists),
 # a tsconfig the type-aware rules read, or a manifest or lockfile that can move
 # a lint plugin) can turn an untouched file red, so it lints everything instead.
-# So does a change to the lint cache wrapper, which only the full lint runs
-# through.
+# So does a change to the lint cache wrapper: without --working-tree, only the
+# full lint runs through it.
 # --no-renames lists a moved file's new path, and its importers must change
 # their import path, so an architecture-boundaries violation from a move is in
 # the delta too. --diff-filter=d drops deleted paths, which ESLint cannot open;
@@ -212,9 +213,10 @@ if [ -n "$members" ]; then
   pnpm -C "$root" ${member_filters[@]+"${member_filters[@]}"} --if-present --no-bail run lint || status=1
 fi
 if [ "${#lint_paths[@]}" -gt 0 ]; then
-  fix_option=--fix-dry-run
-  [ "$working_tree" = false ] || fix_option=--fix
+  eslint_command=(eslint --fix-dry-run)
+  [ "$working_tree" = false ] \
+    || eslint_command=(node ../../.gaia/scripts/eslint-keyed-cache.mjs ./node_modules/.cache/eslint --fix)
   echo "frontend-lint-delta: linting ${#lint_paths[@]} changed file(s)"
-  pnpm -C "$root/apps/web" exec eslint "$fix_option" --max-warnings=0 --no-warn-ignored -- ${lint_paths[@]+"${lint_paths[@]}"} || status=1
+  pnpm -C "$root/apps/web" exec ${eslint_command[@]+"${eslint_command[@]}"} --max-warnings=0 --no-warn-ignored -- ${lint_paths[@]+"${lint_paths[@]}"} || status=1
 fi
 exit "$status"
