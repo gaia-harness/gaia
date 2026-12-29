@@ -20,9 +20,7 @@ export const parkOnOpenCi = (context: FlowContext): void => {
 };
 
 // Parks on a standing finding that `isLeftOut` does not leave out (by default it
-// leaves out every CI one), naming the red check too: before a CI fix is paid for
-// once the reviews are spent, when no other fix would take it, and when a CI fix
-// has committed nothing and the run ends.
+// leaves out every CI one), naming the red check too.
 const parkBeforeCiFix = (
   context: FlowContext,
   failures: readonly Finding[],
@@ -102,8 +100,8 @@ export const parkOnUncommittedCiFix = async (
 
 /**
  * The parks of a head whose reviews are spent, each naming the red check: on a
- * break of the audit's own fix, then on any other standing finding when a CI
- * fix would follow.
+ * break of the audit's own fix, then on any other standing finding when CI is
+ * red.
  */
 export const parkOnSpentReviews = (
   context: FlowContext,
