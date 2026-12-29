@@ -49,6 +49,17 @@ describe('a Minor a review raises', () => {
     ]);
   });
 
+  test('under a security finding in its file keeps the answers for a hold that ends', () => {
+    const context = newRun();
+    const [, minor] = addFindings(context, 'review', [
+      raised({security: true, severity: 'Major', summary: 'a token leaks'}),
+      raised(BOTH),
+    ]);
+
+    expect(minor?.outcome).toBe('open');
+    expect(minor?.unnoticedNote).toContain(BOTH.unnoticed_because);
+  });
+
   test.each<[string, Record<string, unknown>]>([
     ['gives neither answer', {}],
     ['does not say why no user would notice', {unnoticed_because: undefined}],
@@ -130,9 +141,9 @@ describe('a later run', () => {
       'pr-review#1',
     ],
     [
-      'is kept apart when its category is security',
+      'is fixed when its category is security',
       {category: 'security'},
-      'review#1,pr-review#1',
+      'pr-review#1',
     ],
   ])(
     'that raises one again under a new id, in the same words, %s',

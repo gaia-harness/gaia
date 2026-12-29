@@ -167,6 +167,8 @@ export type Finding = {
   summary: string;
   /** The tracked file `file` names, when one matches (`trackedPath`). */
   trackedFile?: string;
+  /** The note its review's two answers give, kept while only a security mark stops it being recorded. */
+  unnoticedNote?: string;
   /** The `unsettled` line a carried finding's record kept. */
   unsettled?: string;
   /** What the review of an audit's fix says: whether this worked before that fix. */

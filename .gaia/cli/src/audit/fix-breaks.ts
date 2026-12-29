@@ -5,7 +5,7 @@
  * recorded. Any other is repaired while a repair is left, and parks the run when
  * none is (`parkOnFixBreaks`).
  */
-import {settlingAccepts} from './accept-settle.js';
+import {recordedAccepts, settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
 import {hunksBetween, lineAt} from './line-shift.js';
 import {isSecurityHeld} from './minor-rubric.js';
@@ -21,6 +21,7 @@ import {
 } from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
+import {isSecurityCategory} from './step-helpers.js';
 import {isUnnoticed, reopenUnnoticed} from './unnoticed-minor.js';
 
 /** Records `finding` with the reason tag its row shows. */
@@ -179,6 +180,15 @@ export const recordHarmlessBreak = (finding: Finding): void => {
   });
 };
 
+const isMissedRepair = (
+  finding: Finding,
+  {isMissedBreakRepair, mayBeMissedRepair}: ReturnType<typeof unnamedRepairs>
+): boolean =>
+  isMissedBreakRepair(finding) ||
+  (finding.workedBefore !== true &&
+    finding.isFromFix !== true &&
+    mayBeMissedRepair(finding));
+
 /**
  * Whether `finding`, new from the review of an audit's fix, stays recorded as one
  * no user would notice. A repair that did not hold was worth a fix, so one that
@@ -190,11 +200,10 @@ export const keepsUnnoticed = (
 ): boolean => {
   if (!isUnnoticed(finding)) return false;
 
-  const isMissed =
-    isMissedBreakRepair(finding) ||
-    (finding.workedBefore !== true &&
-      finding.isFromFix !== true &&
-      mayBeMissedRepair(finding));
+  const isMissed = isMissedRepair(finding, {
+    isMissedBreakRepair,
+    mayBeMissedRepair,
+  });
 
   if (isMissed)
     reopenUnnoticed(finding, 'it may be a repair that did not hold');
@@ -254,9 +263,15 @@ const isMinorBreak = (
   );
 };
 
-// The breaks the security handling held, each with whether its review raised it:
-// a later refute can end the hold, after that review's answers are gone.
-const heldBreaks = new WeakMap<Finding, {isNew: boolean}>();
+type BreakAnswer = {
+  /** It may be a repair that did not hold (`isMissedRepair`). */
+  isMissed: boolean;
+  isNew: boolean;
+};
+
+// The breaks the security handling held, each with what its review said: a later
+// refute can end the hold, after that review's answers are gone.
+const heldBreaks = new WeakMap<Finding, BreakAnswer>();
 
 const isUnsettledMinor = (context: FlowContext, finding: Finding): boolean =>
   finding.outcome === 'open' &&
@@ -264,14 +279,35 @@ const isUnsettledMinor = (context: FlowContext, finding: Finding): boolean =>
   !isCriticalOrMajor(finding) &&
   !isAcceptedFinding(settlingAccepts(context.state), finding);
 
-const settleBreak = (finding: Finding, {isNew}: {isNew: boolean}): void => {
+const settleBreak = (
+  context: FlowContext,
+  finding: Finding,
+  {isMissed, isNew}: BreakAnswer
+): void => {
+  heldBreaks.delete(finding);
+  // An ended hold leaves its mark behind, which the rules below read.
+  markRunSecurity(
+    [finding],
+    runSecuritySet(context.state.findings, recordedAccepts(context.state))
+  );
+
   // No check of the brief has read what this review claims a new finding
   // breaks, unless the challenge step admitted it.
   if (isNew && finding.admittedAs !== 'requirement') {
     delete finding.requirement;
   }
 
-  if (isHarmless(finding)) recordHarmlessBreak(finding);
+  const note = finding.unnoticedNote;
+
+  if (
+    note !== undefined &&
+    !isMissed &&
+    !finding.isSecurity &&
+    !isSecurityCategory(finding) &&
+    finding.requirement === undefined
+  ) {
+    recordReviewed(finding, {note, tag: REASON_TAGS.unnoticed});
+  } else if (isHarmless(finding)) recordHarmlessBreak(finding);
   else finding.admittedAs = 'fix-break';
 };
 
@@ -285,9 +321,7 @@ export const settleHeldBreaks = (context: FlowContext): void => {
       isUnsettledMinor(context, finding) &&
       !isSecurityHeld(context, finding)
     ) {
-      // The ended hold leaves its mark behind, which `isHarmless` reads.
-      markRunSecurity([finding], runSecuritySet(context.state.findings));
-      settleBreak(finding, held);
+      settleBreak(context, finding, held);
     }
   }
 };
@@ -314,8 +348,13 @@ export const settleMinorBreaks = (
       isUnsettledMinor(context, finding) &&
       isMinorBreak(finding, answer)
     ) {
-      if (isSecurityHeld(context, finding)) heldBreaks.set(finding, {isNew});
-      else settleBreak(finding, {isNew});
+      const answered = {
+        isMissed: isNew && isMissedRepair(finding, repairs),
+        isNew,
+      };
+
+      if (isSecurityHeld(context, finding)) heldBreaks.set(finding, answered);
+      else settleBreak(context, finding, answered);
     }
   }
 };

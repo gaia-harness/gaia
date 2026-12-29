@@ -34115,14 +34115,17 @@ var answersOf = (entry) => {
 var isUnnoticed = ({ recordedTag }) => recordedTag === REASON_TAGS.unnoticed;
 var recordUnnoticed = (finding, entry) => {
   const answers2 = answersOf(entry);
-  if (answers2 === void 0 || !isNamedMinor(entry) || finding.outcome !== "open" || finding.isSecurity || isSecurityCategory(entry) || finding.file === PR_BODY_FILE || entry.requirement !== void 0 && entry.requirement !== null) {
+  if (answers2 === void 0 || !isNamedMinor(entry) || finding.outcome !== "open" || isSecurityCategory(entry) || finding.file === PR_BODY_FILE || entry.requirement !== void 0 && entry.requirement !== null) {
+    return;
+  }
+  const note = `recorded, not fixed: no user would notice it (${answers2.because}); nearest requirement: ${answers2.requirement}`;
+  if (finding.isSecurity) {
+    finding.unnoticedNote = note;
     return;
   }
   finding.outcome = "recorded";
   finding.recordedTag = REASON_TAGS.unnoticed;
-  finding.notes.push(
-    `recorded, not fixed: no user would notice it (${answers2.because}); nearest requirement: ${answers2.requirement}`
-  );
+  finding.notes.push(note);
 };
 var reopenUnnoticed = (finding, why) => {
   finding.outcome = "open";
@@ -37901,9 +37904,13 @@ var recordHarmlessBreak = (finding) => {
     tag: REASON_TAGS.rareAndHarmless
   });
 };
+var isMissedRepair = (finding, { isMissedBreakRepair, mayBeMissedRepair }) => isMissedBreakRepair(finding) || finding.workedBefore !== true && finding.isFromFix !== true && mayBeMissedRepair(finding);
 var keepsUnnoticed = (finding, { isMissedBreakRepair, mayBeMissedRepair }) => {
   if (!isUnnoticed(finding)) return false;
-  const isMissed = isMissedBreakRepair(finding) || finding.workedBefore !== true && finding.isFromFix !== true && mayBeMissedRepair(finding);
+  const isMissed = isMissedRepair(finding, {
+    isMissedBreakRepair,
+    mayBeMissedRepair
+  });
   if (isMissed)
     reopenUnnoticed(finding, "it may be a repair that did not hold");
   return !isMissed;
@@ -37928,19 +37935,26 @@ var isMinorBreak = (finding, { earlier, isEachAnswered, repairs }) => {
 };
 var heldBreaks = /* @__PURE__ */ new WeakMap();
 var isUnsettledMinor = (context, finding) => finding.outcome === "open" && finding.file !== PR_BODY_FILE && !isCriticalOrMajor(finding) && !isAcceptedFinding(settlingAccepts(context.state), finding);
-var settleBreak = (finding, { isNew }) => {
+var settleBreak = (context, finding, { isMissed, isNew }) => {
+  heldBreaks.delete(finding);
+  markRunSecurity(
+    [finding],
+    runSecuritySet(context.state.findings, recordedAccepts(context.state))
+  );
   if (isNew && finding.admittedAs !== "requirement") {
     delete finding.requirement;
   }
-  if (isHarmless(finding)) recordHarmlessBreak(finding);
+  const note = finding.unnoticedNote;
+  if (note !== void 0 && !isMissed && !finding.isSecurity && !isSecurityCategory(finding) && finding.requirement === void 0) {
+    recordReviewed(finding, { note, tag: REASON_TAGS.unnoticed });
+  } else if (isHarmless(finding)) recordHarmlessBreak(finding);
   else finding.admittedAs = "fix-break";
 };
 var settleHeldBreaks = (context) => {
   for (const finding of context.state.findings) {
     const held = heldBreaks.get(finding);
     if (held !== void 0 && isUnsettledMinor(context, finding) && !isSecurityHeld(context, finding)) {
-      markRunSecurity([finding], runSecuritySet(context.state.findings));
-      settleBreak(finding, held);
+      settleBreak(context, finding, held);
     }
   }
 };
@@ -37950,8 +37964,12 @@ var settleMinorBreaks = (context, { found, ...answer }) => {
     const isNew = !earlier.has(finding);
     const isKept = isNew && keepsUnnoticed(finding, repairs);
     if (!isKept && isUnsettledMinor(context, finding) && isMinorBreak(finding, answer)) {
-      if (isSecurityHeld(context, finding)) heldBreaks.set(finding, { isNew });
-      else settleBreak(finding, { isNew });
+      const answered = {
+        isMissed: isNew && isMissedRepair(finding, repairs),
+        isNew
+      };
+      if (isSecurityHeld(context, finding)) heldBreaks.set(finding, answered);
+      else settleBreak(context, finding, answered);
     }
   }
 };
@@ -42766,7 +42784,9 @@ var isTriedMinor = ({ isUnattendedAutonomy }, finding) => !isCriticalOrMajor(fin
 ));
 var isRaiseTaken = (context, { prior, raised }) => {
   if (isCriticalOrMajor(prior)) return false;
-  if (isUnnoticed(prior)) return raised.requirement !== void 0;
+  if (isUnnoticed(prior)) {
+    return raised.requirement !== void 0 || isSecurityCategory(raised);
+  }
   return isFixableMinor(context, raised) && prior.outcome !== "deferred" && !isTriedMinor(context, prior) && (prior.outcome !== "open" || !isFixableMinor(context, prior));
 };
 var shareRequirement = (prior, raised) => {
@@ -42808,7 +42828,7 @@ var foldOne = (context, { prior, raised }) => {
   addFixFiles(prior, raised.fixFiles);
   return raised;
 };
-var isSameDefect = (context, entry, raised) => !isSecurityHeld(context, raised, entry) && raised.isFlaggedSecurity !== true && !isSecurityCategory(raised) && isSameContent(entry, raised) && isSameLine2(context, entry, raised);
+var isSameDefect = (context, entry, raised) => !isSecurityHeld(context, raised, entry) && raised.isFlaggedSecurity !== true && isSameContent(entry, raised) && isSameLine2(context, entry, raised);
 var isFoldable = ({ outcome }) => outcome === "open" || outcome === "deferred" || LEFT_STANDING.includes(outcome);
 var foldReRaised = (context, found, carried) => {
   const folded = /* @__PURE__ */ new Set();

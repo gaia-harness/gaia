@@ -75,10 +75,12 @@ const isRaiseTaken = (
 ): boolean => {
   if (isCriticalOrMajor(prior)) return false;
 
-  // Only a requirement it breaks says more than the review that recorded it. The
-  // claim is checked later, which is what lets a fix take a line the pull
-  // request did not write.
-  if (isUnnoticed(prior)) return raised.requirement !== undefined;
+  // Only a requirement it breaks, or a security category, says more than the
+  // review that recorded it. A requirement claim is checked later, which is what
+  // lets a fix take a line the pull request did not write.
+  if (isUnnoticed(prior)) {
+    return raised.requirement !== undefined || isSecurityCategory(raised);
+  }
 
   return (
     isFixableMinor(context, raised) &&
@@ -168,7 +170,6 @@ const isSameDefect = (
 ): boolean =>
   !isSecurityHeld(context, raised, entry) &&
   raised.isFlaggedSecurity !== true &&
-  !isSecurityCategory(raised) &&
   isSameContent(entry, raised) &&
   isSameLine(context, entry, raised);
 

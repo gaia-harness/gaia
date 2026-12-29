@@ -32,7 +32,8 @@ export const isUnnoticed = ({recordedTag}: Pick<Finding, 'recordedTag'>) =>
  * user would notice it and that it breaks no stated requirement. Any doubt
  * leaves it open: a missing answer, a requirement the entry names even
  * wrongly, a security category or a security mark, so call it once the run's
- * marks are set.
+ * marks are set. When only the mark stops it, the note is kept on the finding
+ * for a hold that ends later.
  */
 export const recordUnnoticed = (
   finding: Finding,
@@ -44,7 +45,6 @@ export const recordUnnoticed = (
     answers === undefined ||
     !isNamedMinor(entry) ||
     finding.outcome !== 'open' ||
-    finding.isSecurity ||
     isSecurityCategory(entry) ||
     finding.file === PR_BODY_FILE ||
     (entry.requirement !== undefined && entry.requirement !== null)
@@ -52,11 +52,17 @@ export const recordUnnoticed = (
     return;
   }
 
+  const note = `recorded, not fixed: no user would notice it (${answers.because}); nearest requirement: ${answers.requirement}`;
+
+  if (finding.isSecurity) {
+    finding.unnoticedNote = note;
+
+    return;
+  }
+
   finding.outcome = 'recorded';
   finding.recordedTag = REASON_TAGS.unnoticed;
-  finding.notes.push(
-    `recorded, not fixed: no user would notice it (${answers.because}); nearest requirement: ${answers.requirement}`
-  );
+  finding.notes.push(note);
 };
 
 /** Gives a finding `recordUnnoticed` recorded back to the fix, saying `why`. */

@@ -1,10 +1,17 @@
+// gaia-line-limit: exempt until this file is split
 /** A Minor the audit's own fix broke follows one rule in both audits: listed, repaired while a repair is left, or parked on. */
 import {describe, expect, test} from 'vitest';
-import {settleMinorBreaks, unnamedRepairs} from '../fix-breaks.js';
+import {renderComment} from '../comment.js';
+import {
+  settleHeldBreaks,
+  settleMinorBreaks,
+  unnamedRepairs,
+} from '../fix-breaks.js';
 import {REASON_TAGS} from '../reason-tags.js';
 import {reviewFix} from '../run-repair.js';
 import {runReview} from '../run-review.js';
 import type {Finding} from '../state.js';
+import {summary as auditSummary} from './comment-fixtures.js';
 import {
   auditWorld,
   editSource,
@@ -129,6 +136,116 @@ describe('the specialist audit', () => {
 
     await parksWith(run, STILL_BROKEN);
     expect(run.log).toContain('judge final-gate-fix-review#1');
+  });
+
+  test('lists one no user would notice once the security finding that held it is refuted', async () => {
+    const run = harness({
+      repairsFinalGate: true,
+      reviews: {
+        'final-gate-fix-review': [
+          {...MAJOR, isSecurity: true},
+          {
+            ...BREAK,
+            isFlaggedSecurity: false,
+            isSecurity: true,
+            unnoticedNote: 'only the server log shows it',
+          },
+        ],
+      },
+    });
+
+    expect(await stopOf(run)).toBeUndefined();
+    expect(byId(run.context, 'final-gate-fix-review#2')).toMatchObject({
+      outcome: 'recorded',
+      recordedTag: REASON_TAGS.unnoticed,
+    });
+  });
+
+  // A break held under a flagged Major's file, then that Major refuted.
+  const heldThenRefuted = (
+    overrides: Partial<Finding>,
+    accepted: readonly string[] = []
+  ) => {
+    const {context} = harness({});
+    const [cover, held] = raise(context, 'fix-review-1', [
+      {...MAJOR, isFlaggedSecurity: true, isSecurity: true},
+      {...BREAK, isFlaggedSecurity: false, isSecurity: true, ...overrides},
+    ]);
+
+    if (cover === undefined || held === undefined) {
+      throw new Error('both findings are raised');
+    }
+
+    context.state.accepted = accepted.map((summary, index) => ({
+      finding: {
+        file: 'src/other.ts',
+        id: `accepted#${index + 1}`,
+        isSecurity: true,
+        number: index + 1,
+        severity: 'Major',
+        summary,
+      },
+      reason: 'kept as it is',
+    }));
+    context.state.findings = [cover, held];
+
+    const answer = {
+      earlier: new Set<Finding>(),
+      found: [held],
+      isEachAnswered: true,
+      repairs: unnamedRepairs(context, 'c1'),
+    };
+
+    const settle = () => {
+      settleMinorBreaks(context, answer);
+    };
+
+    settle();
+    cover.outcome = 'refuted';
+
+    return {context, held, settle};
+  };
+
+  test('records a rare and harmless break whose cover a challenger refutes', () => {
+    const {held, settle} = heldThenRefuted({isRareAndHarmless: true});
+
+    settle();
+
+    expect(held.recordedTag).toBe(REASON_TAGS.rareAndHarmless);
+    expect(held.admittedAs).toBeUndefined();
+  });
+
+  test('keeps the security mark of a held break that states an accepted security problem', () => {
+    const problem = 'the token is logged';
+    const {context, held} = heldThenRefuted({summary: problem}, [problem]);
+
+    settleHeldBreaks(context);
+
+    expect(held.isSecurity).toBe(true);
+    expect(held.admittedAs).toBe('fix-break');
+    expect(held.summary).toBe(problem);
+
+    const published = renderComment(
+      auditSummary({
+        accepted: context.state.accepted,
+        findings: context.state.findings,
+        verdict: 'parked',
+      })
+    );
+
+    expect(published).not.toContain(problem);
+  });
+
+  test('keeps the requirement of a held break the challenge step admitted', () => {
+    const {context, held, settle} = heldThenRefuted({});
+
+    held.requirement = {id: 'R1', text: 'a stated text'};
+    held.admittedAs = 'requirement';
+    settle();
+    settleHeldBreaks(context);
+
+    expect(held.requirement).toEqual({id: 'R1', text: 'a stated text'});
+    expect(held.admittedAs).toBe('fix-break');
   });
 
   test.each<[string, Partial<Finding>, boolean]>([
