@@ -60,7 +60,7 @@ const runEntrySchema = z.object({
   /** Absent when the run ended before it could publish. */
   ended_at: time.optional(),
   /**
-   * The findings the run ended with. `left` leaves out the ones it refuted.
+   * The findings the run ended with. `left` leaves out the fixed, refuted and disputed ones.
    * Absent when the run ended before it could publish, or an older driver ran
    * it.
    */

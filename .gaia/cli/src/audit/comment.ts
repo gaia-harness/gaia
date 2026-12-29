@@ -99,6 +99,8 @@ export type AuditSummary = {
   isEveryStageRun: boolean;
   /** The pull request's head is not the audited one, so no finding can be accepted. */
   isHeadMoved?: boolean;
+  /** The next run waits for a person's word (`stop-rule.ts`). */
+  isNextRunStopped?: boolean;
   /** The park waits on a person's answer; see `AuditState`. */
   isQuestionPark?: boolean;
   /** The park's reason says what the rows of its findings cannot; see `AuditStop`. */

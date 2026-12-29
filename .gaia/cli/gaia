@@ -37543,7 +37543,7 @@ var runEntrySchema = external_exports.object({
   /** Absent when the run ended before it could publish. */
   ended_at: time3.optional(),
   /**
-   * The findings the run ended with. `left` leaves out the ones it refuted.
+   * The findings the run ended with. `left` leaves out the fixed, refuted and disputed ones.
    * Absent when the run ended before it could publish, or an older driver ran
    * it.
    */
@@ -47985,10 +47985,11 @@ var acceptBullet = (pr, findings, isAcceptUnavailable) => {
     ]
   ];
 };
-var rerunFlag = (summary) => {
-  const wording = summary.isWordingAsked === true ? " --wording" : "";
-  return `${summary.isSpecialistRequested ? " --specialist" : ""}${wording}`;
-};
+var rerunFlag = (summary) => [
+  summary.isSpecialistRequested ? " --specialist" : "",
+  summary.isWordingAsked === true ? " --wording" : "",
+  summary.isNextRunStopped === true ? ` ${AFTER_STOP_FLAG}` : ""
+].join("");
 var parkSteps = (pr, findings, {
   heading = "### What you can do",
   isAcceptUnavailable = false,
@@ -48000,6 +48001,10 @@ var parkSteps = (pr, findings, {
   "- **Disagree with it?** Say why in the pull request description. The next audit reads it, though a model still decides whether your reasoning covers this finding.",
   ...acceptBullet(pr, findings, isAcceptUnavailable),
   "",
+  ...flag.includes(AFTER_STOP_FLAG) ? [
+    `The last runs in a row all parked on findings, so the next one needs a person's word. \`${AFTER_STOP_FLAG}\` gives it: only a person decides to add it.`,
+    ""
+  ] : [],
   "Run the audit again from the checkout that holds this branch:",
   "",
   ...fence(
@@ -50581,6 +50586,7 @@ var publishVerdict = (context, summary) => {
     isClean ? "parked" : published.verdict,
     isClean ? "publish did not finish: the summary, status or ready step failed" : published.reason
   );
+  published.isNextRunStopped = stopLine(context, pr) !== void 0;
   const stoppingTarget = {
     base,
     head: published.head,

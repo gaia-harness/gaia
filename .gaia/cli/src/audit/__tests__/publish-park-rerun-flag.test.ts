@@ -38,6 +38,28 @@ test('a parked specialist run gives its own flag in the park comment', () => {
   );
 });
 
+test('the park comment gives the flag for going on only once the audit has stopped the pull request', () => {
+  const effects = fakeEffects({onRun: github});
+  const comments = [1, 2, 3].map((run) => {
+    const auditFolder = `${FOLDER}-${run}`;
+
+    publishVerdict(
+      {...contextFor(effects), auditFolder},
+      parkedSpecialist(true)
+    );
+
+    return effects.files.get(`${auditFolder}/park-comment.md`) ?? '';
+  });
+
+  expect(comments.map((text) => text.includes('--after-stop'))).toEqual([
+    false,
+    false,
+    true,
+  ]);
+  expect(comments[2]).toContain('audit run --pr 12 --specialist --after-stop');
+  expect(comments[2]).toContain('only a person decides to add it');
+});
+
 // In a session the session asks what to do next, so the summary carries no
 // rerun command to copy.
 test('a parked run in a session leaves the rerun command out of the summary', () => {
