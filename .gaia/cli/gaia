@@ -29614,9 +29614,12 @@ var trustedMachineryPaths = [
   ".claude/hooks/lib/cross-repo-refusal.sh"
 ];
 var optionalMachineryPaths = [
+  ".gaia/scripts/pr-wait-merge-workflows-lib.sh",
   ".gaia/scripts/prose-neighbours.mjs",
   ".gaia/scripts/prose-neighbours-grep.mjs",
-  ".gaia/scripts/cleanse/cross-file-blocks.mjs"
+  ".gaia/scripts/cleanse/cross-file-blocks.mjs",
+  ".gaia/scripts/required-ci-checks.sh",
+  ".gaia/setup-features.json"
 ];
 var CLI_BUNDLE_CHECK = ".gaia/scripts/verify-cli-bundle-fresh.sh";
 var machineryArchivePathspecs = () => [
@@ -38329,6 +38332,28 @@ import path80 from "node:path";
 // src/audit/ci.ts
 import path60 from "node:path";
 
+// src/audit/ci-workflows.ts
+import path59 from "node:path";
+var requiredLibrary = ({
+  machineryRoot
+}) => path59.join(machineryRoot, ".gaia/scripts/pr-wait-merge-green-lib.sh");
+var REQUIRED_WORKFLOW = /^(?:[^\s/]+\/[^\s/]+|repository \d+)\/\.github\/workflows\/[^/]+$/;
+var isRequiredWorkflow = (name) => REQUIRED_WORKFLOW.test(name);
+var readWorkflowRuns = (context, sha2, required2) => {
+  const workflows = required2.filter((name) => isRequiredWorkflow(name));
+  if (workflows.length === 0) return "";
+  const read = runBounded(context, GH_TIMEOUT_SECONDS, [
+    "bash",
+    "-c",
+    'REPO=""; . "$1" && REQUIRED_WORKFLOWS="$3" && read_required_workflow_runs "$2"',
+    "read-workflow-runs",
+    requiredLibrary(context),
+    sha2,
+    workflows.join("\n")
+  ]);
+  return read.exitCode === 0 ? read.stdout : void 0;
+};
+
 // src/audit/ci-checks.ts
 var runIdOf = (url2) => /\/actions\/runs\/(\d+)/.exec(url2)?.[1];
 var PASSING_CONCLUSIONS = /* @__PURE__ */ new Set(["neutral", "skipped", "success"]);
@@ -38369,7 +38394,26 @@ var newestPerName = (rows) => {
   }
   return [...newest.values()];
 };
-var readRows = (context, sha2) => {
+var toRow = (toState) => (row) => ({
+  id: typeof row.id === "number" ? row.id : 0,
+  name: String(row.name),
+  state: toState(row.state),
+  url: typeof row.url === "string" ? row.url : ""
+});
+var runRow = (row) => ({
+  ...toRow(checkRunState)(row),
+  ...typeof row.completed_at === "string" && { completedAt: row.completed_at },
+  ...typeof row.started_at === "string" && { startedAt: row.started_at },
+  isActionsRun: row.app === "github-actions",
+  isRunningAction: isRunningAction(row),
+  isSkipped: row.state === "skipped"
+});
+var workflowRow = (run84, checks) => {
+  const jobs = checks.filter(({ url: url2 }) => runIdOf(url2) === runIdOf(run84.url));
+  const [startedAt = run84.startedAt] = jobs.flatMap((job) => job.startedAt ?? []).toSorted((first, second) => Date.parse(first) - Date.parse(second));
+  return { ...run84, isActionsRun: false, startedAt };
+};
+var readRows = (context, sha2, required2) => {
   const read = (suffix, filter) => {
     const result = context.effects.run(
       "gh",
@@ -38393,30 +38437,20 @@ var readRows = (context, sha2) => {
     "statuses",
     ".[] | {id, name: .context, state, url: .target_url}"
   );
-  if (runs === void 0 || statuses === void 0) return void 0;
-  const toRow = (toState) => (row) => ({
-    id: typeof row.id === "number" ? row.id : 0,
-    name: String(row.name),
-    state: toState(row.state),
-    url: typeof row.url === "string" ? row.url : ""
-  });
+  const workflows = readWorkflowRuns(context, sha2, required2);
+  if (runs === void 0 || statuses === void 0 || workflows === void 0) {
+    return void 0;
+  }
+  const checks = parseLines(runs).map((row) => runRow(row));
   return [
-    ...parseLines(runs).map((row) => ({
-      ...toRow(checkRunState)(row),
-      ...typeof row.completed_at === "string" && {
-        completedAt: row.completed_at
-      },
-      ...typeof row.started_at === "string" && { startedAt: row.started_at },
-      isActionsRun: row.app === "github-actions",
-      isRunningAction: isRunningAction(row),
-      isSkipped: row.state === "skipped"
-    })),
+    ...checks,
+    ...parseLines(workflows).map((run84) => workflowRow(runRow(run84), checks)),
     ...newestPerName(parseLines(statuses).map(toRow(commitStatusState)))
   ];
 };
 var MISSING_CHECK_REREAD_SECONDS = 10;
 var readSettledRows = (context, sha2, required2) => {
-  const rows = readRows(context, sha2);
+  const rows = readRows(context, sha2, required2);
   if (rows === void 0 || !rows.some((row) => row.isActionsRun === true) || rows.some((row) => row.isRunningAction === true) || required2.every((name) => rows.some((row) => row.name === name))) {
     return rows;
   }
@@ -38424,7 +38458,7 @@ var readSettledRows = (context, sha2, required2) => {
     cwd: context.root,
     timeoutSeconds: GH_TIMEOUT_SECONDS
   });
-  return readRows(context, sha2);
+  return readRows(context, sha2, required2);
 };
 var CANCELLED_LEGS_TITLE = "Cancelled legs";
 var stopCancelledLegs = (context, rows, names) => {
@@ -38510,7 +38544,6 @@ var ciSpansOf = (rows, required2, now) => {
 };
 
 // src/audit/ci-required.ts
-import path59 from "node:path";
 var AUDIT_STATUS = "GAIA-Audit";
 var readBaseBranch = (context) => {
   const base = context.effects.run(
@@ -38529,49 +38562,68 @@ var readBaseBranch = (context) => {
   const branch = base.stdout.trim();
   return base.exitCode !== 0 || branch === "" ? void 0 : branch;
 };
-var readDeclaredNames = (context) => {
+var readDeclared = (context) => {
   const baseBranch = readBaseBranch(context);
   if (baseBranch === void 0) return void 0;
   const declared = runBounded(context, GH_TIMEOUT_SECONDS, [
     "bash",
     "-c",
-    'REPO=""; . "$1" && resolve_declared_required "$2" && printf "%s" "$DECLARED_REQUIRED"',
+    String.raw`REPO=""; . "$1" && resolve_declared_required "$2" && { is_stand_in=$CHECKS_STAND_IN; [ "$DECLARED_REQUIRED" != "[]" ] || is_stand_in=$RULES_ARE_UNAVAILABLE; printf "%s\n%s\n%s" "$DECLARED_REQUIRED" "$is_stand_in" "$REQUIRED_WORKFLOWS"; }`,
     "read-required",
-    path59.join(
-      context.machineryRoot,
-      ".gaia/scripts/pr-wait-merge-green-lib.sh"
-    ),
+    requiredLibrary(context),
     baseBranch
   ]);
   if (declared.exitCode !== 0) return void 0;
   try {
-    const parsed2 = JSON.parse(declared.stdout);
-    return Array.isArray(parsed2) ? parsed2.filter((name) => typeof name === "string") : void 0;
+    const [checks = "", isStandIn, ...workflows] = declared.stdout.split("\n");
+    const parsed2 = JSON.parse(checks);
+    if (!Array.isArray(parsed2)) return void 0;
+    const names = /* @__PURE__ */ new Set([
+      ...parsed2.filter((name) => typeof name === "string"),
+      ...workflows.filter((name) => name !== "")
+    ]);
+    return { isStandIn: isStandIn === "yes", names: [...names] };
   } catch {
     return void 0;
   }
 };
-var isNoneFailingNow = (context) => {
-  const read = context.effects.run(
-    "gh",
-    [
-      "pr",
-      "checks",
-      String(context.pr),
-      "--required",
-      "--json",
-      "bucket,name",
-      "--jq",
-      `map(select((.bucket == "fail" or .bucket == "cancel") and .name != "${AUDIT_STATUS}")) | length`
-    ],
-    { cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS }
-  );
-  const count = read.stdout.trim();
-  if (!/^\d+$/.test(count)) return void 0;
-  if (count !== "0") return false;
-  return read.exitCode === 0 ? true : void 0;
+var readNothingRequired = (context) => {
+  const declared = readDeclared(context);
+  if (declared?.names.length !== 0) return void 0;
+  if (!declared.isStandIn) return "nothing-required";
+  logEvent(context, { kind: "ci-not-read", why: "no check can be required" });
+  return "green";
 };
-var readRequiredNames = (context) => readDeclaredNames(context)?.filter((name) => name !== AUDIT_STATUS);
+var FAILING = '(.bucket == "fail" or .bucket == "cancel")';
+var isNoneFailingNow = (context) => {
+  const count = (filter, ...flags) => {
+    const read = context.effects.run(
+      "gh",
+      [
+        "pr",
+        "checks",
+        String(context.pr),
+        ...flags,
+        "--json",
+        "bucket,name",
+        "--jq",
+        `map(select(${FAILING} and ${filter})) | length`
+      ],
+      { cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS }
+    );
+    const failing2 = read.stdout.trim();
+    if (!/^\d+$/.test(failing2)) return void 0;
+    if (failing2 !== "0") return false;
+    return read.exitCode === 0 ? true : void 0;
+  };
+  const isNoneFailing = count(`.name != "${AUDIT_STATUS}"`, "--required");
+  if (isNoneFailing !== void 0) return isNoneFailing;
+  const declared = readDeclared(context);
+  return declared?.isStandIn === true ? count(
+    `(.name | IN(${declared.names.map((name) => JSON.stringify(name)).join(", ")}))`
+  ) : void 0;
+};
+var readRequiredNames = (context) => readDeclared(context)?.names.filter((name) => name !== AUDIT_STATUS);
 
 // src/audit/ci-rerun.ts
 var POLL_SECONDS = 10;
@@ -38614,7 +38666,7 @@ var attemptOf = (context, run84) => {
   const [, number4, status] = /^(\d+) (\w+)$/.exec(stdout) ?? [];
   return number4 === void 0 ? void 0 : { isCompleted: status === "completed", number: Number(number4) };
 };
-var restart = async (context, run84, head) => {
+var restart = async (context, run84, { head, required: required2 }) => {
   const stuck = attemptOf(context, run84);
   if (stuck === void 0) return { isLeftCancelled: false, run: run84 };
   const ended = { hasEnded: true, isLeftCancelled: false, run: run84 };
@@ -38632,7 +38684,7 @@ var restart = async (context, run84, head) => {
     CANCEL_POLLS,
     () => attemptOf(context, run84)?.isCompleted === true
   );
-  const replaced = isEnded ? readRows(context, head)?.filter((row) => runIdOf(row.url) === run84).map(({ id }) => id) : void 0;
+  const replaced = isEnded ? readRows(context, head, required2)?.filter((row) => runIdOf(row.url) === run84).map(({ id }) => id) : void 0;
   if (isStopped(context) || !gh(context, "rerun", run84).isOk) {
     return { isLeftCancelled: isCancelled, run: run84 };
   }
@@ -38648,7 +38700,7 @@ var hasNewResults = (context, restarts, { head, required: required2, rows }) => 
     ...rows.filter((row) => runs.has(runIdOf(row.url) ?? "")).map(({ id }) => id),
     ...restarts.flatMap((restarted) => restarted.replaced ?? [])
   ]);
-  const now = readRows(context, head);
+  const now = readRows(context, head, required2);
   return now !== void 0 && required2.every((name) => {
     const own2 = now.filter((row) => row.name === name);
     return own2.length > 0 && own2.every((row) => row.state !== "pending" && !replaced.has(row.id));
@@ -38670,13 +38722,13 @@ var waitForReruns = async (context, restarts, waited) => (
 var notRerun = { isFinished: false, leftCancelled: [] };
 var rerunStuckChecks = async (context, { head, required: required2 }) => {
   if (required2.length === 0 || isStopped(context)) return notRerun;
-  const rows = readRows(context, head);
+  const rows = readRows(context, head, required2);
   if (rows === void 0) return notRerun;
   const stuck = required2.filter((name) => isAnyRowPending(rows, name));
   if (stuck.length === 0) return { isFinished: true, leftCancelled: [] };
   const runs = stuckRuns(rows, stuck);
   const restarts = await Promise.all(
-    runs.map(async (run84) => restart(context, run84, head))
+    runs.map(async (run84) => restart(context, run84, { head, required: required2 }))
   );
   const started = restarts.filter(({ hasEnded: hasEnded2 }) => hasEnded2 !== true);
   const isRerun = restarts.length > 0 && started.every(({ number: number4 }) => number4 !== void 0) && await waitForReruns(context, started, { head, required: required2, rows });
@@ -38763,13 +38815,13 @@ var tailPerJob = (lines2, {
 var unreadable = () => new AuditStop("parked", "CI failed and its checks could not be read");
 var unnamedFailure = (isNoneFailing) => new AuditStop(
   "parked",
-  isNoneFailing === void 0 ? "gh could not be read to tell whether a required check is failing; run the audit again" : "a required check failed that the audit could not name. Find it with gh pr checks --required, fix the cause or rerun it, then run the audit again"
+  isNoneFailing === void 0 ? "gh could not be read to tell whether a required check is failing; run the audit again" : "a required check failed that the audit could not name. Find it with gh pr checks, fix the cause or rerun it, then run the audit again"
 );
 var readRedOnBase = (context, required2) => {
   const branch = readBaseBranch(context);
   if (branch === void 0) throw unreadable();
   const commits = [`heads/${branch}`, context.base].map((commit2) => {
-    const rows = readRows(context, commit2);
+    const rows = readRows(context, commit2, required2);
     const read = rows && stopCancelledLegs(context, rows, required2);
     if (read === void 0) throw unreadable();
     return read.filter((row) => row.isSkipped !== true);
@@ -38861,10 +38913,11 @@ var judgeFailures = (context, checks, redOnBase) => {
       });
     } else {
       const run84 = readRun(context, runs, runId);
-      if (isServiceFailure(run84, name, required2)) {
+      const ownFindings = isRequiredWorkflow(name) ? [] : required2;
+      if (isServiceFailure(run84, name, ownFindings)) {
         notOurs.push(`${name}: the CI service broke before a step failed`);
       } else {
-        blamed.push({ log: failureLogTail(run84, row, required2), name });
+        blamed.push({ log: failureLogTail(run84, row, ownFindings), name });
       }
     }
   }
@@ -38945,7 +38998,7 @@ var finishedChecks = async (context, head) => {
   const required2 = readRequiredNames(context);
   if (required2 === void 0) throw unreadable();
   for (let attempt = 1; ; attempt += 1) {
-    const rows = readRows(context, head);
+    const rows = readRows(context, head, required2);
     if (rows === void 0) throw unreadable();
     const isAnyPending = required2.some((name) => isAnyRowPending(rows, name));
     if (!isAnyPending) return { required: required2, rows };
@@ -38957,6 +39010,32 @@ var auditedCommit = ({
   preAuditHead,
   state
 }) => leftHead(state.fixes, preAuditHead);
+var requireMergeable = async (context) => {
+  for (let attempt = 1; attempt <= MERGEABLE_ATTEMPTS; attempt += 1) {
+    const read = context.effects.run(
+      "gh",
+      [
+        "pr",
+        "view",
+        String(context.pr),
+        "--json",
+        "mergeable",
+        "--jq",
+        ".mergeable"
+      ],
+      { cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS }
+    );
+    const mergeable = read.exitCode === 0 ? read.stdout.trim() : "";
+    if (mergeable === "MERGEABLE") return;
+    if (mergeable === "CONFLICTING") throw conflictPark();
+    if (attempt < MERGEABLE_ATTEMPTS) {
+      await waitToReadAgain(context);
+    }
+  }
+  throw unfinishedPark(
+    "GitHub did not say whether the pull request conflicts with the base branch"
+  );
+};
 var waitOnce = async (context) => {
   context.stage?.(CI_WAIT_STAGE);
   const waited = await context.effects.runAsync(
@@ -38985,9 +39064,9 @@ var waitOnce = async (context) => {
   if (waited.exitCode === 3) throw conflictPark();
   if (waited.exitCode === 4) return "failed";
   const isUnfinishedWait = waited.exitCode === 5 || waited.exitCode === TIMED_OUT_EXIT2;
-  if (isUnfinishedWait && readDeclaredNames(context)?.length === 0) {
-    return "nothing-required";
-  }
+  const unrequired = isUnfinishedWait && readNothingRequired(context);
+  if (unrequired === "green") await requireMergeable(context);
+  if (unrequired) return unrequired;
   if (isUnfinishedWait) return "unfinished";
   if (waited.exitCode === 6) {
     throw new AuditStop(
@@ -39009,32 +39088,6 @@ var rerunStuck = async (context, head) => {
     );
   }
   if (rerun?.isFinished !== true) throw unfinishedPark("CI did not finish");
-};
-var requireMergeable = async (context) => {
-  for (let attempt = 1; attempt <= MERGEABLE_ATTEMPTS; attempt += 1) {
-    const read = context.effects.run(
-      "gh",
-      [
-        "pr",
-        "view",
-        String(context.pr),
-        "--json",
-        "mergeable",
-        "--jq",
-        ".mergeable"
-      ],
-      { cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS }
-    );
-    const mergeable = read.exitCode === 0 ? read.stdout.trim() : "";
-    if (mergeable === "MERGEABLE") return;
-    if (mergeable === "CONFLICTING") throw conflictPark();
-    if (attempt < MERGEABLE_ATTEMPTS) {
-      await waitToReadAgain(context);
-    }
-  }
-  throw unfinishedPark(
-    "GitHub did not say whether the pull request conflicts with the base branch"
-  );
 };
 var settleFailure = async (context, head, spent) => {
   const checks = await finishedChecks(context, head);
@@ -46680,7 +46733,7 @@ var runCost = (run84) => {
   }
   return run84.has_unpriced === true ? NO_PRICE : { value: run84.cost_usd };
 };
-var runRow = (run84) => ({
+var runRow2 = (run84) => ({
   // The run's whole time, its wait for CI included.
   activeSeconds: knownOr(run84.wall_seconds, NOT_KNOWN),
   cost: runCost(run84),
@@ -46734,7 +46787,7 @@ var costTable = ({
       build2,
       wall === void 0 ? NOT_KNOWN : { value: wall - auditSeconds }
     ),
-    ...runs.map(runRow)
+    ...runs.map(runRow2)
   ];
   return [
     "| Step | Cost | Active | Wall clock |",

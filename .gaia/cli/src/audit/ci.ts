@@ -14,11 +14,10 @@ import {
   readSettledRows,
   stateOf,
 } from './ci-checks.js';
-import type {CiReadContext} from './ci-required.js';
 import {
   AUDIT_STATUS,
   isNoneFailingNow,
-  readDeclaredNames,
+  readNothingRequired,
   readRequiredNames,
 } from './ci-required.js';
 import {isStopped, rerunFailedChecks, rerunStuckChecks} from './ci-rerun.js';
@@ -31,6 +30,7 @@ import {
   unreadable,
 } from './ci-verdict.js';
 import type {CiVerdict, FinishedChecks} from './ci-verdict.js';
+import type {CiReadContext} from './ci-workflows.js';
 import {TIMED_OUT_EXIT} from './effects.js';
 import {isHeadMoved, leftHead} from './head-check.js';
 import type {Finding, FlowContext} from './state.js';
@@ -146,7 +146,7 @@ const finishedChecks = async (
   if (required === undefined) throw unreadable();
 
   for (let attempt = 1; ; attempt += 1) {
-    const rows = readRows(context, head);
+    const rows = readRows(context, head, required);
 
     if (rows === undefined) throw unreadable();
 
@@ -169,7 +169,41 @@ const auditedCommit = ({
 }: Pick<FlowContext, 'preAuditHead' | 'state'>): string =>
   leftHead(state.fixes, preAuditHead);
 
-// `nothing-required` where the base branch requires no check at all.
+// GitHub answers UNKNOWN while it recomputes, shortly after a push to the pull
+// request or its base branch.
+const requireMergeable = async (context: FlowContext): Promise<void> => {
+  for (let attempt = 1; attempt <= MERGEABLE_ATTEMPTS; attempt += 1) {
+    const read = context.effects.run(
+      'gh',
+      [
+        'pr',
+        'view',
+        String(context.pr),
+        '--json',
+        'mergeable',
+        '--jq',
+        '.mergeable',
+      ],
+      {cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS}
+    );
+    const mergeable = read.exitCode === 0 ? read.stdout.trim() : '';
+
+    if (mergeable === 'MERGEABLE') return;
+
+    if (mergeable === 'CONFLICTING') throw conflictPark();
+
+    if (attempt < MERGEABLE_ATTEMPTS) {
+      // eslint-disable-next-line no-await-in-loop -- each read waits out the interval after the one before it
+      await waitToReadAgain(context);
+    }
+  }
+
+  throw unfinishedPark(
+    'GitHub did not say whether the pull request conflicts with the base branch'
+  );
+};
+
+// `nothing-required` where the base branch requires no check but could.
 const waitOnce = async (
   context: FlowContext
 ): Promise<'failed' | 'green' | 'nothing-required' | 'unfinished'> => {
@@ -211,9 +245,12 @@ const waitOnce = async (
 
   // The script also exits 5 when the base branch requires nothing, where no
   // wait can prove CI green, and a rerun or another audit would end the same.
-  if (isUnfinishedWait && readDeclaredNames(context)?.length === 0) {
-    return 'nothing-required';
-  }
+  const unrequired = isUnfinishedWait && readNothingRequired(context);
+
+  // The script's bound can run out with GitHub never having judged the merge.
+  if (unrequired === 'green') await requireMergeable(context);
+
+  if (unrequired) return unrequired;
 
   // The deadline's own exit is the same outcome as the script's bound.
   if (isUnfinishedWait) return 'unfinished';
@@ -249,40 +286,6 @@ const rerunStuck = async (
   }
 
   if (rerun?.isFinished !== true) throw unfinishedPark('CI did not finish');
-};
-
-// GitHub answers UNKNOWN while it recomputes, shortly after a push to the pull
-// request or its base branch.
-const requireMergeable = async (context: FlowContext): Promise<void> => {
-  for (let attempt = 1; attempt <= MERGEABLE_ATTEMPTS; attempt += 1) {
-    const read = context.effects.run(
-      'gh',
-      [
-        'pr',
-        'view',
-        String(context.pr),
-        '--json',
-        'mergeable',
-        '--jq',
-        '.mergeable',
-      ],
-      {cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS}
-    );
-    const mergeable = read.exitCode === 0 ? read.stdout.trim() : '';
-
-    if (mergeable === 'MERGEABLE') return;
-
-    if (mergeable === 'CONFLICTING') throw conflictPark();
-
-    if (attempt < MERGEABLE_ATTEMPTS) {
-      // eslint-disable-next-line no-await-in-loop -- each read waits out the interval after the one before it
-      await waitToReadAgain(context);
-    }
-  }
-
-  throw unfinishedPark(
-    'GitHub did not say whether the pull request conflicts with the base branch'
-  );
 };
 
 // One failed read: `rerun` when CI is to be waited for again, `unfinished` when
@@ -407,7 +410,7 @@ const settledCi = async (
  * What CI found on the head the run reviewed, for its first fix to take with
  * the review's findings. A fix pushed sooner would cancel the checks still
  * running there. It answers once per reviewed head, and only the first fix gets
- * the findings. A base branch that requires no check has none to collect.
+ * the findings. A base branch that requires nothing has none to collect.
  */
 export const collectCi = async (context: FlowContext): Promise<Finding[]> => {
   if (context.state.isCiCollected) return [];
@@ -425,7 +428,7 @@ export const collectCi = async (context: FlowContext): Promise<Finding[]> => {
  * Waits for CI on the commit the run leaves. Parks when a check does not finish
  * after one rerun, fails for a reason the pull request did not cause or fails
  * without the audit being able to name it, and on a conflict, a closed pull
- * request, a refusal or a base branch that requires no check.
+ * request, a refusal or a base branch that requires no check but could.
  */
 export const waitForCi = async (context: FlowContext): Promise<CiResult> => {
   const result = await settledCi(context);

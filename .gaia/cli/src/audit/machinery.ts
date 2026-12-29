@@ -47,14 +47,18 @@ export const trustedMachineryPaths = [
 ] as const;
 
 /**
- * Files the driver runs that a merge base may predate, so a missing one does
- * not refuse the audit: the step that runs it says it could not. Protected and
- * offered like the trusted paths, and copied with their folder.
+ * Files the driver runs or reads that a merge base may predate, so a missing one
+ * does not refuse the audit: the step that needs it says it could not, or the
+ * merge base has no caller for it. Protected and offered like the trusted paths,
+ * and copied with their folder.
  */
 export const optionalMachineryPaths = [
+  '.gaia/scripts/pr-wait-merge-workflows-lib.sh',
   '.gaia/scripts/prose-neighbours.mjs',
   '.gaia/scripts/prose-neighbours-grep.mjs',
   '.gaia/scripts/cleanse/cross-file-blocks.mjs',
+  '.gaia/scripts/required-ci-checks.sh',
+  '.gaia/setup-features.json',
 ] as const;
 
 /**
