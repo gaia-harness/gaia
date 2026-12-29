@@ -708,8 +708,8 @@ WITH_AUDIT_DECLARED='"GAIA-Audit"
   run bash "$WAIT" --pr 7 --attempts 2 --interval 0
   [ "$status" -eq 5 ]
   [ "${lines[0]}" = "TIMEOUT" ]
-  grep -q '^api ' "$TEMPORARY_DIRECTORY/argv.log" && return 1
-  true
+  # The rules, for the workflows they require, are all it reads of the branch.
+  [ "$(grep -c '^api ' "$TEMPORARY_DIRECTORY/argv.log")" -eq 1 ]
 }
 
 @test "--until-green keeps waiting on a pending required check" {

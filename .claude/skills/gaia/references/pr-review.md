@@ -28,6 +28,12 @@ A `## PR review` section in the pull request's body does not count as a record.
 gh pr checks <N> --required
 ```
 
+When it lists no check, run `gh pr checks <N>` and treat GAIA's own CI jobs there as the required ones: the names this prints.
+
+```bash
+bash .gaia/scripts/required-ci-checks.sh jobs --owner <owner> --repo <repo> --default-branch-only
+```
+
 A failing required check is handled first: read its log, run a flake again, repair a defect. A pending check does not hold the review: dispatch without waiting for it.
 
 ## 3. Build the bundle and open the record

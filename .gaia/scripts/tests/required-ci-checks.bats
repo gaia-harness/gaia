@@ -29,10 +29,11 @@ fi
 case "$2" in
   repos/acme/app) answer='{"default_branch":"trunk"}' ;;
   'repos/{owner}/{repo}/branches/trunk') [ "$GH_REPO" = acme/app ] || exit 2; answer="$PROTECTION" ;;
-  'repos/{owner}/{repo}/rules/branches/trunk') [ "$GH_REPO" = acme/app ] || exit 2; answer="$RULES" ;;
+  'repos/{owner}/{repo}/rules/branches/trunk?per_page=100') [ "$GH_REPO" = acme/app ] || exit 2; answer="$RULES" ;;
   *) exit 1 ;;
 esac
 [ "$answer" != FAIL ] || exit 1
+[ "$answer" != PLAN ] || { printf '%s' '{"message":"Upgrade to GitHub Pro or make this repository public to enable this feature.","status":"403"}'; exit 1; }
 jq -r "$4" <<<"$answer"
 STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/gh"
@@ -58,6 +59,10 @@ protection_with() {
   PROTECTION="$(protection_with '["GAIA-Audit","First job"]')" run_script missing --owner acme --repo app
   [ "$status" -eq 0 ]
   [ "$output" = 'Second job' ]
+  echo "case: a plan with no rulesets requires nothing"
+  RULES=PLAN run_script missing --owner acme --repo app
+  [ "$status" -eq 0 ]
+  [ "$output" = $'First job\nSecond job' ]
   echo "case: the other required by a ruleset"
   PROTECTION="$(protection_with '["First job"]')" \
     RULES='[{"type":"deletion"},{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"Second job"}]}}]' \
@@ -77,6 +82,13 @@ protection_with() {
     [ "$status" -eq 1 ] || { echo "$mode: $status $output"; return 1; }
     grep -qF 'that trunk on GitHub lacks (Absent job): push or merge a job that is new, or update this checkout' <<<"$output" || { echo "$mode: $output"; return 1; }
   done
+  # The option ignores the job this checkout adds, and reads the list of the
+  # script's own checkout.
+  printf '%s\n' '    name: Value sets' >>"$REMOTE_WORKFLOW"
+  printf '%s\n' '    name: Vitest and Playwright' >>"$PROJECT/.github/workflows/tests.yml"
+  run_script jobs --owner acme --repo app --default-branch-only
+  [ "$status" -eq 0 ]
+  [ "$output" = 'Value sets' ]
   cp "$REMOTE_WORKFLOW" "$PROJECT/.github/workflows/tests.yml"
   run_script jobs --owner acme --repo app
   [ "$status" -eq 0 ]
@@ -107,7 +119,7 @@ protection_with() {
 
 @test "a usage error exits 2, and a missing workflow on GitHub is no job only when the checkout has none either" {
   local arguments
-  for arguments in '' 'other' 'missing' 'missing --owner acme' 'missing --owner acme --repo' 'jobs' 'jobs --owner acme --repo app --bad value' 'jobs --owner acme --repo app --local-jobs'; do
+  for arguments in '' 'other' 'missing' 'missing --owner acme' 'missing --owner acme --repo' 'jobs' 'jobs --owner acme --repo app --bad value' 'jobs --owner acme --repo app --local-jobs' 'missing --owner acme --repo app --default-branch-only'; do
     # shellcheck disable=SC2086 # each word is one argument
     run_script $arguments
     [ "$status" -eq 2 ] || { echo "'$arguments': $status"; return 1; }

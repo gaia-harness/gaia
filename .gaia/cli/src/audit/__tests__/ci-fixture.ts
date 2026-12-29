@@ -76,6 +76,36 @@ const prReader = (
   };
 };
 
+// Answers the two reads of the wait script's library: what the base branch
+// requires, and the runs of the workflows among it.
+const requiredReader =
+  ({
+    declared,
+    isStandIn = false,
+    required = ['test'],
+    requiredWorkflows = {},
+  }: {
+    declared?: string[];
+    isStandIn?: boolean;
+    required?: string[];
+    requiredWorkflows?: Record<string, object[]>;
+  }): ((args: readonly string[]) => string | undefined) =>
+  (args) => {
+    if (args.some((arg) => arg.includes('read_required_workflow_runs'))) {
+      return args.includes(NEW_HEAD) ?
+          lines(Object.values(requiredWorkflows).flat())
+        : '';
+    }
+
+    return args[0] === '-c' ?
+        [
+          JSON.stringify(declared ?? [...required, 'GAIA-Audit']),
+          isStandIn ? 'yes' : 'no',
+          ...Object.keys(requiredWorkflows),
+        ].join('\n')
+      : undefined;
+  };
+
 export const setup = (options: {
   /** Annotation titles by check run id. */
   annotations?: Record<number, string>;
@@ -86,6 +116,8 @@ export const setup = (options: {
   /** Where HEAD is, when not where the run's last fix left it. */
   headNow?: string;
   heads?: Heads;
+  /** GitHub offers the repository no required checks. */
+  isStandIn?: boolean;
   /** The run made no fix, so it leaves the head it started on. */
   isUnfixed?: boolean;
   /** What `gh run view --json jobs` prints. */
@@ -96,6 +128,8 @@ export const setup = (options: {
   /** What `gh pr view --json mergeable` reads, in turn; the last one repeats. */
   mergeable?: string[];
   required?: string[];
+  /** The runs of the workflows a ruleset requires, by workflow, on NEW_HEAD. */
+  requiredWorkflows?: Record<string, object[]>;
   /** `laterExitCode` answers every wait after the first. */
   wait: {exitCode: number; laterExitCode?: number; stderr?: string};
 }): {context: FlowContext; effects: FakeEffects} => {
@@ -105,6 +139,7 @@ export const setup = (options: {
     options.laterRuns ?? {}
   );
   const headNow = options.headNow ?? (options.isUnfixed ? OLD_HEAD : NEW_HEAD);
+  const readRequired = requiredReader(options);
   const readPr = prReader(options.mergeable, options.failingNow);
   const effects = fakeEffects({
     onRun: (call: RunCall) => {
@@ -136,16 +171,9 @@ export const setup = (options: {
         return ok(lines(readCheckRows(call.args[2] ?? '')));
       }
 
-      if (call.args[0] === '-c') {
-        return ok(
-          JSON.stringify(
-            options.declared ?? [
-              ...(options.required ?? ['test']),
-              'GAIA-Audit',
-            ]
-          )
-        );
-      }
+      const required = readRequired(call.args);
+
+      if (required !== undefined) return ok(required);
 
       if (!call.args[0]?.endsWith('pr-wait-merge.sh')) return ok();
 

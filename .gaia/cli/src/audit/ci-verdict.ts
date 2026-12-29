@@ -14,6 +14,7 @@ import {
 } from './ci-checks.js';
 import {gatheredBy, tailPerJob} from './ci-log-tail.js';
 import {readBaseBranch} from './ci-required.js';
+import {isRequiredWorkflow} from './ci-workflows.js';
 import {isHeadMoved} from './head-check.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
@@ -39,7 +40,7 @@ export const unnamedFailure = (isNoneFailing: boolean | undefined): AuditStop =>
     'parked',
     isNoneFailing === undefined ?
       'gh could not be read to tell whether a required check is failing; run the audit again'
-    : 'a required check failed that the audit could not name. Find it with gh pr checks --required, fix the cause or rerun it, then run the audit again'
+    : 'a required check failed that the audit could not name. Find it with gh pr checks, fix the cause or rerun it, then run the audit again'
   );
 
 /** The `required` checks that failed on the base branch when each last finished there. */
@@ -54,7 +55,7 @@ export const readRedOnBase = (
   // The tip's own checks are often still running after a merge, so a check with
   // no result there is judged by the commit the pull request starts from.
   const commits = [`heads/${branch}`, context.base].map((commit) => {
-    const rows = readRows(context, commit);
+    const rows = readRows(context, commit, required);
     const read = rows && stopCancelledLegs(context, rows, required);
 
     if (read === undefined) throw unreadable();
@@ -214,11 +215,14 @@ export const judgeFailures = (
       });
     } else {
       const run = readRun(context, runs, runId);
+      // Every failed job of a workflow counts, also one named like a required
+      // check, whose own finding may read another run.
+      const ownFindings = isRequiredWorkflow(name) ? [] : required;
 
-      if (isServiceFailure(run, name, required)) {
+      if (isServiceFailure(run, name, ownFindings)) {
         notOurs.push(`${name}: the CI service broke before a step failed`);
       } else {
-        blamed.push({log: failureLogTail(run, row, required), name});
+        blamed.push({log: failureLogTail(run, row, ownFindings), name});
       }
     }
   }
