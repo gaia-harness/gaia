@@ -252,6 +252,24 @@ apps/web/test/eslint/require-css-escape.test.ts
 apps/web/test/mock-url.test.ts
 # Guards layoutOf (apps/web/test/same-layout.ts), which ships as GAIA-owned code adopters do not edit, so the suite guards only maintainer changes.
 apps/web/test/same-layout.test.tsx
+# Proves the shipped PrepareFetcher component against a React Router update, using the withheld sample app; adopters receive the component as GAIA-owned code they do not edit.
+apps/web/.playwright/e2e/fetcher-first-use.spec.ts
+# Part of the sample app that only the withheld fetcher-first-use.spec.ts builds.
+apps/web/.playwright/fetcher-app/app/page.tsx
+# Part of the sample app that only the withheld fetcher-first-use.spec.ts builds.
+apps/web/.playwright/fetcher-app/app/root.tsx
+# Part of the sample app that only the withheld fetcher-first-use.spec.ts builds.
+apps/web/.playwright/fetcher-app/app/routes.ts
+# Part of the sample app that only the withheld fetcher-first-use.spec.ts builds.
+apps/web/.playwright/fetcher-app/app/save.ts
+# Part of the sample app that only the withheld fetcher-first-use.spec.ts builds.
+apps/web/.playwright/fetcher-app/app/search.ts
+# Part of the sample app that only the withheld fetcher-first-use.spec.ts builds.
+apps/web/.playwright/fetcher-app/app/start.tsx
+# Part of the sample app that only the withheld fetcher-first-use.spec.ts builds.
+apps/web/.playwright/fetcher-app/react-router.config.ts
+# Part of the sample app that only the withheld fetcher-first-use.spec.ts builds.
+apps/web/.playwright/fetcher-app/vite.config.ts
 
 # --- 4. CLI maintainer source + maintainer binary ---
 # Adopters receive only the bundled adopter binary at .gaia/cli/gaia (and

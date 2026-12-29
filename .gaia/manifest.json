@@ -586,6 +586,7 @@
     "apps/web/app/components/language-select/tests/index.stories.tsx": "owned",
     "apps/web/app/components/language-select/tests/router.stories.tsx": "owned",
     "apps/web/app/components/layout/index.tsx": "owned",
+    "apps/web/app/components/prepare-fetcher/index.tsx": "owned",
     "apps/web/app/components/theme-switch/index.tsx": "owned",
     "apps/web/app/components/theme-switch/tests/index.stories.tsx": "owned",
     "apps/web/app/components/ui/alert.tsx": "owned",
@@ -888,7 +889,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-29T03:44:08.101Z",
+  "generated": "2026-12-29T10:36:05.945Z",
   "regions": [],
   "version": "2.4.4"
 }
