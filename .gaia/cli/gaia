@@ -45639,10 +45639,11 @@ var stoppingOnFalseWording = async (context, stage2) => {
     const added = standingFalseWording(context).filter(
       (finding) => !stopping.includes(finding)
     );
-    throw Object.assign(
+    const widened = Object.assign(
       new AuditStop(verdict, message, [...stopping, ...added]),
       { isReasonShown, isUnfinishedOnly }
     );
+    throw isFindingsPark(error62) ? findingsPark(widened) : widened;
   }
 };
 var checkingWording = async (context, stage2) => {
@@ -46652,11 +46653,12 @@ var parkBeforeCiFix = (context, failures, isLeftOut = ({ source }) => source ===
   } catch (error62) {
     if (!(error62 instanceof AuditStop)) throw error62;
     context.state.isEveryStageRun = true;
-    throw new AuditStop(
+    const named = new AuditStop(
       error62.verdict,
       `${error62.message}; CI red: ${first.summary}`,
       error62.stopping
     );
+    throw isFindingsPark(error62) ? findingsPark(named) : named;
   }
 };
 var parkOnUncommittedCiFix = async (context, {

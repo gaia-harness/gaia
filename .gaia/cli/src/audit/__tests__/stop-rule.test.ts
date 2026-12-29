@@ -2,7 +2,9 @@ import {describe, expect, test, vi} from 'vitest';
 import path from 'node:path';
 import {AuditStop, explainedPark} from '../audit-stop.js';
 import {MAXIMUM_CI_FIXES} from '../ci-verdict.js';
+import {parkOnSpentReviews} from '../default-flow-ci.js';
 import {parkOnDiscardedTest} from '../discarded-test.js';
+import {checkingWording} from '../false-wording.js';
 import type {AuditFlow} from '../index.js';
 import {runAudit} from '../index.js';
 import {judgeStanding} from '../judge-standing.js';
@@ -138,7 +140,7 @@ const RED_CHECK = finding({
   source: 'ci',
 });
 
-/** The parts of a flow's context that these two parks read. */
+/** The parts of a flow's context that these parks read. */
 const contextOf = (
   session: Parameters<AuditFlow>[0]
 ): Parameters<typeof parkOnDiscardedTest>[0] =>
@@ -187,6 +189,27 @@ describe('a park with no finding of its own to list still counts', () => {
       },
     ],
     ['the judge asks for a fix of a red check', judgedWithNoFixLeft(RED_CHECK)],
+    [
+      'the same judge park, inside a wording check of the whole branch',
+      async (session) => {
+        session.state.tier = {
+          isWholeBranch: true,
+          tier: 'prose',
+        } as NonNullable<typeof session.state.tier>;
+        await checkingWording(contextOf(session), async () => {
+          await judgedWithNoFixLeft(RED_CHECK)(session);
+        });
+      },
+    ],
+    [
+      'a discarded security test, parked on beside a red check',
+      async (session) => {
+        session.state.findings.push(
+          finding({discardedTestTargets: ['review#9'], outcome: 'recorded'})
+        );
+        parkOnSpentReviews(contextOf(session), [RED_CHECK], false);
+      },
+    ],
   ])('%s', async (_title, flow) => {
     const effects = passingEffects();
 

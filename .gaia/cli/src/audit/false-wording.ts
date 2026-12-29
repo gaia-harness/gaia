@@ -9,6 +9,7 @@ import {isAcceptedFinding} from './accept.js';
 import {AuditStop} from './audit-stop.js';
 import {authoredLines} from './authored-lines.js';
 import {publicName} from './challenge.js';
+import {findingsPark, isFindingsPark} from './discarded-test.js';
 import {OWN_TEXT_DIFF} from './line-shift.js';
 import {
   readProseSummary,
@@ -169,10 +170,12 @@ const stoppingOnFalseWording = async (
       (finding) => !stopping.includes(finding)
     );
 
-    throw Object.assign(
+    const widened = Object.assign(
       new AuditStop(verdict, message, [...stopping, ...added]),
       {isReasonShown, isUnfinishedOnly}
     );
+
+    throw isFindingsPark(error) ? findingsPark(widened) : widened;
   }
 };
 

@@ -1,6 +1,7 @@
 /** The default audit's parks on a required check that is still red. */
 import {AuditStop} from './audit-stop.js';
 import {MAXIMUM_CI_FIXES} from './ci-verdict.js';
+import {findingsPark, isFindingsPark} from './discarded-test.js';
 import {parkOnFixBreaks, parkOnStanding} from './leftover-settle.js';
 import type {Finding, FlowContext} from './state.js';
 import {gitText} from './step-helpers.js';
@@ -41,11 +42,13 @@ const parkBeforeCiFix = (
 
     context.state.isEveryStageRun = true;
 
-    throw new AuditStop(
+    const named = new AuditStop(
       error.verdict,
       `${error.message}; CI red: ${first.summary}`,
       error.stopping
     );
+
+    throw isFindingsPark(error) ? findingsPark(named) : named;
   }
 };
 
