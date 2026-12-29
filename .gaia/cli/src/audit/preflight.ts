@@ -13,8 +13,6 @@ import {z} from 'zod';
  */
 import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
-import {isRecorderChanged} from './accept-recorder.js';
-import {acceptedPark, didParkRunEveryStage} from './accept.js';
 import type {CiSpan} from './ci-checks.js';
 import {readStartChecks} from './ci-start.js';
 import type {StartChecks} from './ci-start.js';
@@ -25,7 +23,7 @@ import {defaultBranchRefs, materializeMachinery} from './machinery.js';
 import {CLAUDE_VERSION_FLOOR, isVersionAtLeast} from './model.js';
 import {signalFileProblem} from './signal.js';
 import {GH_TIMEOUT_SECONDS, parseJson} from './step-helpers.js';
-import {stopMessage} from './stop-rule.js';
+import {checkAccepts} from './stop-rule.js';
 
 export type AuditOptions = {
   /** The PR's base branch; defaults to its `baseRefName`. */
@@ -271,33 +269,11 @@ const checkStart = (
     : {problem};
 };
 
-// Whether a person's accepts end this run, and why it waits for their word when
-// it does. An accept is that word already.
-const checkAccepts = (
-  effects: Effects,
-  {mainRoot, pr, root}: AuditOptions,
-  {base, head}: {base: string; head: string}
-): {isEndedByAccept: boolean; stop: string | undefined} => {
-  const accept = {base, effects, mainRoot, pr};
-  // The recorder diff comes last: git runs only when an accept could end the run.
-  const isAccepted =
-    acceptedPark(accept, head) !== undefined &&
-    !isRecorderChanged({base, effects, root}, head);
-
-  return {
-    // An accepted park with `isEveryStageRun` set ends this run with no CI wait,
-    // and it may have parked without one, so every required check must already
-    // have passed.
-    isEndedByAccept: isAccepted && didParkRunEveryStage(accept),
-    stop: isAccepted ? undefined : stopMessage({effects, mainRoot}, pr),
-  };
-};
-
 const checkPreflight = (
   effects: Effects,
   options: AuditOptions
 ): PreflightResult => {
-  const {isAfterStop = false, mainRoot, pr, root} = options;
+  const {mainRoot, pr, root} = options;
 
   if (git(effects, root, ['status', '--porcelain', '--untracked-files=no'])) {
     return refuse('commit or discard tracked changes first');
@@ -376,15 +352,15 @@ const checkPreflight = (
     );
   }
 
-  const {isEndedByAccept, stop} = checkAccepts(effects, options, {base, head});
+  const {refusal, ...accepts} = checkAccepts(effects, options, {base, head});
 
-  if (stop !== undefined && !isAfterStop) {
-    return {isStopped: true, message: stop, ok: false};
+  if (refusal !== undefined) {
+    return {isStopped: true, message: refusal, ok: false};
   }
 
   const {ciBefore, problem} = checkStart(effects, options, {
     head,
-    isEndedByAccept,
+    isEndedByAccept: accepts.isEndedByAccept,
     machineryRoot,
   });
 
@@ -397,8 +373,7 @@ const checkPreflight = (
       base,
       branch,
       ciBefore,
-      isAfterStop: stop !== undefined,
-      isEndedByAccept,
+      ...accepts,
       machineryRoot,
       preAuditHead: head,
       pullRequestId: parsed.data.id,

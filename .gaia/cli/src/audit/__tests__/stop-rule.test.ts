@@ -1,14 +1,17 @@
 import {describe, expect, test, vi} from 'vitest';
 import path from 'node:path';
 import {AuditStop, explainedPark} from '../audit-stop.js';
+import {MAXIMUM_CI_FIXES} from '../ci-verdict.js';
+import {parkOnDiscardedTest} from '../discarded-test.js';
 import type {AuditFlow} from '../index.js';
 import {runAudit} from '../index.js';
+import {judgeStanding} from '../judge-standing.js';
 import {recordDirectory} from '../record.js';
 import type {RunEntry} from '../run-record.js';
 import {readRunEntries} from '../run-record.js';
 import {stopReason} from '../stop-rule.js';
 import {finding} from './comment-fixtures.js';
-import type {FakeEffects} from './fake-effects.js';
+import type {FakeEffects, RunCall} from './fake-effects.js';
 import {ok} from './fake-effects.js';
 import {
   captureOutput,
@@ -98,6 +101,100 @@ const parkThreeTimes = async (effects: FakeEffects): Promise<void> => {
 
 const entriesOf = (effects: FakeEffects): RunEntry[] =>
   readRunEntries({effects, mainRoot: '/main'});
+
+const withMergeBase = (call: RunCall): ReturnType<typeof ok> | undefined =>
+  call.command === 'git' && call.args.includes('merge-base') ?
+    ok(`${'b'.repeat(40)}\n`)
+  : undefined;
+
+/** A person accepts every finding of the last park, which `park` describes. */
+const acceptLastPark = (effects: FakeEffects, park: object): void => {
+  const folder = recordDirectory('/main');
+  const stoppingFile = path.join(folder, 'stopping-12.json');
+  const stopping = JSON.parse(effects.files.get(stoppingFile) ?? '{}') as {
+    findings: object[];
+  };
+
+  effects.files.set(stoppingFile, JSON.stringify({...stopping, ...park}));
+  effects.files.set(
+    path.join(folder, `accept-${HEAD}.json`),
+    JSON.stringify({
+      accepted: stopping.findings.map((accepted) => ({
+        at: '2026-12-08T00:00:00Z',
+        finding: accepted,
+        reason: 'by design',
+      })),
+      head: HEAD,
+      pr: 12,
+      schema: 1,
+    })
+  );
+};
+
+const RED_CHECK = finding({
+  id: 'ci#1',
+  outcome: 'open',
+  severity: 'Critical',
+  source: 'ci',
+});
+
+/** The parts of a flow's context that these two parks read. */
+const contextOf = (
+  session: Parameters<AuditFlow>[0]
+): Parameters<typeof parkOnDiscardedTest>[0] =>
+  ({
+    auditFolder: session.preflight.auditFolder,
+    effects: session.effects,
+    state: session.state,
+  }) as unknown as Parameters<typeof parkOnDiscardedTest>[0];
+
+/** The judge redirects `target` when the run has no CI fix left. */
+const judgedWithNoFixLeft =
+  (target: typeof RED_CHECK): AuditFlow =>
+  async (session) => {
+    session.state.findings.push({...target});
+
+    await judgeStanding(
+      {
+        ciFixes: {isRedPushed: true, spent: MAXIMUM_CI_FIXES},
+        context: contextOf(session),
+        heldOut: [],
+        steps: {
+          judgeFinding: async () => ({
+            decision: 'redirect',
+            direction: 'fix it there',
+            reasoning: 'the fix missed it',
+          }),
+          recordPreexisting: async (
+            _context: unknown,
+            findings: readonly unknown[]
+          ) => findings,
+        },
+      } as unknown as Parameters<typeof judgeStanding>[0],
+      'the fix cap is reached'
+    );
+  };
+
+describe('a park with no finding of its own to list still counts', () => {
+  test.each<[string, AuditFlow]>([
+    [
+      'a discarded security test',
+      async (session) => {
+        session.state.findings.push(
+          finding({discardedTestTargets: ['review#9'], outcome: 'recorded'})
+        );
+        parkOnDiscardedTest(contextOf(session));
+      },
+    ],
+    ['the judge asks for a fix of a red check', judgedWithNoFixLeft(RED_CHECK)],
+  ])('%s', async (_title, flow) => {
+    const effects = passingEffects();
+
+    await runOnce(effects, flow);
+
+    expect(entriesOf(effects)[0]?.stopped_on_findings).toBe(true);
+  });
+});
 
 describe('a pull request whose runs keep parking on findings', () => {
   test('is told at the third park, and its fourth run does not start', async () => {
@@ -194,12 +291,43 @@ describe('a pull request whose runs keep parking on findings', () => {
       await expect(runOnce(effects, async () => {})).resolves.toBe(0);
     }
   );
+
+  test('is not refused a rerun on accepts of a requirement conflict', async () => {
+    const effects = passingEffects(withMergeBase);
+
+    await parkThreeTimes(effects);
+    acceptLastPark(effects, {isConflictPark: true});
+
+    await expect(runOnce(effects, async () => {})).resolves.toBe(0);
+  });
+
+  test('the flag on a run a person’s accepts also cover starts a new count', async () => {
+    const effects = passingEffects(withMergeBase);
+
+    await parkThreeTimes(effects);
+    acceptLastPark(effects, {isEveryStageRun: false});
+    await runOnce(effects, onFindings, true);
+
+    expect(entriesOf(effects).at(-1)?.after_stop).toBe(true);
+  });
 });
 
 describe('a park that is not on findings to fix does not count', () => {
   test.each<[string, AuditFlow]>([
     ['CI', throwing(new AuditStop('parked', 'CI red: test'))],
     ['a driver error', throwing(new Error('boom'))],
+    [
+      'a red check listed as its only finding',
+      throwing(new AuditStop('parked', 'CI red: test', [RED_CHECK])),
+    ],
+    [
+      'a failed gate listed as its only finding',
+      throwing(
+        new AuditStop('parked', 'the gate failed', [
+          {...RED_CHECK, id: 'final-gate#1', source: 'final-gate'},
+        ])
+      ),
+    ],
     [
       'a requirement conflict',
       async (session) => {

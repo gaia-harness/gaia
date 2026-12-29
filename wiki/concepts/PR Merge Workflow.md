@@ -128,7 +128,15 @@ Then read the log's last line, `audit <verdict> head <sha>`:
 - **With a person present**, show the table that the command of **The cost so far** prints, word for word. Then ask one `AskUserQuestion`, header `Stopped`, "Three audits in a row parked on findings. Go on?":
   - `Stop here (Recommended)`: leave the pull request open and the issue's `in-progress` label on, and end here. Say that they can still accept the last park's findings as by design, and that a run on accepts of all of them needs no word.
   - `Run the audit again`: add `--after-stop` to the command in step 5, for that one run. It is the first of a new three.
-- **With nobody present**, run `bash .gaia/scripts/autonomy-park.sh --reason question --pr <N> --detail "<why it stopped, then the table>"` in the worktree, do what it prints, and end here.
+- **With nobody present**, first read `bash .gaia/scripts/gaia-next.sh comments --pr <N>`. A go-ahead there from someone with write access, posted after the latest stop, allows `--after-stop` in the step 5 command for that one run. Without one, run this in the worktree, do what it prints, and end here. Keep the quoted heredoc: inside double quotes the shell expands the table's dollar amounts and posts wrong costs.
+
+  ```bash
+  bash .gaia/scripts/autonomy-park.sh --reason question --pr <N> --detail "$(cat <<'EOF'
+  <why it stopped, then the table>
+  EOF
+  )"
+  ```
+
 - **Never add `--after-stop` on your own.** A person has to say that the audits go on, in this session or in a pull request comment from someone with write access.
 
 **The specialist offer.** After a clean audit, with a person present, when the line before the verdict starts `specialist audit offered:` or `specialist audit not offered`, run the command of **The specialist question** again. When it prints `yes` and the person has not chosen the default audit since that yes, run the command in step 5 again with `--specialist` without asking; its verdict replaces this one. When it prints `no` and no reason on that line starts with `the review`, the person already declined for these paths: ask nothing. In every other case, ask one `AskUserQuestion`, header `Specialist`, "Run a specialist audit?": `Run specialist audit` (the command in step 5 with `--specialist`; its verdict replaces this one) and `Skip (merge on the audit result)`. Name the files in `paths` and `unlisted`, anything in `unread` and each reason that starts with `the review`. When the command failed, ask even after an earlier no: say that the check failed, and name every reason on that line instead. When it printed `yes`, its lists are always empty: name every reason on that line then too. Recommend the run when a reason starts with `the review`, and otherwise by that question's rule. Only when the command worked, the line says not offered, and `paths` and `unread` are both empty, recommend `Skip` and say nothing fired. Give the specialist estimate from **The cost so far**, and no other price. Record the answer the same way, with `--answer`.

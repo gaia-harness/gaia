@@ -306,7 +306,11 @@ const isStoppedOnFindings = (
   verdict: RecordVerdict
 ): boolean =>
   verdict === 'parked' &&
-  summary.stoppingFindings.length > 0 &&
+  // A red check and a failed gate are listed as findings too.
+  (summary.isOnFindings === true ||
+    summary.stoppingFindings.some(
+      ({source}) => source !== 'ci' && source !== 'final-gate'
+    )) &&
   summary.isConflictPark !== true &&
   summary.isQuestionPark !== true &&
   summary.isHeadMoved !== true &&
