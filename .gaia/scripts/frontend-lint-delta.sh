@@ -28,8 +28,8 @@
 # apps/web/.prettierignore, apps/web/.gitignore (ESLint ignores what it lists),
 # a tsconfig the type-aware rules read, or a manifest or lockfile that can move
 # a lint plugin) can turn an untouched file red, so it lints everything instead.
-# So does a change to the lint cache wrapper, so that every lint through it is
-# exercised.
+# So does a change to the lint cache wrapper: without --working-tree, only the
+# full lint runs through it.
 # --no-renames lists a moved file's new path, and its importers must change
 # their import path, so an architecture-boundaries violation from a move is in
 # the delta too. --diff-filter=d drops deleted paths, which ESLint cannot open;
