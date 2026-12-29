@@ -30,7 +30,7 @@ export const isUnnoticed = ({recordedTag}: Pick<Finding, 'recordedTag'>) =>
 /**
  * Records `finding`, new from the review's `entry`, when the entry shows that no
  * user would notice it and that it breaks no stated requirement. Any doubt
- * leaves it to be fixed: a missing answer, a requirement the entry names even
+ * leaves it open: a missing answer, a requirement the entry names even
  * wrongly, or a security mark, so call it once the run's marks are set.
  */
 export const recordUnnoticed = (

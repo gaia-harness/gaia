@@ -5,7 +5,7 @@ Settle the severity first, and never lower one so that a finding is only listed.
 - "unnoticed_because": who the users of the changed thing are, and why none of them would notice, now or in a case they can reach.
 - "nearest_requirement": the stated requirement that comes nearest and why the finding does not break it, or "none" when no requirement comes near or none is stated.
 Leave both fields out, so that the Minor is fixed, whenever you are unsure of either answer. A Minor listed by mistake costs more than a needless fix.
-These are always fixed, so never give them the two fields, however few people meet them:
+Never give these the two fields, however few people meet them:
 - a security finding, or one you are unsure about.
 - an accessibility defect.
 - input or data that is lost, changed or saved wrong.

@@ -112,9 +112,7 @@ describe('the specialist audit', () => {
 
       expect(prompt).toContain('Did it break anything that worked before it?');
       expect(
-        prompt.includes(
-          `Only \`${fix.before}...${fix.after}\` is what the audit`
-        )
+        prompt.includes(`they mean \`${fix.before}...${fix.after}\``)
       ).toBe(isWholeBranch);
     }
   );

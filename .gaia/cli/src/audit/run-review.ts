@@ -17,7 +17,7 @@ export type ReviewAnswer = {
 
 /** One review call: its label, step and scope. */
 export type ReviewCall = {
-  /** The audit's own commits, when a review `isOwnFix` marks reads more than those. */
+  /** The commits of the fix under review, when a review `isOwnFix` marks reads more than those. */
   fixRange?: string;
   /** It asks what an audit's fix broke (`fix-breaks.ts`). */
   isOwnFix?: boolean;

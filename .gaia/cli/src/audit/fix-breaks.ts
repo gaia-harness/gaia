@@ -124,8 +124,9 @@ const isSameBreak = (
 };
 
 /**
- * A run that holds a security finding hands its reviews no earlier finding, so
- * a repair that did not hold comes back as a new one. Read before the review.
+ * A run that holds a security finding can keep earlier findings from its reviews
+ * (`scoped-review.ts`), so a repair that did not hold can come back as a new
+ * one. Read before the review.
  */
 export const unnamedRepairs = (
   context: FlowContext,

@@ -89,7 +89,7 @@ A Minor that the audit's own fix broke is only listed when it is rare and harmle
 
 ## Minors the audit only lists
 
-A review can show that no user would notice a Minor and that it breaks no stated requirement. The audit then lists it in the residuals, tagged `No user would notice`: it never fixes it and never parks on it. `.gaia/audit/prompts/record-only.md` says what the review must show, who counts as a user, and which Minors are always fixed. When the review leaves any of that open, the audit fixes the Minor.
+A review can show that no user would notice a Minor and that it breaks no stated requirement. The audit then lists it in the residuals, tagged `No user would notice`: it never fixes it and never parks on it. `.gaia/audit/prompts/record-only.md` says what the review must show, who counts as a user, and which Minors it may never list this way. When the review leaves any of that open, the Minor is handled as [[#Routes]] says.
 
 - **Weak tests**: one that the test judge finds is listed the same way. When a stated requirement asks for a case that no test really proves, the review reports that, and the audit fixes it.
 - **A later run** keeps a listed Minor listed, unless a later review raises its severity, marks it as security or says that it breaks a stated requirement.

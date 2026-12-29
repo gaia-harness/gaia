@@ -198,9 +198,7 @@ const judgeTests = async (
 
 /**
  * Runs the last worthiness pass; a script that cannot answer is recorded, never
- * parked. `isAfterLaterFix` is the pass after a later fix, which asks
- * only about tests with no verdict on their current content and those the pass
- * before it asked about again with no new verdict recorded.
+ * parked. `isAfterLaterFix` is the pass after a later fix.
  */
 export const runWorthiness = async (
   context: FlowContext,
