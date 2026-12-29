@@ -87,10 +87,7 @@ const runEntrySchema = z.object({
   route: z.literal(historyRoutes),
   schema: z.literal(1),
   started_at: time,
-  /**
-   * It parked on findings to fix, not on a person's answer, CI, a moved head or
-   * a step that failed.
-   */
+  /** It parked on findings to fix (`isStoppedOnFindings`). */
   stopped_on_findings: z.literal(true).optional(),
   /**
    * Absent when the run planned none. A rerun of only the stages an accepted

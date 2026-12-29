@@ -62,6 +62,14 @@ const quoteLines = (
 // so a longer list offers no accept at all.
 const HIGHEST_ACCEPT_NUMBER = 99;
 
+const canAccept = (
+  findings: readonly StoppingFinding[],
+  isAcceptUnavailable: boolean
+): boolean =>
+  !isAcceptUnavailable &&
+  findings.length > 0 &&
+  findings.length <= HIGHEST_ACCEPT_NUMBER;
+
 const acceptBullet = (
   pr: number,
   findings: readonly StoppingFinding[],
@@ -138,7 +146,7 @@ export const parkSteps = (
   '',
   ...(flag.includes(AFTER_STOP_FLAG) ?
     [
-      `This pull request's audits keep parking on findings, so unless every finding is accepted, the next run needs a person's word. \`${AFTER_STOP_FLAG}\` gives it: only a person decides to add it.`,
+      `This pull request's audits keep parking on findings, so ${canAccept(findings, isAcceptUnavailable) ? 'unless every finding is accepted, ' : ''}the next run needs a person's word. \`${AFTER_STOP_FLAG}\` gives it: only a person decides to add it.`,
       '',
     ]
   : []),

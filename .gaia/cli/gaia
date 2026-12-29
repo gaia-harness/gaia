@@ -37610,10 +37610,7 @@ var runEntrySchema = external_exports.object({
   route: external_exports.literal(historyRoutes),
   schema: external_exports.literal(1),
   started_at: time3,
-  /**
-   * It parked on findings to fix, not on a person's answer, CI, a moved head or
-   * a step that failed.
-   */
+  /** It parked on findings to fix (`isStoppedOnFindings`). */
   stopped_on_findings: external_exports.literal(true).optional(),
   /**
    * Absent when the run planned none. A rerun of only the stages an accepted
@@ -47988,6 +47985,7 @@ var quoteLines = (findings, reason) => {
   });
 };
 var HIGHEST_ACCEPT_NUMBER = 99;
+var canAccept = (findings, isAcceptUnavailable) => !isAcceptUnavailable && findings.length > 0 && findings.length <= HIGHEST_ACCEPT_NUMBER;
 var acceptBullet = (pr, findings, isAcceptUnavailable) => {
   if (isAcceptUnavailable && findings.length > 0) {
     return [
@@ -48032,7 +48030,7 @@ var parkSteps = (pr, findings, {
   ...acceptBullet(pr, findings, isAcceptUnavailable),
   "",
   ...flag.includes(AFTER_STOP_FLAG) ? [
-    `This pull request's audits keep parking on findings, so unless every finding is accepted, the next run needs a person's word. \`${AFTER_STOP_FLAG}\` gives it: only a person decides to add it.`,
+    `This pull request's audits keep parking on findings, so ${canAccept(findings, isAcceptUnavailable) ? "unless every finding is accepted, " : ""}the next run needs a person's word. \`${AFTER_STOP_FLAG}\` gives it: only a person decides to add it.`,
     ""
   ] : [],
   "Run the audit again from the checkout that holds this branch:",

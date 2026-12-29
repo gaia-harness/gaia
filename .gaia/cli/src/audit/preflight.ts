@@ -60,7 +60,7 @@ export type Preflight = {
   branch: string;
   /** When CI ran on that head, if GitHub says. */
   ciBefore?: CiSpan[];
-  /** Only a person's word started this run, so the count of parked runs starts again from it. */
+  /** `--after-stop` was given while the stop held, so the count of parked runs starts again from this run. */
   isAfterStop: boolean;
   /**
    * An accepted park ends this run, so every required check was held to have

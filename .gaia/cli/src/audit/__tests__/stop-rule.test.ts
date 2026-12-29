@@ -177,7 +177,7 @@ const judgedWithNoFixLeft =
     );
   };
 
-describe('a park with no finding of its own to list still counts', () => {
+describe('a park on findings to fix counts when the findings it lists do not show it', () => {
   test.each<[string, AuditFlow]>([
     [
       'a discarded security test',
