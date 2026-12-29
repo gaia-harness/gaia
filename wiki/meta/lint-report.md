@@ -11,11 +11,15 @@ status: developing
 
 ## #11: Wiki drift check
 
-✓ Wiki in sync with HEAD (222b5c8).
+✓ Wiki in sync with HEAD (444917e).
 
 ## #12: Dead repo-relative paths
 
 ✓ No dead repo-relative paths.
+
+## #13: FLOW/SPEC narrative-ref drift
+
+✓ No working-document ids in instruction files.
 
 ## #14: Orphan pages
 
@@ -32,7 +36,3 @@ status: developing
 ## #17: Broken wikilinks
 
 ✓ No broken wikilinks.
-
-## #13: FLOW/SPEC narrative-ref drift
-
-✓ No working-document ids in instruction files.
