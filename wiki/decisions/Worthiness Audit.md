@@ -4,7 +4,7 @@ status: active
 priority: 1
 date: 2026-06-23
 created: 2026-06-23
-updated: 2026-12-28
+updated: 2026-12-29
 tags: [decision, testing, audit, quality]
 ---
 
@@ -13,7 +13,7 @@ tags: [decision, testing, audit, quality]
 An advisory review of the tests the worthiness selection names (the `emergentTests` and `unitTests` globs, per [[Package Descriptor]]). An emergent test has no stable
 failing-then-passing run to gate on, so its honesty and worthiness come from a
 fresh-context reviewer. The reviewer
-**proposes** verdicts and **edits no test or source file**; a fixer acts on a `fix`, and a `delete` removes a test only with a human's approval.
+**proposes** verdicts and **edits no test or source file**; [[#Verdict routing]] says what acts on a verdict, and a `delete` removes a test only with a human's approval.
 
 ## Problem
 
