@@ -10,8 +10,8 @@ setup() {
   export STUB_DIRECTORY
   mkdir -p "$STUB_DIRECTORY/bin"
   printf '#!/usr/bin/env bash\necho . >>"$STUB_DIRECTORY/slept"\n' >"$STUB_DIRECTORY/bin/sleep"
-  # The checks of a wait's Nth sleep are in checks-<N>.json, else the last ones
-  # written, and a run's status is in run-<id>.
+  # The checks read after a wait's Nth sleep are in checks-<N>.json, else in
+  # checks.json, and a run's status is in run-<id>.
   cat >"$STUB_DIRECTORY/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$STUB_DIRECTORY/argv.log"

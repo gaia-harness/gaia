@@ -31,7 +31,7 @@ export type FinishedChecks = {
   rows: readonly CheckRow[];
 };
 
-/** How many of a run's fixes may take a required check that is red on a commit the run pushed. */
+/** How many of a run's fixes may take a red required check, besides a first fix that takes what `collectCi` found. */
 export const MAXIMUM_CI_FIXES = 2;
 
 export const unreadable = (): AuditStop =>

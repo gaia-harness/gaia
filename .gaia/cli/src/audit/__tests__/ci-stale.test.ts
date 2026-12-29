@@ -84,7 +84,7 @@ describe('waitForCi, after the wait script finds a stale check', () => {
 describe('waitForCi, on a check still unfinished beside a failed one', () => {
   const FAILED = row('lint', 55, {state: 'failure'});
 
-  // `later` answers every read of the rows after the first `readsBefore`.
+  // After the first `readsBefore` reads of the rows, `test` reads as passed.
   const besideFailure = (
     first: object,
     {isEnded, readsBefore}: {isEnded: boolean; readsBefore: number}

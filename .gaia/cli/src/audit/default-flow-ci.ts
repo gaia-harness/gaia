@@ -18,7 +18,7 @@ export const parkOnOpenCi = (context: FlowContext): void => {
   }
 };
 
-/** Parks on a check still red once `ciFixes` fixes took a red check, naming a break left beside it too. */
+/** Parks on a red check once `MAXIMUM_CI_FIXES` is spent, naming a break left beside it too. */
 export const parkOnUnfixableCi = (
   context: FlowContext,
   failures: readonly Finding[],

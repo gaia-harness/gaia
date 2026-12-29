@@ -46,7 +46,7 @@ export const startOwnFixReviews = (since: string): OwnFixReviews => ({
   spent: 0,
 });
 
-/** Whether no review is left to read another fix. */
+/** Whether no review is left for another fix, except one of a red required check. */
 export const areReviewsSpent = ({spent}: OwnFixReviews): boolean =>
   spent >= MAXIMUM_REVIEWS;
 
