@@ -31052,7 +31052,7 @@ var killLiveChildren = (context, signal) => {
 };
 
 // src/audit/state.ts
-var auditRoutes = ["default", "light", "loop", "specialist"];
+var auditRoutes = ["default", "light", "specialist"];
 var recordRoutes = [...auditRoutes, "none"];
 var requirementSchema = external_exports.object({
   id: external_exports.string(),

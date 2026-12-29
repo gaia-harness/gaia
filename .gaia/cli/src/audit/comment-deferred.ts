@@ -1,7 +1,8 @@
 /**
- * The full loop's deferred findings in the summary: tracked work, so
- * they sit in their own span, outside the residuals span, where the
- * residue tally reads their keys as deferred.
+ * The deferred findings in the summary. No audit defers a finding, but a record
+ * an older driver wrote can still carry one: tracked work, so they sit in their
+ * own span, outside the leftovers span, where the residue tally reads their keys
+ * as deferred.
  */
 import {leftRowLines} from '../residue/left-row.js';
 import type {RowLabel, RowLinks} from '../residue/left-row.js';
@@ -35,7 +36,7 @@ export const deferralTag = (finding: Finding): ReasonTag => {
 
   if (tag === REASON_TAGS.anotherRun) return REASON_TAGS.requirementLate;
 
-  // Criteria 1 and 2 are the judge's, which rules only on a finding the fixer gave back.
+  // Criteria 1 and 2 are the judge's, which ruled only on a finding the fixer gave back.
   return hasFailedFix(finding) ?
       REASON_TAGS.requirementFailed
     : REASON_TAGS.requirementDeclined;
@@ -135,12 +136,8 @@ export const deferredSection = (
   ];
 };
 
-/** A deferred finding line's criterion field, in any flow; empty when none is known. */
+/** A deferred finding line's criterion field; empty when none is known. */
 export const deferralField = ({deferral, outcome}: Finding): string =>
   outcome === 'deferred' && deferral !== undefined ?
     ` deferred=${deferral.criterion}`
   : '';
-
-/** The loop's extra field on a finding line: authorship. */
-export const loopFindingFields = (finding: Finding): string =>
-  ` authored=${finding.isAuthored === true ? 'yes' : 'no'}`;

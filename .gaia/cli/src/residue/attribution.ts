@@ -52,7 +52,7 @@ export const [CANON_RESIDUALS] = RESIDUALS_HEADINGS;
 export const isResidualsHeading = (heading: string): boolean =>
   (RESIDUALS_HEADINGS as readonly string[]).includes(heading);
 
-/** The full loop's deferred findings: tracked work, due on merge. */
+/** The heading over findings an older audit deferred: tracked work, due on merge. */
 export const CANON_DEFER = '## Deferred (tracked)';
 
 /** The fold an older audit leftover row put its whole summary in. */

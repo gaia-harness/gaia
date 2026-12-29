@@ -192,11 +192,13 @@ gate_require_readable_path_classes() {
 # a branch's changed driver, run from its worktree, does not clear a merge.
 # The driver refuses to run from any other bundle; a process that forges the
 # field still gets past this check, which reads only what the record says.
+# A clean record whose route is `loop` denies: an older CLI wrote it for the
+# `--loop` option, a flow the audit no longer has.
 # A clean record still denies when the head's path classes do not read
 # (gate_require_readable_path_classes).
 gate_require_clean_record() {
   local number head base_ref pr_answer record_file record_pr record_head record_base record_verdict record_reason
-  local record_driver main_driver
+  local record_driver record_route main_driver
   local run_hint
 
   if ! gate_merge_command_readable; then
@@ -242,10 +244,10 @@ ${gate_spelling_help}"
 ${run_hint}"
   fi
 
-  record_pr="" record_head="" record_base="" record_verdict="" record_reason="" record_driver=""
-  # One read of the six fields. The separator is the unit separator, not a tab:
+  record_pr="" record_head="" record_base="" record_verdict="" record_reason="" record_driver="" record_route=""
+  # One read of every field. The separator is the unit separator, not a tab:
   # a whitespace IFS collapses an empty field and would shift the ones after it.
-  IFS=$'\037' read -r record_pr record_head record_base record_verdict record_driver record_reason < <(jq -r 'select(type == "object" and (.pr | type) == "number" and (.head | type) == "string" and (.base | type) == "string" and (.verdict | type) == "string") | [(.pr | tostring), .head, .base, .verdict, (.driver // "" | tostring), (.reason // "" | tostring)] | join("\u001f")' "$record_file" 2>/dev/null)
+  IFS=$'\037' read -r record_pr record_head record_base record_verdict record_driver record_route record_reason < <(jq -r 'select(type == "object" and (.pr | type) == "number" and (.head | type) == "string" and (.base | type) == "string" and (.verdict | type) == "string") | [(.pr | tostring), .head, .base, .verdict, (.driver // "" | tostring), (.route // "" | tostring), (.reason // "" | tostring)] | join("\u001f")' "$record_file" 2>/dev/null)
   if [ -z "$record_pr" ]; then
     gate_emit_deny "PR merge gate: the audit record ${record_file} does not parse as a record, so it denies. Only the audit driver writes it.
 
@@ -264,6 +266,11 @@ ${run_hint}"
   fi
   if [ "$record_verdict" != clean ]; then
     gate_emit_deny "PR merge gate: the audit of pull request ${number} at head ${head:0:12} ended ${record_verdict}, not clean: ${record_reason:-no reason recorded}. Report it to the user; do not merge. Fix and push the cause, unless the run was interrupted, then run the audit again.
+
+${run_hint}"
+  fi
+  if [ "$record_route" = loop ]; then
+    gate_emit_deny "PR merge gate: the audit record for head ${head:0:12} came from the removed \`--loop\` option, not from the audit that clears a merge.
 
 ${run_hint}"
   fi

@@ -18,8 +18,6 @@ import {
   WORDS,
 } from './security-words-fixtures.js';
 
-const isAuthored = (entry: Finding): boolean => entry.id === 'review#1';
-
 // The three ways a finding is marked security. Only the first is handled like
 // any other finding.
 const MARKS: [string, boolean, Partial<Finding>][] = [
@@ -29,18 +27,10 @@ const MARKS: [string, boolean, Partial<Finding>][] = [
 ];
 
 describe('a Minor marked security only by repeating a finding’s words', () => {
-  test.each<[string, Finding['outcome']]>([
-    ['is deferred in the full loop like any other', 'open'],
-    ['stays deferred when the words were raised after it was', 'deferred'],
-  ])('%s, counted and kept in the local record', (_name, outcome) => {
+  test('stays deferred when the words were raised after it was, counted and kept in the local record', () => {
     const run = context();
-    const minor = plain({outcome});
+    const minor = plain({outcome: 'deferred'});
 
-    run.loop = {
-      isAuthored,
-      isUnacceptedAuthored: isAuthored,
-      lastRoundFindings: new Set(),
-    };
     run.state.findings = [flagged({outcome: 'fixed'}), minor];
     settleLeftovers(run);
 

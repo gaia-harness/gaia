@@ -112,7 +112,7 @@ describe('an audit prompt a module loads', () => {
       "readFile(join(root, '.gaia/audit/prompts/judge.md'));",
       true,
     ],
-    ['another prompt', "readPrompt(context, 'judge-minors', {});", false],
+    ['another prompt', "readPrompt(context, 'judge-again', {});", false],
     [
       'its path in a doc comment alone',
       '/** The prefix (`.gaia/audit/prompts/judge.md`). */',

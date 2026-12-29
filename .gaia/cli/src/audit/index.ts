@@ -1,10 +1,10 @@
 /**
  * `gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>]
- * [--specialist | --loop] [--wording] [--progress] [--keep-temp]`: the pre-merge audit as one command, the
- * default audit unless `--specialist`, or the full review-and-fix loop with `--loop`; `--progress` prints each stage to
- * stderr; `--keep-temp` keeps the run's temp root. The run's first stderr line
- * is its estimated cost and time. Once a flow runs, the last stdout line is
- * `audit <verdict> head <sha>`; after a default audit that read the
+ * [--specialist] [--wording] [--progress] [--keep-temp]`: the pre-merge audit
+ * as one command, the default audit unless `--specialist`; `--progress` prints
+ * each stage to stderr; `--keep-temp` keeps the run's temp root. The run's first
+ * stderr line is its estimated cost and time. Once a flow runs, the last stdout
+ * line is `audit <verdict> head <sha>`; after a default audit that read the
  * specialist-audit signal, the line before it is
  * `specialist audit offered: <reasons>` or `specialist audit not offered`.
  *
@@ -44,7 +44,7 @@ import {mktempDirectory, waitForHookScripts} from './step-helpers.js';
 export type {AuditFlow} from './session.js';
 
 const USAGE =
-  'usage: gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist | --loop] [--wording] [--progress] [--keep-temp]\n       gaia audit gate-paths < <changed paths>\n       gaia audit specialist-question --pr <n> [--root <abs worktree>] [--answer yes|no]\n       gaia audit runs --pr <n> [--root <abs worktree>]\n';
+  'usage: gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist] [--wording] [--progress] [--keep-temp]\n       gaia audit gate-paths < <changed paths>\n       gaia audit specialist-question --pr <n> [--root <abs worktree>] [--answer yes|no]\n       gaia audit runs --pr <n> [--root <abs worktree>]\n';
 
 /** Runs preflight, then the audit in its own temp root; PR-facing output happens only under this call. */
 export const runAudit = async (

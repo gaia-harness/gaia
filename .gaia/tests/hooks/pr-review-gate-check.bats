@@ -125,7 +125,7 @@ assert_review_check_refused() {
 
   earlier_head="$(git -C "$REPO" rev-parse refs/remotes/origin/main)"
   for case_name in parked interrupted truncated empty not-an-object no-verdict \
-    clean-another-pull-request clean-another-head clean-another-base clean-another-driver; do
+    clean-another-pull-request clean-another-head clean-another-base clean-another-driver clean-loop-route; do
     case "$case_name" in
       parked | interrupted) mgf_audit_record 12 "$case_name" >/dev/null ;;
       truncated) printf '{"verdict":"clean"' > "$record_file" ;;
@@ -137,6 +137,7 @@ assert_review_check_refused() {
       # The branch's own commit is not on the base branch.
       clean-another-base) jq -c '.base = .head' "$record_file.good" > "$record_file" ;;
       clean-another-driver) jq -c '.driver = "/elsewhere/.gaia/cli/gaia"' "$record_file.good" > "$record_file" ;;
+      clean-loop-route) jq -c '.route = "loop"' "$record_file.good" > "$record_file" ;;
     esac
     run_review_check
     [ "$status" -eq 1 ] || { echo "$case_name: expected a refusal, got $status: $output"; return 1; }

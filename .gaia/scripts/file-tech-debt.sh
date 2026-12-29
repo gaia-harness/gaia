@@ -45,7 +45,7 @@
 #   committed diff of the tree holding this script against its merge base with
 #   the default branch: no issue is created, any retry copy is removed, and
 #   stderr names the outcomes (fixed on the branch; parked when too large; a
-#   Minor deferred under a named criterion) and the wiki section that owns
+#   Minor deferred when it meets a criterion) and the wiki section that owns
 #   them. Line 0 (a file-level finding) on a changed path counts as authored. The `authorship` note
 #   appears when that diff could not be computed and the filing went ahead.
 #   There is no flag or variable that bypasses it; the subject is the
@@ -476,7 +476,7 @@ finish_refused_authored() {
   append_outcome refused-authored null ""
   drop_retry_file
   printf 'file-tech-debt: %s:%s is a site this branch wrote; no issue was created\n' "$finding_path" "$finding_line" >&2
-  printf '  never waived: fix it on the branch; park it when too large; defer a Minor under a named criterion. See wiki/concepts/Audit Disposition and Debt Fix.md, section Findings on lines the branch wrote\n' >&2
+  printf '  never waived: fix it on the branch; park it when too large; defer a Minor only when it meets a criterion in wiki/concepts/Audit Disposition and Debt Fix.md, section Findings on lines the branch wrote\n' >&2
   printf 'refused-authored\n'
   exit 0
 }

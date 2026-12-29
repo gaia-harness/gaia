@@ -1,7 +1,6 @@
 /** What a row says of a finding that breaks a stated requirement and was left standing. */
 import {expect, test} from 'vitest';
 import {deferralTag, deferredSection} from '../comment-deferred.js';
-import {driverDeferral} from '../minor-rubric.js';
 import {brokenRequirementTag, REASON_TAGS} from '../reason-tags.js';
 import {recheckFindings} from '../review-scope.js';
 import {callResult} from './challenge-fixtures.js';
@@ -33,21 +32,20 @@ test.each([
 );
 
 test.each([
-  ['protected', 'requirementOutOfReach'],
-  ['scope-exceeded', 'requirementTooLarge'],
+  ['protected', 'requirementOutOfReach', {unreachable: true}],
+  ['scope-exceeded', 'requirementTooLarge', {}],
 ] as const)(
-  'a requirement break the loop deferred while %s keeps that reason in a later run',
-  (outcome, tag) => {
-    const finding = breaking({outcome});
+  'a requirement break an older run deferred while %s keeps that reason in a later run',
+  (_outcome, tag, reach) => {
     const {effects} = treeWorld();
     const context = flowContext(effects, async () => callResult({}));
-    const deferral = driverDeferral(finding, 'round');
 
-    context.state.findings.push({
-      ...finding,
-      deferral,
-      outcome: 'deferred',
-    });
+    context.state.findings.push(
+      breaking({
+        deferral: {by: 'driver', criterion: 3, reason: 'r', ...reach},
+        outcome: 'deferred',
+      })
+    );
 
     const carried = recheckFindings(context.state.findings);
 

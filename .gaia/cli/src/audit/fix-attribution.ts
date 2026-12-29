@@ -210,7 +210,7 @@ const isInBudget = (
  * its own Minor as security.
  */
 export const hasBudget = (
-  context: Pick<FlowContext, 'isUnacceptedAuthored' | 'loop' | 'state'>,
+  context: Pick<FlowContext, 'isUnacceptedAuthored' | 'state'>,
   finding: Finding
 ): boolean =>
   (isCriticalOrMajor(finding) ||

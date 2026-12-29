@@ -18,7 +18,7 @@ import {
   unfixedSections,
 } from './comment-attention.js';
 import {fixedSection, refutedSection} from './comment-closed.js';
-import {deferralField, loopFindingFields} from './comment-deferred.js';
+import {deferralField} from './comment-deferred.js';
 import {cutLines} from './comment-fit.js';
 import {
   auditLabel,
@@ -99,8 +99,6 @@ export type AuditSummary = {
   isEveryStageRun: boolean;
   /** The pull request's head is not the audited one, so no finding can be accepted. */
   isHeadMoved?: boolean;
-  /** `--loop` was given; names the audit when it stopped before routing. */
-  isLoopRequested?: boolean;
   /** The park's reason says what the rows of its findings cannot; see `AuditStop`. */
   isReasonShown?: boolean;
   /** `--specialist` was given; names the audit when it stopped before routing. */
@@ -195,7 +193,7 @@ export const renderFindingsBlock = (summary: AuditSummary): string => {
     runLine(summary),
     ...visible.map(
       (finding) =>
-        `${FINDING_LINE_PREFIX} v1 severity=${finding.severity} outcome=${finding.outcome} category=${keyValue(finding.category)} source=${keyValue(sourceLabel(finding.source).toLowerCase())} path=${keyValue(publicPath(finding))} line=${finding.line ?? 0}${auditLabel(summary) === 'loop' ? loopFindingFields(finding) : ''}${deferralField(finding)} -->`
+        `${FINDING_LINE_PREFIX} v1 severity=${finding.severity} outcome=${finding.outcome} category=${keyValue(finding.category)} source=${keyValue(sourceLabel(finding.source).toLowerCase())} path=${keyValue(publicPath(finding))} line=${finding.line ?? 0}${deferralField(finding)} -->`
     ),
     `<!-- gaia-audit-diverted: ${divertedCount(summary)} -->`,
     FINDINGS_END,

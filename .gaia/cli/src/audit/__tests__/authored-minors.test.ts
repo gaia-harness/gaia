@@ -1,4 +1,4 @@
-/** A Minor on the pull request's own lines outside the full loop: fixed in the run, and never a park. */
+/** A Minor on the pull request's own lines: fixed in the run, and never a park. */
 import {describe, expect, test} from 'vitest';
 import {runFix} from '../fix.js';
 import {settleLeftovers} from '../leftover-settle.js';
@@ -240,40 +240,31 @@ describe.each(humanOnlyChecks)(
       return {context, major, minor, resets, world};
     };
 
-    test.each([
-      ['the default flow', undefined],
-      [
-        'the full loop',
-        {isAuthored: () => true, isUnacceptedAuthored: () => true},
-      ],
-    ])(
-      'is taken back, and the Major is fixed alone, in %s',
-      async (_flow, loop) => {
-        const {context, major, minor, resets, world} = round();
+    test('is taken back, and the Major is fixed alone', async () => {
+      const {context, major, minor, resets, world} = round();
 
-        context.loop = loop;
-        await fixRound(
-          {
-            context,
-            heldOut: [],
-            steps: {checkDirection: async () => {}, runFix},
-          },
-          'review',
-          [major, minor]
-        );
+      await fixRound(
+        {
+          context,
+          heldOut: [],
+          steps: {checkDirection: async () => {}, runFix},
+        },
+        'review',
+        [major, minor]
+      );
 
-        expect(major.outcome).toBe('fixed');
-        expect(commits(world)).toHaveLength(1);
-        expect(context.state.fixes.map(({isCommitted}) => isCommitted)).toEqual(
-          [false, true]
-        );
-        expect(resets.map((args) => [args[0], args.at(-1)])).toEqual([
-          ['head-1', 'HEAD'],
-        ]);
-        expect(minor.outcome).toBe('open');
-        expect(minor.notes.join('\n')).toMatch(/^fix 1 failed: /m);
-      }
-    );
+      expect(major.outcome).toBe('fixed');
+      expect(commits(world)).toHaveLength(1);
+      expect(context.state.fixes.map(({isCommitted}) => isCommitted)).toEqual([
+        false,
+        true,
+      ]);
+      expect(resets.map((args) => [args[0], args.at(-1)])).toEqual([
+        ['head-1', 'HEAD'],
+      ]);
+      expect(minor.outcome).toBe('open');
+      expect(minor.notes.join('\n')).toMatch(/^fix 1 failed: /m);
+    });
   }
 );
 

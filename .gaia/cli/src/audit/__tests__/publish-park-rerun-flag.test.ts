@@ -14,12 +14,12 @@ const github = (call: RunCall): ReturnType<typeof ok> | undefined => {
 };
 
 const COMMAND =
-  '<main checkout>/.gaia/cli/gaia audit run --pr 12 --loop --root "$PWD"';
+  '<main checkout>/.gaia/cli/gaia audit run --pr 12 --specialist --root "$PWD"';
 
-const parkedLoop = (isUnattended: boolean) =>
+const parkedSpecialist = (isUnattended: boolean) =>
   summary({
     isEveryStageRun: true,
-    isLoopRequested: true,
+    isSpecialistRequested: true,
     isUnattended,
     reason: 'a confirmed Major was left open: review#1',
     stoppingFindings: [
@@ -28,10 +28,10 @@ const parkedLoop = (isUnattended: boolean) =>
     verdict: 'parked',
   });
 
-test('a parked full-loop run gives its own flag in the park comment', () => {
+test('a parked specialist run gives its own flag in the park comment', () => {
   const effects = fakeEffects({onRun: github});
 
-  publishVerdict(contextFor(effects), parkedLoop(true));
+  publishVerdict(contextFor(effects), parkedSpecialist(true));
 
   expect(effects.files.get(`${FOLDER}/park-comment.md`) ?? '').toContain(
     COMMAND
@@ -43,7 +43,7 @@ test('a parked full-loop run gives its own flag in the park comment', () => {
 test('a parked run in a session leaves the rerun command out of the summary', () => {
   const effects = fakeEffects({onRun: github});
 
-  publishVerdict(contextFor(effects), parkedLoop(false));
+  publishVerdict(contextFor(effects), parkedSpecialist(false));
 
   expect(effects.files.get(`${FOLDER}/pr-comment.md`)).toContain(
     'GAIA Audit: Parked'

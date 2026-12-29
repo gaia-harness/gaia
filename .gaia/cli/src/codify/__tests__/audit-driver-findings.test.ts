@@ -54,7 +54,7 @@ describe('parsePrFindings legacy cutover', () => {
 });
 
 describe('parsePrFindings on the audit driver summary comment', () => {
-  test.each(['default', 'loop'] as const)(
+  test.each(['default', 'specialist'] as const)(
     'reads back every finding line renderFindingsBlock writes for a %s audit',
     (route) => {
       const onReject = vi.fn();

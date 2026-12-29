@@ -15,6 +15,7 @@ import {
   listRecords,
   mayHoldBreak,
   newestFirst,
+  readLoopRecord,
   recordDirectory,
 } from './record.js';
 import type {AuditRecord, RecordFinding} from './record.js';
@@ -96,6 +97,28 @@ const unreadBreaks = (
     : `an earlier record could not be read: ${names.join(', ')} in the protected audit folder, which a person has to move or delete`;
 };
 
+// The records, a `--loop` one among them, so its breaks are carried rather than
+// counted as unreadable.
+const readBreakRecords = (
+  context: FlowContext,
+  names: readonly string[]
+): {records: AuditRecord[]; unreadable: string[]} => {
+  const {records, unreadable} = readRecords(context, names);
+  const directory = recordDirectory(context.mainRoot);
+  const stillUnreadable: string[] = [];
+
+  for (const name of unreadable) {
+    const record = readLoopRecord(
+      parseJson(context.effects.readFile(path.join(directory, name)) ?? '')
+    );
+
+    if (record === undefined) stillUnreadable.push(name);
+    else records.push(record);
+  }
+
+  return {records, unreadable: stillUnreadable};
+};
+
 type CarriedBreak = {finding: Finding; head: string; prior: RecordFinding};
 
 /**
@@ -109,7 +132,7 @@ export const carryFixBreaks = (context: FlowContext): void => {
   const accepts = settlingAccepts(context.state);
   const carried = new Map<string, CarriedBreak>();
   const names = listRecords(context);
-  const {records, unreadable} = readRecords(context, names ?? []);
+  const {records, unreadable} = readBreakRecords(context, names ?? []);
 
   for (const record of uncheckedRecords(records)) {
     const {head} = record;

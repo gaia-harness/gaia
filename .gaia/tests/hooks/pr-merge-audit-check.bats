@@ -49,7 +49,7 @@ setup() {
 # github-head: GitHub reports a head other than local HEAD, and only local
 # HEAD has a clean record.
 row_record() {
-  local head previous
+  local edit head previous
   head="$(git -C "$REPO" rev-parse HEAD)"
   case "$1" in
     clean) mgf_audit_record 12 clean >/dev/null ;;
@@ -61,19 +61,17 @@ row_record() {
       mgf_audit_record 12 clean "$previous" >/dev/null
       ;;
     other-pr) mgf_audit_record 12 clean "$head" 31 >/dev/null ;;
-    wrong-head-field)
+    wrong-head-field | no-driver | branch-driver | loop-route)
       mgf_audit_record 12 clean >/dev/null
-      jq --arg head "$(git -C "$REPO" rev-parse HEAD^)" '.head = $head' "$REPO/.gaia/local/protected/audit/record-${head}.json" > "$BATS_TEST_TMPDIR/moved.json"
-      mv "$BATS_TEST_TMPDIR/moved.json" "$REPO/.gaia/local/protected/audit/record-${head}.json"
-      ;;
-    no-driver | branch-driver)
-      mgf_audit_record 12 clean >/dev/null
-      if [ "$1" = no-driver ]; then
-        jq 'del(.driver)' "$REPO/.gaia/local/protected/audit/record-${head}.json" > "$BATS_TEST_TMPDIR/driver.json"
-      else
-        jq '.driver = "/elsewhere/.claude/worktrees/x/.gaia/cli/gaia"' "$REPO/.gaia/local/protected/audit/record-${head}.json" > "$BATS_TEST_TMPDIR/driver.json"
-      fi
-      mv "$BATS_TEST_TMPDIR/driver.json" "$REPO/.gaia/local/protected/audit/record-${head}.json"
+      previous="$(git -C "$REPO" rev-parse HEAD^)"
+      case "$1" in
+        wrong-head-field) edit=".head = \"$previous\"" ;;
+        no-driver) edit='del(.driver)' ;;
+        branch-driver) edit='.driver = "/elsewhere/.claude/worktrees/x/.gaia/cli/gaia"' ;;
+        loop-route) edit='.route = "loop"' ;;
+      esac
+      jq "$edit" "$REPO/.gaia/local/protected/audit/record-${head}.json" > "$BATS_TEST_TMPDIR/edited.json"
+      mv "$BATS_TEST_TMPDIR/edited.json" "$REPO/.gaia/local/protected/audit/record-${head}.json"
       ;;
     unparsable)
       mkdir -p "$REPO/.gaia/local/protected/audit"
@@ -107,6 +105,7 @@ other-pr|deny|names pull request 31, not 12
 wrong-head-field|deny|so it does not clear this merge
 no-driver|deny|no recorded driver
 branch-driver|deny|/elsewhere/.claude/worktrees/x/.gaia/cli/gaia
+loop-route|deny|came from the removed `--loop` option
 unparsable|deny|does not parse as a record
 not-an-object|deny|does not parse as a record
 retargeted|deny|is not on its base branch

@@ -8,6 +8,7 @@ import {z} from 'zod';
 import path from 'node:path';
 import {CI_WAIT_STAGE} from './ci.js';
 import {auditKinds, auditLabel, totalCost} from './comment-format.js';
+import type {AuditKind} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
 import type {AuditOptions, Preflight} from './preflight.js';
 import {recordDirectory} from './record.js';
@@ -18,12 +19,23 @@ import {git, parseJson} from './step-helpers.js';
 const time = z.iso.datetime();
 
 /**
+ * `loop` is an audit older drivers ran. Its entries still say what a pull
+ * request cost, though no run can be asked for one now.
+ */
+const recordedKinds = [...auditKinds, 'loop'] as const;
+
+export type RecordedKind = (typeof recordedKinds)[number];
+
+/** The routes a run history can name, those of older drivers included. */
+export const historyRoutes = [...recordRoutes, 'loop'] as const;
+
+/**
  * Its fields are snake_case for a jq reader. An unknown field is ignored, so an
  * older driver reads a newer one's entries.
  */
 const runEntrySchema = z.object({
   /** What the audit summary calls the run. */
-  audit: z.literal(auditKinds),
+  audit: z.literal(recordedKinds),
   /** The run's own folder, which no other run shares: it names the run. */
   audit_folder: z.string(),
   /** Lines added and removed since the merge base when the run started. */
@@ -57,8 +69,8 @@ const runEntrySchema = z.object({
   is_every_stage_run: z.boolean().optional(),
   pr: z.number().int().positive(),
   /** What the person asked for; a default audit that escalates is still one. */
-  requested_audit: z.literal(auditKinds),
-  route: z.literal(recordRoutes),
+  requested_audit: z.literal(recordedKinds),
+  route: z.literal(historyRoutes),
   schema: z.literal(1),
   started_at: time,
   /**
@@ -77,8 +89,8 @@ export type RunEntry = z.infer<typeof runEntrySchema>;
 /** What a run's entry holds from its start on. */
 export type RunStart = Pick<
   RunEntry,
-  'changed_lines' | 'ci_before' | 'requested_audit' | 'started_at'
->;
+  'changed_lines' | 'ci_before' | 'started_at'
+> & {requested_audit: AuditKind};
 
 type RunContext = Pick<FlowContext, 'auditFolder' | 'pr'> &
   RecordContext & {run: RunStart};
@@ -140,7 +152,6 @@ export const runStartOf = (
     })),
   }),
   requested_audit: auditLabel({
-    isLoopRequested: options.isLoop,
     isSpecialistRequested: options.isSpecialist,
     route: 'none',
   }),

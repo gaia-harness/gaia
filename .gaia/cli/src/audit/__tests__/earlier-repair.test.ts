@@ -7,9 +7,8 @@ import {fixRound, repairedBy} from '../run-repair.js';
 import {runFlow} from '../run.js';
 import type {Finding} from '../state.js';
 import {commits, finding} from './fix-world.js';
-import {byId} from './loop-harness.js';
 import type {Harness} from './run-harness.js';
-import {fixesOf, MAJOR, MINOR} from './run-harness.js';
+import {byId, fixesOf, MAJOR, MINOR} from './run-harness.js';
 import {entry, onOneLine, withRealFix} from './same-line-world.js';
 import type {Round} from './same-line-world.js';
 

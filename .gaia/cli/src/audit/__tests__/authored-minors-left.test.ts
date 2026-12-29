@@ -70,18 +70,14 @@ test.each([
   }
 );
 
-test('one whose fix was abandoned is left out of the next fix, except in the full loop', () => {
+test('one whose fix was abandoned is left out of the next fix', () => {
   const {context} = authoredFix({});
   const abandoned = minorWith({notes: ['fix 1 failed: the gate']});
   const declined = minorWith({notes: ['cannot_fix: too wide']});
-  const loop = {isAuthored: () => true, isUnacceptedAuthored: () => true};
 
   expect(authoredOpenMinors(context, [abandoned, declined])).toEqual([
     declined,
   ]);
-  expect(authoredOpenMinors({...context, loop}, [abandoned, declined])).toEqual(
-    [abandoned, declined]
-  );
 });
 
 /** What settling the run parks on, if anything. */

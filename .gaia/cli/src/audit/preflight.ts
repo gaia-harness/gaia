@@ -31,8 +31,6 @@ export type AuditOptions = {
   driver: string;
   /** `--keep-temp`: leave the run's temp root on disk, for debugging. */
   isKeepTemp: boolean;
-  /** `--loop`: the full review-and-fix loop, off by default. */
-  isLoop: boolean;
   /** `--progress`: print each stage to stderr. */
   isProgress: boolean;
   /** `--specialist`: the specialist audit, not the default one. */
@@ -240,20 +238,18 @@ const checkedMachinery = (
 
 const checkStart = (
   effects: Effects,
-  {isLoop, isSpecialist, pr, root}: AuditOptions,
+  {isSpecialist, pr, root}: AuditOptions,
   {
     head,
     isEndedByAccept,
     machineryRoot,
   }: {head: string; isEndedByAccept: boolean; machineryRoot: string}
 ): StartChecks => {
-  // Only the default audit's specialist-audit signal needs a valid file; the
-  // other audits' tier planning falls back to the full tier without one.
+  // Only the default audit's specialist-audit signal needs a valid file; a
+  // specialist audit's tier planning falls back to the full tier without one.
   const problem =
     checkClaudeVersion(effects) ??
-    (isSpecialist || isLoop ? undefined : (
-      signalFileProblem(effects, machineryRoot)
-    ));
+    (isSpecialist ? undefined : signalFileProblem(effects, machineryRoot));
 
   return problem === undefined ?
       readStartChecks({effects, machineryRoot, pr, root}, head, {

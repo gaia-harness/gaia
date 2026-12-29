@@ -1,8 +1,8 @@
-/** A tried Minor raised again after a commit touched its file, or with no line on either: followed through the hunks, or folded, outside the full loop only. */
+/** A tried Minor raised again after a commit touched its file, or with no line on either: followed through the hunks, or folded. */
 import {expect, test} from 'vitest';
 import {renderComment} from '../comment.js';
 import {settleLeftovers} from '../leftover-settle.js';
-import {dropReRaised, foldTriedMinors} from '../re-raised-minors.js';
+import {foldTriedMinors} from '../re-raised-minors.js';
 import {recheckFindings} from '../review-scope.js';
 import type {Finding} from '../state.js';
 import {raisedAgain} from './accepted-park-world.js';
@@ -25,7 +25,7 @@ const raise = (line: number): Finding => ({
 });
 
 // `undefined` hunks: git cannot read the diff.
-const contextOver = (hunks: string | undefined, isLoop = false) =>
+const contextOver = (hunks: string | undefined) =>
   flowContext(
     fakeEffects({
       onRun: ({args}) => {
@@ -37,10 +37,7 @@ const contextOver = (hunks: string | undefined, isLoop = false) =>
     }),
     async () => {
       throw new Error('no model call');
-    },
-    isLoop ?
-      {loop: {isAuthored: () => true, isUnacceptedAuthored: () => true}}
-    : {}
+    }
   );
 
 test.each<[string, string | undefined, number, number]>([
@@ -99,19 +96,9 @@ test('the kept entry takes the files the raise lists for its fix', () => {
   ]);
 });
 
-test('the full loop keeps a raise apart once the file changed', () => {
-  const context = contextOver('@@ -9 +9,3 @@', true);
-  const carried: Finding = {...tried, outcome: 'open'};
-  const raised = raise(5);
-
-  context.state.findings.push(carried, raised);
-
-  expect(dropReRaised(context, [raised], [carried])(raised)).toBe(true);
-});
-
 // A tried Minor and its raise, neither citing a line.
-const lineless = (isLoop: boolean) => {
-  const context = contextOver('', isLoop);
+const lineless = () => {
+  const context = contextOver('');
   const earlier: Finding = {...tried, notes: []};
   const raised = raise(5);
 
@@ -122,24 +109,17 @@ const lineless = (isLoop: boolean) => {
   return {context, earlier, raised};
 };
 
-test('a raise of a tried Minor with no line folds outside the full loop', () => {
-  const {context, raised} = lineless(false);
+test('a raise of a tried Minor with no line folds', () => {
+  const {context, raised} = lineless();
 
   expect(foldTriedMinors(context, [raised])).toEqual([]);
 });
 
 test('a raise that states nothing is kept beside a tried Minor that states nothing', () => {
-  const {context, earlier, raised} = lineless(false);
+  const {context, earlier, raised} = lineless();
 
   earlier.summary = '';
   raised.summary = '';
 
   expect(foldTriedMinors(context, [raised])).toEqual([raised]);
-});
-
-test('the full loop keeps a raise of a Minor with no line apart', () => {
-  const {context, earlier, raised} = lineless(true);
-  const carried: Finding = {...earlier, outcome: 'open'};
-
-  expect(dropReRaised(context, [raised], [carried])(raised)).toBe(true);
 });

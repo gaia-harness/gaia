@@ -12,6 +12,7 @@ import {registerTemporaryDirectories} from '../../fitness/check-support.js';
 import type {ProcessResult} from '../../util/run-process.js';
 import {realEffects, withTemporaryRoot} from '../effects.js';
 import {protectedPathStatus} from '../fix-commit.js';
+import {replacedFindings, replacedPark} from '../parked-minors.js';
 import type {PathClassesResult} from '../path-classes.js';
 import type {AuditRecord} from '../record.js';
 import type {FlowContext} from '../state.js';
@@ -192,11 +193,9 @@ const plan = (
   world: World = {},
   {
     effects = fakeEffects({onRun: answer(world)}),
-    isLoop = false,
     isSpecialist = false,
   }: {
     effects?: FakeEffects;
-    isLoop?: boolean;
     isSpecialist?: boolean;
   } = {}
 ): TierPlan => {
@@ -268,10 +267,7 @@ const plan = (
 
   return planTier(context, {
     driver: DRIVER,
-    route:
-      isLoop ? 'loop'
-      : isSpecialist ? 'specialist'
-      : 'default',
+    route: isSpecialist ? 'specialist' : 'default',
   });
 };
 
@@ -720,6 +716,55 @@ describe('a narrow tier is planned', () => {
     });
   });
 
+  test.each<'interrupted' | 'parked'>(['interrupted', 'parked'])(
+    'a run that ended %s over a `--loop` park keeps the next run full',
+    (verdict) => {
+      const head = 'e'.repeat(40);
+      const loopEffects = fakeEffects();
+      loopEffects.files.set(
+        `${RECORDS}/record-${head}.json`,
+        JSON.stringify({
+          ...record({
+            findings: [
+              {file: 'src/y.ts', severity: 'Major', summary: 'parked on'},
+            ],
+            head,
+            verdict: 'parked',
+          }),
+          route: 'loop',
+        })
+      );
+      const loopHead = {
+        effects: loopEffects,
+        mainRoot: '/main',
+        pr: 12,
+        preAuditHead: head,
+      };
+
+      expect(
+        plan({
+          changed: ['src/a.ts'],
+          records: [
+            {},
+            {
+              // As `publishVerdict` keeps them.
+              ...(verdict === 'interrupted' ? replacedPark(loopHead) : {}),
+              ...replacedFindings(loopHead),
+              findings: [],
+              head,
+              verdict,
+              written_at: '2026-12-12T00:00:00.000Z',
+            },
+          ],
+        })
+      ).toMatchObject({
+        reason:
+          'an earlier record on this pull request, or one it replaced, came from an older audit driver',
+        tier: 'full',
+      });
+    }
+  );
+
   test('an empty security record does not block it', () => {
     expect(
       plan({changed: ['src/a.ts'], securityRecord: '{"findings":[]}'}).tier
@@ -857,7 +902,7 @@ describe('the full audit is planned', () => {
           },
         ],
       },
-      'an earlier run on this pull request predates the security-seen marker',
+      'an earlier record on this pull request, or one it replaced, came from an older audit driver',
     ],
     [
       'the merge base has no path classes',
@@ -1008,15 +1053,6 @@ describe('the full audit is planned', () => {
     ).toBe('delta');
   });
 
-  test.each([
-    ['specialist', 'full'],
-    ['loop', 'delta'],
-  ] as const)('a full-loop run over a %s seed plans %s', (route, tier) => {
-    expect(
-      plan({changed: ['src/a.ts'], records: [{route}]}, {isLoop: true}).tier
-    ).toBe(tier);
-  });
-
   test('a specialist run never takes the prose tier', () => {
     expect(
       plan(
@@ -1058,6 +1094,10 @@ describe('the full audit is planned', () => {
     [
       'it has an unknown schema version',
       {text: JSON.stringify({...record({head: OTHER}), schema: 2})},
+    ],
+    [
+      'an older driver wrote it for a flow the audit no longer has',
+      {text: JSON.stringify({...record({head: OTHER}), route: 'loop'})},
     ],
   ])('a record that cannot be read: %s', (_kind, otherRecord) => {
     expect(plan({changed: ['src/a.ts'], otherRecord})).toEqual({

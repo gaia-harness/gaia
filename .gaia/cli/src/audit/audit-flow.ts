@@ -19,7 +19,6 @@ import {carryFixBreaks} from './carried-breaks.js';
 import {runDefaultFlow} from './default-flow.js';
 import {releaseExcluded} from './fix-exclude.js';
 import {settleCarriedLeftovers} from './leftover-settle.js';
-import {runLoopFlow, runLoopStagesAfterAcceptedPark} from './loop-flow.js';
 import {unacceptedAuthored} from './minor-rubric.js';
 import {
   isKeptDeferred,
@@ -28,7 +27,6 @@ import {
   parkedLeftovers,
   parkedMinors,
   parkedRecordedMajors,
-  parkedRoute,
   parkedWithheldDeferred,
 } from './parked-minors.js';
 import {runProseTier} from './prose-tier.js';
@@ -46,27 +44,20 @@ import type {AuditFlow} from './index.js';
 
 /**
  * The flow a run takes: the stages an accepted park cut short, else the prose
- * tier, else the full loop under `--loop`, the specialist route under
- * `--specialist`, or the default flow.
+ * tier, else the specialist route under `--specialist`, or the default flow.
  */
 export const selectFlow = ({
   isAcceptedPark,
-  isLoop,
   isSpecialist,
   tier,
 }: {
   isAcceptedPark: boolean;
-  isLoop: boolean;
   isSpecialist: boolean;
   tier: TierPlan['tier'] | undefined;
 }): ((context: FlowContext) => Promise<void>) => {
-  if (isAcceptedPark) {
-    return isLoop ? runLoopStagesAfterAcceptedPark : runStagesAfterAcceptedPark;
-  }
+  if (isAcceptedPark) return runStagesAfterAcceptedPark;
 
   if (tier === 'prose') return runProseTier;
-
-  if (isLoop) return runLoopFlow;
 
   return isSpecialist ? runFlow : runDefaultFlow;
 };
@@ -161,13 +152,8 @@ export const auditFlow: AuditFlow = async (session) => {
       state.headAccepts = state.accepted;
       state.everyAccept = withEarlierAccepts(state.accepted);
 
-      const carried = parkedMinors(parked, {isOutcomeKept: true});
+      const carried = parkedMinors(parked);
       const isAuthored = authoredLines({...roots, state});
-
-      // A parked full loop's Minors settle by the loop rubric; the route goes
-      // into the record this run writes, so a retry after a failed publish
-      // reads it back.
-      if (parkedRoute(parked) === 'loop') state.route = 'loop';
 
       state.findings.push(
         ...carried
@@ -184,7 +170,6 @@ export const auditFlow: AuditFlow = async (session) => {
         {
           accepts: settlingAccepts(state),
           isAuthored,
-          isLoop: state.route === 'loop',
         }
       );
       // No stage runs to raise the parked run's other leftovers again, and
@@ -301,7 +286,6 @@ export const auditFlow: AuditFlow = async (session) => {
 
   const flow = selectFlow({
     isAcceptedPark: accepted !== undefined,
-    isLoop: options.isLoop,
     isSpecialist: options.isSpecialist,
     tier: state.tier?.tier,
   });

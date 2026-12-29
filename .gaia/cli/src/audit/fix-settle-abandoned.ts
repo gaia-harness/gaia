@@ -48,13 +48,8 @@ const unofferedReason = (
     : `: ${publicDetail}`
   }`.slice(0, 300);
 
-// Outside the full loop, `authoredOpenMinors` and `sharedAbandonMinors` say when a
-// Minor is retried.
-const unclaimedNote = (
-  {context}: FixSession,
-  {round}: Pick<FixRecord, 'round'>
-): string =>
-  `fix ${round} changed a path no finding claims${context.loop === undefined ? '' : ': left open to retry'}`;
+const unclaimedNote = ({round}: Pick<FixRecord, 'round'>): string =>
+  `fix ${round} changed a path no finding claims`;
 
 const rerunText = {
   'over-budget': 'the fix past its scope budget',
@@ -115,15 +110,13 @@ const markOverrun = (
     // A path no finding claims says nothing about whose fix overran, so a
     // finding charged only with such paths stays open rather than count as past
     // its own budget, when the round runs again or it is an authored Minor. A
-    // rerun takes it at once. With none, the full loop retries the Minor in a
-    // later fix round, or parks on it with none to follow; any other flow
-    // records it, unless `authoredOpenMinors` or `sharedAbandonMinors` takes it
-    // again.
+    // rerun takes it at once. With none, the run records it, unless
+    // `authoredOpenMinors` or `sharedAbandonMinors` takes it again.
     if (
       unclaimedIds.includes(finding.id) &&
       (rerun !== undefined || isMinorsOnly || isFixableMinor(context, finding))
     ) {
-      finding.notes.push(unclaimedNote(session, record));
+      finding.notes.push(unclaimedNote(record));
     } else {
       finding.outcome = 'scope-exceeded';
     }
@@ -176,10 +169,10 @@ const parkPastBudget = async (
  * wording, went past a Critical or Major finding's scope budget, or changed a
  * path no specialist audit was offered for, parks here: only a person may
  * decide any of them, so no flow goes on past it, except past the budget of a
- * security finding the merge base is proven to have already. Outside the full loop a fix
- * of authored Minors alone parks on none of these: its reset left the tree as
- * it was, and each Minor is recorded. A round that is about to run again parks
- * on nothing yet.
+ * security finding the merge base is proven to have already. A fix of authored
+ * Minors alone parks on none of these: its reset left the tree as it was, and
+ * each Minor is recorded. A round that is about to run again parks on nothing
+ * yet.
  */
 export const settleAbandonedFix = async (
   session: FixSession,

@@ -215,19 +215,12 @@ describe("a refused push of a Minors' fix", () => {
     );
   });
 
-  test('still parks for a Major, or in the full loop', async () => {
+  test('still parks for a Major', async () => {
     const major = minorsFix();
-    const loop = minorsFix(
-      {},
-      {loop: {isAuthored: () => true, isUnacceptedAuthored: () => true}}
-    );
 
     await expect(
       runFix(major.context, 'review', [major.minor, finding({id: 'review#2'})])
     ).rejects.toThrow(COULD_NOT_PUSH);
-    await expect(runFix(loop.context, 'review', [loop.minor])).rejects.toThrow(
-      COULD_NOT_PUSH
-    );
-    expect([major.world.head, loop.world.head]).toEqual(['head-2', 'head-2']);
+    expect(major.world.head).toBe('head-2');
   });
 });

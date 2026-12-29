@@ -175,7 +175,7 @@ describe('a redirect that commits nothing', () => {
         },
       };
 
-      await expect(judgeStanding(flow, 'cap', 'round')).rejects.toMatchObject({
+      await expect(judgeStanding(flow, 'cap')).rejects.toMatchObject({
         message: "the judge's redirect for review#1 committed nothing",
         stopping: [],
         verdict: 'parked',

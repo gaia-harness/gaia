@@ -1,7 +1,6 @@
 /** The cost table of a pull request body: the build, each audit run and the total. */
 import {listAnd, money} from './comment-format.js';
-import type {AuditKind} from './comment-format.js';
-import type {RunEntry} from './run-record.js';
+import type {RecordedKind, RunEntry} from './run-record.js';
 
 export type BuildReadout =
   BuildSpend | {missing: 'not recorded' | 'unavailable'};
@@ -40,7 +39,7 @@ const runNames = {
   default: 'Audit',
   loop: 'Full-loop audit',
   specialist: 'Specialist audit',
-} as const satisfies Record<AuditKind, string>;
+} as const satisfies Record<RecordedKind, string>;
 
 // To the second at any length, unlike the summary's `duration`: the rows have to
 // add up to the total.

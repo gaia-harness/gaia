@@ -8,12 +8,7 @@ import {
 } from './finding-notes.js';
 import {addFixFiles} from './fix-files.js';
 import {lineAt} from './line-shift.js';
-import {
-  isFixableMinor,
-  isLoopAuthoredMinor,
-  isSecurityHeld,
-} from './minor-rubric.js';
-import {settleDeferredAgain} from './re-report.js';
+import {isFixableMinor, isSecurityHeld} from './minor-rubric.js';
 import {LEFT_STANDING} from './review-scope.js';
 import {isTrackedSpelling} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
@@ -22,8 +17,7 @@ import {git} from './step-helpers.js';
 
 /**
  * Whether `raised` cites the line `entry` does, each counted in the commit that
- * raised it. In the full loop, only while the file is unchanged between them;
- * outside it, two that cite no line cite the same one. In two commits, both must
+ * raised it. Two that cite no line cite the same one. In two commits, both must
  * cite the tracked file exactly: git answers "unchanged" for a path it does not
  * know.
  */
@@ -35,13 +29,9 @@ export const isSameLine = (
   const {file, line, raisedAt: from} = entry;
   const {raisedAt: to} = raised;
 
-  if (context.loop === undefined && line === undefined) {
-    return raised.line === undefined;
-  }
+  if (line === undefined) return raised.line === undefined;
 
-  if (line === undefined || from === undefined || to === undefined) {
-    return false;
-  }
+  if (from === undefined || to === undefined) return false;
 
   if (from === to) return line === raised.line;
 
@@ -53,8 +43,6 @@ export const isSameLine = (
   ) {
     return line === raised.line;
   }
-
-  if (context.loop !== undefined) return false;
 
   return (
     raised.line !== undefined && lineAt(context, entry, to) === raised.line
@@ -77,8 +65,8 @@ const isTriedMinor = (
     ));
 
 // Whether a fix round takes `raised` and will not take `prior`. A Critical or
-// Major never gives way to the Minor raise. Outside the full loop a deferred one
-// stays deferred, and a tried one (`isTriedMinor`) keeps its entry.
+// Major never gives way to the Minor raise. A deferred one stays deferred, and a
+// tried one (`isTriedMinor`) keeps its entry.
 const isRaiseTaken = (
   context: FlowContext,
   {prior, raised}: {prior: Finding; raised: Finding}
@@ -86,8 +74,6 @@ const isRaiseTaken = (
   if (isCriticalOrMajor(prior) || !isFixableMinor(context, raised)) {
     return false;
   }
-
-  if (context.loop !== undefined) return !isFixableMinor(context, prior);
 
   return (
     prior.outcome !== 'deferred' &&
@@ -121,20 +107,17 @@ const shareRequirement = (prior: Finding, raised: Finding): void => {
 
 // Settles one raise of `prior` and returns the finding the caller drops. When
 // `isRaiseTaken`, `prior` gives way to the raise, so the defect is fixed in this
-// run; a deferred one the full loop takes is settled again with the raise; any
-// other absorbs the raise and stays the one entry tracking the defect.
+// run; any other absorbs the raise and stays the one entry tracking the defect.
 const foldOne = (
   context: FlowContext,
   {prior, raised}: {prior: Finding; raised: Finding}
 ): Finding => {
-  const isDeferred = prior.outcome === 'deferred';
-
   shareRequirement(prior, raised);
 
   if (isRaiseTaken(context, {prior, raised})) {
     const fixerNotes = prior.notes.filter(isFixerNote);
 
-    if (context.loop === undefined && fixerNotes.length > 0) {
+    if (fixerNotes.length > 0) {
       raised.notes.unshift(...carriedNotes({notes: fixerNotes}, prior.id));
     }
 
@@ -142,14 +125,10 @@ const foldOne = (
     if (raised.category === 'defect') raised.category = prior.category;
 
     raised.notes.push(
-      `raises again ${prior.id}, ${isDeferred ? 'deferred' : 'left standing'} in an earlier run`
+      `raises again ${prior.id}, left standing in an earlier run`
     );
 
     return prior;
-  }
-
-  if (isDeferred && isLoopAuthoredMinor(context, prior)) {
-    settleDeferredAgain(prior);
   }
 
   prior.notes.push(`raised again as ${raised.id}`);
@@ -186,15 +165,10 @@ const isSameDefect = (
   isSameContent(entry, raised) &&
   isSameLine(context, entry, raised);
 
-// The full loop holds no carried finding that stays left standing as recorded:
-// it retries or defers each.
-const isFoldable = (
-  {loop}: Pick<FlowContext, 'loop'>,
-  {outcome}: Finding
-): boolean =>
+const isFoldable = ({outcome}: Finding): boolean =>
   outcome === 'open' ||
   outcome === 'deferred' ||
-  (loop === undefined && LEFT_STANDING.includes(outcome));
+  LEFT_STANDING.includes(outcome);
 
 /**
  * The findings the caller drops so a defect raised again keeps one entry:
@@ -214,8 +188,7 @@ const foldReRaised = (
 
   for (const raised of minors) {
     const prior = carried.find(
-      (entry) =>
-        isFoldable(context, entry) && isSameDefect(context, entry, raised)
+      (entry) => isFoldable(entry) && isSameDefect(context, entry, raised)
     );
 
     if (prior !== undefined) folded.add(foldOne(context, {prior, raised}));
@@ -248,17 +221,15 @@ export const dropReRaised = (
   dropFindings(context, foldReRaised(context, found, carried));
 
 /**
- * A review's `found` outside the full loop, less each Minor that raises again
- * one already tried (`isTriedMinor`), which is dropped from the run too: the
- * earlier entry keeps tracking it, and `authoredOpenMinors` and
- * `sharedAbandonMinors` say whether a fix takes that one again.
+ * A review's `found`, less each Minor that raises again one already tried
+ * (`isTriedMinor`), which is dropped from the run too: the earlier entry keeps
+ * tracking it, and `authoredOpenMinors` and `sharedAbandonMinors` say whether a
+ * fix takes that one again.
  */
 export const foldTriedMinors = (
   context: FlowContext,
   found: Finding[]
 ): Finding[] => {
-  if (context.loop !== undefined) return found;
-
   const {state} = context;
   const tried = state.findings.filter(
     (finding) => !found.includes(finding) && isTriedMinor(context, finding)

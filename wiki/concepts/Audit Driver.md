@@ -14,8 +14,7 @@ tags: [concept, audit, review]
 
 - **Default**: one review and one fix round. It fixes the Critical and Major findings, the Minors and weak tests on the pull request's own lines, and a Minor on any line that breaks a stated requirement of the pull request. Other Minors are only recorded.
 - **`--specialist`**: adds challengers, a PR review and the advisory tools (react-doctor, knip, the dependency advisories). A small change wholly inside the web app may take a lighter route without the challengers and the PR review. An unattended run with the autonomy switch on starts this route by itself when the specialist-audit signal fires. With a person present, the session asks before the run when the changed paths alone fire it ([[PR Merge Workflow#Run it]]).
-- **`--loop`**: for evaluating the audit only. Never use it as a pull request's merge gate.
-- **`--wording`**, beside any of these: also checks the wording the audit's own fixes wrote, and fixes what it finds. Add it only when a person asks for it.
+- **`--wording`**, beside either of these: also checks the wording the audit's own fixes wrote, and fixes what it finds. Add it only when a person asks for it.
 
 On a branch that changes only wiki wording, a default run checks that wording instead of running the code review. A page whose steps Claude executes must never take that route: add your own such pages to the `executedWiki` list in `.gaia/audit/path-classes.json`. A file without the list turns the route off.
 

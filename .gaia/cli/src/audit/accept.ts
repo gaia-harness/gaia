@@ -2,9 +2,9 @@ import {z} from 'zod';
 /**
  * A person's accept of a parked finding as by design. On a park that stopped
  * on findings the driver writes them, numbered, to `stopping-<pr>.json` in
- * the protected record folder; any other park, and a clean publish once it
- * lands, empties that file, so an accept can only name a finding of the PR's
- * last park that no later publish has cleared. A rerun on an accepted park that
+ * the protected record folder. A later publish can empty that file, so an
+ * accept can only name a finding of the PR's last park that no later publish
+ * has cleared. A rerun on an accepted park that
  * ends on the same head, stops on no finding and leaves nothing else standing
  * (a Critical or Major, or a break of the audit's own fix at any severity)
  * keeps that park's findings under `kept` (`isAcceptedParkKept`). The UserPromptSubmit grant hook
@@ -18,7 +18,7 @@ import {recordedImpacts} from './accept-history.js';
 import {findingLocation} from './challenge.js';
 import type {Effects} from './effects.js';
 import {isSameProseDefect} from './prose-summary.js';
-import {recordDirectory} from './record.js';
+import {isLoopRecord, recordDirectory} from './record.js';
 import {isHeldAsSecurity} from './run-security.js';
 import type {Finding} from './state.js';
 import {requirementSchema, severities} from './state.js';
@@ -331,6 +331,35 @@ export const isAcceptedFinding = (
 export const didParkRunEveryStage = (context: AcceptContext): boolean =>
   readStopping(context)?.isEveryStageRun === true;
 
+// The stopping file names no route, so only the head's record says a `--loop`
+// run parked. An accepted park's rerun reads that record through the current
+// schema, which rejects the `loop` route, so accepting the stopping findings
+// would drop the rest.
+const isLoopParkHead = (context: AcceptContext, head: string): boolean =>
+  isLoopRecord(
+    parseJson(
+      context.effects.readFile(
+        path.join(recordDirectory(context.mainRoot), `record-${head}.json`)
+      ) ?? ''
+    )
+  );
+
+/**
+ * Empties a `--loop` park at `head`. A publish calls it before it writes over
+ * the record, which is all that names the park as one.
+ */
+export const dropLoopPark = (context: AcceptContext, head: string): void => {
+  const stopping = readStopping(context);
+
+  if (stopping?.head !== head || !isLoopParkHead(context, head)) return;
+
+  writeStopping(
+    context,
+    {base: stopping.base, head, isEveryStageRun: false},
+    []
+  );
+};
+
 /**
  * The accepts that settle `head`'s park: defined only when the PR's stopping
  * file holds the findings of a park at this head, reviewed from this merge
@@ -338,7 +367,7 @@ export const didParkRunEveryStage = (context: AcceptContext): boolean =>
  * reviewed. A requirement-conflict park offered only its conflicts, so
  * accepting them settles nothing here: the whole flow runs again, the accepts
  * settle the conflicts it meets, and every other finding is still fixed or
- * parks.
+ * parks. A `--loop` park is never settled: the whole flow runs again.
  */
 export const acceptedPark = (
   context: AcceptContext & {base: string},
@@ -350,7 +379,8 @@ export const acceptedPark = (
     stopping?.head !== head ||
     stopping.base !== context.base ||
     settledFindings(stopping).length === 0 ||
-    stopping.isConflictPark === true
+    stopping.isConflictPark === true ||
+    isLoopParkHead(context, head)
   ) {
     return undefined;
   }

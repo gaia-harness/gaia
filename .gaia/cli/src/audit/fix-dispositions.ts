@@ -3,7 +3,7 @@ import {isFixerNote} from './finding-notes.js';
 import {findingClass} from './fix-entry.js';
 import type {EarlierPathsOf} from './fix-session.js';
 import {sha256} from './fix-session.js';
-import {readsEarlierNotes} from './minor-rubric.js';
+import {isFixableMinor} from './minor-rubric.js';
 import type {Finding, FlowContext} from './state.js';
 
 // The notes of an earlier fixer that declined, disputed or called a finding
@@ -45,7 +45,7 @@ export const writeDispositions = (
         direction: finding.direction ?? '',
         disposition: 'fix',
         ...earlierFixPaths(earlierPathsOf(finding)),
-        ...(readsEarlierNotes(context, finding) ? earlierNotes(finding) : {}),
+        ...(isFixableMinor(context, finding) ? earlierNotes(finding) : {}),
         failure_mode: finding.failureScenario,
         finding_class: findingClass(finding),
         fix_files: finding.fixFiles,

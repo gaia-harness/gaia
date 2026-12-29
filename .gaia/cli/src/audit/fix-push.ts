@@ -94,9 +94,8 @@ const undoUnpushedCommit = async (
 
 /**
  * Pushes the commit a fix of `findings` just made. A failed push parks, except
- * a refused one of a fix of authored Minors alone outside the full loop: its
- * commit is undone and the fix abandoned, when the commit provably never
- * reached the remote.
+ * a refused one of a fix of authored Minors alone: its commit is undone and the
+ * fix abandoned, when the commit provably never reached the remote.
  */
 export const pushFix = async (
   session: FixSession,

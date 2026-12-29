@@ -1,7 +1,6 @@
 /** Findings no fixer call can land, settled before the fixer runs. */
 import path from 'node:path';
 import {applyCannotFix, protectedPathStatus} from './fix-commit.js';
-import {isLoopAuthoredMinor, PAST_REACH_NOTE} from './minor-rubric.js';
 import {NO_FIXER_MAY_EDIT} from './reason-tags.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
@@ -90,20 +89,6 @@ export const protectedPromptList = (context: FlowContext): string => {
   return `every glob in ${path.join(context.machineryRoot, PROTECTED_LIST_PATH)} (read it; a \`package\` glob applies under each package's folder)`;
 };
 
-// A fixer decline the full loop's driver defers: the judge rules only on what
-// a fixer could have reached. Any other flow keeps the decline alone.
-const declinePastReach = (
-  context: FlowContext,
-  finding: Finding,
-  reason: string
-): void => {
-  applyCannotFix(context, finding, {protectedPath: '', reason});
-
-  if (isLoopAuthoredMinor(context, finding)) {
-    finding.notes.push(PAST_REACH_NOTE);
-  }
-};
-
 /**
  * Takes out of `targets` each finding whose own file the fixer may not edit:
  * one still absolute (outside the repository, which the verifier refuses), one
@@ -120,11 +105,10 @@ export const routeUnfixable = (
   targets.filter((finding) => {
     // An empty file is not routed: a final-gate repair names none.
     if (path.isAbsolute(finding.file)) {
-      declinePastReach(
-        context,
-        finding,
-        `its file is outside the repository, ${NO_FIXER_MAY_EDIT}`
-      );
+      applyCannotFix(context, finding, {
+        protectedPath: '',
+        reason: `its file is outside the repository, ${NO_FIXER_MAY_EDIT}`,
+      });
 
       return false;
     }
@@ -146,11 +130,10 @@ export const routeUnfixable = (
     }
 
     if (enforcementPaths.includes(finding.file)) {
-      declinePastReach(
-        context,
-        finding,
-        `${finding.file} is on the fix verifier's enforcement list, ${NO_FIXER_MAY_EDIT}`
-      );
+      applyCannotFix(context, finding, {
+        protectedPath: '',
+        reason: `${finding.file} is on the fix verifier's enforcement list, ${NO_FIXER_MAY_EDIT}`,
+      });
 
       return false;
     }

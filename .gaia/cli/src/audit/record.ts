@@ -50,7 +50,7 @@ const recordFindingSchema = z.strictObject({
   fix_break: z.literal(true).optional(),
   id: z.string().optional(),
   line: z.number().int().optional(),
-  /** The fixer's `cannot_fix:`, `dispute:` and polish notes, which a reopened authored Minor's next fix reads, as does, outside a `--loop` run, that of a raise that replaces a carried one, and in a `--loop` run any carried finding's next fix and the judge. */
+  /** The fixer's `cannot_fix:`, `dispute:` and polish notes, which a reopened authored Minor's next fix reads, as does that of a raise that replaces a carried one. */
   notes: z.array(z.string()).optional(),
   outcome: z.literal(findingOutcomes).optional(),
   /** The question left open about it. */
@@ -210,8 +210,8 @@ export const auditRecordSchema = z.strictObject({
   replaced_unreadable: z.literal(true).optional(),
   /**
    * A record this one replaced at the same head named no tier, so its driver
-   * wrote no security-seen marker. No later run narrows its plan, whatever a
-   * code review has read since.
+   * wrote no security-seen marker, or was a `--loop` one (`isLoopRecord`). No
+   * later run narrows its plan, whatever a code review has read since.
    */
   replaced_untiered: z.literal(true).optional(),
   /**
@@ -243,6 +243,48 @@ export const auditRecordSchema = z.strictObject({
 });
 
 export type AuditRecord = z.infer<typeof auditRecordSchema>;
+
+// The route of the deleted `--loop` flow, which only an older record names.
+const RETIRED_ROUTE = 'loop';
+
+const routedSchema = z.looseObject({
+  park: z.looseObject({route: z.unknown()}).optional(),
+  route: z.unknown(),
+});
+
+const namesRetiredRoute = ({park, route}: z.infer<typeof routedSchema>) =>
+  route === RETIRED_ROUTE || park?.route === RETIRED_ROUTE;
+
+const currentRoute = (route: unknown): unknown =>
+  route === RETIRED_ROUTE ? 'none' : route;
+
+/** Whether `json` is a record a `--loop` run left, or one holding such a run's park. */
+export const isLoopRecord = (json: unknown): boolean => {
+  const routed = routedSchema.safeParse(json);
+
+  return routed.success && namesRetiredRoute(routed.data);
+};
+
+/**
+ * A `--loop` record, its retired route read as `none`, for what it left
+ * standing and whether it reviewed the code; undefined for any other record,
+ * or one with a further problem.
+ */
+export const readLoopRecord = (json: unknown): AuditRecord | undefined => {
+  const routed = routedSchema.safeParse(json);
+
+  if (!routed.success || !namesRetiredRoute(routed.data)) return undefined;
+
+  const {park, route} = routed.data;
+
+  return auditRecordSchema.safeParse({
+    ...routed.data,
+    ...(park === undefined ?
+      {}
+    : {park: {...park, route: currentRoute(park.route)}}),
+    route: currentRoute(route),
+  }).data;
+};
 
 /** Whether `record`'s run reviewed code: a wording check marks its record `reviewed`, yet reads none. */
 export const isCodeReviewed = ({reviewed, tier}: AuditRecord): boolean =>
@@ -280,7 +322,7 @@ export type ReplacedFields = Pick<
   | 'replaced_untiered'
 >;
 
-/** Whether `record`, or one it replaced at the same head, names no tier. */
+/** Whether `record` names no tier, or carries `replaced_untiered`. */
 export const isUntiered = ({
   replaced_untiered: isReplacedUntiered,
   tier,

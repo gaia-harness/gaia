@@ -8,6 +8,7 @@ describe('parseAuditArguments', () => {
   test.each<[string[], string]>([
     [['review'], 'expected `run`'],
     [['run'], '--pr needs a PR number'],
+    [['run', '--pr', '5', '--loop'], 'unknown flag: --loop'],
     [['run', '--pr', '0'], '--pr needs a PR number'],
     [
       ['run', '--pr', '5', '--root', 'relative'],
@@ -28,7 +29,6 @@ describe('parseAuditArguments', () => {
       value: {
         baseBranch: 'dev',
         isKeepTemp: false,
-        isLoop: false,
         isProgress: false,
         isSpecialist: false,
         isWordingAsked: false,
@@ -48,7 +48,6 @@ describe('parseAuditArguments', () => {
       ok: true,
       value: {
         isKeepTemp: false,
-        isLoop: false,
         isProgress: false,
         isSpecialist: true,
         isWordingAsked: false,
@@ -68,7 +67,6 @@ describe('parseAuditArguments', () => {
       ok: true,
       value: {
         isKeepTemp: false,
-        isLoop: false,
         isProgress: true,
         isSpecialist: false,
         isWordingAsked: false,
@@ -87,7 +85,7 @@ describe('parseAuditArguments', () => {
     ).toMatchObject({ok: true, value: {isKeepTemp: true}});
   });
 
-  test.each([[[]], [['--specialist']], [['--loop']]])(
+  test.each([[[]], [['--specialist']]])(
     '--wording asks for the wording check beside %j',
     (audit) => {
       expect(

@@ -87,7 +87,6 @@ const publishCost = (options: {
 
   replaceBuildCost(contextFor(effects), {
     calls: [...(options.calls ?? [])],
-    isLoopRequested: false,
     isSpecialistRequested: false,
     route: 'default',
     verdict: options.verdict ?? 'clean',

@@ -233,9 +233,9 @@ export const approvedWordingCheck: FixTreeCheck = (context) => {
 /**
  * Turns the findings whose repair changed approved wording into questions for
  * a person, and returns them: each stays open, whatever its severity, for the
- * park that quotes it; a fix of authored Minors alone outside the full loop
- * records them instead. `touches` says which findings those are; when it
- * names none of the open ones, no repair can be told apart, so all are asked.
+ * park that quotes it; a fix of authored Minors alone records them instead.
+ * `touches` says which findings those are; when it names none of the open ones,
+ * no repair can be told apart, so all are asked.
  */
 export const askAboutApprovedWording = (
   findings: readonly Finding[],

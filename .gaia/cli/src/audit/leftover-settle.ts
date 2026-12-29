@@ -10,13 +10,6 @@ import {isTestRowOf} from './comment-format.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
 import {unsettledQuestion} from './finding-notes.js';
 import {isSettled} from './finding-threads-store.js';
-import {
-  authoredStandingMinors,
-  deferByDriver,
-  deferralNote,
-  driverDeferral,
-  parkOnAuthoredLeftStanding,
-} from './minor-rubric.js';
 import {leftStandingTag, REASON_TAGS} from './reason-tags.js';
 import type {ReasonTag} from './reason-tags.js';
 import {LEFT_STANDING} from './review-scope.js';
@@ -26,13 +19,7 @@ import {
   runSecuritySet,
 } from './run-security.js';
 import type {RunSecuritySet} from './run-security.js';
-import type {
-  AuditState,
-  Finding,
-  FlowContext,
-  Leftover,
-  LoopContext,
-} from './state.js';
+import type {AuditState, Finding, FlowContext, Leftover} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE, SUITE_SOURCE} from './state.js';
 
 /** A confirmed Critical whose only fix edits a protected path. */
@@ -250,41 +237,11 @@ export const parkOnStanding = (context: FlowContext): void => {
 export const parkOnLeftovers = (context: FlowContext): void => {
   try {
     parkOnStanding(context);
-
-    // The full loop parks on an authored Critical or Major left standing in any
-    // outcome, not only open; Minors wait for `settleAuthored`, which may defer them.
-    if (context.loop !== undefined) {
-      const {isUnacceptedAuthored} = context.loop;
-
-      parkOnAuthoredLeftStanding(
-        context,
-        (finding) => isCriticalOrMajor(finding) && isUnacceptedAuthored(finding)
-      );
-    }
   } catch (error) {
     context.state.isEveryStageRun = true;
 
     throw error;
   }
-};
-
-// The full loop's settle of the findings `unacceptedAuthored` holds for: a
-// Minor raised after the last fix round, or whose fix reaches past the pull
-// request, is deferred; any other `authoredLeftStanding` gives parks, since the
-// loop leaves none untracked. Before it marks the last round, the loop parks on
-// the standing authored Minors its fix rounds own, so once marked, one standing
-// here (raised or reopened since, say, or carried from a parked run's prose
-// check) has no fix round left. No mark reads every finding as raised in a round.
-const settleAuthored = (context: FlowContext, loop: LoopContext): void => {
-  const isAuthored = loop.isUnacceptedAuthored;
-
-  deferByDriver(
-    context,
-    authoredStandingMinors(context, isAuthored),
-    loop.lastRoundFindings === undefined ? 'round' : 'after-last-round'
-  );
-
-  parkOnAuthoredLeftStanding(context, isAuthored);
 };
 
 const leftoverOf = (finding: Finding, tag: ReasonTag): Leftover => {
@@ -317,7 +274,7 @@ const leftoverOf = (finding: Finding, tag: ReasonTag): Leftover => {
 export const settleLeftovers = (context: FlowContext): void => {
   const {findings, leftovers} = context.state;
   const accepts = settlingAccepts(context.state);
-  const isAuthored = context.loop?.isAuthored ?? authoredLines(context);
+  const isAuthored = authoredLines(context);
 
   // A refutation since the last add can end a file's cover; a mark left stale
   // here would drop the finding from the leftovers that publish shows as public.
@@ -330,8 +287,6 @@ export const settleLeftovers = (context: FlowContext): void => {
   parkOnLeftovers(context);
   // A break an earlier run left, which no fix of this run took.
   parkOnFixBreaks(context);
-
-  if (context.loop !== undefined) settleAuthored(context, context.loop);
 
   for (const finding of findings) {
     if (finding.outcome === 'open') finding.outcome = 'recorded';
@@ -361,12 +316,9 @@ export const settleLeftovers = (context: FlowContext): void => {
  * parked run's on a rerun that a person's accepts ended, or the earlier
  * run's on the prose tier, whose caller discards what is recorded and drops
  * accepted and security-covered findings first (`settleStandingPriors`). Each
- * is recorded and listed as a full run lists its
- * leftovers, one a person's accept settles (`settlingAccepts`) as
- * kept, so the summary still shows every problem left. Under the full loop,
- * which leaves no authored Minor untracked, an unaccepted one is
- * deferred instead, under the driver's criteria (`driverDeferral`) for a Minor
- * raised after the last fix round.
+ * is recorded and listed as a full run lists its leftovers, one a person's
+ * accept settles (`settlingAccepts`) as kept, so the summary still shows every
+ * problem left.
  */
 export const settleCarriedLeftovers = (
   state: Pick<AuditState, 'findings' | 'leftovers'>,
@@ -374,50 +326,28 @@ export const settleCarriedLeftovers = (
   {
     accepts,
     isAuthored,
-    isLoop = false,
   }: {
     accepts: readonly Acceptance[];
     isAuthored: (finding: Finding) => boolean;
-    isLoop?: boolean;
   }
 ): void => {
   for (const carried of standing) {
     const isCarriedAuthored = isAuthored(carried);
-    const deferral =
-      (
-        isLoop &&
-        isCarriedAuthored &&
-        !isCriticalOrMajor(carried) &&
-        !isAcceptedFinding(accepts, carried)
-      ) ?
-        driverDeferral(carried, 'after-last-round')
-      : undefined;
+    const finding: Finding = {
+      ...carried,
+      isAuthored: isCarriedAuthored,
+      outcome: carried.outcome === 'open' ? 'recorded' : carried.outcome,
+    };
 
-    if (deferral === undefined) {
-      const finding: Finding = {
-        ...carried,
-        isAuthored: isCarriedAuthored,
-        outcome: carried.outcome === 'open' ? 'recorded' : carried.outcome,
-      };
-
-      state.findings.push(finding);
-      state.leftovers.push(
-        leftoverOf(
-          finding,
-          isAcceptedFinding(accepts, finding) ?
-            REASON_TAGS.kept
-            // `finding` no longer says that the earlier run left it open; `carried` does.
-          : leftStandingTag(carried, () => isCarriedAuthored)
-        )
-      );
-    } else {
-      state.findings.push({
-        ...carried,
-        deferral,
-        isAuthored: isCarriedAuthored,
-        notes: [...carried.notes, deferralNote(deferral)],
-        outcome: 'deferred',
-      });
-    }
+    state.findings.push(finding);
+    state.leftovers.push(
+      leftoverOf(
+        finding,
+        isAcceptedFinding(accepts, finding) ?
+          REASON_TAGS.kept
+          // `finding` no longer says that the earlier run left it open; `carried` does.
+        : leftStandingTag(carried, () => isCarriedAuthored)
+      )
+    );
   }
 };

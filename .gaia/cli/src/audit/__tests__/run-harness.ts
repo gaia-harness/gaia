@@ -168,6 +168,9 @@ export const stopOf = async ({context, steps}: Harness): Promise<unknown> =>
     (error: unknown) => error
   );
 
+export const byId = (context: FlowContext, id: string): Finding | undefined =>
+  context.state.findings.find((entry) => entry.id === id);
+
 export const parksWith = async (
   run: Harness,
   reason: RegExp | string

@@ -43,7 +43,7 @@ const judgeReplySchema = judgeOutputSchema
   .partial();
 
 /** How many characters of a ruling's reasoning its `events.jsonl` line keeps. */
-export const RULING_REASONING_LIMIT = 600;
+const RULING_REASONING_LIMIT = 600;
 
 const JUDGE_CALL_FAILED = 'the judge call failed';
 

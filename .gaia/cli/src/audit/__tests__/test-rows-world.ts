@@ -206,7 +206,6 @@ export const runAudit = async (
     options: {
       driver: '/main/.gaia/cli/gaia',
       isKeepTemp: false,
-      isLoop: false,
       isProgress: false,
       isSpecialist: false,
       mainDriver: '/main/.gaia/cli/gaia',

@@ -37,7 +37,6 @@ const isAuthored = (): boolean => true;
 const OVER_BUDGET = {
   answer: 'over-budget',
   barred: 'src/caller.ts',
-  is_on_enforcement_list: false,
   requirement: '',
   requirement_id: '',
   step: 'also edit its caller in src/caller.ts',
@@ -46,7 +45,6 @@ const ENFORCEMENT = {
   ...OVER_BUDGET,
   answer: 'infeasible',
   barred: '.claude/hooks/guard.sh',
-  is_on_enforcement_list: true,
   step: 'also edit the guard',
 };
 
@@ -68,7 +66,7 @@ const fixRefusing = async (
     idle,
   ]);
   const context = flowContext(effects, call, {
-    loop: {isAuthored, isUnacceptedAuthored: isAuthored},
+    isUnacceptedAuthored: isAuthored,
   });
 
   context.state.findings.push(target, ...others);
@@ -248,8 +246,7 @@ describe('a direction that needs an edit the fixer may not make', () => {
             runFix,
           } as unknown as FlowSteps,
         },
-        'the cap',
-        'round'
+        'the cap'
       )
     ).rejects.toMatchObject({stopping: [target], verdict: 'parked'});
     expect(context.state.isConflictPark).toBeUndefined();
