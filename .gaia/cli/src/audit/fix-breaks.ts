@@ -1,12 +1,14 @@
 /**
  * What the audit's own fix broke: which findings of a fix review name a break,
- * and the one rule both audits settle such a Minor by. One that no user would
- * notice, or that is rare and harmless, is recorded. Any other is repaired while
- * a repair is left, and parks the run when none is (`parkOnFixBreaks`).
+ * and the one rule both audits settle such a Minor by when it is not held as
+ * security. One that no user would notice, or that is rare and harmless, is
+ * recorded. Any other is repaired while a repair is left, and parks the run when
+ * none is (`parkOnFixBreaks`).
  */
 import {settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
 import {hunksBetween, lineAt} from './line-shift.js';
+import {isSecurityHeld} from './minor-rubric.js';
 import {REASON_TAGS} from './reason-tags.js';
 import type {ReasonTag} from './reason-tags.js';
 import {
@@ -248,7 +250,8 @@ const isMinorBreak = (
  * Settles each open Minor a fix review of the specialist audit says the fix
  * broke: recorded when it is rare and harmless, else marked, so the run parks
  * unless a later fix repairs it. Its Critical and Major breaks take the
- * challengers and the judge, as any other does.
+ * challengers and the judge, as any other does, and a Minor held as security
+ * keeps the security handling.
  */
 export const settleMinorBreaks = (
   context: FlowContext,
@@ -266,8 +269,15 @@ export const settleMinorBreaks = (
       finding.file !== PR_BODY_FILE &&
       !isCriticalOrMajor(finding) &&
       !isAcceptedFinding(accepts, finding) &&
+      !isSecurityHeld(context, finding) &&
       isMinorBreak(finding, answer)
     ) {
+      // No check of the brief has read what this review claims a new finding
+      // breaks, unless the challenge step admitted it.
+      if (!earlier.has(finding) && finding.admittedAs !== 'requirement') {
+        delete finding.requirement;
+      }
+
       if (isHarmless(finding)) recordHarmlessBreak(finding);
       else finding.admittedAs = 'fix-break';
     }

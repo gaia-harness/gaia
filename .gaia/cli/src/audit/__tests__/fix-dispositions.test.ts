@@ -3,7 +3,7 @@ import {settleDispute} from '../brief-dispute.js';
 import {runFix} from '../fix.js';
 import {PROSE_SOURCE} from '../state.js';
 import type {Finding} from '../state.js';
-import {fail} from './fake-effects.js';
+import {fail, ok} from './fake-effects.js';
 import {
   AUDIT,
   finding,
@@ -120,16 +120,37 @@ describe('the fixer dispositions', () => {
       {line: 5, line_commit: 'raised-0'},
     ],
   ])('gives the fixer the line %s', async (_name, hunks, place) => {
-    const world = newWorld({hunks});
+    const world = newWorld();
     const effects = worldEffects(world);
+    const {files, run} = effects;
+
+    // The hunks exist only from the commit that raised it to the one being
+    // fixed, of its own file.
+    effects.run = (command, args, options) => {
+      const isItsDiff = args
+        .join(' ')
+        .endsWith('raised-0 head-1 -- :(literal)src/a.ts');
+
+      return isItsDiff ? ok(hunks) : run(command, args, options);
+    };
+
     const {call} = scriptedCalls([fixer(world, effects)]);
 
-    await runFix(flowContext(effects, call), 'round-1', [
-      finding({line: 5, raisedAt: 'raised-0', trackedFile: 'src/a.ts'}),
+    const context = flowContext(effects, call, {
+      isUnacceptedAuthored: () => true,
+    });
+
+    await runFix(context, 'round-1', [
+      finding({
+        line: 5,
+        raisedAt: 'raised-0',
+        severity: 'Minor',
+        trackedFile: 'src/a.ts',
+      }),
     ]);
 
     const {entries} = JSON.parse(
-      effects.files.get(`${AUDIT}/fix-1/dispositions.json`) ?? ''
+      files.get(`${AUDIT}/fix-1/dispositions.json`) ?? ''
     ) as {entries: Record<string, unknown>[]};
 
     expect({

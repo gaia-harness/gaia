@@ -4,7 +4,12 @@ import {REASON_TAGS} from '../reason-tags.js';
 import {reviewFix} from '../run-repair.js';
 import {runReview} from '../run-review.js';
 import type {Finding} from '../state.js';
-import {auditWorld, PROTECTED_CODE} from './fix-review-world.js';
+import {
+  auditWorld,
+  editSource,
+  PROTECTED_CODE,
+  rebuild,
+} from './fix-review-world.js';
 import {scriptedCalls} from './fix-world.js';
 import {write} from './gate-manifest-repo.js';
 import {
@@ -51,6 +56,42 @@ describe('the specialist audit', () => {
     expect(await stopOf(run)).toBeUndefined();
     expect(run.log).not.toContain('fix fix-review-1');
     expect(byId(run.context, 'fix-review-1#1')?.outcome).toBe('recorded');
+  });
+
+  test('records a rare and harmless one without the requirement nothing checked', async () => {
+    const run = harness({
+      reviews: {
+        'fix-review-1': [
+          {
+            ...BREAK,
+            isRareAndHarmless: true,
+            requirement: {id: 'R1', text: 'a stated text'},
+          },
+        ],
+        review: [MAJOR],
+      },
+    });
+
+    expect(await stopOf(run)).toBeUndefined();
+
+    const recorded = byId(run.context, 'fix-review-1#1');
+
+    expect(recorded?.recordedTag).toBe(REASON_TAGS.rareAndHarmless);
+    expect(recorded?.requirement).toBeUndefined();
+  });
+
+  test('neither repairs nor parks on one held as security', async () => {
+    const run = harness({
+      repairsFinalGate: true,
+      reviews: {'final-gate-fix-review': [{...BREAK, isSecurity: true}]},
+    });
+
+    await stopOf(run);
+
+    const held = byId(run.context, 'final-gate-fix-review#1');
+
+    expect(held).toBeDefined();
+    expect(held?.admittedAs).toBeUndefined();
   });
 
   test('repairs a Minor no user would notice when it may be a security repair that did not hold', async () => {
@@ -131,6 +172,27 @@ describe('the specialist audit', () => {
       ).toBe(isWholeBranch);
     }
   );
+
+  test('names the commits to answer for to a fix review that reads edited files in full beside a rebuilt bundle', async () => {
+    const world = auditWorld();
+    const fix = world.fix(() => {
+      editSource(world);
+      rebuild(world);
+    });
+    const {call, specs} = scriptedCalls([() => ({result: '[]'})]);
+    const {context, steps} = harness({});
+
+    Object.assign(context, {...world.context, call});
+    await reviewFix(
+      {context, heldOut: [], steps: {...steps, runReview}},
+      'fix-review-1',
+      {...fix, heldOut: [], isCommitted: true}
+    );
+
+    expect(specs[0]?.prompt).toContain(
+      `they mean \`${fix.before}...${fix.after}\``
+    );
+  });
 });
 
 describe('the default audit', () => {

@@ -65,21 +65,23 @@ const isTriedMinor = (
       (note) => isAbandonedFixNote(note) || isFixerNote(note)
     ));
 
-// Whether a fix round takes `raised` and will not take `prior`. A Critical or
-// Major never gives way to the Minor raise. A deferred one stays deferred, and a
-// tried one (`isTriedMinor`) keeps its entry.
+// Whether `raised` takes the place of `prior`: a fix round takes it and will not
+// take `prior`, or it claims a broken requirement against a listed one. A
+// Critical or Major never gives way to the Minor raise. A deferred one stays
+// deferred, and a tried one (`isTriedMinor`) keeps its entry.
 const isRaiseTaken = (
   context: FlowContext,
   {prior, raised}: {prior: Finding; raised: Finding}
 ): boolean => {
-  if (isCriticalOrMajor(prior) || !isFixableMinor(context, raised)) {
-    return false;
-  }
+  if (isCriticalOrMajor(prior)) return false;
 
-  // Only a requirement it breaks says more than the review that recorded it.
+  // Only a requirement it breaks says more than the review that recorded it. The
+  // claim is checked later, which is what lets a fix take a line the pull
+  // request did not write.
   if (isUnnoticed(prior)) return raised.requirement !== undefined;
 
   return (
+    isFixableMinor(context, raised) &&
     prior.outcome !== 'deferred' &&
     !isTriedMinor(context, prior) &&
     (prior.outcome !== 'open' || !isFixableMinor(context, prior))

@@ -127,6 +127,12 @@ export const isRecord = (value: unknown): value is Record<string, unknown> =>
 export const stringOrEmpty = (value: unknown): string =>
   typeof value === 'string' ? value : '';
 
+/** Whether a review classes `entry` as security by its category, flag or none. */
+export const isSecurityCategory = ({
+  category,
+}: Record<string, unknown>): boolean =>
+  stringOrEmpty(category).trim().toLowerCase() === 'security';
+
 /** The strings of a list; empty for anything that is not one. */
 export const stringList = (value: unknown): string[] =>
   Array.isArray(value) ?

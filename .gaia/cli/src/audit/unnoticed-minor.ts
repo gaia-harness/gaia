@@ -7,7 +7,7 @@
 import {REASON_TAGS} from './reason-tags.js';
 import type {Finding} from './state.js';
 import {PR_BODY_FILE} from './state.js';
-import {stringOrEmpty} from './step-helpers.js';
+import {isSecurityCategory, stringOrEmpty} from './step-helpers.js';
 
 const isNamedMinor = ({severity}: Record<string, unknown>): boolean =>
   typeof severity === 'string' && severity.toLowerCase() === 'minor';
@@ -31,7 +31,8 @@ export const isUnnoticed = ({recordedTag}: Pick<Finding, 'recordedTag'>) =>
  * Records `finding`, new from the review's `entry`, when the entry shows that no
  * user would notice it and that it breaks no stated requirement. Any doubt
  * leaves it open: a missing answer, a requirement the entry names even
- * wrongly, or a security mark, so call it once the run's marks are set.
+ * wrongly, a security category or a security mark, so call it once the run's
+ * marks are set.
  */
 export const recordUnnoticed = (
   finding: Finding,
@@ -44,6 +45,7 @@ export const recordUnnoticed = (
     !isNamedMinor(entry) ||
     finding.outcome !== 'open' ||
     finding.isSecurity ||
+    isSecurityCategory(entry) ||
     finding.file === PR_BODY_FILE ||
     (entry.requirement !== undefined && entry.requirement !== null)
   ) {

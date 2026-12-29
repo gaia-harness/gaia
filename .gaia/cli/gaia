@@ -28428,6 +28428,9 @@ var succeeded = (label, result, cause) => {
 var lines = (text) => text.split("\n").filter((line) => line !== "");
 var isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 var stringOrEmpty = (value) => typeof value === "string" ? value : "";
+var isSecurityCategory = ({
+  category
+}) => stringOrEmpty(category).trim().toLowerCase() === "security";
 var stringList = (value) => Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
 var parseArray = (candidate2) => {
   try {
@@ -34112,7 +34115,7 @@ var answersOf = (entry) => {
 var isUnnoticed = ({ recordedTag }) => recordedTag === REASON_TAGS.unnoticed;
 var recordUnnoticed = (finding, entry) => {
   const answers2 = answersOf(entry);
-  if (answers2 === void 0 || !isNamedMinor(entry) || finding.outcome !== "open" || finding.isSecurity || finding.file === PR_BODY_FILE || entry.requirement !== void 0 && entry.requirement !== null) {
+  if (answers2 === void 0 || !isNamedMinor(entry) || finding.outcome !== "open" || finding.isSecurity || isSecurityCategory(entry) || finding.file === PR_BODY_FILE || entry.requirement !== void 0 && entry.requirement !== null) {
     return;
   }
   finding.outcome = "recorded";
@@ -34872,7 +34875,7 @@ var isHarmlessMinor = ({
   rare_and_harmless: rareAndHarmless,
   severity
 }) => rareAndHarmless === true && typeof severity === "string" && severity.toLowerCase() === "minor";
-var withSecurityMark = (entry) => (isGradedNote(entry) || isHarmlessMinor(entry)) && stringOrEmpty(entry.category).trim().toLowerCase() === "security" ? { ...entry, security: true } : entry;
+var withSecurityMark = (entry) => (isGradedNote(entry) || isHarmlessMinor(entry)) && isSecurityCategory(entry) ? { ...entry, security: true } : entry;
 var readNote = (entry, place) => {
   const rareCase = stringOrEmpty(entry.rare_case).trim();
   const worstOutcome = stringOrEmpty(entry.worst_outcome).trim();
@@ -38144,7 +38147,10 @@ var settleMinorBreaks = (context, { found, ...answer }) => {
   const accepts = settlingAccepts(context.state);
   for (const finding of answeredFindings(found, earlier)) {
     const isKept = !earlier.has(finding) && keepsUnnoticed(finding, repairs);
-    if (!isKept && finding.outcome === "open" && finding.file !== PR_BODY_FILE && !isCriticalOrMajor(finding) && !isAcceptedFinding(accepts, finding) && isMinorBreak(finding, answer)) {
+    if (!isKept && finding.outcome === "open" && finding.file !== PR_BODY_FILE && !isCriticalOrMajor(finding) && !isAcceptedFinding(accepts, finding) && !isSecurityHeld(context, finding) && isMinorBreak(finding, answer)) {
+      if (!earlier.has(finding) && finding.admittedAs !== "requirement") {
+        delete finding.requirement;
+      }
       if (isHarmless(finding)) recordHarmlessBreak(finding);
       else finding.admittedAs = "fix-break";
     }
@@ -42741,11 +42747,9 @@ var isTriedMinor = ({ isUnattendedAutonomy }, finding) => !isCriticalOrMajor(fin
   (note) => isAbandonedFixNote(note) || isFixerNote(note)
 ));
 var isRaiseTaken = (context, { prior, raised }) => {
-  if (isCriticalOrMajor(prior) || !isFixableMinor(context, raised)) {
-    return false;
-  }
+  if (isCriticalOrMajor(prior)) return false;
   if (isUnnoticed(prior)) return raised.requirement !== void 0;
-  return prior.outcome !== "deferred" && !isTriedMinor(context, prior) && (prior.outcome !== "open" || !isFixableMinor(context, prior));
+  return isFixableMinor(context, raised) && prior.outcome !== "deferred" && !isTriedMinor(context, prior) && (prior.outcome !== "open" || !isFixableMinor(context, prior));
 };
 var shareRequirement = (prior, raised) => {
   if (prior.isRequirementRejected === true) {
@@ -43577,7 +43581,7 @@ var reviewFix = async (flow, step, fix) => {
   const { context, steps } = flow;
   const { range, scope } = fixReviewRange(context, step, fix);
   const ownRange = `${fix.before}...${fix.after}`;
-  const isWider = range !== ownRange;
+  const isWider = range !== ownRange || (scope?.fullFiles?.length ?? 0) > 0;
   const isAsked = hasOwnFixPrompt(context, { isWider });
   const repairs = unnamedRepairs(context, fix.after);
   const earlier = beforeFixReview(context);

@@ -286,9 +286,10 @@ export type AuditState = {
    * may clear the head with nothing run again. Set at the flow's end
    * (`settleLeftovers`), by a park on leftovers or false wording
    * (`parkOnLeftovers`, `parkOnFalseWording`), which can come before that wait,
-   * by a park on what the audit's own fix broke whose caller passes it
-   * (`parkOnFixBreaks`), and by the default audit's park on another standing
-   * finding beside a red check (`parkBeforeCiFix`).
+   * and by two parks of the default audit: on what its own fix broke, once no
+   * review of a fix is left (`parkOnSpentReviews`), and on another standing
+   * finding beside a red check (`parkBeforeCiFix`). The specialist audit's
+   * parks on what its fix broke, in `ciPath`, set it too.
    * Unset when HEAD moved during the run (`withMovedHead`).
    */
   isEveryStageRun: boolean;

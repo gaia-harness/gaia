@@ -290,7 +290,8 @@ export const reviewFix = async (
   const {context, steps} = flow;
   const {range, scope} = fixReviewRange(context, step, fix);
   const ownRange = `${fix.before}...${fix.after}`;
-  const isWider = range !== ownRange;
+  // Files read in full widen the review even over the fix's own range.
+  const isWider = range !== ownRange || (scope?.fullFiles?.length ?? 0) > 0;
   const isAsked = hasOwnFixPrompt(context, {isWider});
   const repairs = unnamedRepairs(context, fix.after);
   const earlier = beforeFixReview(context);

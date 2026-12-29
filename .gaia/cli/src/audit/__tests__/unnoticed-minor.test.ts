@@ -59,6 +59,7 @@ describe('a Minor a review raises', () => {
       {requirement: {id: 'R9', text: 'not in the brief'}},
     ],
     ['is a security finding', {security: true}],
+    ['is security only by its category', {category: 'Security'}],
     ['is a Major', {severity: 'Major'}],
     ['has a severity nobody knows', {severity: 'Low'}],
     ["is on the pull request's description", {file: PR_BODY_FILE}],
@@ -149,4 +150,29 @@ describe('a later run', () => {
       expect(context.state.findings.map(({id}) => id)).toEqual([kept]);
     }
   );
+
+  test('that names a broken requirement on a line the pull request did not write keeps its claim', () => {
+    const context = newRun();
+
+    context.isUnacceptedAuthored = () => false;
+    addFindings(context, 'review', [raised(BOTH)]);
+
+    const listed = context.state.findings.map((held) =>
+      Object.assign(held, {raisedAt: 'head-1'})
+    );
+    const again = finding({
+      file: 'src/a.ts',
+      id: 'pr-review#1',
+      line: 3,
+      raisedAt: 'head-1',
+      requirement: {id: 'R1', text: 'a stated text'},
+      severity: 'Minor',
+      summary: 'a helper has a vague name',
+    });
+
+    context.state.findings.push(again);
+    dropReRaised(context, [again], listed);
+
+    expect(context.state.findings.map(({id}) => id)).toEqual(['pr-review#1']);
+  });
 });
