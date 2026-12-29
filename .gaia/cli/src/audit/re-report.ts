@@ -313,16 +313,16 @@ type ReReport = {
 /**
  * Takes `entry` into the finding this run already holds, or an earlier run
  * carried, under the id a scoped review echoes from its prior findings;
- * undefined when there is none, or when
- * the entry names another file without flagging security, since that is a new
- * finding under a reused id. It reopens one whose fix did not hold,
- * and a settled one `isReopenable` allows that it raises to
- * Critical or Major, which would otherwise stand with nothing left to act on
- * it, dropping its earlier question and challenge; a carried recorded Minor
- * reopens only when raised to Critical (an unaccepted authored one is already reopened on adoption, except a prose-check one).
- * An unflagged original with no file takes the re-report's. A security flag or a higher severity on the
- * re-report carries over, and neither is ever taken back; an unknown severity, or any
- * on a finding the challenger downgraded, is ignored.
+ * undefined when there is none, or when the entry names another file without
+ * flagging security, since that is a new finding under a reused id. It reopens
+ * one whose fix did not hold, and a settled one `isReopenable` allows that it
+ * raises to Critical or Major, which would otherwise stand with nothing left to
+ * act on it, dropping its earlier question and challenge; a carried recorded
+ * Minor reopens only when raised to Critical (an unaccepted authored one is
+ * already reopened on adoption, except a prose-check one). An unflagged original
+ * with no file takes the re-report's. A security flag or a higher severity on
+ * the re-report carries over, and neither is ever taken back; an unknown
+ * severity, or any on a finding the challenger downgraded, is ignored.
  */
 export const absorbReReport = (
   context: FlowContext,

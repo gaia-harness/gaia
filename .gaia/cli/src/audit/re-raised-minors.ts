@@ -65,8 +65,8 @@ const isTriedMinor = (
     ));
 
 // Whether a fix round takes `raised` and will not take `prior`. A Critical or
-// Major never gives way to the Minor raise. A deferred one
-// stays deferred, and a tried one (`isTriedMinor`) keeps its entry.
+// Major never gives way to the Minor raise. A deferred one stays deferred, and a
+// tried one (`isTriedMinor`) keeps its entry.
 const isRaiseTaken = (
   context: FlowContext,
   {prior, raised}: {prior: Finding; raised: Finding}
@@ -107,8 +107,7 @@ const shareRequirement = (prior: Finding, raised: Finding): void => {
 
 // Settles one raise of `prior` and returns the finding the caller drops. When
 // `isRaiseTaken`, `prior` gives way to the raise, so the defect is fixed in this
-// run; any
-// other absorbs the raise and stays the one entry tracking the defect.
+// run; any other absorbs the raise and stays the one entry tracking the defect.
 const foldOne = (
   context: FlowContext,
   {prior, raised}: {prior: Finding; raised: Finding}
@@ -222,10 +221,10 @@ export const dropReRaised = (
   dropFindings(context, foldReRaised(context, found, carried));
 
 /**
- * A review's `found`, less each Minor that raises again
- * one already tried (`isTriedMinor`), which is dropped from the run too: the
- * earlier entry keeps tracking it, and `authoredOpenMinors` and
- * `sharedAbandonMinors` say whether a fix takes that one again.
+ * A review's `found`, less each Minor that raises again one already tried
+ * (`isTriedMinor`), which is dropped from the run too: the earlier entry keeps
+ * tracking it, and `authoredOpenMinors` and `sharedAbandonMinors` say whether a
+ * fix takes that one again.
  */
 export const foldTriedMinors = (
   context: FlowContext,

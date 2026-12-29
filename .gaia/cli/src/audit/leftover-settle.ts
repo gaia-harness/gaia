@@ -316,9 +316,9 @@ export const settleLeftovers = (context: FlowContext): void => {
  * parked run's on a rerun that a person's accepts ended, or the earlier
  * run's on the prose tier, whose caller discards what is recorded and drops
  * accepted and security-covered findings first (`settleStandingPriors`). Each
- * is recorded and listed as a full run lists its
- * leftovers, one a person's accept settles (`settlingAccepts`) as
- * kept, so the summary still shows every problem left.
+ * is recorded and listed as a full run lists its leftovers, one a person's
+ * accept settles (`settlingAccepts`) as kept, so the summary still shows every
+ * problem left.
  */
 export const settleCarriedLeftovers = (
   state: Pick<AuditState, 'findings' | 'leftovers'>,

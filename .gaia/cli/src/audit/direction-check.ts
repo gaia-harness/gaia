@@ -51,9 +51,9 @@ const part = (text: string): string => oneLine(text).slice(0, PART_LIMIT);
 /** Why a judge's direction cannot be followed, and the findings its park may offer for an accept. */
 export type BadDirection = {reason: string; stopping: readonly Finding[]};
 
-// A refusal by the fixer ends better than this park: a Minor's is
-// recorded or offered for an accept, and a fix past its scope budget parks with
-// the overrun named, which an accept settles on every later head.
+// A refusal by the fixer ends better than this park: a Minor's is recorded or
+// offered for an accept, and a fix past its scope budget parks with the overrun
+// named, which an accept settles on every later head.
 const isLeftToFixer = (
   {severity}: Finding,
   {answer}: DirectionCheck

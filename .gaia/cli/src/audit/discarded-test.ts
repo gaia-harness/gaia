@@ -73,8 +73,8 @@ export const parkOnDiscardedTest = (context: FlowContext): void => {
 };
 
 /**
- * True when every discarded security test stands on authored Minors the
- * last round will take again, so none of them can be parked on yet.
+ * True when every discarded security test stands on authored Minors the last
+ * round will take again, so none of them can be parked on yet.
  */
 export const isRetryPending = (context: FlowContext): boolean => {
   const unproven = context.state.findings.filter(

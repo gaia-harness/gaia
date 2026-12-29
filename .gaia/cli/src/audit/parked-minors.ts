@@ -184,8 +184,7 @@ export const replacedPark = (
   };
 };
 
-// A record finding as this run's, carried from `from`, under its recorded
-// outcome.
+// A record finding as this run's, carried from `from`, under its recorded outcome.
 const asFinding = (
   prior: RecordFinding & {id: string},
   from = 'the parked run at this head'
@@ -248,9 +247,9 @@ export const reportedLeftovers = ({
 /**
  * The parked run's findings on the pull request's description, which
  * `parkedMinors` skips since no fix edits the description, but a person still
- * has to read: the rerun after an accepted park
- * keeps them under their recorded outcome, an open one as `recorded`, until its
- * PR review has read the description again.
+ * has to read: the rerun after an accepted park keeps them under their recorded
+ * outcome, an open one as `recorded`, until its PR review has read the
+ * description again.
  */
 export const parkedDescriptionFindings = (context: ParkedContext): Finding[] =>
   (parkedRecord(context)?.findings ?? [])

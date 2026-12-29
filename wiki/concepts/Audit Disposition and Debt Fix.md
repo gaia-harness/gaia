@@ -50,7 +50,7 @@ A finding on lines the pull request itself wrote is never waived. This rubric di
   3. the fix reaches outside the pull request's paths or into protected files;
   4. the pull request is otherwise ready to merge and the fix would cost an extra audit run, above all when other pull requests wait on it;
   5. it was raised on the fixes of an earlier finding after most of the run budget is used (the audit chasing its own output).
-- A deferred finding is tracked in one of the two places below, never waived. "It is only a Minor" is never the reason; one of the criteria must hold.
+- A deferred finding is tracked in one of the two places below. The audit never waives one: it records it in the residuals, and a person may later keep, file or dismiss it through `/gaia-residue`, which decides when it comes due. "It is only a Minor" is never the reason; one of the criteria must hold.
 - A Note ([[Audit Driver#Notes]]) needs none of this: it is listed in the audit's summary, and never fixed, filed or tracked.
 - A finding whose only trigger is outside the threat model (crafted input, races) is closed as out of model, not tracked.
 
@@ -60,7 +60,7 @@ The threat model is [[Machinery Threat Model]], which covers GAIA's machinery on
 
 Track a deferred finding in either of these places, and never list it as unfiled:
 
-- the residuals of the audit's summary, as a row with the key line above. `/gaia-residue` never offers a row without a key.
+- the residuals of the audit's summary, when the audit listed it there with a key line. `/gaia-residue` never offers a row without a key.
 - queued work in the same area, as a required item.
 
 ## The debt count

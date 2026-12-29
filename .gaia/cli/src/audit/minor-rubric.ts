@@ -10,7 +10,10 @@ import {isHeldAsSecurity} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PROSE_SOURCE} from './state.js';
 
-/** Why an older driver deferred a Minor its run did not fix, and who decided. No audit defers one now; a record can still carry one. */
+/**
+ * Why an older driver deferred a Minor its run did not fix, and who decided. No
+ * audit defers one now; a record can still carry one.
+ */
 export type Deferral = {
   by: 'driver' | 'judge';
   criterion: DeferralCriterion;
@@ -33,8 +36,8 @@ type MinorContext = Pick<FlowContext, 'isUnacceptedAuthored' | 'state'>;
 
 /**
  * `isAuthored`, with the findings admitted to a fix from elsewhere
- * (`Finding.admittedAs`) and less the findings a person's accept settles at this head
- * (`settlingAccepts`), which are never fixed again.
+ * (`Finding.admittedAs`) and less the findings a person's accept settles at this
+ * head (`settlingAccepts`), which are never fixed again.
  */
 export const unacceptedAuthored =
   (
@@ -59,9 +62,9 @@ const isTakenMinor = (
 /**
  * Whether the security handling holds `finding` back from an ordinary fix
  * (`isHeldAsSecurity`). One that only states a security finding's problem in
- * another file is still fixed. So is one whose file is covered only by a
- * test its own abandoned fix discarded. `target` is the finding that fix was
- * for, when `finding` raises it again.
+ * another file is still fixed. So is one whose file is covered only by a test
+ * its own abandoned fix discarded. `target` is the finding that fix was for,
+ * when `finding` raises it again.
  */
 export const isSecurityHeld = (
   {state}: Pick<FlowContext, 'state'>,
@@ -91,10 +94,11 @@ export const isFixableMinor = (
   });
 
 /**
- * Whether a fix of `findings` holds only authored Minors: one that cannot land is taken back and recorded where another would
- * park, except a failed push that cannot be undone (`pushFix`). Read once, as
- * the fix opens (`FixSession.isMinorsOnly`): a test the fix writes can mark its
- * own Minor as security.
+ * Whether a fix of `findings` holds only authored Minors: one that cannot land
+ * is taken back and recorded where another would park, except a failed push that
+ * cannot be undone (`pushFix`). Read once, as the fix opens
+ * (`FixSession.isMinorsOnly`): a test the fix writes can mark its own Minor as
+ * security.
  */
 export const isMinorsOnly = (
   context: MinorContext,
@@ -103,9 +107,9 @@ export const isMinorsOnly = (
 
 /**
  * The open authored Minors among `findings`, which the next fix takes. One
- * whose fix this run already abandoned is left out, since it
- * would cost the others their fix again, unless that fix discarded a failing
- * security test: only a later fix of the same Minor can prove the hole closed.
+ * whose fix this run already abandoned is left out, since it would cost the
+ * others their fix again, unless that fix discarded a failing security test:
+ * only a later fix of the same Minor can prove the hole closed.
  */
 export const authoredOpenMinors = (
   context: MinorContext,

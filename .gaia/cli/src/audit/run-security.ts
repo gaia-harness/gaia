@@ -148,7 +148,7 @@ export const isCoveredBy = (
  * Whether the security handling holds `finding`: its own flag, or a security
  * finding of `findings` in its file. One marked only by a security finding's
  * words keeps its text out of what is published and out of later reviews, and is
- * otherwise fixed, challenged, ruled on and deferred like any other finding.
+ * otherwise fixed, challenged and ruled on like any other finding.
  */
 export const isHeldAsSecurity = (
   findings: readonly Finding[],

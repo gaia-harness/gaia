@@ -1,8 +1,8 @@
 /**
  * The repair for a fix that takes a file past a length limit: the fixer moves
- * code into a new file, and the driver proves that nothing but a move happened,
- * since the default audit reviews no fix. A split that fails is undone alone,
- * and the file is exempted from the limit instead.
+ * code into a new file, and the driver proves that nothing but a move happened.
+ * A split that fails is undone alone, and the file is exempted from the limit
+ * instead.
  */
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';

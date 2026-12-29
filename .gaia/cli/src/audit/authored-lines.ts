@@ -25,17 +25,15 @@ type FileDiff = undefined | {isChanged: boolean; ranges: LineRange[]};
 /**
  * A reader of authorship over `base...raisedAt`, so the audit's own fix
  * commits count as the pull request's lines. A carried finding keeps its
- * record's line and the head that line counts in. One
- * an earlier run deferred is authored; any other from an older record
- * without that head reads at the head the earlier run reviewed (the narrow
- * plan's `ancestor`). Any other unset one reads HEAD. A finding with no
- * line, or line 0, is authored when its file changed, and one with no file is
- * authored unless it is a final-gate or test suite repair. A sibling (a repeat in
- * unchanged code) and a PR-body finding are never authored. When the diff
- * cannot be read the finding counts as authored: that direction can only make
- * the audit fix, defer or park on something it could have left untracked,
- * never the reverse. Rename
- * detection cannot see a path outside the `-- <file>` filter, so a moved file
+ * record's line and the head that line counts in. One an earlier run deferred is
+ * authored; any other from an older record without that head reads at the head
+ * the earlier run reviewed (the narrow plan's `ancestor`). Any other unset one
+ * reads HEAD. A finding with no line, or line 0, is authored when its file
+ * changed, and one with no file is authored unless it is a final-gate or test
+ * suite repair. A sibling (a repeat in unchanged code) and a PR-body finding are
+ * never authored. When the diff cannot be read the finding counts as authored:
+ * that direction can only make the audit fix or park on something it could have
+ * left alone, never the reverse. Rename detection cannot see a path outside the `-- <file>` filter, so a moved file
  * reads as wholly added, which errs the same way.
  */
 export const authoredLines = (

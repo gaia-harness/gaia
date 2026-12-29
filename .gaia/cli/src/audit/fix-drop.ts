@@ -2,13 +2,12 @@
  * A fix past one finding's scope budget loses only that finding's fix when it
  * separates cleanly from the round's other fixes: its paths go back to HEAD,
  * the finding is left `scope-exceeded` (a Critical or Major parks the run at its
- * leftover park; an authored Minor is recorded),
- * and the other fixes go on to the gate and commit. A fix that does not separate
- * abandons the whole round, which runs again once without the finding that
- * overran, as does a round that fails in any other way after a drop, unless
- * that failure parks. With no rerun left or nothing else to fix, a Critical or
- * Major past its budget parks the run. Neither parks on a finding
- * `recordPreexisting` records.
+ * leftover park; an authored Minor is recorded), and the other fixes go on to
+ * the gate and commit. A fix that does not separate abandons the whole round,
+ * which runs again once without the finding that overran, as does a round that
+ * fails in any other way after a drop, unless that failure parks. With no rerun
+ * left or nothing else to fix, a Critical or Major past its budget parks the
+ * run. Neither parks on a finding `recordPreexisting` records.
  */
 import {publicName} from './challenge.js';
 import {FixAbandoned} from './fix-abandoned.js';

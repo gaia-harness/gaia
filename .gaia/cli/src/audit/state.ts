@@ -327,9 +327,9 @@ export type AuditState = {
   owedSuiteCommit?: string;
   /**
    * The finding ids an accepted park's record holds or its sibling and stale
-   * reference summaries name, and every head's accepts hold, on its rerun:
-   * a new finding takes none of them, and no fix review
-   * is told one, so none can raise a carried finding in place.
+   * reference summaries name, and every head's accepts hold, on its rerun: a new
+   * finding takes none of them, and no fix review is told one, so none can raise
+   * a carried finding in place.
    */
   parkedIds?: readonly string[];
   /** The head this run's PR review read, set once it finished; unset when HEAD moved during the run (`withMovedHead`). */
@@ -462,9 +462,7 @@ export type FlowContext = {
   hasRequirements: boolean;
   /** GAIA's own maintainer repo: maintainer checklists and gate steps apply. */
   isMaintainerRepo: boolean;
-  /**
-   * See `unacceptedAuthored`: a Minor it holds for is fixed in the run. Absent fixes none.
-   */
+  /** See `unacceptedAuthored`: a Minor it holds for is fixed in the run. Absent fixes none. */
   isUnacceptedAuthored?: (finding: Finding) => boolean;
   /** A headless session with the autonomy switch on: protected paths are recorded, not fixed. */
   isUnattendedAutonomy: boolean;

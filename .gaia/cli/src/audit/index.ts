@@ -1,9 +1,9 @@
 /**
  * `gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>]
- * [--specialist] [--wording] [--progress] [--keep-temp]`: the pre-merge audit as one command, the
- * default audit unless `--specialist`; `--progress` prints each stage to
- * stderr; `--keep-temp` keeps the run's temp root. The run's first stderr line
- * is its estimated cost and time. Once a flow runs, the last stdout line is
+ * [--specialist] [--wording] [--progress] [--keep-temp]`: the pre-merge audit
+ * as one command, the default audit unless `--specialist`; `--progress` prints
+ * each stage to stderr; `--keep-temp` keeps the run's temp root. The run's first
+ * stderr line is its estimated cost and time. Once a flow runs, the last stdout line is
  * `audit <verdict> head <sha>`; after a default audit that read the
  * specialist-audit signal, the line before it is
  * `specialist audit offered: <reasons>` or `specialist audit not offered`.

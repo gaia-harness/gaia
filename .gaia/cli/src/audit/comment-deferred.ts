@@ -1,8 +1,8 @@
 /**
  * The deferred findings in the summary. No audit defers a finding, but a record
- * an older driver wrote can still carry one: tracked work, so
- * they sit in their own span, outside the residuals span, where the
- * residue tally reads their keys as deferred.
+ * an older driver wrote can still carry one: tracked work, so they sit in their
+ * own span, outside the residuals span, where the residue tally reads their keys
+ * as deferred.
  */
 import {leftRowLines} from '../residue/left-row.js';
 import type {RowLabel, RowLinks} from '../residue/left-row.js';
@@ -136,7 +136,7 @@ export const deferredSection = (
   ];
 };
 
-/** A deferred finding line's criterion field, in any flow; empty when none is known. */
+/** A deferred finding line's criterion field; empty when none is known. */
 export const deferralField = ({deferral, outcome}: Finding): string =>
   outcome === 'deferred' && deferral !== undefined ?
     ` deferred=${deferral.criterion}`

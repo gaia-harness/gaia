@@ -169,10 +169,10 @@ const parkPastBudget = async (
  * wording, went past a Critical or Major finding's scope budget, or changed a
  * path no specialist audit was offered for, parks here: only a person may
  * decide any of them, so no flow goes on past it, except past the budget of a
- * security finding the merge base is proven to have already. A fix
- * of authored Minors alone parks on none of these: its reset left the tree as
- * it was, and each Minor is recorded. A round that is about to run again parks
- * on nothing yet.
+ * security finding the merge base is proven to have already. A fix of authored
+ * Minors alone parks on none of these: its reset left the tree as it was, and
+ * each Minor is recorded. A round that is about to run again parks on nothing
+ * yet.
  */
 export const settleAbandonedFix = async (
   session: FixSession,

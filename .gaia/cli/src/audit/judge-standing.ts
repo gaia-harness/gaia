@@ -152,10 +152,9 @@ const redirectIfLeft = async (
 };
 
 // Every confirmed Critical or Major left at the cap goes to the judge, who
-// can refute it with evidence, redirect the repair once, or park; never
-// accept it. A flow with
-// `isSecurityTestsOnly` has it rule on failing security tests alone and leaves
-// any other finding to park.
+// can refute it with evidence, redirect the repair once, or park; never accept
+// it. A flow with `isSecurityTestsOnly` has it rule on failing security tests
+// alone and leaves any other finding to park.
 export const judgeStanding = async (flow: Flow, why: string): Promise<void> => {
   const {context, heldOut, isParkHeld, isSecurityTestsOnly, steps} = flow;
   const inScope =
