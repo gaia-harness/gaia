@@ -1,8 +1,8 @@
 /**
  * The workflows a ruleset requires, which GitHub counts as required but lists
  * with no required check. Each joins the required names under its file,
- * `<owner>/<repo>/<path>`, and its newest run on the commit, if any, is its
- * one row.
+ * `<owner>/<repo>/<path>`, with at most one row: the worst of its newest runs
+ * on the commit, one per event that GitHub runs a required workflow on.
  */
 import path from 'node:path';
 import {runBounded} from './bounded-run.js';
@@ -29,8 +29,9 @@ export const isRequiredWorkflow = (name: string): boolean =>
   REQUIRED_WORKFLOW.test(name);
 
 /**
- * The newest run on `sha` of each workflow among `required`, one JSON line
- * each in the shape of a check run; undefined when the read fails.
+ * The run on `sha` that counts for each workflow among `required`
+ * (`read_required_workflow_runs`), one JSON line each in the shape of a check
+ * run; undefined when the read fails.
  */
 export const readWorkflowRuns = (
   context: Pick<FlowContext, 'effects' | 'machineryRoot' | 'root'>,

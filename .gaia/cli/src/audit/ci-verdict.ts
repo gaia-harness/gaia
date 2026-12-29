@@ -31,6 +31,13 @@ export type FinishedChecks = {
   rows: readonly CheckRow[];
 };
 
+/**
+ * How many of a run's fixes may take a required check red on a commit the audit
+ * pushed. A fix of one red on the pull request's own head is not counted, nor is
+ * the first fix, which takes what `collectCi` found.
+ */
+export const MAXIMUM_CI_FIXES = 2;
+
 export const unreadable = (): AuditStop =>
   new AuditStop('parked', 'CI failed and its checks could not be read');
 
@@ -173,6 +180,31 @@ const withoutCancelled = (
 export const failingOf = ({required, rows}: FinishedChecks): string[] =>
   required.filter((name) => stateOf(rows, name) === 'fail');
 
+// The next fixer sees only its own briefing, so it learns here that an earlier
+// one missed. `ciRead` still holds the read before this one, and a check it
+// shows green has passed since that fix, so something later broke it.
+const uncuredNote = ({state}: FlowContext, name: string): string => {
+  const last = state.ciRead?.result;
+  const hasPassedSince =
+    last?.kind === 'green' ||
+    (last?.kind === 'new-failures' &&
+      !last.findings.some(({file}) => file === name));
+
+  return (
+      !hasPassedSince &&
+        state.findings.some(
+          ({file, fixCommit, outcome, source}) =>
+            source === 'ci' &&
+            file === name &&
+            // A re-report reopens a finding and keeps the commit that took it.
+            (outcome === 'fixed' ||
+              (outcome === 'open' && fixCommit !== undefined))
+        )
+    ) ?
+      'An earlier fix of this audit was to repair this check, and it still fails. Find what that fix missed. The new failure:\n'
+    : '';
+};
+
 /**
  * Judges the failed checks of a commit. `redOnBase` holds the ones that also
  * fail on the base branch.
@@ -242,7 +274,7 @@ export const judgeFailures = (
       'ci',
       blamed.map(({log, name}) => ({
         category: 'ci',
-        failure_scenario: log,
+        failure_scenario: `${uncuredNote(context, name)}${log}`,
         file: name,
         severity: 'Critical',
         summary: `required check ${name} fails, and does not fail on the base branch`,

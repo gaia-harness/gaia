@@ -58,6 +58,12 @@ const parseLines = (text: string): Record<string, unknown>[] =>
       }
     });
 
+// GitHub can give a check run its conclusion and never mark it completed. `gh pr
+// checks` lists such a check as pending, so it is no result yet.
+const isCompletedRun = ({state, status}: Record<string, unknown>): boolean =>
+  typeof state === 'string' &&
+  (typeof status !== 'string' || status === 'completed');
+
 const checkRunState = (conclusion: unknown): CheckState => {
   if (typeof conclusion !== 'string') return 'pending';
   if (PASSING_CONCLUSIONS.has(conclusion)) return 'pass';
@@ -69,12 +75,11 @@ const checkRunState = (conclusion: unknown): CheckState => {
 
 // `waiting` is a job held for a person's approval, such as a protected
 // environment's.
-const isRunningAction = ({
-  app,
-  state,
-  status,
-}: Record<string, unknown>): boolean =>
-  app === 'github-actions' && typeof state !== 'string' && status !== 'waiting';
+const isRunningAction = (row: Record<string, unknown>): boolean =>
+  row.app === 'github-actions' &&
+  // A job with a conclusion has ended, even one never marked completed.
+  typeof row.state !== 'string' &&
+  row.status !== 'waiting';
 
 const commitStatusState = (state: unknown): CheckState => {
   if (state === 'success') return 'pass';
@@ -108,6 +113,7 @@ const toRow =
 
 const runRow = (row: Record<string, unknown>): CheckRow => ({
   ...toRow(checkRunState)(row),
+  ...(!isCompletedRun(row) && {state: 'pending'}),
   ...(typeof row.completed_at === 'string' && {completedAt: row.completed_at}),
   ...(typeof row.started_at === 'string' && {startedAt: row.started_at}),
   isActionsRun: row.app === 'github-actions',
@@ -127,8 +133,8 @@ const workflowRow = (run: CheckRow, checks: readonly CheckRow[]): CheckRow => {
 };
 
 /**
- * The rows of `sha`, with one for each workflow among `required` that has a run
- * there.
+ * The rows of `sha`, with one for each workflow among `required` that a pull
+ * request or merge queue event ran there. A push or manual run of it gives none.
  */
 export const readRows = (
   context: Pick<FlowContext, 'effects' | 'machineryRoot' | 'root'>,

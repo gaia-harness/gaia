@@ -84,6 +84,21 @@ describe('the specialist audit', () => {
     expect(run.log).not.toContain('ci');
   });
 
+  test('parks on one a CI fix made, naming the check, without a second CI fix', async () => {
+    const run = harness({
+      ci: [
+        {
+          findings: [{file: 'Lint', severity: 'Critical', summary: 'Lint red'}],
+          kind: 'new-failures',
+        },
+      ],
+      reviews: {'ci-fix-review': [BREAK]},
+    });
+
+    await parksWith(run, /still broken.*; CI red: Lint red$/);
+    expect(run.log.filter((line) => line === 'ci')).toHaveLength(1);
+  });
+
   test.each([
     ["that fix's commits alone", SOURCE, false],
     [

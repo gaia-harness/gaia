@@ -69,6 +69,8 @@ An audit reviews while CI runs, but waits for every required check before its fi
 
 - A run that only ends an accepted park does not wait: every required check must already have passed when you start it.
 - A check that also fails on the base branch, or that failed because the CI service broke, is not the pull request's to fix. The run parks, and the reason names the check.
+- When a run parks because GitHub still lists a check as running although its Actions run has ended, the audit has already started the job again once, or GitHub refused. Run the command the reason gives, then audit again.
+- A check that turns red on a commit the audit pushed gets up to two fixes in a run. When it is still red, the run parks and names it.
 
 ## The checks after a fix
 
@@ -80,7 +82,7 @@ Commit every file the branch needs before the audit. The checks read a file that
 
 A default audit reviews what it committed, unless that changed only comments and docs. The lighter specialist route does the same for its first fix. The reviewer is a new read-only session that never sees what the fixer said. `.gaia/audit/prompts/review-own-fix.md` says what it reports.
 
-A run makes at most two of these reviews, with one repair between them. A break the second review finds parks the run, unless it is a Minor the audit only lists.
+A run makes at most two of these reviews, with one repair between them. A fix of a red required check is reviewed past that bound. A break found when no repair is left parks the run, unless it is a Minor the audit only lists.
 
 A Minor that the audit's own fix broke is only listed when it is rare and harmless or no user would notice it. Any other is repaired while the run has a repair left, and parks the run when it has none. The full specialist audit follows the same rule in every review of a fix.
 

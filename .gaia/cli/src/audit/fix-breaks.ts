@@ -247,8 +247,8 @@ const isMinorBreak = (
 /**
  * Settles each open Minor a fix review of the specialist audit says the fix
  * broke: recorded when it is rare and harmless, else marked, so the next fix
- * takes it and the run parks when there is none. Its Critical and Major breaks
- * take the challengers and the judge, as any other does.
+ * that is not for a red check takes it, and the run parks when there is none. Its
+ * Critical and Major breaks take the challengers and the judge, as any other does.
  */
 export const settleMinorBreaks = (
   context: FlowContext,

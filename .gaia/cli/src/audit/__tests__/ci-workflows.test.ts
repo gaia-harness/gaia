@@ -11,8 +11,9 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {isNoneFailingNow} from '../ci-required.js';
+import {readStartChecks} from '../ci-start.js';
 import type {CiReadContext} from '../ci-workflows.js';
-import {readStartChecks, waitForCi} from '../ci.js';
+import {waitForCi} from '../ci.js';
 import {realEffects} from '../effects.js';
 import {instantSleeps, NEW_HEAD, setup} from './ci-fixture.js';
 

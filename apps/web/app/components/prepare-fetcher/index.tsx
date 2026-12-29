@@ -33,8 +33,9 @@ const markFailedDownload = (): void => {
   for (const {href} of document.querySelectorAll<HTMLLinkElement>(
     'link[data-prepare-fetcher]:not([as])'
   )) {
-    // Joins the download React Router has already started. It does not start the
-    // code of a `clientLoader` or `clientAction` that the build split off.
+    // Joins the download React Router has already started. React Router does not
+    // start the code of a `clientLoader` or `clientAction` that the build split
+    // off.
     import(/* @vite-ignore */ href).catch(() => {
       try {
         sessionStorage.setItem(MARKER, '');

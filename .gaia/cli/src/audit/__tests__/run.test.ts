@@ -1,5 +1,5 @@
 import {describe, expect, test} from 'vitest';
-import {AuditStop} from '../audit-stop.js';
+import {AuditStop, unfinishedPark} from '../audit-stop.js';
 import {confirmedFindings} from '../challenge.js';
 import {runFlow} from '../run.js';
 import type {Finding} from '../state.js';
@@ -8,7 +8,15 @@ import type {FakeEffects} from './fake-effects.js';
 import {ok} from './fake-effects.js';
 import {finding} from './fix-world.js';
 import type {Harness, ScriptedCi} from './run-harness.js';
-import {atCap, harness, MAJOR, MINOR, parksWith, raise} from './run-harness.js';
+import {
+  atCap,
+  harness,
+  MAJOR,
+  MINOR,
+  parksWith,
+  raise,
+  stopOf,
+} from './run-harness.js';
 
 // The first fix is abandoned with the hole's test discarded; the last round
 // tries the Minor again and either proves it or not.
@@ -987,15 +995,114 @@ describe('after the bound', () => {
     expect(run.context.state.isEveryStageRun).toBe(false);
   });
 
-  test('CI still red after its fix parks', async () => {
+  test('CI still red after its first fix gets a second, reviewed too, and parks after that', async () => {
     const red: ScriptedCi = {
       findings: [{file: 'Lint', severity: 'Critical'}],
       kind: 'new-failures',
     };
-    const run = harness({ci: [red, red]});
+    const run = harness({ci: [red, red, red]});
 
     await parksWith(run, /CI red/);
-    expect(run.log.filter((line) => line === 'ci')).toHaveLength(2);
+    expect(
+      run.log.filter((line) => /^(?:ci$|fix ci|review ci)/u.test(line))
+    ).toEqual([
+      'ci',
+      'fix ci',
+      expect.stringMatching(/^review ci-fix-review/u),
+      'ci',
+      'fix ci-2',
+      expect.stringMatching(/^review ci-2-fix-review/u),
+      'ci',
+    ]);
+  });
+
+  test('a park from the review of a CI fix names the check the fix was for', async () => {
+    const run = harness({
+      ci: [
+        {
+          findings: [{file: 'Lint', severity: 'Critical', summary: 'Lint red'}],
+          kind: 'new-failures',
+        },
+      ],
+      judge: {'ci-fix-review#1': {decision: 'park', reasoning: 'open hole'}},
+      reviews: {'ci-fix-review': [{severity: 'Major'}]},
+    });
+
+    await parksWith(run, /the judge parked .*; CI red: Lint red$/);
+    expect(run.log).toContain('fix ci');
+  });
+
+  test("a judge's redirect of a red check takes one of its two fixes", async () => {
+    const red: ScriptedCi = {
+      findings: [{file: 'Lint', severity: 'Critical'}],
+      kind: 'new-failures',
+    };
+    const run = harness({
+      ci: [red, red, red],
+      judge: {'ci#1': {decision: 'redirect'}},
+    });
+    const {runReview} = run.steps;
+
+    run.steps.runReview = async (context, request, range) => {
+      if (request.step !== 'ci-fix-review') {
+        return runReview(context, request, range);
+      }
+
+      // The review reports that the fix of `ci#1` did not hold.
+      const reopened = context.state.findings.filter(({id}) => id === 'ci#1');
+
+      for (const entry of reopened) entry.outcome = 'open';
+
+      return reopened;
+    };
+
+    await parksWith(run, /CI red/);
+    expect(
+      run.log.filter((line) => /^fix (?:ci|judge-redirect)/u.test(line))
+    ).toEqual(['fix ci', 'fix judge-redirect-ci-1']);
+  });
+
+  test('a park from the prose check of a CI fix is not merely unfinished', async () => {
+    const run = harness({
+      ci: [
+        {
+          findings: [{file: 'Lint', severity: 'Critical', summary: 'Lint red'}],
+          kind: 'new-failures',
+        },
+      ],
+    });
+
+    run.steps.runProseCheck = async (_context, since) => {
+      if (since === 'c0')
+        throw unfinishedPark('the prose check did not answer');
+    };
+
+    const stopped = await stopOf(run);
+
+    expect(stopped).toMatchObject({
+      isUnfinishedOnly: false,
+      message: 'the prose check did not answer; CI red: Lint red',
+    });
+  });
+
+  test("a later CI fix's review buys no other finding a redirect", async () => {
+    const red: ScriptedCi = {
+      findings: [{file: 'Lint', severity: 'Critical'}],
+      kind: 'new-failures',
+    };
+    const run = harness({
+      ci: [red, red],
+      judge: {'ci-2-fix-review#1': {decision: 'redirect'}},
+      reviews: {'ci-2-fix-review': [MAJOR]},
+    });
+
+    await parksWith(
+      run,
+      /another fix of ci-2-fix-review#1 and the run has none/
+    );
+    expect(run.log.some((line) => line.startsWith('fix judge-redirect'))).toBe(
+      false
+    );
   });
 
   test('a Minor still open at the end is recorded as a leftover, never parked', async () => {
