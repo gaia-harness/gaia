@@ -100,8 +100,8 @@ export const parkOnUncommittedCiFix = async (
 
 /**
  * The parks of a head whose reviews are spent, each naming the red check: on a
- * break of the audit's own fix, then on any other standing finding when CI is
- * red.
+ * break of the audit's own fix, then, when `failures` holds a red check, on any
+ * other standing finding.
  */
 export const parkOnSpentReviews = (
   context: FlowContext,
