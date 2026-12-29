@@ -119,8 +119,8 @@ export type Finding = {
   isDirectionUnchecked?: boolean;
   /**
    * The reviewer's own security flag. `isSecurity` is this flag or the cover of
-   * this run's security set, by file or by words (`run-security.ts`), recomputed
-   * as findings are added, when the leftovers settle, and again before publishing.
+   * this run's security set, by file or by words (`run-security.ts`), which a
+   * later finding or ruling can change.
    */
   isFlaggedSecurity?: boolean;
   /** The review of an audit's fix says that fix wrote the faulty thing and broke nothing with it. */
@@ -167,7 +167,11 @@ export type Finding = {
   summary: string;
   /** The tracked file `file` names, when one matches (`trackedPath`). */
   trackedFile?: string;
-  /** The note its review's two answers give, kept while only a security mark stops it being recorded. */
+  /**
+   * The note its review's two answers give, kept while only a security mark
+   * stops it being recorded. Only a break of the audit's own fix is recorded by
+   * it once the mark goes (`settleBreak`).
+   */
   unnoticedNote?: string;
   /** The `unsettled` line a carried finding's record kept. */
   unsettled?: string;

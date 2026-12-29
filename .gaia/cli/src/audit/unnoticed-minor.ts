@@ -32,8 +32,9 @@ export const isUnnoticed = ({recordedTag}: Pick<Finding, 'recordedTag'>) =>
  * user would notice it and that it breaks no stated requirement. Any doubt
  * leaves it open: a missing answer, a requirement the entry names even
  * wrongly, a security category or a security mark, so call it once the run's
- * marks are set. When only the mark stops it, the note is kept on the finding
- * for a hold that ends later.
+ * marks are set. When only the mark stops it, the note is kept on the finding:
+ * once the mark goes, a break of the audit's own fix is recorded by it, and any
+ * other such Minor stays open for a fix.
  */
 export const recordUnnoticed = (
   finding: Finding,

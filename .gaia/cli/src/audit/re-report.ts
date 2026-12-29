@@ -339,10 +339,11 @@ type ReReport = {
  * act on it, dropping its earlier question and challenge; a carried recorded
  * Minor reopens only when raised to Critical (an unaccepted authored one is
  * already reopened on adoption, except a prose-check one and one no user would
- * notice, which any raise, a security flag or a named requirement reopens). An
- * unflagged original with no file takes the re-report's. A security flag or a
- * higher severity on the re-report carries over, and neither is ever taken back;
- * an unknown severity, or any on a finding the challenger downgraded, is ignored.
+ * notice, which any raise, a security flag or category, or a named requirement
+ * reopens). An unflagged original with no file takes the re-report's. A
+ * security flag or a higher severity on the re-report carries over, and neither
+ * is ever taken back; an unknown severity, or any on a finding the challenger
+ * downgraded, is ignored.
  */
 export const absorbReReport = (
   context: FlowContext,
@@ -420,6 +421,7 @@ export const absorbReReport = (
   // Each answer stands alone: a field this one leaves out does not hold.
   delete original.isFromFix;
   delete original.isRareAndHarmless;
+  delete original.unnoticedNote;
   delete original.workedBefore;
   Object.assign(original, ownFixFields(entry));
 

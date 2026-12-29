@@ -34101,6 +34101,7 @@ var absorbReReport = (context, entry, tracked2) => {
   takeFlags(original, entry);
   delete original.isFromFix;
   delete original.isRareAndHarmless;
+  delete original.unnoticedNote;
   delete original.workedBefore;
   Object.assign(original, ownFixFields(entry));
   if (original.outcome === "open") delete original.recordedTag;

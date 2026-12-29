@@ -159,7 +159,8 @@ describe('the fixer dispositions', () => {
     }).toEqual({line_commit: undefined, ...place});
   });
 
-  // Only prose findings reach the fixer as Minors; the rest are recorded.
+  // With no authorship reader in the context, only a prose finding reaches the
+  // fixer as a Minor.
   test('a polish dispute is recorded as polish on a Minor', async () => {
     const {target} = await runWith(
       [{disposition: 'disputed', reason: 'polish: rename only'}],

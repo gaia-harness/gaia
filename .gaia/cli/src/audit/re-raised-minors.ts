@@ -66,9 +66,9 @@ const isTriedMinor = (
     ));
 
 // Whether `raised` takes the place of `prior`: a fix round takes it and will not
-// take `prior`, or it claims a broken requirement against a listed one. A
-// Critical or Major never gives way to the Minor raise. A deferred one stays
-// deferred, and a tried one (`isTriedMinor`) keeps its entry.
+// take `prior`, or, against a listed one, it claims a broken requirement or has
+// the security category. A Critical or Major never gives way to the Minor raise.
+// A deferred one stays deferred, and a tried one (`isTriedMinor`) keeps its entry.
 const isRaiseTaken = (
   context: FlowContext,
   {prior, raised}: {prior: Finding; raised: Finding}
@@ -114,8 +114,8 @@ const shareRequirement = (prior: Finding, raised: Finding): void => {
 };
 
 // Settles one raise of `prior` and returns the finding the caller drops. When
-// `isRaiseTaken`, `prior` gives way to the raise, so the defect is fixed in this
-// run; any other absorbs the raise and stays the one entry tracking the defect.
+// `isRaiseTaken`, `prior` gives way to the raise; any other absorbs the raise and
+// stays the one entry tracking the defect.
 const foldOne = (
   context: FlowContext,
   {prior, raised}: {prior: Finding; raised: Finding}

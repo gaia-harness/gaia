@@ -1,12 +1,18 @@
 /** A Minor the review shows no user would notice is listed, not fixed, in this run and in later ones; in any doubt it is fixed. */
 import {describe, expect, test} from 'vitest';
+import {
+  beforeFixReview,
+  settleHeldBreaks,
+  settleMinorBreaks,
+  unnamedRepairs,
+} from '../fix-breaks.js';
 import {settleLeftovers} from '../leftover-settle.js';
 import {authoredOpenMinors} from '../minor-rubric.js';
 import {dropReRaised} from '../re-raised-minors.js';
 import {heldRunFindings} from '../review-scope.js';
 import {addFindings} from '../review.js';
 import {PR_BODY_FILE} from '../state.js';
-import type {FlowContext} from '../state.js';
+import type {Finding, FlowContext} from '../state.js';
 import {fakeEffects, ok} from './fake-effects.js';
 import {finding, flowContext} from './fix-world.js';
 
@@ -35,6 +41,21 @@ const newRun = (): FlowContext =>
     {isUnacceptedAuthored: () => true}
   );
 
+// A Minor with both answers, held under a security finding in its file.
+const coveredMinor = () => {
+  const context = newRun();
+  const [cover, minor] = addFindings(context, 'review', [
+    raised({security: true, severity: 'Major', summary: 'a token leaks'}),
+    raised(BOTH),
+  ]);
+
+  if (cover === undefined || minor === undefined) {
+    throw new Error('both findings are raised');
+  }
+
+  return {context, cover, minor};
+};
+
 describe('a Minor a review raises', () => {
   test('with both answers is listed with its own reason, and no fix takes it', () => {
     const context = newRun();
@@ -50,15 +71,45 @@ describe('a Minor a review raises', () => {
   });
 
   test('under a security finding in its file keeps the answers for a hold that ends', () => {
-    const context = newRun();
-    const [, minor] = addFindings(context, 'review', [
-      raised({security: true, severity: 'Major', summary: 'a token leaks'}),
-      raised(BOTH),
-    ]);
+    const {minor} = coveredMinor();
 
-    expect(minor?.outcome).toBe('open');
-    expect(minor?.unnoticedNote).toContain(BOTH.unnoticed_because);
+    expect(minor.outcome).toBe('open');
+    expect(minor.unnoticedNote).toContain(BOTH.unnoticed_because);
   });
+
+  test.each<[string, string, Partial<Finding>]>([
+    ['as the same Minor', 'Minor', {}],
+    [
+      'as a Major a challenger downgrades',
+      'Major',
+      {challenger: 'downgrade', severity: 'Minor'},
+    ],
+  ])(
+    'loses the answers when a fix review reports it again %s without them',
+    (_name, severity, ruling) => {
+      const {context, cover, minor} = coveredMinor();
+      const repairs = unnamedRepairs(context, 'c1');
+      const earlier = beforeFixReview(context);
+      const found = addFindings(context, 'fix-review-1', [
+        raised({id: minor.id, severity, worked_before: true}),
+      ]);
+
+      expect(minor.severity).toBe(severity);
+
+      Object.assign(minor, ruling);
+      settleMinorBreaks(context, {
+        earlier,
+        found,
+        isEachAnswered: true,
+        repairs,
+      });
+      cover.outcome = 'refuted';
+      settleHeldBreaks(context);
+
+      expect(minor).toMatchObject({admittedAs: 'fix-break', outcome: 'open'});
+      expect(minor.recordedTag).toBeUndefined();
+    }
+  );
 
   test.each<[string, Record<string, unknown>]>([
     ['gives neither answer', {}],
