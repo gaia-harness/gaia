@@ -4,6 +4,7 @@
  * broken (`record-only.md`). Its reason tag is the mark every later step, and a
  * later run, reads.
  */
+import {RE_REPORTED_NOTE} from './finding-notes.js';
 import {REASON_TAGS} from './reason-tags.js';
 import type {Finding} from './state.js';
 import {PR_BODY_FILE} from './state.js';
@@ -69,7 +70,8 @@ export const recordUnnoticed = (
 /**
  * Replaces the kept note with what a re-report's `entry` says. Only a finding
  * held as security takes a new one, since `recordUnnoticed` would record any
- * other, and an entry naming another file describes another place.
+ * other, an entry naming another file describes another place, and a finding
+ * whose fix did not hold is repaired again.
  */
 export const retakeNote = (
   finding: Finding,
@@ -78,7 +80,13 @@ export const retakeNote = (
 ): void => {
   delete finding.unnoticedNote;
 
-  if (!isElsewhere && finding.isSecurity) recordUnnoticed(finding, entry);
+  if (
+    !isElsewhere &&
+    finding.isSecurity &&
+    !finding.notes.includes(RE_REPORTED_NOTE)
+  ) {
+    recordUnnoticed(finding, entry);
+  }
 };
 
 /** Gives a finding `recordUnnoticed` recorded back to the fix, saying `why`. */

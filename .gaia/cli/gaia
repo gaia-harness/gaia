@@ -33410,7 +33410,9 @@ var recordUnnoticed = (finding, entry) => {
 };
 var retakeNote = (finding, entry, isElsewhere) => {
   delete finding.unnoticedNote;
-  if (!isElsewhere && finding.isSecurity) recordUnnoticed(finding, entry);
+  if (!isElsewhere && finding.isSecurity && !finding.notes.includes(RE_REPORTED_NOTE)) {
+    recordUnnoticed(finding, entry);
+  }
 };
 var reopenUnnoticed = (finding, why) => {
   finding.outcome = "open";

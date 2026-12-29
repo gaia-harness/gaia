@@ -135,6 +135,30 @@ describe('a Minor a review raises', () => {
     expect(minor.admittedAs).toBeUndefined();
   });
 
+  test('is repaired once the hold ends when its fix did not hold and it comes back with both answers', () => {
+    const {context, cover, minor} = coveredMinor();
+
+    minor.outcome = 'fixed';
+
+    const repairs = unnamedRepairs(context, 'c1');
+    const earlier = beforeFixReview(context);
+    const found = addFindings(context, 'fix-review-1', [
+      raised({...BOTH, id: minor.id, worked_before: true}),
+    ]);
+
+    settleMinorBreaks(context, {
+      earlier,
+      found,
+      isEachAnswered: true,
+      repairs,
+    });
+    cover.outcome = 'refuted';
+    settleHeldBreaks(context);
+
+    expect(minor).toMatchObject({admittedAs: 'fix-break', outcome: 'open'});
+    expect(minor.recordedTag).toBeUndefined();
+  });
+
   test.each<[string, Record<string, unknown>]>([
     ['gives neither answer', {}],
     ['does not say why no user would notice', {unnoticed_because: undefined}],
