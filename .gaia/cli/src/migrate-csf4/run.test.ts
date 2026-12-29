@@ -1,6 +1,7 @@
 import {afterEach, describe, expect, test} from 'vitest';
-import {writeFileSync} from 'node:fs';
+import {readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
+import {resolveRepoRootFromImportMeta} from '../util/repo-root-fixture.js';
 import {
   capturePreCodemodFacts,
   classifyStoryFile,
@@ -138,6 +139,23 @@ describe('refusals', () => {
     const root = repo(standardFiles, '11.0.1');
     const {json} = execute(root);
 
+    expect(json?.refused?.reason).not.toBe('storybook-version');
+  });
+
+  test('the storybook apps/web pins passes the version check', () => {
+    const manifest = JSON.parse(
+      readFileSync(
+        path.join(
+          resolveRepoRootFromImportMeta(import.meta.url),
+          'apps/web/package.json'
+        ),
+        'utf8'
+      )
+    ) as {devDependencies: {storybook: string}};
+    const root = repo(standardFiles, manifest.devDependencies.storybook);
+    const {json} = execute(root);
+
+    expect(json).toBeDefined();
     expect(json?.refused?.reason).not.toBe('storybook-version');
   });
 
