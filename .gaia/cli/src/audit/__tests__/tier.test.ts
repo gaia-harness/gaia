@@ -716,93 +716,54 @@ describe('a narrow tier is planned', () => {
     });
   });
 
-  test('an interrupted run over a `--loop` park keeps the next run full', () => {
-    const head = 'e'.repeat(40);
-    const loopEffects = fakeEffects();
-    loopEffects.files.set(
-      `${RECORDS}/record-${head}.json`,
-      JSON.stringify({
-        ...record({
-          findings: [
-            {file: 'src/y.ts', severity: 'Major', summary: 'parked on'},
-          ],
-          head,
-          verdict: 'parked',
-        }),
-        route: 'loop',
-      })
-    );
-    const park = replacedPark({
-      effects: loopEffects,
-      mainRoot: '/main',
-      pr: 12,
-      preAuditHead: head,
-    });
-
-    expect(
-      plan({
-        changed: ['src/a.ts'],
-        records: [
-          {},
-          {
-            ...park,
-            findings: [],
-            head,
-            verdict: 'interrupted',
-            written_at: '2026-12-12T00:00:00.000Z',
-          },
-        ],
-      })
-    ).toMatchObject({
-      reason:
-        'a newer record on this pull request than the one to start from leaves findings standing',
-      tier: 'full',
-    });
-  });
-
-  test('a parked run over a `--loop` park keeps the next run full', () => {
-    const head = 'e'.repeat(40);
-    const loopEffects = fakeEffects();
-    loopEffects.files.set(
-      `${RECORDS}/record-${head}.json`,
-      JSON.stringify({
-        ...record({
-          findings: [
-            {file: 'src/y.ts', severity: 'Major', summary: 'parked on'},
-          ],
-          head,
-          verdict: 'parked',
-        }),
-        route: 'loop',
-      })
-    );
-    const replaced = replacedFindings({
-      effects: loopEffects,
-      mainRoot: '/main',
-      pr: 12,
-      preAuditHead: head,
-    });
-
-    expect(
-      plan({
-        changed: ['src/a.ts'],
-        records: [
-          {},
-          {
-            ...replaced,
-            findings: [],
+  test.each<'interrupted' | 'parked'>(['interrupted', 'parked'])(
+    'a run that ended %s over a `--loop` park keeps the next run full',
+    (verdict) => {
+      const head = 'e'.repeat(40);
+      const loopEffects = fakeEffects();
+      loopEffects.files.set(
+        `${RECORDS}/record-${head}.json`,
+        JSON.stringify({
+          ...record({
+            findings: [
+              {file: 'src/y.ts', severity: 'Major', summary: 'parked on'},
+            ],
             head,
             verdict: 'parked',
-            written_at: '2026-12-12T00:00:00.000Z',
-          },
-        ],
-      })
-    ).toMatchObject({
-      reason:
-        'an earlier run on this pull request predates the security-seen marker',
-      tier: 'full',
-    });
-  });
+          }),
+          route: 'loop',
+        })
+      );
+      const loopHead = {
+        effects: loopEffects,
+        mainRoot: '/main',
+        pr: 12,
+        preAuditHead: head,
+      };
+
+      expect(
+        plan({
+          changed: ['src/a.ts'],
+          records: [
+            {},
+            {
+              // As `publishVerdict` keeps them.
+              ...(verdict === 'interrupted' ? replacedPark(loopHead) : {}),
+              ...replacedFindings(loopHead),
+              findings: [],
+              head,
+              verdict,
+              written_at: '2026-12-12T00:00:00.000Z',
+            },
+          ],
+        })
+      ).toMatchObject({
+        reason:
+          'an earlier record on this pull request, or one it replaced, came from an older audit driver',
+        tier: 'full',
+      });
+    }
+  );
 
   test('an empty security record does not block it', () => {
     expect(
@@ -941,7 +902,7 @@ describe('the full audit is planned', () => {
           },
         ],
       },
-      'an earlier run on this pull request predates the security-seen marker',
+      'an earlier record on this pull request, or one it replaced, came from an older audit driver',
     ],
     [
       'the merge base has no path classes',

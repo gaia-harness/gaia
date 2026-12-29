@@ -210,9 +210,8 @@ export const auditRecordSchema = z.strictObject({
   replaced_unreadable: z.literal(true).optional(),
   /**
    * A record this one replaced at the same head named no tier, so its driver
-   * wrote no security-seen marker, or was a `--loop` one (`isLoopRecord`),
-   * whose findings no plan reads once it is replaced. No later run narrows its
-   * plan, whatever a code review has read since.
+   * wrote no security-seen marker, or was a `--loop` one (`isLoopRecord`). No
+   * later run narrows its plan, whatever a code review has read since.
    */
   replaced_untiered: z.literal(true).optional(),
   /**
@@ -323,7 +322,7 @@ export type ReplacedFields = Pick<
   | 'replaced_untiered'
 >;
 
-/** Whether `record`, or one it replaced at the same head, names no tier. */
+/** Whether `record` names no tier, or carries `replaced_untiered`. */
 export const isUntiered = ({
   replaced_untiered: isReplacedUntiered,
   tier,

@@ -299,10 +299,12 @@ const readPlanInputs = (context: FlowContext): PlanInputsResult => {
   }
 
   // A driver that wrote no tier wrote no security-seen marker either, so a
-  // security finding its run raised and fixed left no trace.
+  // security finding its run raised and fixed left no trace. A replaced
+  // `--loop` record counts too: `whySeedUnusable` does not read the
+  // `replaced_findings` that hold what it left.
   if (records.some((record) => isUntiered(record))) {
     return unready(
-      'an earlier run on this pull request predates the security-seen marker'
+      'an earlier record on this pull request, or one it replaced, came from an older audit driver'
     );
   }
 

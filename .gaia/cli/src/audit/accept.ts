@@ -2,9 +2,9 @@ import {z} from 'zod';
 /**
  * A person's accept of a parked finding as by design. On a park that stopped
  * on findings the driver writes them, numbered, to `stopping-<pr>.json` in
- * the protected record folder; any other park, and a clean publish once it
- * lands, empties that file, so an accept can only name a finding of the PR's
- * last park that no later publish has cleared. A rerun on an accepted park that
+ * the protected record folder. A later publish can empty that file, so an
+ * accept can only name a finding of the PR's last park that no later publish
+ * has cleared. A rerun on an accepted park that
  * ends on the same head, stops on no finding and leaves nothing else standing
  * (a Critical or Major, or a break of the audit's own fix at any severity)
  * keeps that park's findings under `kept` (`isAcceptedParkKept`). The UserPromptSubmit grant hook

@@ -98,7 +98,7 @@ const writeParkStopping = (
  * status, then the park. Clean: the same steps then ready, with the clean
  * record written last over a parked one. When the PR's head is no longer the
  * audited head, the verdict is published as a park. Interrupted: the record
- * and the summary only. `securityRecord` is the local security file written.
+ * and the summary. `securityRecord` is the local security file written.
  */
 export const publishVerdict = (
   context: PublishContext,
@@ -245,8 +245,8 @@ export const publishVerdict = (
     isEveryStageRun: published.isEveryStageRun,
   };
 
-  // A clean run empties the stopping file only once publish has landed, so a
-  // rerun after a failed one still clears the head on the accepts.
+  // Not emptied here for a clean run: a rerun after a failed publish still
+  // clears the head on the accepts.
   if (published.verdict === 'parked') {
     writeParkStopping(context, published, () => {
       writeStopping({effects, mainRoot, pr}, stoppingTarget, stopping);

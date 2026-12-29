@@ -24310,9 +24310,8 @@ var auditRecordSchema = external_exports.strictObject({
   replaced_unreadable: external_exports.literal(true).optional(),
   /**
    * A record this one replaced at the same head named no tier, so its driver
-   * wrote no security-seen marker, or was a `--loop` one (`isLoopRecord`),
-   * whose findings no plan reads once it is replaced. No later run narrows its
-   * plan, whatever a code review has read since.
+   * wrote no security-seen marker, or was a `--loop` one (`isLoopRecord`). No
+   * later run narrows its plan, whatever a code review has read since.
    */
   replaced_untiered: external_exports.literal(true).optional(),
   /**
@@ -36507,7 +36506,7 @@ var readPlanInputs = (context) => {
   }
   if (records.some((record3) => isUntiered(record3))) {
     return unready(
-      "an earlier run on this pull request predates the security-seen marker"
+      "an earlier record on this pull request, or one it replaced, came from an older audit driver"
     );
   }
   const classes = readPathClasses(context.effects, context.machineryRoot);
