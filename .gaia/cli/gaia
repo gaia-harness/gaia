@@ -24310,8 +24310,9 @@ var auditRecordSchema = external_exports.strictObject({
   replaced_unreadable: external_exports.literal(true).optional(),
   /**
    * A record this one replaced at the same head named no tier, so its driver
-   * wrote no security-seen marker. No later run narrows its plan, whatever a
-   * code review has read since.
+   * wrote no security-seen marker, or was a `--loop` one (`isLoopRecord`),
+   * whose findings no plan reads once it is replaced. No later run narrows its
+   * plan, whatever a code review has read since.
    */
   replaced_untiered: external_exports.literal(true).optional(),
   /**
@@ -36964,13 +36965,15 @@ var isParkWordingUnread = (context) => {
   if (record3 === void 0) return false;
   return record3.park === void 0 ? isWordingUnread(record3) : record3.park.is_wording_unread === true;
 };
+var isLoopAtHead = (context) => isLoopRecord(parseJson(textAtHead(context) ?? ""));
 var unreadableAtHead = (context) => {
   const text = textAtHead(context);
   const isUnreadable = text === void 0 ? !isAbsent(context.effects, fileAtHead(context)) : isUnreadableRecordOf(parseJson(text), context.pr);
   if (!isUnreadable) return {};
   return {
     replaced_unreadable: true,
-    ...mayHoldBreak(text) ? { replaced_break_unread: true } : {}
+    ...mayHoldBreak(text) ? { replaced_break_unread: true } : {},
+    ...isLoopAtHead(context) ? { replaced_untiered: true } : {}
   };
 };
 var replacedFindings = (context) => {
@@ -36997,7 +37000,7 @@ var replacedFindings = (context) => {
     ...!isCleanReview && isLeftUnknown(record3) ? { replaced_unreadable: true } : {},
     // A clean code review does not clear this one: it says nothing of what
     // that older run raised and fixed.
-    ...isUntiered(record3) ? { replaced_untiered: true } : {}
+    ...isUntiered(record3) || isLoopAtHead(context) ? { replaced_untiered: true } : {}
   };
 };
 var replacedPark = (context) => {

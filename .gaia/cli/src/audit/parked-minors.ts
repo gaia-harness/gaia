@@ -14,6 +14,7 @@ import {
   isChecked,
   isCodeReviewed,
   isLeftUnknown,
+  isLoopRecord,
   isUnreadableRecordOf,
   isUntiered,
   isWholeWordingRecord,
@@ -103,6 +104,9 @@ export const isParkWordingUnread = (context: ParkedContext): boolean => {
     : record.park.is_wording_unread === true;
 };
 
+const isLoopAtHead = (context: ParkedContext): boolean =>
+  isLoopRecord(parseJson(textAtHead(context) ?? ''));
+
 // What a record keeps of a file at this head that does not parse, or cannot be
 // opened, and could be this pull request's.
 const unreadableAtHead = (context: ParkedContext): ReplacedFields => {
@@ -117,6 +121,7 @@ const unreadableAtHead = (context: ParkedContext): ReplacedFields => {
   return {
     replaced_unreadable: true,
     ...(mayHoldBreak(text) ? {replaced_break_unread: true} : {}),
+    ...(isLoopAtHead(context) ? {replaced_untiered: true} : {}),
   };
 };
 
@@ -159,7 +164,9 @@ export const replacedFindings = (context: ParkedContext): ReplacedFields => {
     : {}),
     // A clean code review does not clear this one: it says nothing of what
     // that older run raised and fixed.
-    ...(isUntiered(record) ? {replaced_untiered: true} : {}),
+    ...(isUntiered(record) || isLoopAtHead(context) ?
+      {replaced_untiered: true}
+    : {}),
   };
 };
 
