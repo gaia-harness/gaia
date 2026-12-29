@@ -340,7 +340,8 @@ const readCi = async (
       // A check that fails from here gets a rerun, even when no run was restarted.
       spent.failed = false;
     } else if (waited === 'stale') {
-      settleStale(context, head, spent.stale);
+      // eslint-disable-next-line no-await-in-loop -- as above
+      await settleStale(context, head, spent.stale);
     } else if (waited !== 'rerun') {
       return waited;
     }

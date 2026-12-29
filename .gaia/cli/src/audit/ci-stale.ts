@@ -3,13 +3,14 @@
  * leave its check `in_progress`, with or without a conclusion, and no wait then
  * sees that check finish. A new attempt of the job gets a check of its own.
  */
-import {unfinishedPark} from './audit-stop.js';
+import {AuditStop, unfinishedPark} from './audit-stop.js';
 import {readRows} from './ci-checks.js';
 import type {CheckRow} from './ci-checks.js';
 import {readRequiredNames} from './ci-required.js';
-import {attemptOf, runGh} from './ci-rerun.js';
+import {attemptOf, isStopped, runGh} from './ci-rerun.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
+import {sleep} from './step-helpers.js';
 
 export type StaleCheck = {job: string; name: string; run: string};
 
@@ -51,30 +52,54 @@ export const staleChecks = (
 };
 
 /** What is wrong with each check, and the command that starts its job again. */
-export const describeStale = (stale: readonly StaleCheck[]): string =>
-  stale
+export const describeStale = (stale: readonly StaleCheck[]): string => {
+  const isRunShared = new Set(stale.map(({run}) => run)).size < stale.length;
+  const described = stale
     .map(
       ({job, name, run}) =>
         `GitHub still lists required check ${name} as running although its Actions run ${run} has ended; start the job again with \`gh run rerun --job ${job}\``
     )
     .join('; ');
 
-// Starts the job of each stale check again. Parks when GitHub refuses, or when
-// one of these checks was started again before.
+  return isRunShared ?
+      `${described} (GitHub restarts one job of a run at a time)`
+    : described;
+};
+
+// Starts the job of each stale check again, one job of a run at a time: GitHub
+// refuses a second while that run is going, so its other checks wait for a
+// later read. Parks when GitHub refuses, or when one of these checks was
+// started again before.
 const rerunStaleChecks = (
   context: FlowContext,
   stale: readonly StaleCheck[],
   {names}: StaleReruns
 ): void => {
-  const left = stale.filter(
-    ({job, name}) =>
-      names.has(name) || !runGh(context, 'rerun', '--job', job).isOk
-  );
+  const restartedRuns = new Set<string>();
+  const restarted: string[] = [];
+  const left: StaleCheck[] = [];
+  const waiting: string[] = [];
+
+  for (const check of stale) {
+    const {job, name, run} = check;
+
+    if (names.has(name)) {
+      left.push(check);
+    } else if (restartedRuns.has(run)) {
+      waiting.push(name);
+    } else if (runGh(context, 'rerun', '--job', job).isOk) {
+      restartedRuns.add(run);
+      restarted.push(name);
+    } else {
+      left.push(check);
+    }
+  }
 
   logEvent(context, {
     checks: stale,
     kind: 'ci-rerun-stale',
     notRestarted: left.map(({name}) => name),
+    waiting,
   });
 
   if (left.length > 0) {
@@ -85,23 +110,43 @@ const rerunStaleChecks = (
 
   context.stage?.('Restarting a CI job GitHub left unfinished');
 
-  for (const {name} of stale) names.add(name);
+  for (const name of restarted) names.add(name);
 };
 
-/** Starts again what the wait script found stale, once each. */
-export const settleStale = (
+/**
+ * Starts again what the wait script found stale, once each. The script does not
+ * hand over which checks it confirmed, so they are confirmed here by two reads.
+ */
+export const settleStale = async (
   context: FlowContext,
   head: string,
   reruns: StaleReruns
-): void => {
+): Promise<void> => {
   const required = readRequiredNames(context);
-  const rows = required && readRows(context, head, required);
 
-  if (required === undefined || rows === undefined) {
-    throw unfinishedPark('CI did not finish');
+  const readStale = (): StaleCheck[] => {
+    const rows = required && readRows(context, head, required);
+
+    if (required === undefined || rows === undefined) {
+      throw unfinishedPark('CI did not finish');
+    }
+
+    return staleChecks(context, rows, required);
+  };
+
+  let stale = readStale();
+
+  if (stale.length > 0) {
+    const suspects = new Set(stale.map(({job}) => job));
+
+    await sleep(context, STALE_CHECK_SPACING_SECONDS * 1000);
+
+    if (isStopped(context)) {
+      throw new AuditStop('interrupted', 'the CI wait was stopped');
+    }
+
+    stale = readStale().filter(({job}) => suspects.has(job));
   }
-
-  const stale = staleChecks(context, rows, required);
 
   if (stale.length > 0) {
     rerunStaleChecks(context, stale, reruns);

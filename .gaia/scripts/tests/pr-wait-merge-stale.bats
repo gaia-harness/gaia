@@ -71,6 +71,19 @@ wait_for() {
   true
 }
 
+@test "a second stale job of one run is named to start after the first" {
+  printf '[{"name":"build","bucket":"pending","link":"https://github.com/o/r/actions/runs/99/job/5"},{"name":"lint","bucket":"pending","link":"https://github.com/o/r/actions/runs/99/job/6"}]\n' \
+    >"$STUB_DIRECTORY/checks.json"
+  wait_for 20
+  [ "$status" -eq 7 ] || { echo "$status: $output"; return 1; }
+  local first_command later_note second_command
+  first_command=$(grep -nF -- 'gh run rerun --job 5' <<<"$output" | cut -d: -f1)
+  later_note=$(grep -nF -- 'only once the job above has finished' <<<"$output" | cut -d: -f1)
+  second_command=$(grep -nF -- 'gh run rerun --job 6' <<<"$output" | cut -d: -f1)
+  [ "$first_command" -lt "$later_note" ]
+  [ "$later_note" -lt "$second_command" ]
+}
+
 @test "--repo reaches the read of the run and the command" {
   wait_for 20 --repo acme/app
   [ "$status" -eq 7 ]

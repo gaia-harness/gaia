@@ -6,6 +6,7 @@ import {
   ownFixRun,
   parkedOn,
   RED,
+  reported,
   SOURCE,
 } from './own-fix-world.js';
 
@@ -115,6 +116,87 @@ describe("the default audit's own fix and CI", () => {
       parkedOn(/still broken: .*own-fix-review-3#1/)
     );
     expect(fixesOf(run)).toHaveLength(3);
+  });
+
+  test('names the check still red beside a break the last review finds', async () => {
+    const run = ownFixRun({
+      ci: [{kind: 'green'}, RED, RED],
+      reviews: [[broken()], [], [broken({summary: 'the first row is gone'})]],
+    });
+
+    await expect(run.run()).rejects.toMatchObject(
+      parkedOn(/still broken: .*own-fix-review-3#1; CI red: check x fails/)
+    );
+  });
+
+  test('gives the second CI fix a CI finding the review of the first reopened', async () => {
+    const run = ownFixRun({
+      ci: [
+        {kind: 'green'},
+        RED,
+        {
+          findings: [{id: 'ci#2', summary: 'check x still fails'}],
+          kind: 'new-failures',
+        },
+      ],
+      reviews: [
+        [broken()],
+        [],
+        [
+          reported({
+            // The file the scripted CI finding names, so this re-reports it.
+            file: 'src/a.ts',
+            id: 'ci#1',
+            severity: 'Critical',
+            summary: 'check x is not repaired',
+            worked_before: false,
+          }),
+        ],
+        [],
+      ],
+    });
+
+    await run.run();
+
+    expect(fixesOf(run).at(-1)).toBe('fix ci ci#1,ci#2');
+  });
+
+  test('starts no CI fix once the last review has reopened a Major, and names the red check', async () => {
+    const run = ownFixRun({
+      ci: [{kind: 'green'}, RED],
+      findings: [{severity: 'Major'}],
+      reviews: [
+        [broken()],
+        [
+          reported({
+            id: 'first-review#1',
+            severity: 'Major',
+            summary: 'still wrong',
+            worked_before: false,
+          }),
+        ],
+      ],
+    });
+
+    await expect(run.run()).rejects.toMatchObject(
+      parkedOn(/confirmed Major was left open: .*; CI red: check x fails/)
+    );
+    expect(fixesOf(run)).toHaveLength(2);
+  });
+
+  test('parks at once on the light route when the CI fix commits nothing', async () => {
+    const run = ownFixRun({
+      ci: [RED, RED],
+      edits: [undefined],
+      findings: [],
+      route: 'light',
+    });
+
+    await expect(run.run()).rejects.toMatchObject(
+      parkedOn(/CI red: check x fails/)
+    );
+    // With no finding, the review's fix round is handed nothing to repair.
+    expect(fixesOf(run)).toEqual(['fix review ', 'fix ci ci#1']);
   });
 
   test('repairs a break found beside a CI wait that parks', async () => {

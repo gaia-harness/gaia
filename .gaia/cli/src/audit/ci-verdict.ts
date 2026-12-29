@@ -177,16 +177,25 @@ export const failingOf = ({required, rows}: FinishedChecks): string[] =>
   required.filter((name) => stateOf(rows, name) === 'fail');
 
 // The next fixer sees only its own briefing, so it learns here that an earlier
-// one missed.
-const uncuredNote = ({state}: FlowContext, name: string): string =>
-  (
-    state.findings.some(
-      ({file, outcome, source}) =>
-        source === 'ci' && file === name && outcome === 'fixed'
-    )
-  ) ?
-    'An earlier fix of this audit was to repair this check, and it still fails. Find what that fix missed. The new failure:\n'
-  : '';
+// one missed. `ciRead` still holds the read before this one, and a check it
+// shows green has passed since that fix, so something later broke it.
+const uncuredNote = ({state}: FlowContext, name: string): string => {
+  const last = state.ciRead?.result;
+  const hasPassedSince =
+    last?.kind === 'green' ||
+    (last?.kind === 'new-failures' &&
+      !last.findings.some(({file}) => file === name));
+
+  return (
+      !hasPassedSince &&
+        state.findings.some(
+          ({file, outcome, source}) =>
+            source === 'ci' && file === name && outcome === 'fixed'
+        )
+    ) ?
+      'An earlier fix of this audit was to repair this check, and it still fails. Find what that fix missed. The new failure:\n'
+    : '';
+};
 
 /**
  * Judges the failed checks of a commit. `redOnBase` holds the ones that also

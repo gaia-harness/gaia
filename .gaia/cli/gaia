@@ -38693,17 +38693,36 @@ var staleChecks = (context, rows, required2) => {
   );
   return pending.filter(({ run: run84 }) => ended.has(run84));
 };
-var describeStale = (stale) => stale.map(
-  ({ job, name, run: run84 }) => `GitHub still lists required check ${name} as running although its Actions run ${run84} has ended; start the job again with \`gh run rerun --job ${job}\``
-).join("; ");
+var describeStale = (stale) => {
+  const isRunShared = new Set(stale.map(({ run: run84 }) => run84)).size < stale.length;
+  const described = stale.map(
+    ({ job, name, run: run84 }) => `GitHub still lists required check ${name} as running although its Actions run ${run84} has ended; start the job again with \`gh run rerun --job ${job}\``
+  ).join("; ");
+  return isRunShared ? `${described} (GitHub restarts one job of a run at a time)` : described;
+};
 var rerunStaleChecks = (context, stale, { names }) => {
-  const left = stale.filter(
-    ({ job, name }) => names.has(name) || !runGh2(context, "rerun", "--job", job).isOk
-  );
+  const restartedRuns = /* @__PURE__ */ new Set();
+  const restarted = [];
+  const left = [];
+  const waiting = [];
+  for (const check2 of stale) {
+    const { job, name, run: run84 } = check2;
+    if (names.has(name)) {
+      left.push(check2);
+    } else if (restartedRuns.has(run84)) {
+      waiting.push(name);
+    } else if (runGh2(context, "rerun", "--job", job).isOk) {
+      restartedRuns.add(run84);
+      restarted.push(name);
+    } else {
+      left.push(check2);
+    }
+  }
   logEvent(context, {
     checks: stale,
     kind: "ci-rerun-stale",
-    notRestarted: left.map(({ name }) => name)
+    notRestarted: left.map(({ name }) => name),
+    waiting
   });
   if (left.length > 0) {
     throw unfinishedPark(
@@ -38711,15 +38730,26 @@ var rerunStaleChecks = (context, stale, { names }) => {
     );
   }
   context.stage?.("Restarting a CI job GitHub left unfinished");
-  for (const { name } of stale) names.add(name);
+  for (const name of restarted) names.add(name);
 };
-var settleStale = (context, head, reruns) => {
+var settleStale = async (context, head, reruns) => {
   const required2 = readRequiredNames(context);
-  const rows = required2 && readRows(context, head, required2);
-  if (required2 === void 0 || rows === void 0) {
-    throw unfinishedPark("CI did not finish");
+  const readStale = () => {
+    const rows = required2 && readRows(context, head, required2);
+    if (required2 === void 0 || rows === void 0) {
+      throw unfinishedPark("CI did not finish");
+    }
+    return staleChecks(context, rows, required2);
+  };
+  let stale = readStale();
+  if (stale.length > 0) {
+    const suspects = new Set(stale.map(({ job }) => job));
+    await sleep(context, STALE_CHECK_SPACING_SECONDS * 1e3);
+    if (isStopped(context)) {
+      throw new AuditStop("interrupted", "the CI wait was stopped");
+    }
+    stale = readStale().filter(({ job }) => suspects.has(job));
   }
-  const stale = staleChecks(context, rows, required2);
   if (stale.length > 0) {
     rerunStaleChecks(context, stale, reruns);
   } else if (reruns.isReread) {
@@ -38871,9 +38901,13 @@ var withoutCancelled = (context, { required: required2, rows }) => {
   return read.filter(({ state }) => state !== "stopped");
 };
 var failingOf = ({ required: required2, rows }) => required2.filter((name) => stateOf(rows, name) === "fail");
-var uncuredNote = ({ state }, name) => state.findings.some(
-  ({ file: file2, outcome, source }) => source === "ci" && file2 === name && outcome === "fixed"
-) ? "An earlier fix of this audit was to repair this check, and it still fails. Find what that fix missed. The new failure:\n" : "";
+var uncuredNote = ({ state }, name) => {
+  const last = state.ciRead?.result;
+  const hasPassedSince = last?.kind === "green" || last?.kind === "new-failures" && !last.findings.some(({ file: file2 }) => file2 === name);
+  return !hasPassedSince && state.findings.some(
+    ({ file: file2, outcome, source }) => source === "ci" && file2 === name && outcome === "fixed"
+  ) ? "An earlier fix of this audit was to repair this check, and it still fails. Find what that fix missed. The new failure:\n" : "";
+};
 var judgeFailures = (context, checks, redOnBase) => {
   const { required: required2 } = checks;
   const rows = withoutCancelled(context, checks);
@@ -39104,7 +39138,7 @@ var readCi = async (context, head) => {
       await rerunStuck(context, head);
       spent.failed = false;
     } else if (waited === "stale") {
-      settleStale(context, head, spent.stale);
+      await settleStale(context, head, spent.stale);
     } else if (waited !== "rerun") {
       return waited;
     }
@@ -45954,6 +45988,31 @@ var parkOnOpenCi = (context) => {
     throw new AuditStop("parked", `CI red: ${red.summary}`);
   }
 };
+var parkBeforeCiFix = (context, failures) => {
+  const [first] = failures;
+  if (first === void 0) return;
+  const findings = context.state.findings.filter(({ source }) => source !== "ci");
+  try {
+    parkOnStanding({ ...context, state: { ...context.state, findings } });
+  } catch (error62) {
+    if (!(error62 instanceof AuditStop)) throw error62;
+    context.state.isEveryStageRun = true;
+    throw new AuditStop(
+      error62.verdict,
+      `${error62.message}; CI red: ${first.summary}`,
+      error62.stopping
+    );
+  }
+};
+var parkOnSpentReviews = (context, failures, isCiSkipped) => {
+  const red = failures[0] ?? (isCiSkipped ? openCiFindings(context)[0] : void 0);
+  parkOnFixBreaks(context, {
+    ...red === void 0 ? {} : { also: `CI red: ${red.summary}` },
+    isEveryStageRun: true
+  });
+  parkBeforeCiFix(context, failures);
+};
+var ciTargetsOf = (context, failures) => failures.length === 0 ? failures : [.../* @__PURE__ */ new Set([...openCiFindings(context), ...failures])];
 var parkOnUnfixableCi = (context, failures, ciFixes) => {
   const [first] = failures;
   if (first === void 0 || ciFixes < MAXIMUM_CI_FIXES) return;
@@ -46060,10 +46119,10 @@ var settleHead = async (context, steps) => {
       reviews
     });
     const isLast = areReviewsSpent(reviews);
-    if (isLast) parkOnFixBreaks(context, { isEveryStageRun: true });
+    if (isLast) parkOnSpentReviews(context, failures, isCiSkipped);
     parkOnUnfixableCi(context, failures, ciFixes);
     const isRepair = !isLast && toRepair.length > 0;
-    const targets = isRepair ? repairTargets(context, { failures, toRepair }) : failures;
+    const targets = isRepair ? repairTargets(context, { failures, toRepair }) : ciTargetsOf(context, failures);
     if (targets.length === 0) {
       if (!isCiSkipped) return;
       parkOnFixBreaks(context);

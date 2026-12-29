@@ -1,7 +1,7 @@
 /** Reruns of CI checks: one still unfinished when the wait gives up, and one that failed. */
 import {describe, expect, test, vi} from 'vitest';
 import {waitForCi} from '../ci.js';
-import {NEW_HEAD} from './ci-fixture.js';
+import {NEW_HEAD, OLD_HEAD} from './ci-fixture.js';
 import {running, stuckOn} from './ci-rerun-fixture.js';
 import {fail, ok} from './fake-effects.js';
 
@@ -374,6 +374,27 @@ describe('waitForCi on a check that failed', () => {
         {
           failure_scenario: expect.stringMatching(
             /^An earlier fix of this audit was to repair this check, and it still fails/u
+          ) as string,
+        },
+      ],
+    });
+  });
+
+  test('says nothing of an earlier fix when the check has passed since it', async () => {
+    const {context} = stuckOn([failed], [4, 4], {isEnded: true});
+
+    context.state.findings = [
+      {file: 'test', outcome: 'fixed', source: 'ci'},
+    ] as typeof context.state.findings;
+    context.state.ciRead = {head: OLD_HEAD, result: {kind: 'green'}};
+
+    const result = await waitForCi(context);
+
+    expect(result).toMatchObject({
+      findings: [
+        {
+          failure_scenario: expect.not.stringMatching(
+            /An earlier fix of this audit/u
           ) as string,
         },
       ],

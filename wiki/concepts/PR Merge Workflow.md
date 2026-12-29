@@ -193,7 +193,7 @@ bash .gaia/scripts/pr-wait-merge.sh --pr <N>
 - `CHECK_FAILED` (4): name the failing check, or the workflow the script names.
 - `TIMEOUT` (5): the pull request is still open. Say so, and do not switch off the branch.
 - `CLOSED` (6): report that it closed without merging.
-- `STALE_CHECK` (7): GitHub lost track of a finished CI job, so no wait can succeed. Run the command the script prints, once for each check, then wait again. When the same check comes back stale, stop and report it.
+- `STALE_CHECK` (7): GitHub lost track of a finished CI job, so no wait can succeed. Run the command the script prints, for one job of each run, then wait again; GitHub refuses a second job of a run that is going, so it comes back stale after the first finishes. When a check you restarted comes back stale, stop and report it.
 - Exit 2: report what could not be read, and claim nothing about the pull request's state.
 
 ### Conflict found mid-wait

@@ -22,8 +22,10 @@ import {
   parkOnRedirect,
 } from './default-flow-challenge.js';
 import {
+  ciTargetsOf,
   openCiFindings,
   parkOnOpenCi,
+  parkOnSpentReviews,
   parkOnUnfixableCi,
 } from './default-flow-ci.js';
 import {checkDirection} from './direction-check.js';
@@ -251,13 +253,15 @@ const settleHead = async (
     });
     const isLast = areReviewsSpent(reviews);
 
-    if (isLast) parkOnFixBreaks(context, {isEveryStageRun: true});
+    if (isLast) parkOnSpentReviews(context, failures, isCiSkipped);
 
     parkOnUnfixableCi(context, failures, ciFixes);
 
     const isRepair = !isLast && toRepair.length > 0;
     const targets =
-      isRepair ? repairTargets(context, {failures, toRepair}) : failures;
+      isRepair ?
+        repairTargets(context, {failures, toRepair})
+      : ciTargetsOf(context, failures);
 
     if (targets.length === 0) {
       // The last settle, after another look at what the base already has, parks

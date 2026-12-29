@@ -30,6 +30,37 @@ const STALE = row('test', 99, {status: 'in_progress'});
 const eventsOf = ({context}: ReturnType<typeof stuckOn>): string =>
   context.effects.readFile(`${context.auditFolder}/events.jsonl`) ?? '';
 
+// After the rows have been read once, or a job restarted, they read as `next`.
+const changing = (
+  first: object[],
+  next: object[],
+  {afterRerun}: {afterRerun: boolean}
+): ReturnType<typeof stuckOn> => {
+  const world = stuckOn(first, [7, 7, 0], {
+    isEnded: true,
+    required: ['test', 'lint'],
+  });
+  const {effects} = world;
+  const {run} = effects;
+  let reads = 0;
+
+  effects.run = (command, args, options) => {
+    const answer = run(command, args, options);
+
+    if (!args[2]?.endsWith(`${NEW_HEAD}/check-runs`)) return answer;
+
+    reads += 1;
+
+    const isChanged = afterRerun ? world.ghRuns().length > 0 : reads > 1;
+
+    return isChanged ?
+        ok(next.map((entry) => JSON.stringify(entry)).join('\n'))
+      : answer;
+  };
+
+  return world;
+};
+
 describe('waitForCi, after the wait script finds a stale check', () => {
   test('starts its job again, says so, and takes the new result', async () => {
     const world = stuckOn([STALE], [7, 0], {isEnded: true});
@@ -68,6 +99,34 @@ describe('waitForCi, after the wait script finds a stale check', () => {
       expect(ghRuns()).toEqual(['rerun --job 991']);
     }
   );
+
+  test('restarts one job of a run at a time, and the other on a later read', async () => {
+    const lint = row('lint', 99, {
+      id: 98,
+      status: 'in_progress',
+      url: 'https://github.com/o/r/actions/runs/99/job/992',
+    });
+    const {context, ghRuns} = changing(
+      [STALE, lint],
+      [row('test', 99, {id: 100}), lint],
+      {afterRerun: true}
+    );
+
+    await expect(waitForCi(context)).resolves.toEqual({kind: 'green'});
+    expect(ghRuns()).toEqual(['rerun --job 991', 'rerun --job 992']);
+  });
+
+  test('leaves alone a check that finishes between two reads after the wait script stops', async () => {
+    const lint = row('lint', 55, {status: 'in_progress'});
+    const {context, ghRuns} = changing(
+      [STALE, lint],
+      [STALE, row('lint', 55)],
+      {afterRerun: false}
+    );
+
+    await expect(waitForCi(context)).rejects.toThrow('required check test');
+    expect(ghRuns()).toEqual(['rerun --job 991']);
+  });
 
   test('starts nothing when the check has finished by the time it looks', async () => {
     const {context, ghRuns} = stuckOn([row('test', 99)], [7, 0], {

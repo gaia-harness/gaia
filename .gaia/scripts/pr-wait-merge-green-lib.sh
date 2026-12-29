@@ -244,13 +244,25 @@ stale_check_found() {
   [ -n "$STALE_CHECKS" ]
 }
 
-# What STALE_CHECK means and the command that starts each job again.
+# What STALE_CHECK means and the command that starts each job again. GitHub
+# refuses to rerun a job while its run is going, so a second job of one run
+# waits for the first.
 explain_stale_checks() {
-  local run_id job_id name
+  local run_id job_id name named_runs=" "
   while read -r run_id job_id name; do
     printf 'GitHub still lists the required check "%s" as running, although its Actions\n' "$name"
-    printf 'run %s has ended, so waiting longer changes nothing. Start the job again, then\n' "$run_id"
-    printf 'run this wait again:\n  gh run rerun --job %s%s\n' "$job_id" "${REPO:+ --repo $REPO}"
+    case "$named_runs" in
+      *" $run_id "*)
+        printf 'run %s has ended. GitHub restarts one job of a run at a time, so start this\n' "$run_id"
+        printf 'one only once the job above has finished:\n'
+        ;;
+      *)
+        printf 'run %s has ended, so waiting longer changes nothing. Start the job again, then\n' "$run_id"
+        printf 'run this wait again:\n'
+        ;;
+    esac
+    named_runs="$named_runs$run_id "
+    printf '  gh run rerun --job %s%s\n' "$job_id" "${REPO:+ --repo $REPO}"
   done <<<"$STALE_CHECKS"
 }
 
