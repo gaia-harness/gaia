@@ -58,12 +58,12 @@ STUB
   runs
 }
 
-# suite <id> <host repository> <conclusion, or - while it runs>
+# suite <id> <host repository> <conclusion, or - while it runs> [event]
 suite() {
-  jq -nc --argjson id "$1" --arg host "$2" --arg conclusion "$3" --arg path "$WORKFLOW" '
+  jq -nc --argjson id "$1" --arg host "$2" --arg conclusion "$3" --arg event "${4:-pull_request}" --arg path "$WORKFLOW" '
     {conclusion: (if $conclusion == "-" then null else $conclusion end),
      status: (if $conclusion == "-" then "IN_PROGRESS" else "COMPLETED" end),
-     workflowRun: {createdAt: "2026-12-28T04:13:28Z", databaseId: $id, updatedAt: "2026-12-28T04:14:14Z",
+     workflowRun: {createdAt: "2026-12-28T04:13:28Z", databaseId: $id, event: $event, updatedAt: "2026-12-28T04:14:14Z",
        url: "https://github.com/grafana/grafana/actions/runs/\($id)", file: {path: $path, repositoryName: $host}}}'
 }
 
@@ -116,11 +116,44 @@ expect() {
   expect 'only its own ran' 5 TIMEOUT "$HOST/$WORKFLOW" --until-green
 }
 
+# bats test_tags=protected
 @test "the newest run of a required workflow is the one that counts" {
   runs "$(suite 2 "$HOST" SUCCESS)" "$(suite 1 "$HOST" CANCELLED)"
   expect 'a newer pass' 0 GREEN GREEN --until-green || return 1
   runs "$(suite 1 "$HOST" SUCCESS)" "$(suite 2 "$HOST" FAILURE)"
-  expect 'a newer failure' 4 CHECK_FAILED "$HOST/$WORKFLOW" --until-green
+  expect 'a newer failure' 4 CHECK_FAILED "$HOST/$WORKFLOW" --until-green || return 1
+  runs "$(suite 1 "$HOST" FAILURE)" "$(suite 2 "$HOST" SUCCESS push)"
+  expect 'a newer push pass' 4 CHECK_FAILED "$HOST/$WORKFLOW" --until-green || return 1
+  runs "$(suite 1 "$HOST" FAILURE)" "$(suite 2 "$HOST" SUCCESS pull_request_target)"
+  expect 'another pull request event passed' 4 CHECK_FAILED "$HOST/$WORKFLOW" --until-green || return 1
+  runs "$(suite 1 "$HOST" SUCCESS workflow_dispatch)"
+  expect 'only a manual run' 5 TIMEOUT "$HOST/$WORKFLOW" --until-green || return 1
+
+  # GitHub runs a required workflow on pull_request, pull_request_target and
+  # merge_group only.
+  local event failed passed
+  for event in push workflow_dispatch schedule repository_dispatch workflow_run issue_comment pull_request_review; do
+    runs "$(suite 1 "$HOST" SUCCESS "$event")"
+    expect "only a $event pass" 5 TIMEOUT "$HOST/$WORKFLOW" --until-green || return 1
+    runs "$(suite 1 "$HOST" FAILURE)" "$(suite 2 "$HOST" SUCCESS "$event")"
+    expect "a $event pass over a failure" 4 CHECK_FAILED "$HOST/$WORKFLOW" --until-green || return 1
+  done
+  for failed in pull_request pull_request_target merge_group; do
+    for passed in pull_request pull_request_target merge_group; do
+      [ "$failed" != "$passed" ] || continue
+      runs "$(suite 1 "$HOST" FAILURE "$failed")" "$(suite 2 "$HOST" SUCCESS "$passed")"
+      expect "a newer $passed pass over a $failed failure" 4 CHECK_FAILED "$HOST/$WORKFLOW" --until-green || return 1
+    done
+  done
+
+  # A host gh cannot open is matched by path, and the same holds there.
+  rm "$STUB_DIRECTORY/host.json"
+  runs "$(suite 1 "$HOST" SUCCESS push)"
+  expect 'unopened host, only a push pass' 5 TIMEOUT "repository 499279390/$WORKFLOW" --until-green || return 1
+  runs "$(suite 1 "$HOST" FAILURE)" "$(suite 2 "$HOST" SUCCESS push)"
+  expect 'unopened host, a push pass over a failure' 4 CHECK_FAILED "repository 499279390/$WORKFLOW" --until-green || return 1
+  runs "$(suite 1 "$HOST" FAILURE)" "$(suite 2 "$HOST" SUCCESS pull_request_target)"
+  expect 'unopened host, another event passed' 4 CHECK_FAILED "repository 499279390/$WORKFLOW" --until-green
 }
 
 @test "a required workflow in a repository gh cannot open is still matched, never by the repository's own" {

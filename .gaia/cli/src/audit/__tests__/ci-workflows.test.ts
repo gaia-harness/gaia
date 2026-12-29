@@ -44,6 +44,7 @@ const suite = (host: string, conclusion: string): object => ({
   workflowRun: {
     createdAt: '2026-01-01T00:01:00Z',
     databaseId: 99,
+    event: 'pull_request',
     file: {path: '.github/workflows/scan.yml', repositoryName: host},
     updatedAt: '2026-01-01T00:02:00Z',
     url: 'https://github.com/o/r/actions/runs/99',
