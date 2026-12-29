@@ -67,6 +67,10 @@ const runCost = (run: TableRun): Cell => {
   return run.has_unpriced === true ? NO_PRICE : {value: run.cost_usd};
 };
 
+/** What a run cost, or the words that say why no figure is known. */
+export const runCostText = (run: TableRun): string =>
+  cellText(runCost(run), money);
+
 const runRow = (run: TableRun): Row => ({
   // The run's whole time, its wait for CI included.
   activeSeconds: knownOr(run.wall_seconds, NOT_KNOWN),

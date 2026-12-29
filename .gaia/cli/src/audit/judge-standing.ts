@@ -114,13 +114,16 @@ const parkOnRuling = async (
   {context, steps}: Flow,
   finding: Finding,
   {
+    isQuestion = false,
     reason,
     secured = 'the judge parked a security finding (reasoning recorded locally)',
-  }: {reason: string; secured?: string}
+  }: {isQuestion?: boolean; reason: string; secured?: string}
 ): Promise<void> => {
   const unproven = await steps.recordPreexisting(context, [finding]);
 
   if (unproven.length === 0) return;
+
+  if (isQuestion) context.state.isQuestionPark = true;
 
   throw explainedPark(
     finding.isSecurity ? secured : reason.slice(0, 300),
@@ -200,6 +203,7 @@ export const judgeStanding = async (flow: Flow, why: string): Promise<void> => {
       if (ruling.decision === 'park') {
         // eslint-disable-next-line no-await-in-loop -- the first ruling that parks ends the run, so no later check is paid for
         await parkOnRuling(flow, finding, {
+          isQuestion: true,
           reason: `the judge parked ${finding.id}: ${ruling.reasoning}`,
         });
       } else if (ruling.decision === 'refute') {

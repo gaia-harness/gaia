@@ -28,6 +28,7 @@ describe('parseAuditArguments', () => {
       ok: true,
       value: {
         baseBranch: 'dev',
+        isAfterStop: false,
         isKeepTemp: false,
         isProgress: false,
         isSpecialist: false,
@@ -47,6 +48,7 @@ describe('parseAuditArguments', () => {
     ).toEqual({
       ok: true,
       value: {
+        isAfterStop: false,
         isKeepTemp: false,
         isProgress: false,
         isSpecialist: true,
@@ -55,6 +57,15 @@ describe('parseAuditArguments', () => {
         root: '/t',
       },
     });
+  });
+
+  test('--after-stop says that a person wants the audits to go on', () => {
+    expect(
+      parseAuditArguments(
+        ['run', '--pr', '5', '--after-stop', '--root', '/t'],
+        '/x'
+      )
+    ).toMatchObject({ok: true, value: {isAfterStop: true, pr: 5}});
   });
 
   test('--progress asks for stage lines on stderr', () => {
@@ -66,6 +77,7 @@ describe('parseAuditArguments', () => {
     ).toEqual({
       ok: true,
       value: {
+        isAfterStop: false,
         isKeepTemp: false,
         isProgress: true,
         isSpecialist: false,

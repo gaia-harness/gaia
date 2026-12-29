@@ -13,6 +13,7 @@ export const EXIT = {
   interrupted: 4,
   parked: 3,
   refused: 2,
+  stopped: 5,
 } as const;
 
 export type Stop = {

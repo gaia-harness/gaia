@@ -1,6 +1,7 @@
 import path from 'node:path';
 import {parseValueFlags} from '../util/parse-value-flags.js';
 import {resolveRepoRoot} from '../util/repo-root.js';
+import {AFTER_STOP_FLAG} from './stop-rule.js';
 
 const FLAGS = {'--base': 'base', '--pr': 'pr', '--root': 'root'} as const;
 
@@ -9,6 +10,7 @@ const PROGRESS_FLAG = '--progress';
 const KEEP_TEMP_FLAG = '--keep-temp';
 const WORDING_FLAG = '--wording';
 const SWITCHES = new Set([
+  AFTER_STOP_FLAG,
   KEEP_TEMP_FLAG,
   PROGRESS_FLAG,
   SPECIALIST_FLAG,
@@ -84,7 +86,7 @@ export const parseRunsArguments = (
   return checkPullRequestAndRoot(parsed.state.collected, currentDirectory);
 };
 
-/** Parses `run --pr <n> [--root <dir>] [--base <branch>] [--specialist] [--wording] [--progress] [--keep-temp]`. */
+/** Parses `run --pr <n> [--root <dir>] [--base <branch>] [--specialist] [--wording] [--after-stop] [--progress] [--keep-temp]`. */
 export const parseAuditArguments = (
   argv: readonly string[],
   currentDirectory: string
@@ -94,6 +96,7 @@ export const parseAuditArguments = (
       ok: true;
       value: {
         baseBranch?: string;
+        isAfterStop: boolean;
         isKeepTemp: boolean;
         isProgress: boolean;
         isSpecialist: boolean;
@@ -123,6 +126,7 @@ export const parseAuditArguments = (
     ok: true,
     value: {
       ...(base === undefined ? {} : {baseBranch: base}),
+      isAfterStop: rest.includes(AFTER_STOP_FLAG),
       isKeepTemp: rest.includes(KEEP_TEMP_FLAG),
       isProgress: rest.includes(PROGRESS_FLAG),
       isSpecialist: rest.includes(SPECIALIST_FLAG),

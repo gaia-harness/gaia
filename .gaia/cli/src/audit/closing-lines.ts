@@ -6,6 +6,7 @@ import {draftLine} from './fix-draft.js';
 import {droppedFixLines} from './fix-patch.js';
 import {preexistingLine} from './security-record.js';
 import type {AuditState, RecordVerdict} from './state.js';
+import {stopLine} from './stop-rule.js';
 import {owedSuiteLine} from './suite-owed.js';
 
 /** The offer line a default audit prints before its verdict line. */
@@ -42,5 +43,6 @@ export const closingLines = (
     owedSuiteLine(run, state),
     movedAside,
     draftLine(state, verdict),
+    stopLine(run, run.pr),
     offerLine(state),
   ].filter((line) => line !== undefined);

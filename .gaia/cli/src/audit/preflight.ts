@@ -8,6 +8,8 @@ import {z} from 'zod';
  * same-repo PR, a recent enough claude, a valid path-classes file or none (default
  * audit only) and required checks that can be read on the head. Their results
  * refuse only a run an accepted park would end: every one must have passed.
+ * Before those checks, a pull request whose runs keep parking on findings waits
+ * for a person's word (`stop-rule.ts`).
  */
 import path from 'node:path';
 import type {ProcessResult} from '../util/run-process.js';
@@ -23,12 +25,15 @@ import {defaultBranchRefs, materializeMachinery} from './machinery.js';
 import {CLAUDE_VERSION_FLOOR, isVersionAtLeast} from './model.js';
 import {signalFileProblem} from './signal.js';
 import {GH_TIMEOUT_SECONDS, parseJson} from './step-helpers.js';
+import {stopMessage} from './stop-rule.js';
 
 export type AuditOptions = {
   /** The PR's base branch; defaults to its `baseRefName`. */
   baseBranch?: string;
   /** The real path of the running bundle. */
   driver: string;
+  /** `--after-stop`: a person said to go on after the stop of `stop-rule.ts`. */
+  isAfterStop?: boolean;
   /** `--keep-temp`: leave the run's temp root on disk, for debugging. */
   isKeepTemp: boolean;
   /** `--progress`: print each stage to stderr. */
@@ -57,6 +62,8 @@ export type Preflight = {
   branch: string;
   /** When CI ran on that head, if GitHub says. */
   ciBefore?: CiSpan[];
+  /** Only a person's word started this run, so the count of parked runs starts again from it. */
+  isAfterStop: boolean;
   /**
    * An accepted park ends this run, so every required check was held to have
    * passed. The flow ends on an accept only then: one recorded after this read
@@ -73,7 +80,13 @@ export type Preflight = {
 };
 
 export type PreflightResult =
-  {message: string; ok: false} | {ok: true; value: Preflight};
+  | {
+      /** The stop of `stop-rule.ts`, not a condition the caller can fix. */
+      isStopped?: true;
+      message: string;
+      ok: false;
+    }
+  | {ok: true; value: Preflight};
 
 const pullRequestSchema = z.object({
   baseRefName: z.string(),
@@ -258,11 +271,33 @@ const checkStart = (
     : {problem};
 };
 
+// Whether a person's accepts end this run, and why it waits for their word when
+// it does. An accept is that word already.
+const checkAccepts = (
+  effects: Effects,
+  {mainRoot, pr, root}: AuditOptions,
+  {base, head}: {base: string; head: string}
+): {isEndedByAccept: boolean; stop: string | undefined} => {
+  const accept = {base, effects, mainRoot, pr};
+  // The recorder diff comes last: git runs only when an accept could end the run.
+  const isAccepted =
+    acceptedPark(accept, head) !== undefined &&
+    !isRecorderChanged({base, effects, root}, head);
+
+  return {
+    // An accepted park with `isEveryStageRun` set ends this run with no CI wait,
+    // and it may have parked without one, so every required check must already
+    // have passed.
+    isEndedByAccept: isAccepted && didParkRunEveryStage(accept),
+    stop: isAccepted ? undefined : stopMessage({effects, mainRoot}, pr),
+  };
+};
+
 const checkPreflight = (
   effects: Effects,
   options: AuditOptions
 ): PreflightResult => {
-  const {mainRoot, pr, root} = options;
+  const {isAfterStop = false, mainRoot, pr, root} = options;
 
   if (git(effects, root, ['status', '--porcelain', '--untracked-files=no'])) {
     return refuse('commit or discard tracked changes first');
@@ -341,14 +376,11 @@ const checkPreflight = (
     );
   }
 
-  // An accepted park with `isEveryStageRun` set ends this run with no CI wait,
-  // and it may have parked without one, so every required check must already have passed.
-  const accept = {base, effects, mainRoot, pr};
-  // The recorder diff comes last: git runs only when an accept could end the run.
-  const isEndedByAccept =
-    didParkRunEveryStage(accept) &&
-    acceptedPark(accept, head) !== undefined &&
-    !isRecorderChanged({base, effects, root}, head);
+  const {isEndedByAccept, stop} = checkAccepts(effects, options, {base, head});
+
+  if (stop !== undefined && !isAfterStop) {
+    return {isStopped: true, message: stop, ok: false};
+  }
 
   const {ciBefore, problem} = checkStart(effects, options, {
     head,
@@ -365,6 +397,7 @@ const checkPreflight = (
       base,
       branch,
       ciBefore,
+      isAfterStop: stop !== undefined,
       isEndedByAccept,
       machineryRoot,
       preAuditHead: head,

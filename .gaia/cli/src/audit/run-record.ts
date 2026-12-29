@@ -12,7 +12,7 @@ import type {AuditKind} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
 import type {AuditOptions, Preflight} from './preflight.js';
 import {recordDirectory} from './record.js';
-import type {FlowContext, RecordVerdict} from './state.js';
+import type {Finding, FlowContext, RecordVerdict} from './state.js';
 import {recordRoutes, recordVerdicts, tiers} from './state.js';
 import {git, parseJson} from './step-helpers.js';
 
@@ -34,6 +34,8 @@ export const historyRoutes = [...recordRoutes, 'loop'] as const;
  * older driver reads a newer one's entries.
  */
 const runEntrySchema = z.object({
+  /** A person said to go on after the stop on runs that keep parking (`stop-rule.ts`). */
+  after_stop: z.literal(true).optional(),
   /** What the audit summary calls the run. */
   audit: z.literal(recordedKinds),
   /** The run's own folder, which no other run shares: it names the run. */
@@ -57,6 +59,18 @@ const runEntrySchema = z.object({
   cost_usd: z.number().nonnegative().optional(),
   /** Absent when the run ended before it could publish. */
   ended_at: time.optional(),
+  /**
+   * The findings the run ended with. `left` leaves out the ones it refuted.
+   * Absent when the run ended before it could publish, or an older driver ran
+   * it.
+   */
+  findings: z
+    .object({
+      fixed: z.number().int().nonnegative(),
+      left: z.number().int().nonnegative(),
+      raised: z.number().int().nonnegative(),
+    })
+    .optional(),
   /** A model call could not be fully priced, so `cost_usd` is a minimum. */
   has_unpriced: z.literal(true).optional(),
   /**
@@ -74,6 +88,11 @@ const runEntrySchema = z.object({
   schema: z.literal(1),
   started_at: time,
   /**
+   * It parked on findings to fix, not on a person's answer, CI, a moved head or
+   * a step that failed.
+   */
+  stopped_on_findings: z.literal(true).optional(),
+  /**
    * Absent when the run planned none. A rerun of only the stages an accepted
    * park cut short is never `full`.
    */
@@ -89,7 +108,7 @@ export type RunEntry = z.infer<typeof runEntrySchema>;
 /** What a run's entry holds from its start on. */
 export type RunStart = Pick<
   RunEntry,
-  'changed_lines' | 'ci_before' | 'started_at'
+  'after_stop' | 'changed_lines' | 'ci_before' | 'started_at'
 > & {requested_audit: AuditKind};
 
 type RunContext = Pick<FlowContext, 'auditFolder' | 'pr'> &
@@ -142,8 +161,9 @@ const changedLineCount = (
 export const runStartOf = (
   effects: FlowContext['effects'],
   options: AuditOptions,
-  {base, ciBefore}: Preflight
+  {base, ciBefore, isAfterStop}: Preflight
 ): RunStart => ({
+  ...(isAfterStop && {after_stop: true}),
   changed_lines: changedLineCount({effects, root: options.root}, base),
   ...(ciBefore !== undefined && {
     ci_before: ciBefore.map(({completedAt, startedAt}) => ({
@@ -267,6 +287,31 @@ export const spendSessionId = ({
   unreportedSessionId = '',
 }: AuditSummary['calls'][number]): string => sessionId || unreportedSessionId;
 
+const findingCounts = (
+  findings: AuditSummary['findings']
+): RunEntry['findings'] => {
+  const countOf = (...outcomes: Finding['outcome'][]): number =>
+    findings.filter(({outcome}) => outcomes.includes(outcome)).length;
+  const fixed = countOf('fixed');
+
+  return {
+    fixed,
+    left: findings.length - fixed - countOf('refuted', 'disputed'),
+    raised: findings.length,
+  };
+};
+
+const isStoppedOnFindings = (
+  summary: AuditSummary,
+  verdict: RecordVerdict
+): boolean =>
+  verdict === 'parked' &&
+  summary.stoppingFindings.length > 0 &&
+  summary.isConflictPark !== true &&
+  summary.isQuestionPark !== true &&
+  summary.isHeadMoved !== true &&
+  summary.movedHeadNote === undefined;
+
 /** Completes the run's entry as it publishes. */
 export const recordRunEnd = (
   context: RunContext,
@@ -283,6 +328,7 @@ export const recordRunEnd = (
     ci_wait_seconds: ciWaitSeconds(context),
     cost_usd: Number(totalCost(summary).toFixed(2)),
     ended_at: context.effects.now().toISOString(),
+    findings: findingCounts(summary.findings),
     ...(summary.pricedCalls.some((call) => call.isMinimum === true) && {
       has_unpriced: true,
     }),
@@ -298,6 +344,7 @@ export const recordRunEnd = (
     pr: context.pr,
     route: summary.route,
     schema: 1,
+    ...(isStoppedOnFindings(summary, verdict) && {stopped_on_findings: true}),
     ...(summary.tier !== undefined && {tier: summary.tier.tier}),
     verdict,
     wall_seconds: summary.wallSeconds,

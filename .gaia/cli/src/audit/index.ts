@@ -1,6 +1,6 @@
 /**
  * `gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>]
- * [--specialist] [--wording] [--progress] [--keep-temp]`: the pre-merge audit
+ * [--specialist] [--wording] [--after-stop] [--progress] [--keep-temp]`: the pre-merge audit
  * as one command, the default audit unless `--specialist`; `--progress` prints
  * each stage to stderr; `--keep-temp` keeps the run's temp root. The run's first
  * stderr line is its estimated cost and time. Once a flow runs, the last stdout
@@ -9,7 +9,8 @@
  * `specialist audit offered: <reasons>` or `specialist audit not offered`.
  *
  * Exit: 0 clean, 3 parked, 4 interrupted, 2 usage or a refused preflight, 1
- * driver or publish failure. A driver failure is still
+ * driver or publish failure, 5 not started because the pull request's runs keep
+ * parking on findings (`stop-rule.ts`). A driver failure is still
  * published, as a park whose reason starts `driver error:`, except a record
  * folder that cannot be written, which stops the run with nothing published.
  * A failed publish prints `audit publish-failed head <sha>`: the PR may carry
@@ -44,7 +45,7 @@ import {mktempDirectory, waitForHookScripts} from './step-helpers.js';
 export type {AuditFlow} from './session.js';
 
 const USAGE =
-  'usage: gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist] [--wording] [--progress] [--keep-temp]\n       gaia audit gate-paths < <changed paths>\n       gaia audit specialist-question --pr <n> [--root <abs worktree>] [--answer yes|no]\n       gaia audit runs --pr <n> [--root <abs worktree>]\n';
+  'usage: gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist] [--wording] [--after-stop] [--progress] [--keep-temp]\n       gaia audit gate-paths < <changed paths>\n       gaia audit specialist-question --pr <n> [--root <abs worktree>] [--answer yes|no]\n       gaia audit runs --pr <n> [--root <abs worktree>]\n';
 
 /** Runs preflight, then the audit in its own temp root; PR-facing output happens only under this call. */
 export const runAudit = async (
@@ -55,9 +56,14 @@ export const runAudit = async (
   const checked = runPreflight(effects, options);
 
   if (!checked.ok) {
-    process.stderr.write(`gaia audit: refused: ${checked.message}\n`);
+    const [word, exitCode] =
+      checked.isStopped === true ?
+        (['stopped', EXIT.stopped] as const)
+      : (['refused', EXIT.refused] as const);
 
-    return EXIT.refused;
+    process.stderr.write(`gaia audit: ${word}: ${checked.message}\n`);
+
+    return exitCode;
   }
 
   const preflight = checked.value;

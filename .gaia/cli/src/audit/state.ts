@@ -299,6 +299,12 @@ export type AuditState = {
    */
   isEveryStageRun: boolean;
   /**
+   * The run parked on a question only a person answers, other than a
+   * requirement conflict (`isConflictPark`): a judge's, or one on approved
+   * wording.
+   */
+  isQuestionPark?: boolean;
+  /**
    * The autonomy switch is on, the session is not the terminal CLI, or a plain
    * shell started the run. No session is then counted on to ask a person, so
    * the pull request carries the next steps.

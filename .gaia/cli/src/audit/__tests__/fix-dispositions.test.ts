@@ -234,6 +234,7 @@ describe('the fixer dispositions', () => {
     await expect(runFix(context, 'review', [target])).rejects.toThrow(
       'a fix would change maintainer-approved wording'
     );
+    expect(context.state.isQuestionPark).toBe(true);
     expect(target.outcome).toBe('open');
     expect(target.question).toContain('The wording a person approved.');
   });
