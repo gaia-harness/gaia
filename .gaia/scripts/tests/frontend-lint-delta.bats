@@ -197,6 +197,21 @@ copy_script_into_fixture() {
   [ "$output" = full ] || { echo "got: $output" >&2; return 1; }
 }
 
+@test "a lint without --working-tree runs plain eslint and writes no fix" {
+  printf 'export const kept = 2;\n' > "$FIXTURE/apps/web/app/kept.ts"
+  commit_change
+  copy_script_into_fixture
+  stubs="$BATS_TEST_TMPDIR/stubs"
+  pnpm_arguments="$BATS_TEST_TMPDIR/pnpm-arguments"
+  mkdir -p "$stubs"
+  printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s"\n' "$pnpm_arguments" > "$stubs/pnpm"
+  chmod +x "$stubs/pnpm"
+
+  run env PATH="$stubs:$PATH" "$SCRIPT" --root "$FIXTURE" --base "$BASE"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$pnpm_arguments")" = "-C $FIXTURE/apps/web exec eslint --fix-dry-run --max-warnings=0 --no-warn-ignored -- app/kept.ts" ] || { cat "$pnpm_arguments" >&2; return 1; }
+}
+
 @test "working tree lint: the pnpm calls for changed files, a changed member and a lint input change" {
   mkdir -p "$FIXTURE/packages/lib"
   printf '{}\n' > "$FIXTURE/packages/lib/package.json"
