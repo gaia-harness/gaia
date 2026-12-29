@@ -33,8 +33,9 @@ type FileDiff = undefined | {isChanged: boolean; ranges: LineRange[]};
  * suite repair. A sibling (a repeat in unchanged code) and a PR-body finding are
  * never authored. When the diff cannot be read the finding counts as authored:
  * that direction can only make the audit fix or park on something it could have
- * left alone, never the reverse. Rename detection cannot see a path outside the `-- <file>` filter, so a moved file
- * reads as wholly added, which errs the same way.
+ * left alone, never the reverse. Rename detection cannot see a path outside the
+ * `-- <file>` filter, so a moved file reads as wholly added, which errs the same
+ * way.
  */
 export const authoredLines = (
   context: Pick<FlowContext, 'base' | 'effects' | 'root' | 'state'>
@@ -87,10 +88,9 @@ export const authoredLines = (
       return finding.source !== 'final-gate' && finding.source !== SUITE_SOURCE;
     }
 
-    // An older record keeps no head
-    // for its line, which may count after that run's fix commits where the
-    // ancestor read below cannot place it, and a misread there would leave it
-    // untracked.
+    // An older record keeps no head for its line, which may count after that
+    // run's fix commits where the ancestor read below cannot place it, and a
+    // misread there would count it as not the pull request's.
     if (isCarriedDeferred(context, finding)) return true;
 
     const plan = context.state.tier;

@@ -476,7 +476,7 @@ finish_refused_authored() {
   append_outcome refused-authored null ""
   drop_retry_file
   printf 'file-tech-debt: %s:%s is a site this branch wrote; no issue was created\n' "$finding_path" "$finding_line" >&2
-  printf '  never waived: fix it on the branch; park it when too large; defer a Minor that meets a criterion there. See wiki/concepts/Audit Disposition and Debt Fix.md, section Findings on lines the branch wrote\n' >&2
+  printf '  never waived: fix it on the branch; park it when too large; defer a Minor only when it meets a criterion in wiki/concepts/Audit Disposition and Debt Fix.md, section Findings on lines the branch wrote\n' >&2
   printf 'refused-authored\n'
   exit 0
 }
