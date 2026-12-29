@@ -34812,9 +34812,10 @@ var takeStatement = (context, original, entry) => {
     claimRequirement(context, original, entry.requirement);
   }
 };
-var reopenContradicted = (original, { requirement, security, severity }) => {
+var reopenContradicted = (original, entry) => {
+  const { requirement, security, severity } = entry;
   const named = namedSeverity(severity);
-  const isMore = security === true || named !== void 0 && named !== "Minor" || requirement !== void 0 && requirement !== null;
+  const isMore = security === true || isSecurityCategory(entry) || named !== void 0 && named !== "Minor" || requirement !== void 0 && requirement !== null;
   if (isMore && isUnnoticed(original)) {
     reopenUnnoticed(original, "a later review raised it as more than that");
   }
@@ -37838,6 +37839,123 @@ var checkDirection = async (context, finding) => {
   return check2 === void 0 || isLeftToFixer(finding, check2) ? void 0 : badDirection(context, finding, check2);
 };
 
+// src/audit/fix-breaks.ts
+var recordReviewed = (finding, { note, tag }) => {
+  finding.outcome = "recorded";
+  finding.recordedTag = tag;
+  finding.notes.push(note);
+  if (finding.admittedAs === "fix-break") delete finding.admittedAs;
+};
+var isBreak = ({ workedBefore }, isNew) => isNew ? workedBefore !== false : workedBefore === true;
+var isHarmless = (finding) => finding.isRareAndHarmless === true && !finding.isSecurity && !isCriticalOrMajor(finding);
+var isBreakRepair = ({ admittedAs }) => admittedAs === "fix-break";
+var gitFile = ({ file: file2, trackedFile }) => trackedFile ?? file2;
+var isSameProblem = (first, second) => statedProblem(first.summary) === statedProblem(second.summary);
+var isWritten = (context, after, finding) => {
+  const { line } = finding;
+  const file2 = gitFile(finding);
+  return line !== void 0 && file2 !== void 0 && lineAt(context, { file: file2, line, raisedAt: after }, context.preAuditHead) === void 0;
+};
+var isSameBreak = (context, after, { broken, finding }) => {
+  const { line } = finding;
+  const file2 = gitFile(finding);
+  if (isSameProblem(finding, broken) || context.state.carriedBreaks?.some(({ id }) => id === broken.id) === true || line === void 0 || broken.line === void 0 || file2 === void 0) {
+    return true;
+  }
+  const hunks = hunksBetween(context, {
+    file: file2,
+    from: after,
+    to: context.preAuditHead
+  });
+  const isBesideEdit = hunks?.some(
+    ({ removed, start }) => removed === 0 ? line === start || line === start + 1 : line >= start - 1 && line <= start + removed
+  );
+  return isBesideEdit !== false || lineAt(
+    context,
+    { file: gitFile(broken), line: broken.line, raisedAt: broken.raisedAt },
+    after
+  ) === line;
+};
+var unnamedRepairs = (context, after) => {
+  const { findings } = context.state;
+  const isSecurityRun2 = holdsSecurity(findings);
+  const fixed = isSecurityRun2 ? findings.filter(({ outcome }) => outcome === "fixed") : [];
+  const repairedBreaks = fixed.filter(isBreakRepair);
+  const repairedFiles = new Set(
+    fixed.filter((finding) => !isBreakRepair(finding)).map(findingFile)
+  );
+  return {
+    isMissedBreakRepair: (finding) => finding.isFromFix !== true && repairedBreaks.some(
+      (broken) => findingFile(broken) === findingFile(finding) ? isSameBreak(context, after, { broken, finding }) : isSameProblem(broken, finding) || isWritten(context, after, finding)
+    ),
+    // In the file it was to repair, or, for a hole only half closed, a
+    // security finding in any file.
+    mayBeMissedRepair: (finding) => repairedFiles.has(findingFile(finding)) || isSecurityRun2 && isFlagged(finding)
+  };
+};
+var recordHarmlessBreak = (finding) => {
+  delete finding.requirement;
+  if (finding.admittedAs === "requirement") delete finding.admittedAs;
+  recordReviewed(finding, {
+    note: "an audit's fix broke it: rare and harmless, recorded",
+    tag: REASON_TAGS.rareAndHarmless
+  });
+};
+var keepsUnnoticed = (finding, { isMissedBreakRepair, mayBeMissedRepair }) => {
+  if (!isUnnoticed(finding)) return false;
+  const isMissed = isMissedBreakRepair(finding) || finding.workedBefore !== true && finding.isFromFix !== true && mayBeMissedRepair(finding);
+  if (isMissed)
+    reopenUnnoticed(finding, "it may be a repair that did not hold");
+  return !isMissed;
+};
+var answeredFindings = (found, earlier) => [
+  .../* @__PURE__ */ new Set([
+    ...found,
+    ...[...earlier].filter(
+      ({ outcome, workedBefore }) => outcome === "open" && workedBefore === true
+    )
+  ])
+];
+var beforeFixReview = ({
+  state
+}) => {
+  for (const finding of state.findings) delete finding.workedBefore;
+  return new Set(state.findings);
+};
+var isMinorBreak = (finding, { earlier, isEachAnswered, repairs }) => {
+  const isNew = !earlier.has(finding);
+  return isBreak(finding, isNew && isEachAnswered) || isNew && repairs.isMissedBreakRepair(finding);
+};
+var heldBreaks = /* @__PURE__ */ new WeakMap();
+var isUnsettledMinor = (context, finding) => finding.outcome === "open" && finding.file !== PR_BODY_FILE && !isCriticalOrMajor(finding) && !isAcceptedFinding(settlingAccepts(context.state), finding);
+var settleBreak = (finding, { isNew }) => {
+  if (isNew && finding.admittedAs !== "requirement") {
+    delete finding.requirement;
+  }
+  if (isHarmless(finding)) recordHarmlessBreak(finding);
+  else finding.admittedAs = "fix-break";
+};
+var settleHeldBreaks = (context) => {
+  for (const finding of context.state.findings) {
+    const held = heldBreaks.get(finding);
+    if (held !== void 0 && isUnsettledMinor(context, finding) && !isSecurityHeld(context, finding)) {
+      markRunSecurity([finding], runSecuritySet(context.state.findings));
+      settleBreak(finding, held);
+    }
+  }
+};
+var settleMinorBreaks = (context, { found, ...answer }) => {
+  const { earlier, repairs } = answer;
+  for (const finding of answeredFindings(found, earlier)) {
+    const isNew = !earlier.has(finding);
+    const isKept = isNew && keepsUnnoticed(finding, repairs);
+    if (!isKept && isUnsettledMinor(context, finding) && isMinorBreak(finding, answer)) {
+      if (isSecurityHeld(context, finding)) heldBreaks.set(finding, { isNew });
+      else settleBreak(finding, { isNew });
+    }
+  }
+};
+
 // src/audit/authored-lines.ts
 var ADDED_HUNK = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm;
 var addedLineRanges = (diff) => [...diff.matchAll(ADDED_HUNK)].map((hunk) => {
@@ -38054,106 +38172,6 @@ var settleCarriedLeftovers = (state, standing, {
         isAcceptedFinding(accepts, finding) ? REASON_TAGS.kept : leftStandingTag(carried, () => isCarriedAuthored)
       )
     );
-  }
-};
-
-// src/audit/fix-breaks.ts
-var recordReviewed = (finding, { note, tag }) => {
-  finding.outcome = "recorded";
-  finding.recordedTag = tag;
-  finding.notes.push(note);
-  if (finding.admittedAs === "fix-break") delete finding.admittedAs;
-};
-var isBreak = ({ workedBefore }, isNew) => isNew ? workedBefore !== false : workedBefore === true;
-var isHarmless = (finding) => finding.isRareAndHarmless === true && !finding.isSecurity && !isCriticalOrMajor(finding);
-var isBreakRepair = ({ admittedAs }) => admittedAs === "fix-break";
-var gitFile = ({ file: file2, trackedFile }) => trackedFile ?? file2;
-var isSameProblem = (first, second) => statedProblem(first.summary) === statedProblem(second.summary);
-var isWritten = (context, after, finding) => {
-  const { line } = finding;
-  const file2 = gitFile(finding);
-  return line !== void 0 && file2 !== void 0 && lineAt(context, { file: file2, line, raisedAt: after }, context.preAuditHead) === void 0;
-};
-var isSameBreak = (context, after, { broken, finding }) => {
-  const { line } = finding;
-  const file2 = gitFile(finding);
-  if (isSameProblem(finding, broken) || context.state.carriedBreaks?.some(({ id }) => id === broken.id) === true || line === void 0 || broken.line === void 0 || file2 === void 0) {
-    return true;
-  }
-  const hunks = hunksBetween(context, {
-    file: file2,
-    from: after,
-    to: context.preAuditHead
-  });
-  const isBesideEdit = hunks?.some(
-    ({ removed, start }) => removed === 0 ? line === start || line === start + 1 : line >= start - 1 && line <= start + removed
-  );
-  return isBesideEdit !== false || lineAt(
-    context,
-    { file: gitFile(broken), line: broken.line, raisedAt: broken.raisedAt },
-    after
-  ) === line;
-};
-var unnamedRepairs = (context, after) => {
-  const { findings } = context.state;
-  const isSecurityRun2 = holdsSecurity(findings);
-  const fixed = isSecurityRun2 ? findings.filter(({ outcome }) => outcome === "fixed") : [];
-  const repairedBreaks = fixed.filter(isBreakRepair);
-  const repairedFiles = new Set(
-    fixed.filter((finding) => !isBreakRepair(finding)).map(findingFile)
-  );
-  return {
-    isMissedBreakRepair: (finding) => finding.isFromFix !== true && repairedBreaks.some(
-      (broken) => findingFile(broken) === findingFile(finding) ? isSameBreak(context, after, { broken, finding }) : isSameProblem(broken, finding) || isWritten(context, after, finding)
-    ),
-    // In the file it was to repair, or, for a hole only half closed, a
-    // security finding in any file.
-    mayBeMissedRepair: (finding) => repairedFiles.has(findingFile(finding)) || isSecurityRun2 && isFlagged(finding)
-  };
-};
-var recordHarmlessBreak = (finding) => {
-  recordReviewed(finding, {
-    note: "an audit's fix broke it: rare and harmless, recorded",
-    tag: REASON_TAGS.rareAndHarmless
-  });
-};
-var keepsUnnoticed = (finding, { isMissedBreakRepair, mayBeMissedRepair }) => {
-  if (!isUnnoticed(finding)) return false;
-  const isMissed = isMissedBreakRepair(finding) || finding.workedBefore !== true && finding.isFromFix !== true && mayBeMissedRepair(finding);
-  if (isMissed)
-    reopenUnnoticed(finding, "it may be a repair that did not hold");
-  return !isMissed;
-};
-var answeredFindings = (found, earlier) => [
-  .../* @__PURE__ */ new Set([
-    ...found,
-    ...[...earlier].filter(
-      ({ outcome, workedBefore }) => outcome === "open" && workedBefore === true
-    )
-  ])
-];
-var beforeFixReview = ({
-  state
-}) => {
-  for (const finding of state.findings) delete finding.workedBefore;
-  return new Set(state.findings);
-};
-var isMinorBreak = (finding, { earlier, isEachAnswered, repairs }) => {
-  const isNew = !earlier.has(finding);
-  return isBreak(finding, isNew && isEachAnswered) || isNew && repairs.isMissedBreakRepair(finding);
-};
-var settleMinorBreaks = (context, { found, ...answer }) => {
-  const { earlier, repairs } = answer;
-  const accepts = settlingAccepts(context.state);
-  for (const finding of answeredFindings(found, earlier)) {
-    const isKept = !earlier.has(finding) && keepsUnnoticed(finding, repairs);
-    if (!isKept && finding.outcome === "open" && finding.file !== PR_BODY_FILE && !isCriticalOrMajor(finding) && !isAcceptedFinding(accepts, finding) && !isSecurityHeld(context, finding) && isMinorBreak(finding, answer)) {
-      if (!earlier.has(finding) && finding.admittedAs !== "requirement") {
-        delete finding.requirement;
-      }
-      if (isHarmless(finding)) recordHarmlessBreak(finding);
-      else finding.admittedAs = "fix-break";
-    }
   }
 };
 
@@ -42790,7 +42808,7 @@ var foldOne = (context, { prior, raised }) => {
   addFixFiles(prior, raised.fixFiles);
   return raised;
 };
-var isSameDefect = (context, entry, raised) => !isSecurityHeld(context, raised, entry) && raised.isFlaggedSecurity !== true && isSameContent(entry, raised) && isSameLine2(context, entry, raised);
+var isSameDefect = (context, entry, raised) => !isSecurityHeld(context, raised, entry) && raised.isFlaggedSecurity !== true && !isSecurityCategory(raised) && isSameContent(entry, raised) && isSameLine2(context, entry, raised);
 var isFoldable = ({ outcome }) => outcome === "open" || outcome === "deferred" || LEFT_STANDING.includes(outcome);
 var foldReRaised = (context, found, carried) => {
   const folded = /* @__PURE__ */ new Set();
@@ -43830,11 +43848,13 @@ var judgeStanding = async (flow, why) => {
         finding.outcome = "refuted";
         const reason = firstSentence(ruling.reasoning);
         finding.refutation = { by: "Judge", reason };
+        settleHeldBreaks(context);
       } else {
         await redirectIfLeft(flow, { finding, ruling });
       }
     }
   }
+  settleHeldBreaks(context);
   await context.syncThreads?.();
   if (isParkHeld !== true) parkOnDiscardedTest(context);
 };

@@ -13,7 +13,7 @@ import {LEFT_STANDING} from './review-scope.js';
 import {isTrackedSpelling} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor} from './state.js';
-import {git} from './step-helpers.js';
+import {git, isSecurityCategory} from './step-helpers.js';
 import {isUnnoticed} from './unnoticed-minor.js';
 
 /**
@@ -168,6 +168,7 @@ const isSameDefect = (
 ): boolean =>
   !isSecurityHeld(context, raised, entry) &&
   raised.isFlaggedSecurity !== true &&
+  !isSecurityCategory(raised) &&
   isSameContent(entry, raised) &&
   isSameLine(context, entry, raised);
 

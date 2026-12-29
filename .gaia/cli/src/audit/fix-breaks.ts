@@ -15,6 +15,8 @@ import {
   findingFile,
   holdsSecurity,
   isFlagged,
+  markRunSecurity,
+  runSecuritySet,
   statedProblem,
 } from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
@@ -165,6 +167,12 @@ export const unnamedRepairs = (
 
 /** Records a break of an audit's fix that is rare and harmless. */
 export const recordHarmlessBreak = (finding: Finding): void => {
+  // The row's tag reads a claimed requirement first, which would hide why this
+  // one is recorded.
+  delete finding.requirement;
+
+  if (finding.admittedAs === 'requirement') delete finding.admittedAs;
+
   recordReviewed(finding, {
     note: "an audit's fix broke it: rare and harmless, recorded",
     tag: REASON_TAGS.rareAndHarmless,
@@ -246,40 +254,68 @@ const isMinorBreak = (
   );
 };
 
+// The breaks the security handling held, each with whether its review raised it:
+// a later refute can end the hold, after that review's answers are gone.
+const heldBreaks = new WeakMap<Finding, {isNew: boolean}>();
+
+const isUnsettledMinor = (context: FlowContext, finding: Finding): boolean =>
+  finding.outcome === 'open' &&
+  finding.file !== PR_BODY_FILE &&
+  !isCriticalOrMajor(finding) &&
+  !isAcceptedFinding(settlingAccepts(context.state), finding);
+
+const settleBreak = (finding: Finding, {isNew}: {isNew: boolean}): void => {
+  // No check of the brief has read what this review claims a new finding
+  // breaks, unless the challenge step admitted it.
+  if (isNew && finding.admittedAs !== 'requirement') {
+    delete finding.requirement;
+  }
+
+  if (isHarmless(finding)) recordHarmlessBreak(finding);
+  else finding.admittedAs = 'fix-break';
+};
+
+/** Settles each break held as security that nothing holds any longer. */
+export const settleHeldBreaks = (context: FlowContext): void => {
+  for (const finding of context.state.findings) {
+    const held = heldBreaks.get(finding);
+
+    if (
+      held !== undefined &&
+      isUnsettledMinor(context, finding) &&
+      !isSecurityHeld(context, finding)
+    ) {
+      // The ended hold leaves its mark behind, which `isHarmless` reads.
+      markRunSecurity([finding], runSecuritySet(context.state.findings));
+      settleBreak(finding, held);
+    }
+  }
+};
+
 /**
  * Settles each open Minor a fix review of the specialist audit says the fix
  * broke: recorded when it is rare and harmless, else marked, so the run parks
  * unless a later fix repairs it. Its Critical and Major breaks take the
  * challengers and the judge, as any other does, and a Minor held as security
- * keeps the security handling.
+ * keeps the security handling until nothing holds it (`settleHeldBreaks`).
  */
 export const settleMinorBreaks = (
   context: FlowContext,
   {found, ...answer}: FixReviewAnswer
 ): void => {
   const {earlier, repairs} = answer;
-  const accepts = settlingAccepts(context.state);
 
   for (const finding of answeredFindings(found, earlier)) {
-    const isKept = !earlier.has(finding) && keepsUnnoticed(finding, repairs);
+    const isNew = !earlier.has(finding);
+    const isKept = isNew && keepsUnnoticed(finding, repairs);
 
     if (
       !isKept &&
-      finding.outcome === 'open' &&
-      finding.file !== PR_BODY_FILE &&
-      !isCriticalOrMajor(finding) &&
-      !isAcceptedFinding(accepts, finding) &&
-      !isSecurityHeld(context, finding) &&
+      isUnsettledMinor(context, finding) &&
       isMinorBreak(finding, answer)
     ) {
-      // No check of the brief has read what this review claims a new finding
-      // breaks, unless the challenge step admitted it.
-      if (!earlier.has(finding) && finding.admittedAs !== 'requirement') {
-        delete finding.requirement;
-      }
-
-      if (isHarmless(finding)) recordHarmlessBreak(finding);
-      else finding.admittedAs = 'fix-break';
+      if (isSecurityHeld(context, finding)) heldBreaks.set(finding, {isNew});
+      else settleBreak(finding, {isNew});
     }
   }
 };

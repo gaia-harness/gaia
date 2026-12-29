@@ -102,6 +102,11 @@ describe('a later run', () => {
     ['as a Critical is open again', {severity: 'Critical'}, 'open'],
     ['as a security finding is open again', {security: true}, 'open'],
     [
+      'as security by its category is open again',
+      {category: 'security'},
+      'open',
+    ],
+    [
       'as breaking a requirement is open again',
       {requirement: {id: 'R1', text: 'a stated text'}},
       'open',
@@ -123,6 +128,11 @@ describe('a later run', () => {
       'is fixed when it breaks a requirement',
       {requirement: {id: 'R1', text: 'a stated text'}},
       'pr-review#1',
+    ],
+    [
+      'is kept apart when its category is security',
+      {category: 'security'},
+      'review#1,pr-review#1',
     ],
   ])(
     'that raises one again under a new id, in the same words, %s',
@@ -147,7 +157,7 @@ describe('a later run', () => {
       context.state.findings.push(again);
       dropReRaised(context, [again], listed);
 
-      expect(context.state.findings.map(({id}) => id)).toEqual([kept]);
+      expect(context.state.findings.map(({id}) => id).join(',')).toBe(kept);
     }
   );
 

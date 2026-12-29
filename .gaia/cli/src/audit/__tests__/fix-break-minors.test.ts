@@ -1,5 +1,6 @@
 /** A Minor the audit's own fix broke follows one rule in both audits: listed, repaired while a repair is left, or parked on. */
 import {describe, expect, test} from 'vitest';
+import {settleMinorBreaks, unnamedRepairs} from '../fix-breaks.js';
 import {REASON_TAGS} from '../reason-tags.js';
 import {reviewFix} from '../run-repair.js';
 import {runReview} from '../run-review.js';
@@ -20,7 +21,15 @@ import {
   parkedOn,
   SOURCE,
 } from './own-fix-world.js';
-import {byId, harness, MAJOR, MINOR, parksWith, stopOf} from './run-harness.js';
+import {
+  byId,
+  harness,
+  MAJOR,
+  MINOR,
+  parksWith,
+  raise,
+  stopOf,
+} from './run-harness.js';
 
 const STILL_BROKEN = /still broken/;
 
@@ -86,13 +95,75 @@ describe('the specialist audit', () => {
       reviews: {'final-gate-fix-review': [{...BREAK, isSecurity: true}]},
     });
 
-    await stopOf(run);
+    expect(await stopOf(run)).toBeUndefined();
 
     const held = byId(run.context, 'final-gate-fix-review#1');
 
-    expect(held).toBeDefined();
+    expect(held?.outcome).toBe('recorded');
     expect(held?.admittedAs).toBeUndefined();
   });
+
+  test('spends no repair on one held as security while a repair is left', async () => {
+    const run = harness({
+      reviews: {
+        'fix-review-1': [{...BREAK, isSecurity: true}],
+        review: [MAJOR],
+      },
+    });
+
+    expect(await stopOf(run)).toBeUndefined();
+    expect(run.log).not.toContain('fix fix-review-1');
+    expect(byId(run.context, 'fix-review-1#1')?.outcome).toBe('recorded');
+  });
+
+  test('parks on a break once the judge refutes the security finding that held it', async () => {
+    const run = harness({
+      repairsFinalGate: true,
+      reviews: {
+        'final-gate-fix-review': [
+          {...MAJOR, isSecurity: true},
+          {...BREAK, isFlaggedSecurity: false, isSecurity: true},
+        ],
+      },
+    });
+
+    await parksWith(run, STILL_BROKEN);
+    expect(run.log).toContain('judge final-gate-fix-review#1');
+  });
+
+  test.each<[string, Partial<Finding>, boolean]>([
+    ['an earlier finding reported again', {}, true],
+    [
+      'a new one the challenge step admitted',
+      {admittedAs: 'requirement'},
+      false,
+    ],
+  ])(
+    'records a rare and harmless break under that reason for %s',
+    (_name, overrides, isEarlier) => {
+      const {context} = harness({});
+      const [held] = raise(context, 'review', [
+        {
+          ...BREAK,
+          ...overrides,
+          isRareAndHarmless: true,
+          requirement: {id: 'R1', text: 'a stated text'},
+        },
+      ]);
+      const found = held === undefined ? [] : [held];
+
+      settleMinorBreaks(context, {
+        earlier: new Set(isEarlier ? found : []),
+        found,
+        isEachAnswered: true,
+        repairs: unnamedRepairs(context, 'c1'),
+      });
+
+      expect(held?.recordedTag).toBe(REASON_TAGS.rareAndHarmless);
+      expect(held?.requirement).toBeUndefined();
+      expect(held?.admittedAs).toBeUndefined();
+    }
+  );
 
   test('repairs a Minor no user would notice when it may be a security repair that did not hold', async () => {
     const run = harness({

@@ -20,7 +20,7 @@ import {
 } from './run-security.js';
 import type {Finding, FlowContext, Severity} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE, severities} from './state.js';
-import {stringOrEmpty} from './step-helpers.js';
+import {isSecurityCategory, stringOrEmpty} from './step-helpers.js';
 import {isUnnoticed, reopenUnnoticed} from './unnoticed-minor.js';
 
 /** The severity `value` names, in any case; undefined when it names none. */
@@ -305,11 +305,13 @@ const takeStatement = (
 // that.
 const reopenContradicted = (
   original: Finding,
-  {requirement, security, severity}: Record<string, unknown>
+  entry: Record<string, unknown>
 ): void => {
+  const {requirement, security, severity} = entry;
   const named = namedSeverity(severity);
   const isMore =
     security === true ||
+    isSecurityCategory(entry) ||
     (named !== undefined && named !== 'Minor') ||
     (requirement !== undefined && requirement !== null);
 
