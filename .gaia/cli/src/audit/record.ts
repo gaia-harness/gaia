@@ -60,7 +60,7 @@ const recordFindingSchema = z.strictObject({
     .string()
     .regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)
     .optional(),
-  /** Why the review of an audit's fix recorded it, as its row's reason tag. */
+  /** Why a review recorded it, as its row's reason tag. */
   recorded_tag: z
     .custom<ReasonTag>((value) =>
       Object.values(REASON_TAGS).includes(value as ReasonTag)
@@ -84,7 +84,7 @@ const recordFindingSchema = z.strictObject({
 
 export type RecordFinding = z.infer<typeof recordFindingSchema>;
 
-/** What a record keeps of what the review of an audit's own fix left on a finding. */
+/** What a record keeps of a finding's break mark and of the reason a review recorded it. */
 export const ownFixRecordFields = ({
   admittedAs,
   recordedTag,

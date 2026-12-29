@@ -1,4 +1,4 @@
-/** A weak verdict stored by a run that parked after its fixes: the next run raises it only when no commit has changed the test's file since. */
+/** A weak verdict stored by a run that parked after its fixes: the next run records it only when no commit has changed the test's file since. */
 import {describe, expect, test} from 'vitest';
 import {ARTIFACT, audit, outcomes, routed, rows} from './test-judge-world.js';
 
@@ -10,7 +10,7 @@ const JUDGED_EARLIER = routed('fix', {
 const AFTER = '2026-01-02T00:05:00Z';
 
 describe.each(['default', 'specialist'] as const)('in the %s audit', (flow) => {
-  test('is asked about again when a commit has changed its file since, and not raised once met', async () => {
+  test('is asked about again when a commit has changed its file since, and not recorded once met', async () => {
     const {asked, context, stop} = await audit({
       answers: {'saves a row': routed('keep')},
       flow,
@@ -41,10 +41,9 @@ describe.each(['default', 'specialist'] as const)('in the %s audit', (flow) => {
     expect(asked.filter((step) => !step.startsWith('fix'))).toEqual([]);
   });
 
-  test('is raised with the new reason when it is not met', async () => {
+  test('is recorded with the new reason when it is not met', async () => {
     const {context} = await audit({
       answers: {'saves a row': routed('fix', {artifact: 'still hollow'})},
-      disposition: 'cannot_fix',
       flow,
       lastCommitAt: AFTER,
       routes: [
@@ -54,11 +53,11 @@ describe.each(['default', 'specialist'] as const)('in the %s audit', (flow) => {
       ],
     });
 
-    expect(outcomes(context)).toEqual(['src/d.ts fixed', 'src/c.ts recorded']);
+    expect(outcomes(context)).toEqual(['src/d.ts fixed']);
     expect(rows(context)).toEqual(['worthiness/fix saves a row: still hollow']);
   });
 
-  test('is neither raised nor published when the judge gives no new one', async () => {
+  test('is not recorded when the judge gives no new one', async () => {
     const {asked, context, stop} = await audit({
       flow,
       isRecordFailing: true,
@@ -77,9 +76,8 @@ describe.each(['default', 'specialist'] as const)('in the %s audit', (flow) => {
     });
   });
 
-  test('is raised with no call when no commit has changed its file since', async () => {
+  test('is recorded with no call when no commit has changed its file since', async () => {
     const {asked, context} = await audit({
-      disposition: 'cannot_fix',
       flow,
       lastCommitAt: '2026-01-01T23:55:00Z',
       routes: [[JUDGED_EARLIER], [JUDGED_EARLIER]],

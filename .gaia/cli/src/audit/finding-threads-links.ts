@@ -1,6 +1,5 @@
 /** The links from the rows of the run's review to its line comments. */
 import type {RowLinks} from '../residue/left-row.js';
-import {weakTestSummary} from './comment-format.js';
 import type {ThreadsGitHub} from './finding-threads-api.js';
 import type {ThreadsRun} from './finding-threads-run.js';
 import {isAbout} from './finding-threads-store.js';
@@ -24,26 +23,14 @@ const holdersOf = (
  * on several lines of a file, so a thread on another line is a row's only when a
  * finding of that row holds it, when the row names no line, or when it is the one
  * thread with those words and no finding of the run holds it: an accept's row
- * keeps the line it parked on, while the thread's line moves. A test-value row
- * words its test otherwise than the thread does, so the test's name pairs them.
+ * keeps the line it parked on, while the thread's line moves.
  */
 export const commentOfRun =
   (run: ThreadsRun | undefined): CommentOf =>
-  ({file, lines, summary, testName}) => {
+  ({file, lines, summary}) => {
     const linkable = (run?.threads ?? []).filter(
       (thread) => thread.commentId !== undefined && !thread.isSecurity
     );
-    // By the thread's words: a rerun holds no finding for a test an earlier
-    // run raised.
-    const ofTest =
-      testName === undefined ? undefined : (
-        linkable.findLast((thread) =>
-          isAbout(thread, {file, summary: weakTestSummary(testName)})
-        )
-      );
-
-    if (ofTest !== undefined) return ofTest.commentId;
-
     const threads = linkable.filter((thread) =>
       isAbout(thread, {file, summary})
     );

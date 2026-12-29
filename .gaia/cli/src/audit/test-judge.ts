@@ -1,18 +1,14 @@
 /**
- * The test judge beside the first review: a weak test the pull request wrote
- * joins that review's findings as a Minor, so the one fix round tightens it.
- * Every other verdict waits in the ledger for the last pass (`worthiness-pass.ts`),
- * which records it. A judge that gives no verdict costs the review nothing: its
- * tests stay unjudged, never kept.
+ * The test judge beside the first review. Its verdicts wait in the ledger for the
+ * last pass (`worthiness-pass.ts`), which records them: no fix takes a weak test,
+ * since a review, which has the brief, reports each case it requires that no test
+ * proves. A judge that gives no verdict costs the review nothing: its tests stay
+ * unjudged, never kept.
  */
-import path from 'node:path';
 import {AuditStop} from './audit-stop.js';
-import {weakTestSummary} from './comment-format.js';
-import {addFindings} from './review.js';
 import {reviewCallSteps} from './run-review.js';
 import {fulfilledOrThrow} from './side-by-side.js';
-import type {Finding, FlowContext} from './state.js';
-import {TEST_VALUE_SOURCE} from './state.js';
+import type {FlowContext} from './state.js';
 import {callFiles} from './step-helpers.js';
 import {snapshotTree} from './tree-check.js';
 import {
@@ -32,55 +28,15 @@ const STEP = 'test-judge';
 export const isEvaluatorTreeChange = (failure: unknown): boolean =>
   failure instanceof AuditStop && failure.message === EVALUATOR_CHANGED_TREE;
 
-// The verifier comes from the merge base. One without this check lets a fix
-// for a weak test delete it, so such a branch raises none and the last pass
-// records the verdict.
-const canGuardWeakTests = ({effects, machineryRoot}: FlowContext): boolean =>
-  effects
-    .readFile(
-      path.join(machineryRoot, '.gaia/scripts/audit-fix-verify-tests-lib.sh')
-    )
-    ?.includes('weak-test-lost') === true;
-
-const weakTestFindings = (
-  context: FlowContext,
-  elements: readonly RouteElement[]
-): Finding[] => {
-  // The step routes `fix` only to a test the pull request wrote.
-  const weak = elements.filter(({route}) => route === 'fix');
-
-  if (weak.length === 0 || !canGuardWeakTests(context)) return [];
-
-  const added = addFindings(
-    context,
-    TEST_VALUE_SOURCE,
-    weak.map(({artifact, file, firstLine, fullName}) => ({
-      category: 'worthiness/fix',
-      failure_scenario: artifact ?? '',
-      file,
-      line: Math.max(firstLine, 1),
-      severity: 'Minor',
-      summary: weakTestSummary(fullName),
-    }))
-  );
-
-  for (const [index, finding] of added.entries()) {
-    finding.admittedAs = 'weak-test';
-    finding.testName = weak[index]?.fullName;
-  }
-
-  return added;
-};
-
 const recordJudgment = (
   context: FlowContext,
   routed: readonly RouteElement[],
   asked: Evaluated | undefined
-): Finding[] => {
+): void => {
   const recordExit = asked === undefined ? 0 : recordVerdicts(context, asked);
   const stored = asked === undefined ? routed : routeOnce(context);
 
-  if (stored === undefined) return [];
+  if (stored === undefined) return;
 
   // With no new verdict the ledger still answers with the outdated one, so the
   // test stays to be judged, and the last pass asks once more.
@@ -98,8 +54,6 @@ const recordJudgment = (
     elements,
     new Set(routed.filter(({route}) => route === 'evaluate').map(testOf))
   );
-
-  return weakTestFindings(context, elements);
 };
 
 /**
@@ -111,18 +65,18 @@ const recordJudgment = (
 export const reviewWithTestJudge = async <Answer>(
   context: FlowContext,
   review: (reading: FlowContext) => Promise<Answer>
-): Promise<{answer: Answer; weakTests: Finding[]}> => {
+): Promise<Answer> => {
   const routed =
     context.state.judgedTests === undefined ? routeFirst(context) : undefined;
 
-  if (routed === undefined) {
-    return {answer: await review(context), weakTests: []};
-  }
+  if (routed === undefined) return review(context);
 
   if (!routed.some(({route}) => route === 'evaluate')) {
     const answer = await review(context);
 
-    return {answer, weakTests: recordJudgment(context, routed, undefined)};
+    recordJudgment(context, routed, undefined);
+
+    return answer;
   }
 
   const treeBefore = snapshotTree(context.effects, context.root);
@@ -145,10 +99,10 @@ export const reviewWithTestJudge = async <Answer>(
     }),
   ]);
   const [judged] = settled;
-  const weakTests =
-    judged.status === 'fulfilled' ?
-      recordJudgment(context, routed, judged.value)
-    : [];
+
+  if (judged.status === 'fulfilled') {
+    recordJudgment(context, routed, judged.value);
+  }
 
   // The review may have read the evaluator's change, so the head does not count
   // as reviewed.
@@ -158,5 +112,5 @@ export const reviewWithTestJudge = async <Answer>(
 
   const [, answer] = fulfilledOrThrow(context, settled);
 
-  return {answer, weakTests};
+  return answer;
 };

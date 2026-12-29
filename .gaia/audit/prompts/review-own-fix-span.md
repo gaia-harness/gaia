@@ -1,0 +1,1 @@
+This review reads more than one fix of the audit. Wherever the next paragraphs say "one commit range", "this range" or "the range", they mean `{{FIX_RANGE}}`, the audit's latest fix. Report the defects of everything else you read as well. One that was there before that fix has "worked_before": `false`.

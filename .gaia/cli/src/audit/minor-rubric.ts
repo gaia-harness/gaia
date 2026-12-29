@@ -9,6 +9,7 @@ import {isAbandonedFixNote} from './finding-notes.js';
 import {isHeldAsSecurity} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, PROSE_SOURCE} from './state.js';
+import {isUnnoticed} from './unnoticed-minor.js';
 
 /**
  * Why an older driver deferred a Minor its run did not fix, and who decided. No
@@ -57,6 +58,7 @@ const isTakenMinor = (
   finding.source !== PROSE_SOURCE &&
   !finding.isSecurity &&
   !isCriticalOrMajor(finding) &&
+  !isUnnoticed(finding) &&
   isAuthored(finding);
 
 /**
@@ -81,8 +83,8 @@ export const isSecurityHeld = (
 
 /**
  * An authored Minor a fix takes; never one a person accepted, one the security
- * handling holds (`isSecurityHeld`), nor a prose-check finding, whose check
- * bounds its own fixes.
+ * handling holds (`isSecurityHeld`), one no user would notice (`isUnnoticed`),
+ * nor a prose-check finding, whose check bounds its own fixes.
  */
 export const isFixableMinor = (
   context: MinorContext,
@@ -106,7 +108,8 @@ export const isMinorsOnly = (
 ): boolean => findings.every((finding) => isFixableMinor(context, finding));
 
 /**
- * The open authored Minors among `findings`, which the next fix takes. One
+ * The open authored Minors among `findings`, which the next fix takes, and those
+ * the audit's own fix broke, which it takes whatever holds an ordinary one back. One
  * whose fix this run already abandoned is left out, since it would cost the
  * others their fix again, unless that fix discarded a failing security test:
  * only a later fix of the same Minor can prove the hole closed.
@@ -124,7 +127,9 @@ export const authoredOpenMinors = (
   return findings.filter(
     (finding) =>
       finding.outcome === 'open' &&
-      isFixableMinor(context, finding) &&
+      !isCriticalOrMajor(finding) &&
+      (finding.admittedAs === 'fix-break' ||
+        isFixableMinor(context, finding)) &&
       (unproven.has(finding.id) || !finding.notes.some(isAbandonedFixNote))
   );
 };

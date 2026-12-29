@@ -16,13 +16,15 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Changed
 
+- **The audit no longer fixes what no user would notice:** `gaia audit run` fixed Minor findings on your pull request's own lines, and those fixes had to be reviewed in turn. It now lists a Minor under Residuals, tagged `No user would notice`, when the review shows that nobody who uses the change would notice it and that it breaks no stated requirement; a weak test is listed the same way. Accessibility defects, lost input and false statements are still fixed, and so is any Minor the review is unsure about (#4692).
+- **A specialist audit parks on what its own fix broke:** when a fix made by `gaia audit run --specialist` breaks something small that a user would notice and that is not held as a security finding, the audit now repairs it, or parks when it has no repair left, unless it is rare and harmless. Until now it could list the break and pass (#4692).
 - **A commit no longer lints again what just passed:** the Quality Gate's lint of your changed files now keeps its result, and the commit hook reuses it when nothing the lint reads has changed since. A lint that failed or fixed something is never reused (#4677).
-
 - **The audit tries a second time when its own fix leaves CI red:** when a required check failed on a commit `gaia audit run` pushed, the run gave it one fix, or none when its other fixes had used up their reviews, and then stopped for you. It now gives the check up to two fixes, each with its own review, and the second is told that the first did not work (#4212).
 
 ### Fixed
 
 - **A CI job GitHub never marks finished no longer stalls an audit or a merge:** GitHub can finish a job and leave its check listed as running, and `gaia audit run` then waited up to 90 minutes and stopped. It now notices within minutes, starts that one job again and goes on. The wait before a merge stops early instead and prints the command that starts the job again (#4683).
+- **A later fix in an audit is told where the problem now is:** when one fix of `gaia audit run` moved lines in a file, the next fix still got the old line number and could edit the wrong place. It is also told that an earlier fixer's notes never allow it to delete, skip or disable a test (#4690).
 
 ### Removed
 

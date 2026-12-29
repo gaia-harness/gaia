@@ -218,6 +218,8 @@ export const ciPath = async (flow: Flow): Promise<void> => {
 
   await steps.recordPreexisting(context, context.state.findings);
   parkOnLeftovers(context);
+  // No repair is left to take one here, and every stage but the wait has run.
+  parkOnFixBreaks(context, {isEveryStageRun: true});
 
   let waited = await steps.waitForCi(context);
 
@@ -249,6 +251,12 @@ export const ciPath = async (flow: Flow): Promise<void> => {
     if (fix.isCommitted) {
       await steps.runWorthiness(context, {isAfterLaterFix: true});
     }
+
+    // No later CI fix takes a break this one made, so the run would park anyway.
+    parkOnFixBreaks(context, {
+      also: `CI red: ${summary}`,
+      isEveryStageRun: true,
+    });
 
     // CI has said all it will of a commit no fix moved.
     if (gitText(context, 'rev-parse', 'HEAD') === fix.before) break;
@@ -295,15 +303,12 @@ export const finishFlow = async (flow: Flow): Promise<void> => {
 const lightReview = async (flow: Flow): Promise<FirstFindings | undefined> => {
   const {context, steps} = flow;
   const {range, scope} = firstReviewRange(context, {isSpecialist: true});
-  const {answer, weakTests} = await reviewWithTestJudge(
-    context,
-    async (reading) =>
-      steps.runReview(reading, {label: 'Review', scope, step: 'review'}, range)
+  const answer = await reviewWithTestJudge(context, async (reading) =>
+    steps.runReview(reading, {label: 'Review', scope, step: 'review'}, range)
   );
   const findings = [
     ...new Set([
       ...foldTriedMinors(context, answer),
-      ...weakTests,
       ...openFixBreaks(context),
     ]),
   ];

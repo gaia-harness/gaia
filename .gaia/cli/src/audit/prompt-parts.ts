@@ -37,14 +37,32 @@ export const wordingRepair = (context: PartContext): string[] =>
   promptPart(context, 'wording-repair', {});
 
 const OWN_FIX_PROMPT = 'review-own-fix';
+const OWN_FIX_SPAN_PROMPT = 'review-own-fix-span';
 
-/** Whether the merge base can ask what the review of an audit's own fix must answer. */
-export const hasOwnFixPrompt = (context: PartContext): boolean =>
-  hasPrompt(context, OWN_FIX_PROMPT);
+/**
+ * Whether the merge base can ask what the review of an audit's own fix must
+ * answer; `isWider` when the review reads more than that fix's commits.
+ */
+export const hasOwnFixPrompt = (
+  context: PartContext,
+  {isWider = false}: {isWider?: boolean} = {}
+): boolean =>
+  hasPrompt(context, OWN_FIX_PROMPT) &&
+  (!isWider || hasPrompt(context, OWN_FIX_SPAN_PROMPT));
 
-/** What the review of an audit's own fix looks for, and the fields it adds to each finding. */
-export const ownFixPart = (context: PartContext): string[] =>
-  promptPart(context, OWN_FIX_PROMPT, {});
+/**
+ * What the review of an audit's own fix looks for, and the fields it adds to
+ * each finding. `fixRange` names the fix's commits to a review that reads more.
+ */
+export const ownFixPart = (
+  context: PartContext,
+  fixRange?: string
+): string[] => [
+  ...(fixRange === undefined ?
+    []
+  : promptPart(context, OWN_FIX_SPAN_PROMPT, {FIX_RANGE: fixRange})),
+  ...promptPart(context, OWN_FIX_PROMPT, {}),
+];
 
 // The one place that says what rare and harmless means: the sentence of the
 // own-fix prompt that defines `rare_and_harmless`.
@@ -65,6 +83,10 @@ export const notePart = (context: PartContext): string[] => {
       []
     : promptPart(context, 'note', {RARE_AND_HARMLESS: meaning});
 };
+
+/** When a review may have a Minor listed instead of fixed (`unnoticed-minor.ts`). */
+export const recordOnlyPart = (context: PartContext): string[] =>
+  promptPart(context, 'record-only', {});
 
 /** `prompt` with the wording rule after it. */
 export const withWordingRepair = (

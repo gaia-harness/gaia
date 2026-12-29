@@ -25,6 +25,7 @@ const withMachinery = (effects: FakeEffects): FakeEffects => {
   for (const name of [
     'minor-limits',
     'note',
+    'record-only',
     'review',
     'review-brief',
     'review-own-fix',
@@ -175,6 +176,7 @@ test('the review is one read-only Opus call over the range with the brief and se
   expect(prompt).toContain('"security": true');
   expect(prompt).toContain('How to repair a false');
   expect(prompt).toContain('the "severity" "Note"');
+  expect(prompt).toContain('"unnoticed_because"');
   expect(prompt).not.toContain('{{');
   expect(effects.runs).toContainEqual({
     args: [

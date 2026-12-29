@@ -125,48 +125,6 @@ describe('a row', () => {
     expect(bodies(world)[0]).toContain('comment undefined');
   });
 
-  test('of a weak test links to the comment that names the test', async () => {
-    const world = threadsWorld();
-    const weak = raise({summary: 'Weak test: adds two rows'});
-
-    weak.testName = 'adds two rows';
-
-    const run = world.nextRun({findings: [weak]});
-
-    await run.sync();
-    run.end(
-      (commentOf) =>
-        `comment ${commentOf({
-          file: weak.file,
-          lines: [1],
-          summary: 'adds two rows: it asserts nothing',
-          testName: weak.testName,
-        })}`
-    );
-
-    expect(bodies(world)[0]).toContain(`comment ${commentId(world)}`);
-  });
-
-  test('of a weak test an earlier run raised still links to that comment', async () => {
-    const world = threadsWorld();
-    const weak = raise({summary: 'Weak test: adds two rows'});
-
-    weak.testName = 'adds two rows';
-
-    await world.nextRun({findings: [weak]}).sync();
-    world.nextRun({findings: []}).end(
-      (commentOf) =>
-        `comment ${commentOf({
-          file: weak.file,
-          lines: [1],
-          summary: 'adds two rows: it asserts nothing',
-          testName: weak.testName,
-        })}`
-    );
-
-    expect(bodies(world).at(-1)).toContain(`comment ${commentId(world)}`);
-  });
-
   test('of a finding an earlier run raised links to its first comment', async () => {
     const world = threadsWorld();
 

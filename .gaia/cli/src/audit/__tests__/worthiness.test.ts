@@ -1,9 +1,6 @@
 import {describe, expect, test, vi} from 'vitest';
-import {absorbReReport} from '../re-report.js';
 import type {AuditFlow} from '../session.js';
-import {TEST_VALUE_SOURCE} from '../state.js';
 import {runWorthiness} from '../worthiness-pass.js';
-import {finding} from './comment-fixtures.js';
 import {
   audit,
   codeTest,
@@ -20,50 +17,13 @@ import {
 import type {World} from './test-rows-world.js';
 import {element, setup} from './worthiness-flow-world.js';
 
-const OLD = element('fix', {artifact: 'no test\nasserts the focus'});
-
-const tightened = (
-  options: Parameters<typeof setup>[0]
-): ReturnType<typeof setup> => {
-  const fixture = setup(options);
-
-  fixture.context.state.findings = [
-    finding({
-      failureScenario: 'no test\nasserts the focus',
-      file: 'a.test.ts',
-      outcome: 'fixed',
-      source: TEST_VALUE_SOURCE,
-      testName: 'does a thing',
-    }),
-  ];
-
-  return fixture;
-};
+// A weak verdict older than the last change to its file.
+const STALE = element('delete', {
+  artifact: 'a copy',
+  judgedAt: '2026-01-02T00:00:00Z',
+});
 
 describe('runWorthiness', () => {
-  test("a fix review's re-report reopens a weak test this pass recorded first", async () => {
-    const {context} = tightened({routes: [[OLD], [OLD]]});
-
-    await runWorthiness(context);
-    const [weak] = context.state.findings;
-
-    expect(weak?.outcome).toBe('recorded');
-
-    absorbReReport(context, {file: 'a.test.ts', id: weak?.id}, undefined);
-
-    expect(weak?.outcome).toBe('open');
-  });
-
-  test('leaves a weak test the fix review reopened first open, though its verdict keeps it', async () => {
-    const {context} = tightened({routes: [[element('keep')]]});
-    const [weak] = context.state.findings;
-
-    absorbReReport(context, {file: 'a.test.ts', id: weak?.id}, undefined);
-    await runWorthiness(context);
-
-    expect(weak?.outcome).toBe('open');
-  });
-
   test('evaluates, records, routes again, and leaves a keep alone', async () => {
     const {calls, context, effects, verbs} = setup({
       routes: [[element('evaluate')], [element('keep')]],
@@ -85,7 +45,7 @@ describe('runWorthiness', () => {
 
   test('the pass after a later fix asks only about a test with no verdict, in files of its own', async () => {
     const other = {fullName: 'another'};
-    const {calls, context, effects} = tightened({
+    const {calls, context, effects} = setup({
       routes: [
         [element('keep'), element('evaluate', other)],
         [element('keep'), element('delete', other)],
@@ -217,41 +177,27 @@ describe('runWorthiness', () => {
     );
   });
 
-  describe('a weak test marked fixed, its own content unchanged', () => {
-    test('is asked about again, with the earlier complaint', async () => {
-      const {calls, context} = tightened({routes: [[OLD], [element('keep')]]});
-
-      await runWorthiness(context);
-
-      expect(calls[0]?.prompt).toContain(
-        'Test: a.test.ts › does a thing\nEarlier complaint: no test asserts the focus\n'
-      );
-      expect(context.state.testValue).toEqual({checked: 1, recorded: 0});
+  test('does not publish a weak verdict older than its file when no new one is recorded', async () => {
+    const {context, verbs} = setup({
+      recordExit: 1,
+      routes: [[STALE], [STALE]],
     });
 
-    test('is not published on the old verdict when no new one is recorded', async () => {
-      const {context, verbs} = tightened({
-        recordExit: 1,
-        routes: [[OLD], [OLD]],
-      });
+    await runWorthiness(context);
 
-      await runWorthiness(context);
-
-      expect(context.state.findings[0]?.outcome).toBe('fixed');
-      expect(context.state.leftovers).toEqual([]);
-      expect(verbs).not.toContain('settle');
-      expect(context.state.testValue).toEqual({
-        checked: 0,
-        notJudgedAgain: 1,
-        recorded: 0,
-      });
+    expect(context.state.leftovers).toEqual([]);
+    expect(verbs).not.toContain('settle');
+    expect(context.state.testValue).toEqual({
+      checked: 0,
+      notJudgedAgain: 1,
+      recorded: 0,
     });
   });
 
   test('the pass after a later fix asks again about a complaint the pass before it got no verdict on', async () => {
-    const {calls, context, verbs} = tightened({
+    const {calls, context, verbs} = setup({
       recordExit: 1,
-      routes: [[OLD], [OLD], [OLD], [OLD]],
+      routes: [[STALE], [STALE], [STALE], [STALE]],
     });
 
     await runWorthiness(context);
@@ -264,15 +210,7 @@ describe('runWorthiness', () => {
 
   test('asks again about a weak verdict older than its file when no review of the run did', async () => {
     const {calls, context} = setup({
-      routes: [
-        [
-          element('delete', {
-            artifact: 'a copy',
-            judgedAt: '2026-01-02T00:00:00Z',
-          }),
-        ],
-        [element('keep')],
-      ],
+      routes: [[STALE], [element('keep')]],
     });
 
     await runWorthiness(context);
@@ -299,22 +237,6 @@ describe('runWorthiness', () => {
     expect(verbs).not.toContain('settle');
     expect(context.state.leftovers).toEqual([]);
   });
-
-  test.each(['open', 'recorded', 'scope-exceeded'] as const)(
-    'closes a weak test left %s and now judged a keep, naming the commit its thread is answered with',
-    async (outcome) => {
-      const {context} = tightened({
-        routes: [[element('evaluate')], [element('keep')]],
-      });
-
-      for (const one of context.state.findings) one.outcome = outcome;
-
-      await runWorthiness(context);
-
-      expect(context.state.findings[0]?.outcome).toBe('fixed');
-      expect(context.state.findings[0]?.fixCommit).toBeTruthy();
-    }
-  );
 
   test('records a route failure and does not park', async () => {
     const {calls, context} = setup({routes: [3]});
