@@ -18,6 +18,7 @@ import {
   isUntiered,
   isWholeWordingRecord,
   mayHoldBreak,
+  readLoopRecord,
   recordDirectory,
 } from './record.js';
 import type {AuditRecord, RecordFinding, ReplacedFields} from './record.js';
@@ -57,20 +58,20 @@ const fileAtHead = (context: ParkedContext): string =>
 const textAtHead = (context: ParkedContext): string | undefined =>
   context.effects.readFile(fileAtHead(context));
 
-// The record at this head, when it is this pull request's.
-const recordAtHead = (context: ParkedContext): AuditRecord | undefined => {
-  const parsed = auditRecordSchema.safeParse(
-    parseJson(textAtHead(context) ?? '')
-  );
+const ownRecord = (
+  context: ParkedContext,
+  record: AuditRecord | undefined
+): AuditRecord | undefined =>
+  record?.pr === context.pr && record.head === context.preAuditHead ?
+    record
+  : undefined;
 
-  return (
-      parsed.success &&
-        parsed.data.pr === context.pr &&
-        parsed.data.head === context.preAuditHead
-    ) ?
-      parsed.data
-    : undefined;
-};
+// The record at this head, when it is this pull request's.
+const recordAtHead = (context: ParkedContext): AuditRecord | undefined =>
+  ownRecord(
+    context,
+    auditRecordSchema.safeParse(parseJson(textAtHead(context) ?? '')).data
+  );
 
 // What the park at this head left standing, from its own record or from that
 // of an interrupted run that replaced it.
@@ -115,7 +116,10 @@ const unreadableAtHead = (context: ParkedContext): ReplacedFields => {
 
 /** What a record keeps of the one it replaces; each field's docblock in `record.ts` says what reads it. */
 export const replacedFindings = (context: ParkedContext): ReplacedFields => {
-  const record = recordAtHead(context);
+  // A `--loop` record is replaced like any other, so its breaks are kept.
+  const record =
+    recordAtHead(context) ??
+    ownRecord(context, readLoopRecord(parseJson(textAtHead(context) ?? '')));
 
   if (record === undefined) return unreadableAtHead(context);
 

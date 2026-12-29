@@ -24341,6 +24341,27 @@ var auditRecordSchema = external_exports.strictObject({
   withheld_deferred: external_exports.number().int().positive().optional(),
   written_at: external_exports.iso.datetime()
 });
+var RETIRED_ROUTE = "loop";
+var routedSchema = external_exports.looseObject({
+  park: external_exports.looseObject({ route: external_exports.unknown() }).optional(),
+  route: external_exports.unknown()
+});
+var namesRetiredRoute = ({ park: park3, route }) => route === RETIRED_ROUTE || park3?.route === RETIRED_ROUTE;
+var currentRoute = (route) => route === RETIRED_ROUTE ? "none" : route;
+var isLoopRecord = (json2) => {
+  const routed = routedSchema.safeParse(json2);
+  return routed.success && namesRetiredRoute(routed.data);
+};
+var readLoopRecord = (json2) => {
+  const routed = routedSchema.safeParse(json2);
+  if (!routed.success || !namesRetiredRoute(routed.data)) return void 0;
+  const { park: park3, route } = routed.data;
+  return auditRecordSchema.safeParse({
+    ...routed.data,
+    ...park3 === void 0 ? {} : { park: { ...park3, route: currentRoute(park3.route) } },
+    route: currentRoute(route)
+  }).data;
+};
 var isCodeReviewed = ({ reviewed, tier }) => tier !== "prose" && reviewed === true;
 var isWholeWordingRecord = ({
   ancestor,
@@ -30874,9 +30895,25 @@ var matchingAccept = (accepts, raised) => accepts.find((accept2) => {
 });
 var isAcceptedFinding = (accepts, finding) => matchingAccept(accepts, finding) !== void 0;
 var didParkRunEveryStage = (context) => readStopping(context)?.isEveryStageRun === true;
+var isLoopParkHead = (context, head) => isLoopRecord(
+  parseJson(
+    context.effects.readFile(
+      path19.join(recordDirectory(context.mainRoot), `record-${head}.json`)
+    ) ?? ""
+  )
+);
+var dropLoopPark = (context, head) => {
+  const stopping = readStopping(context);
+  if (stopping?.head !== head || !isLoopParkHead(context, head)) return;
+  writeStopping(
+    context,
+    { base: stopping.base, head, isEveryStageRun: false },
+    []
+  );
+};
 var acceptedPark = (context, head) => {
   const stopping = readStopping(context);
-  if (stopping?.head !== head || stopping.base !== context.base || settledFindings(stopping).length === 0 || stopping.isConflictPark === true) {
+  if (stopping?.head !== head || stopping.base !== context.base || settledFindings(stopping).length === 0 || stopping.isConflictPark === true || isLoopParkHead(context, head)) {
     return void 0;
   }
   const accepts = readAccepts(context, head);
@@ -36911,12 +36948,11 @@ var fileAtHead = (context) => path54.join(
   `record-${context.preAuditHead}.json`
 );
 var textAtHead = (context) => context.effects.readFile(fileAtHead(context));
-var recordAtHead = (context) => {
-  const parsed2 = auditRecordSchema.safeParse(
-    parseJson(textAtHead(context) ?? "")
-  );
-  return parsed2.success && parsed2.data.pr === context.pr && parsed2.data.head === context.preAuditHead ? parsed2.data : void 0;
-};
+var ownRecord = (context, record3) => record3?.pr === context.pr && record3.head === context.preAuditHead ? record3 : void 0;
+var recordAtHead = (context) => ownRecord(
+  context,
+  auditRecordSchema.safeParse(parseJson(textAtHead(context) ?? "")).data
+);
 var parkedRecord = (context) => {
   const record3 = recordAtHead(context);
   return record3?.park ?? record3;
@@ -36937,7 +36973,7 @@ var unreadableAtHead = (context) => {
   };
 };
 var replacedFindings = (context) => {
-  const record3 = recordAtHead(context);
+  const record3 = recordAtHead(context) ?? ownRecord(context, readLoopRecord(parseJson(textAtHead(context) ?? "")));
   if (record3 === void 0) return unreadableAtHead(context);
   const {
     findings = [],
@@ -37081,11 +37117,24 @@ var unreadBreaks = (context, {
   const names = [...holding, ...replaced];
   return names.length === 0 ? void 0 : `an earlier record could not be read: ${names.join(", ")} in the protected audit folder, which a person has to move or delete`;
 };
+var readBreakRecords = (context, names) => {
+  const { records, unreadable: unreadable2 } = readRecords(context, names);
+  const directory = recordDirectory(context.mainRoot);
+  const stillUnreadable = [];
+  for (const name of unreadable2) {
+    const record3 = readLoopRecord(
+      parseJson(context.effects.readFile(path55.join(directory, name)) ?? "")
+    );
+    if (record3 === void 0) stillUnreadable.push(name);
+    else records.push(record3);
+  }
+  return { records, unreadable: stillUnreadable };
+};
 var carryFixBreaks = (context) => {
   const accepts = settlingAccepts(context.state);
   const carried = /* @__PURE__ */ new Map();
   const names = listRecords(context);
-  const { records, unreadable: unreadable2 } = readRecords(context, names ?? []);
+  const { records, unreadable: unreadable2 } = readBreakRecords(context, names ?? []);
   for (const record3 of uncheckedRecords(records)) {
     const { head } = record3;
     for (const prior of heldFindings(record3)) {
@@ -49995,6 +50044,7 @@ var publishVerdict = (context, summary) => {
   const stopping = published.verdict === "parked" && published.head === statusHead ? numberStopping(published.stoppingFindings, published.findings) : [];
   const recordContext = { effects, mainRoot, pr, preAuditHead: published.head };
   const replaced = replacedFindings(recordContext);
+  dropLoopPark(recordContext, published.head);
   const appendRunHistory = (verdict) => {
     try {
       recordRunEnd(context, published, verdict);

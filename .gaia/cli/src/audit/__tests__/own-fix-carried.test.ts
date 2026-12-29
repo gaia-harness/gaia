@@ -130,6 +130,35 @@ test('parks on a record that names a break and cannot be read', () => {
   }).toThrow(/may be missing, since an earlier record could not be read/);
 });
 
+// As an older driver wrote it: only the route is one the schema refuses.
+const LOOP_ROUTE = 'loop' as never;
+
+test('takes the breaks of a record a `--loop` run left, without parking', () => {
+  const run = ownFixRun({});
+
+  recordAt(run, run.context.preAuditHead, {route: LOOP_ROUTE});
+  carryFixBreaks(run.context);
+
+  expect(run.context.state.findings).toMatchObject([
+    {id: BROKEN.id, outcome: 'open'},
+  ]);
+});
+
+test('keeps a `--loop` record’s breaks once an unfinished run replaces it', () => {
+  const run = ownFixRun({});
+  const head = run.context.preAuditHead;
+
+  recordAt(run, head, {route: LOOP_ROUTE});
+  const replaced = replacedFindings(run.context);
+
+  recordAt(run, head, {findings: [], reviewed: undefined, ...replaced});
+  carryFixBreaks(run.context);
+
+  expect(run.context.state.findings).toMatchObject([
+    {id: BROKEN.id, outcome: 'open'},
+  ]);
+});
+
 /** Leaves every record unopenable, and returns what restores them. */
 const closeRecords = ({context}: OwnFixRun): (() => void) => {
   const {effects} = context;

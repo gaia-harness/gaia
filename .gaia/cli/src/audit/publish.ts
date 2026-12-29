@@ -1,6 +1,7 @@
 import path from 'node:path';
 import {
   acceptedPark,
+  dropLoopPark,
   keepAcceptedPark,
   numberStopping,
   writeStopping,
@@ -173,6 +174,8 @@ export const publishVerdict = (
   // Read once, before this run's first write: a clean run writes its record
   // twice.
   const replaced = replacedFindings(recordContext);
+
+  dropLoopPark(recordContext, published.head);
 
   // The run history takes a verdict only once the record holds it. It feeds
   // shown costs alone, so a failed append does not fail the publish.

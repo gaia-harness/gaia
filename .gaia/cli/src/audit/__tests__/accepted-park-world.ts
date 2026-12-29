@@ -55,7 +55,6 @@ export const rerun = async (
     isUnattendedAutonomy = false,
     leftovers = [],
     prReview = [],
-    runStages = runStagesAfterAcceptedPark,
     securityRecord,
     withheld = securityRecord,
     withheldDeferred,
@@ -68,7 +67,6 @@ export const rerun = async (
     isUnattendedAutonomy?: boolean;
     leftovers?: NonNullable<AuditRecord['leftovers']>;
     prReview?: Finding[];
-    runStages?: (context: FlowContext, steps: FlowSteps) => Promise<void>;
     securityRecord?: readonly Finding[];
     withheld?: readonly Finding[];
     withheldDeferred?: number;
@@ -155,7 +153,7 @@ export const rerun = async (
     ...overrides,
   } as Partial<FlowSteps> as FlowSteps;
 
-  await runStages(context, steps).catch((error: unknown) => {
+  await runStagesAfterAcceptedPark(context, steps).catch((error: unknown) => {
     context.state.routeReason = String(error);
   });
 

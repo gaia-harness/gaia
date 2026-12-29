@@ -244,6 +244,48 @@ export const auditRecordSchema = z.strictObject({
 
 export type AuditRecord = z.infer<typeof auditRecordSchema>;
 
+// The route of the deleted `--loop` flow, which only an older record names.
+const RETIRED_ROUTE = 'loop';
+
+const routedSchema = z.looseObject({
+  park: z.looseObject({route: z.unknown()}).optional(),
+  route: z.unknown(),
+});
+
+const namesRetiredRoute = ({park, route}: z.infer<typeof routedSchema>) =>
+  route === RETIRED_ROUTE || park?.route === RETIRED_ROUTE;
+
+const currentRoute = (route: unknown): unknown =>
+  route === RETIRED_ROUTE ? 'none' : route;
+
+/** Whether `json` is a record a `--loop` run left, or one holding such a run's park. */
+export const isLoopRecord = (json: unknown): boolean => {
+  const routed = routedSchema.safeParse(json);
+
+  return routed.success && namesRetiredRoute(routed.data);
+};
+
+/**
+ * A `--loop` record, its retired route read as `none`, for what it left
+ * standing and whether it reviewed the code; undefined for any other record,
+ * or one with a further problem.
+ */
+export const readLoopRecord = (json: unknown): AuditRecord | undefined => {
+  const routed = routedSchema.safeParse(json);
+
+  if (!routed.success || !namesRetiredRoute(routed.data)) return undefined;
+
+  const {park, route} = routed.data;
+
+  return auditRecordSchema.safeParse({
+    ...routed.data,
+    ...(park === undefined ?
+      {}
+    : {park: {...park, route: currentRoute(park.route)}}),
+    route: currentRoute(route),
+  }).data;
+};
+
 /** Whether `record`'s run reviewed code: a wording check marks its record `reviewed`, yet reads none. */
 export const isCodeReviewed = ({reviewed, tier}: AuditRecord): boolean =>
   tier !== 'prose' && reviewed === true;

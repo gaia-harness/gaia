@@ -1,5 +1,6 @@
 /** What a rerun that a person's accepts end carries from the parked run's record. */
 import {describe, expect, test} from 'vitest';
+import {acceptedPark} from '../accept.js';
 import {renderComment} from '../comment.js';
 import type {AuditSummary} from '../comment.js';
 import {publishVerdict} from '../publish.js';
@@ -9,6 +10,7 @@ import type {AuditState, Leftover} from '../state.js';
 import {PR_BODY_FILE} from '../state.js';
 import {summary} from './comment-fixtures.js';
 import {
+  acceptContext,
   finding,
   parked,
   published,
@@ -148,6 +150,49 @@ describe('a rerun on the accepted head', () => {
     expect(
       renderComment(summary({findings, leftovers, verdict: 'clean'}))
     ).toContain('Unsettled: may old records be dropped?');
+  });
+});
+
+// An accepted park whose record at this head `record` has rewritten.
+const loopPark = (
+  record: (current: object) => object
+): ReturnType<typeof published> => {
+  const effects = published(parked);
+  const recordFile = `${RECORDS}/record-${HEAD}.json`;
+
+  effects.files.set(
+    recordFile,
+    JSON.stringify(
+      record(JSON.parse(effects.files.get(recordFile) ?? '{}') as object)
+    )
+  );
+  seedAccepts(effects, HEAD, [1, 2]);
+
+  return effects;
+};
+
+describe('a park a `--loop` run left is not ended by its accepts', () => {
+  test.each<[string, (current: object) => object]>([
+    ['its own record', (current) => ({...current, route: 'loop'})],
+    [
+      'the park an interrupted record holds',
+      (current) => ({...current, park: {route: 'loop'}}),
+    ],
+  ])('when %s names the loop route', (_name, record) => {
+    const effects = loopPark(record);
+
+    expect(acceptedPark(acceptContext(effects), HEAD)).toBeUndefined();
+  });
+
+  test.each<[string, Partial<AuditSummary>]>([
+    ['an interrupted', {reason: 'rate limit', verdict: 'interrupted'}],
+    ['a parked', {reason: 'the gate failed', verdict: 'parked'}],
+  ])('once %s run has replaced its record', (_name, next) => {
+    const effects = loopPark((current) => ({...current, route: 'loop'}));
+
+    publishVerdict(contextFor(effects), runSummary(next));
+
+    expect(acceptedPark(acceptContext(effects), HEAD)).toBeUndefined();
   });
 });
 

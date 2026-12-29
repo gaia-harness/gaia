@@ -18,7 +18,7 @@ import {recordedImpacts} from './accept-history.js';
 import {findingLocation} from './challenge.js';
 import type {Effects} from './effects.js';
 import {isSameProseDefect} from './prose-summary.js';
-import {recordDirectory} from './record.js';
+import {isLoopRecord, recordDirectory} from './record.js';
 import {isHeldAsSecurity} from './run-security.js';
 import type {Finding} from './state.js';
 import {requirementSchema, severities} from './state.js';
@@ -331,6 +331,34 @@ export const isAcceptedFinding = (
 export const didParkRunEveryStage = (context: AcceptContext): boolean =>
   readStopping(context)?.isEveryStageRun === true;
 
+// The stopping file names no route, so only the head's record says a `--loop`
+// run parked: its findings cannot be read back, and accepting its stopping ones
+// would drop the rest.
+const isLoopParkHead = (context: AcceptContext, head: string): boolean =>
+  isLoopRecord(
+    parseJson(
+      context.effects.readFile(
+        path.join(recordDirectory(context.mainRoot), `record-${head}.json`)
+      ) ?? ''
+    )
+  );
+
+/**
+ * Empties a `--loop` park at `head`. A publish calls it before it writes over
+ * the record, which is all that names the park as one.
+ */
+export const dropLoopPark = (context: AcceptContext, head: string): void => {
+  const stopping = readStopping(context);
+
+  if (stopping?.head !== head || !isLoopParkHead(context, head)) return;
+
+  writeStopping(
+    context,
+    {base: stopping.base, head, isEveryStageRun: false},
+    []
+  );
+};
+
 /**
  * The accepts that settle `head`'s park: defined only when the PR's stopping
  * file holds the findings of a park at this head, reviewed from this merge
@@ -338,7 +366,7 @@ export const didParkRunEveryStage = (context: AcceptContext): boolean =>
  * reviewed. A requirement-conflict park offered only its conflicts, so
  * accepting them settles nothing here: the whole flow runs again, the accepts
  * settle the conflicts it meets, and every other finding is still fixed or
- * parks.
+ * parks. A `--loop` park is never settled: the whole flow runs again.
  */
 export const acceptedPark = (
   context: AcceptContext & {base: string},
@@ -350,7 +378,8 @@ export const acceptedPark = (
     stopping?.head !== head ||
     stopping.base !== context.base ||
     settledFindings(stopping).length === 0 ||
-    stopping.isConflictPark === true
+    stopping.isConflictPark === true ||
+    isLoopParkHead(context, head)
   ) {
     return undefined;
   }
