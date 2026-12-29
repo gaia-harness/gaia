@@ -15,7 +15,8 @@
 # been skipped, and the pull request is mergeable. The merge gate decides the
 # audit, so an absent GAIA-Audit does not hold it; pr-wait-merge-green-lib.sh
 # says why. Where GitHub offers the repository no required checks, GAIA's own CI
-# jobs on the default branch stand in for them.
+# jobs on the default branch stand in for them on a pull request into it, and a
+# GREEN there says so on stderr.
 #
 # Exit codes, one per verdict, so a caller branches on the status rather than
 # parsing prose. The verdict token is also printed to stdout on its own line.
@@ -112,7 +113,8 @@ Usage: bash .gaia/scripts/$PROGRAM_NAME --pr <number> [--repo <[HOST/]OWNER/REPO
               return GREEN when every check and workflow the base branch
               requires has passed or been skipped and the pull request is
               mergeable, for a repository with auto-merge off. Where GitHub
-              offers no required checks, GAIA's own CI jobs stand in for them.
+              offers no required checks, GAIA's own CI jobs stand in for them
+              on a pull request into the default branch.
               An absent GAIA-Audit is left to the merge gate, and other checks
               are ignored. The caller then runs gh pr merge.
 
@@ -373,6 +375,8 @@ case "$verdict" in
     exit 0
     ;;
   GREEN)
+    [ "$CHECKS_STAND_IN" != yes ] ||
+      printf "%s: GAIA's own CI jobs stood in for the required checks.\n" "$PROGRAM_NAME" >&2
     exit 0
     ;;
   CLOSED)

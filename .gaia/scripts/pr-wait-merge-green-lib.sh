@@ -89,14 +89,17 @@ EOF
 
 # read_declared_required, with a stand-in where GitHub offers the repository no
 # required checks: the jobs /setup-gaia would register if it did. A project with
-# none of them leaves DECLARED_REQUIRED at `[]`.
+# none of them leaves DECLARED_REQUIRED at `[]`, and so does a <base> other than
+# the default branch, since the shipped tests workflow runs only for pull
+# requests into that one.
 resolve_declared_required() {
-  local owner_and_name jobs
+  local repository owner_and_name jobs=""
   read_declared_required "$1" || return 1
   [ "$RULES_ARE_UNAVAILABLE" = yes ] && [ "$DECLARED_REQUIRED" = "[]" ] || return 0
-  if ! owner_and_name=$(read_api 'repos/{owner}/{repo}' .full_name) ||
-    ! jobs=$(bash "$green_library_directory/required-ci-checks.sh" jobs --default-branch-only \
-      --owner "${owner_and_name%%/*}" --repo "${owner_and_name#*/}" 2>/dev/null); then
+  if ! repository=$(read_api 'repos/{owner}/{repo}' '.full_name + " " + .default_branch') ||
+    { [ "${repository#* }" = "$1" ] && owner_and_name="${repository%% *}" &&
+      ! jobs=$(bash "$green_library_directory/required-ci-checks.sh" jobs --default-branch-only \
+        --owner "${owner_and_name%%/*}" --repo "${owner_and_name#*/}" 2>/dev/null); }; then
     DECLARED_REQUIRED=""
     GREEN_BLOCKER="GitHub offers this repository no required checks, and the CI jobs that stand in for them could not be read"
     return 1
@@ -127,7 +130,7 @@ unlisted_requirement_failed() {
     [ "$mergeable" = MERGEABLE ] || return 1
   [ -n "$DECLARED_REQUIRED" ] || resolve_declared_required "$1" || return 1
   [ "$CHECKS_STAND_IN" = yes ] || return 1
-  # gh exits non-zero while a check is pending or failed, and still answers.
+  # The count alone decides, not gh's exit status.
   failed=$(read_pull_request_checks "$DECLARED_REQUIRED as \$declared | map(select(.name as \$name | \$declared | index([\$name]))) | $CHECKS_JQ" 2>/dev/null)
   is_non_negative_integer "$failed" && [ "$failed" -gt 0 ]
 }
@@ -136,8 +139,7 @@ unlisted_requirement_failed() {
 # missing or pending context and an unreadable answer keep the wait going, and
 # an empty declared set makes the parent end it at once as TIMEOUT, with
 # GREEN_BLOCKER saying which: green has to be proved, never reported when
-# nothing established it. The answer is read even when gh exits non-zero, as it
-# does while a check is pending.
+# nothing established it. The answer alone decides, not gh's exit status.
 required_checks_green() {
   local answer standard_error_file filter="$DECLARED_REQUIRED as \$declared | $GREEN_JQ"
   standard_error_file=$(mktemp "${TMPDIR:-/tmp}/pr-wait-merge.XXXXXX")

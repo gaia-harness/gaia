@@ -40,16 +40,20 @@ RUNS_QUERY='query($owner: String!, $name: String!, $expression: String!, $endCur
 # Each run in the shape of a REST check run, plus where its workflow file is.
 # shellcheck disable=SC2016
 RUNS_JQ='.data.repository | .nameWithOwner as $here | .object.checkSuites.nodes[] | select(.workflowRun.file != null) | {app: "github-actions", completed_at: (if .status == "COMPLETED" then .workflowRun.updatedAt else null end), host: .workflowRun.file.repositoryName, id: .workflowRun.databaseId, is_local: (.workflowRun.file.repositoryName == $here), path: .workflowRun.file.path, started_at: .workflowRun.createdAt, state: (.conclusion | if . == null then null else ascii_downcase end), status: (.status | ascii_downcase), url: .workflowRun.url}'
+# How bad a run is: 2 failed, 0 passed, 1 anything else, no run included. The
+# two conclusion lists sort a run as `gh pr checks` sorts a check run, except
+# that a startup failure, which gh leaves pending, counts as failed.
+# shellcheck disable=SC2016
+RANK_JQ='def rank: if .state | IN("failure", "cancelled", "timed_out", "action_required", "startup_failure") then 2 elif .state | IN("success", "neutral", "skipped") then 0 else 1 end; '
 # The newest run of each required workflow, since an older one it replaced no
 # longer counts. A name whose host could not be read matches by path any file
-# another repository holds.
+# another repository holds that no other name claims, and takes the worst of
+# each of those hosts' newest runs, since any of them may be the required one.
 # shellcheck disable=SC2016
-NEWEST_JQ='. as $runs | $names | split("\n") | map(select(. != "")) | unique[] | . as $name | [$runs[] | select(if ($name | test("^repository [0-9]+/")) then (.is_local | not) and ($name | sub("^repository [0-9]+/"; "")) == .path else $name == .host + "/" + .path end)] | max_by(.id) | select(. != null) | {app, completed_at, id, name: $name, started_at, state, status, url}'
-# `failed: ` or `waiting: ` with the workflows' names, or `passed`. The two
-# conclusion lists sort a run as `gh pr checks` sorts a check run, except that a
-# startup failure, which gh leaves pending, counts as failed.
+NEWEST_JQ="$RANK_JQ"'. as $runs | $names | split("\n") | map(select(. != "")) | unique as $all | $all[] | . as $name | [$runs[] | select(if ($name | test("^repository [0-9]+/")) then (.is_local | not) and ($name | sub("^repository [0-9]+/"; "")) == .path and ((.host + "/" + .path) | IN($all[]) | not) else $name == .host + "/" + .path end)] | group_by(.host) | map(max_by(.id)) | max_by([rank, .id]) | select(. != null) | {app, completed_at, id, name: $name, started_at, state, status, url}'
+# `failed: ` or `waiting: ` with the workflows' names, or `passed`.
 # shellcheck disable=SC2016
-VERDICT_JQ='. as $runs | $names | split("\n") | map(select(. != "")) | unique | map(. as $name | {name: $name, state: ([$runs[] | select(.name == $name) | .state] | first)}) | map(select(.state | IN("failure", "cancelled", "timed_out", "action_required", "startup_failure"))) as $failed | map(select(.state | IN("success", "neutral", "skipped") | not)) as $waiting | if ($failed | length) > 0 then "failed: " + ($failed | map(.name) | join(", ")) elif ($waiting | length) > 0 then "waiting: " + ($waiting | map(.name) | join(", ")) else "passed" end'
+VERDICT_JQ="$RANK_JQ"'. as $runs | $names | split("\n") | map(select(. != "")) | unique | map(. as $name | {name: $name, rank: ([$runs[] | select(.name == $name)] | first | rank)}) | map(select(.rank == 2)) as $failed | map(select(.rank == 1)) as $waiting | if ($failed | length) > 0 then "failed: " + ($failed | map(.name) | join(", ")) elif ($waiting | length) > 0 then "waiting: " + ($waiting | map(.name) | join(", ")) else "passed" end'
 
 # Reads the rules that apply to <base> and holds them, with REQUIRED_WORKFLOWS.
 # Returns 1 when they cannot be read, and the caller may ask again. A private

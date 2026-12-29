@@ -169,6 +169,40 @@ const auditedCommit = ({
 }: Pick<FlowContext, 'preAuditHead' | 'state'>): string =>
   leftHead(state.fixes, preAuditHead);
 
+// GitHub answers UNKNOWN while it recomputes, shortly after a push to the pull
+// request or its base branch.
+const requireMergeable = async (context: FlowContext): Promise<void> => {
+  for (let attempt = 1; attempt <= MERGEABLE_ATTEMPTS; attempt += 1) {
+    const read = context.effects.run(
+      'gh',
+      [
+        'pr',
+        'view',
+        String(context.pr),
+        '--json',
+        'mergeable',
+        '--jq',
+        '.mergeable',
+      ],
+      {cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS}
+    );
+    const mergeable = read.exitCode === 0 ? read.stdout.trim() : '';
+
+    if (mergeable === 'MERGEABLE') return;
+
+    if (mergeable === 'CONFLICTING') throw conflictPark();
+
+    if (attempt < MERGEABLE_ATTEMPTS) {
+      // eslint-disable-next-line no-await-in-loop -- each read waits out the interval after the one before it
+      await waitToReadAgain(context);
+    }
+  }
+
+  throw unfinishedPark(
+    'GitHub did not say whether the pull request conflicts with the base branch'
+  );
+};
+
 // `nothing-required` where the base branch requires no check but could.
 const waitOnce = async (
   context: FlowContext
@@ -213,6 +247,9 @@ const waitOnce = async (
   // wait can prove CI green, and a rerun or another audit would end the same.
   const unrequired = isUnfinishedWait && readNothingRequired(context);
 
+  // The script's bound can run out with GitHub never having judged the merge.
+  if (unrequired === 'green') await requireMergeable(context);
+
   if (unrequired) return unrequired;
 
   // The deadline's own exit is the same outcome as the script's bound.
@@ -249,40 +286,6 @@ const rerunStuck = async (
   }
 
   if (rerun?.isFinished !== true) throw unfinishedPark('CI did not finish');
-};
-
-// GitHub answers UNKNOWN while it recomputes, shortly after a push to the pull
-// request or its base branch.
-const requireMergeable = async (context: FlowContext): Promise<void> => {
-  for (let attempt = 1; attempt <= MERGEABLE_ATTEMPTS; attempt += 1) {
-    const read = context.effects.run(
-      'gh',
-      [
-        'pr',
-        'view',
-        String(context.pr),
-        '--json',
-        'mergeable',
-        '--jq',
-        '.mergeable',
-      ],
-      {cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS}
-    );
-    const mergeable = read.exitCode === 0 ? read.stdout.trim() : '';
-
-    if (mergeable === 'MERGEABLE') return;
-
-    if (mergeable === 'CONFLICTING') throw conflictPark();
-
-    if (attempt < MERGEABLE_ATTEMPTS) {
-      // eslint-disable-next-line no-await-in-loop -- each read waits out the interval after the one before it
-      await waitToReadAgain(context);
-    }
-  }
-
-  throw unfinishedPark(
-    'GitHub did not say whether the pull request conflicts with the base branch'
-  );
 };
 
 // One failed read: `rerun` when CI is to be waited for again, `unfinished` when

@@ -14,7 +14,7 @@ import {isNoneFailingNow} from '../ci-required.js';
 import type {CiReadContext} from '../ci-workflows.js';
 import {readStartChecks, waitForCi} from '../ci.js';
 import {realEffects} from '../effects.js';
-import {NEW_HEAD, setup} from './ci-fixture.js';
+import {instantSleeps, NEW_HEAD, setup} from './ci-fixture.js';
 
 const WORKFLOW = 'acme/shared/.github/workflows/scan.yml';
 
@@ -117,6 +117,22 @@ describe('waitForCi, where GitHub offers the repository no required checks', () 
     await expect(waitForCi(context)).resolves.toEqual({kind: 'green'});
     expect([...effects.files.values()].join('\n')).toContain('ci-not-read');
   });
+
+  test('parks there when GitHub never says the pull request is mergeable', async () => {
+    const {context, effects} = setup({
+      declared: [],
+      isStandIn: true,
+      mergeable: ['UNKNOWN'],
+      wait: {exitCode: 5},
+    });
+
+    instantSleeps(effects);
+
+    await expect(waitForCi(context)).rejects.toMatchObject({
+      message: expect.stringContaining('conflicts with the base') as string,
+      verdict: 'parked',
+    });
+  });
 });
 
 // Over the wait script's own library, with `gh` answering in GitHub's shape.
@@ -136,7 +152,7 @@ describe('readStartChecks and isNoneFailingNow', () => {
         "  'pr view '*) file=pr ;;",
         "  'pr checks '*' --required '*) exit 1 ;;",
         "  'pr checks '*) file=pr-checks ;;",
-        "  'api repos/{owner}/{repo} '*) echo o/r; exit ;;",
+        "  'api repos/{owner}/{repo} '*) echo o/r main; exit ;;",
         "  'api repos/o/r '*) echo main; exit ;;",
         `  *'repos/o/r/contents/.github/workflows/tests.yml') cat "${folder}/tests.yml"; exit ;;`,
         "  'api graphql '*) file=runs ;;",

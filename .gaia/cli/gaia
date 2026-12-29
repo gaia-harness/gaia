@@ -39013,6 +39013,32 @@ var auditedCommit = ({
   preAuditHead,
   state
 }) => leftHead(state.fixes, preAuditHead);
+var requireMergeable = async (context) => {
+  for (let attempt = 1; attempt <= MERGEABLE_ATTEMPTS; attempt += 1) {
+    const read = context.effects.run(
+      "gh",
+      [
+        "pr",
+        "view",
+        String(context.pr),
+        "--json",
+        "mergeable",
+        "--jq",
+        ".mergeable"
+      ],
+      { cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS }
+    );
+    const mergeable = read.exitCode === 0 ? read.stdout.trim() : "";
+    if (mergeable === "MERGEABLE") return;
+    if (mergeable === "CONFLICTING") throw conflictPark();
+    if (attempt < MERGEABLE_ATTEMPTS) {
+      await waitToReadAgain(context);
+    }
+  }
+  throw unfinishedPark(
+    "GitHub did not say whether the pull request conflicts with the base branch"
+  );
+};
 var waitOnce = async (context) => {
   context.stage?.(CI_WAIT_STAGE);
   const waited = await context.effects.runAsync(
@@ -39042,6 +39068,7 @@ var waitOnce = async (context) => {
   if (waited.exitCode === 4) return "failed";
   const isUnfinishedWait = waited.exitCode === 5 || waited.exitCode === TIMED_OUT_EXIT2;
   const unrequired = isUnfinishedWait && readNothingRequired(context);
+  if (unrequired === "green") await requireMergeable(context);
   if (unrequired) return unrequired;
   if (isUnfinishedWait) return "unfinished";
   if (waited.exitCode === 6) {
@@ -39064,32 +39091,6 @@ var rerunStuck = async (context, head) => {
     );
   }
   if (rerun?.isFinished !== true) throw unfinishedPark("CI did not finish");
-};
-var requireMergeable = async (context) => {
-  for (let attempt = 1; attempt <= MERGEABLE_ATTEMPTS; attempt += 1) {
-    const read = context.effects.run(
-      "gh",
-      [
-        "pr",
-        "view",
-        String(context.pr),
-        "--json",
-        "mergeable",
-        "--jq",
-        ".mergeable"
-      ],
-      { cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS }
-    );
-    const mergeable = read.exitCode === 0 ? read.stdout.trim() : "";
-    if (mergeable === "MERGEABLE") return;
-    if (mergeable === "CONFLICTING") throw conflictPark();
-    if (attempt < MERGEABLE_ATTEMPTS) {
-      await waitToReadAgain(context);
-    }
-  }
-  throw unfinishedPark(
-    "GitHub did not say whether the pull request conflicts with the base branch"
-  );
 };
 var settleFailure = async (context, head, spent) => {
   const checks = await finishedChecks(context, head);

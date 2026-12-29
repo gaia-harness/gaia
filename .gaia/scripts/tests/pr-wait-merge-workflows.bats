@@ -27,22 +27,22 @@ answer() {
   [ -f "$STUB_DIRECTORY/$1" ] && jq -rc "$filter" "$STUB_DIRECTORY/$1"
 }
 case "$arguments" in
-  'pr view '*) printf 'OPEN\tMERGEABLE\tmain\n' ;;
+  'pr view '*) printf 'OPEN\tMERGEABLE\t%s\n' "${BASE_BRANCH:-main}" ;;
   # gh lists no required check on a branch that requires none.
   'pr checks '*' --required '*)
     [ ! -f "$STUB_DIRECTORY/none-required" ] || { echo "no required checks reported on the 'x' branch" >&2; exit 1; }
     answer checks.json
     ;;
   'pr checks '*) answer checks.json ;;
-  'api repos/{owner}/{repo} '*) printf 'acme/app\n' ;;
+  'api repos/{owner}/{repo} '*) printf 'acme/app main\n' ;;
   'api repos/acme/app '*) printf 'main\n' ;;
   *'repos/acme/app/contents/.github/workflows/tests.yml')
     cat "$STUB_DIRECTORY/tests.yml" 2>/dev/null || { echo "gh: ${WORKFLOW_FAILURE:-Not Found (HTTP 404)}" >&2; exit 1; }
     ;;
   'api graphql '*) answer runs.json ;;
   'api repositories/499279390 '*) answer host.json ;;
-  *'/rules/branches/main?per_page=100 '*) answer rules.json ;;
-  *'/branches/main '*) answer protection.json ;;
+  *'/rules/branches/'*'?per_page=100 '*) answer rules.json ;;
+  *'/branches/'*) answer protection.json ;;
   *) exit 1 ;;
 esac
 STUB
@@ -128,7 +128,9 @@ expect() {
   runs "$(suite 1 "$HOST" FAILURE)" "$(suite 2 grafana/grafana SUCCESS)"
   expect 'failed' 4 CHECK_FAILED "repository 499279390/$WORKFLOW" --until-green || return 1
   runs "$(suite 1 "$HOST" SUCCESS)" "$(suite 2 grafana/grafana FAILURE)"
-  expect 'passed' 0 GREEN GREEN --until-green
+  expect 'passed' 0 GREEN GREEN --until-green || return 1
+  runs "$(suite 1 other/shared FAILURE)" "$(suite 2 "$HOST" SUCCESS)"
+  expect 'one of two hosts failed' 4 CHECK_FAILED "repository 499279390/$WORKFLOW" --until-green
 }
 
 @test "a branch that requires a workflow and no check waits for the workflow" {
@@ -181,10 +183,12 @@ checks() {
   on_a_free_plan
   gaia_jobs
   checks pass fail
-  expect 'passed, an optional one red' 0 GREEN GREEN --until-green || return 1
+  expect 'passed, an optional one red' 0 GREEN "GAIA's own CI jobs stood in" --until-green || return 1
+  BASE_BRANCH=feat/part-1 expect 'another base' 5 TIMEOUT 'no required check is declared' --until-green || return 1
+  : >"$STUB_DIRECTORY/argv.log"
   checks pending pass
   expect 'pending' 5 TIMEOUT 'not yet present and passed: Vitest and Playwright' --until-green || return 1
-  [ "$(grep -c '^pr view' "$STUB_DIRECTORY/argv.log")" -eq 3 ] || return 1
+  [ "$(grep -c '^pr view' "$STUB_DIRECTORY/argv.log")" -eq 2 ] || return 1
   checks fail pass
   expect 'failed' 4 CHECK_FAILED 'so do not merge. Inspect it with: gh pr checks 7' --until-green || return 1
   grep -qF -- '--required' <<<"$output" && { echo "failed: $output"; return 1; }
