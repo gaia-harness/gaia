@@ -245,7 +245,6 @@ export const auditInRoot = async (
       root: options.root,
       state: session.state,
     }),
-    isLoopRequested: options.isLoop,
     isReasonShown: stop.isReasonShown,
     isSpecialistRequested: options.isSpecialist,
     isUnfinishedOnly: stop.isUnfinishedOnly,

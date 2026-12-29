@@ -58,7 +58,7 @@ type PrPost = {
   body?: null | string;
 };
 
-/** Brackets the full loop's Deferred section, which the residue tally reads too. */
+/** Brackets the deferred findings an older record carried into a summary, which the residue tally reads too. */
 export const DEFERRED_START = '<!-- gaia-audit-deferred:start -->';
 
 export const DEFERRED_END = '<!-- gaia-audit-deferred:end -->';

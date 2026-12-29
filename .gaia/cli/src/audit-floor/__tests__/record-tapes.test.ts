@@ -505,8 +505,6 @@ describe('recording the replay tapes', {timeout: recordings(1)}, () => {
     () => {
       expect(tierOf('default', 'default')).toEqual(['delta']);
       expect(tierOf('default', 'specialist')).toEqual(['full']);
-      // A loop run narrows only from a loop seed.
-      expect(tierOf('specialist', 'loop')).toEqual(['full']);
     }
   );
 

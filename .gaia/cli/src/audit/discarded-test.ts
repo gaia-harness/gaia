@@ -54,8 +54,7 @@ export const clearReprovenTests = (
 /**
  * Parks on a discarded hole no later fix re-proved. Call it at each point
  * after which no step retries the findings: earlier would park before a retry
- * can re-prove the hole, later spends a gate or CI wait first. The full loop
- * parks before its last round all the same.
+ * can re-prove the hole, later spends a gate or CI wait first.
  */
 export const parkOnDiscardedTest = (context: FlowContext): void => {
   const unproven = context.state.findings.find(
@@ -75,12 +74,9 @@ export const parkOnDiscardedTest = (context: FlowContext): void => {
 
 /**
  * True when every discarded security test stands on authored Minors the
- * last round will take again, so none of them can be parked on yet. Never in
- * the full loop, which parks on one before its last round.
+ * last round will take again, so none of them can be parked on yet.
  */
 export const isRetryPending = (context: FlowContext): boolean => {
-  if (context.loop !== undefined) return false;
-
   const unproven = context.state.findings.filter(
     (finding) => finding.discardedTestTargets !== undefined
   );

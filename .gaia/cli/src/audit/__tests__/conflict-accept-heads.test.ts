@@ -64,7 +64,7 @@ describe('a requirement-conflict accept', () => {
 
   test.each([
     [
-      'on an earlier head leaves the full loop an authored Minor it matches',
+      'on an earlier head leaves the fixer an authored Minor it matches',
       ON_AN_EARLIER_HEAD,
       true,
     ],

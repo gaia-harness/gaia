@@ -90,7 +90,7 @@ describe('a rerun on the accepted head', () => {
   test.each([
     ['recorded', 'default'],
     ['polish', 'default'],
-    ['recorded', 'loop'],
+    ['recorded', 'specialist'],
   ] as const)(
     'lists a Major the parked run left %s, after a %s park',
     async (outcome, route) => {
@@ -190,7 +190,7 @@ describe('a run interrupted between the park and its accepts leaves the rerun wh
       },
     ],
   ])('%s', async (_name, ...interrupted) => {
-    for (const route of ['default', 'loop']) {
+    for (const route of ['default', 'specialist']) {
       const state = await rerunOnAccepts(standing, route, {
         interrupted,
         leftovers: [LEFTOVER, UNNAMED_LEFTOVER],

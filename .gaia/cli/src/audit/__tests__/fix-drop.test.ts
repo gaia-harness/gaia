@@ -60,7 +60,7 @@ describe('a fix past one finding’s budget', () => {
     expect(targets[1]?.notes.join(' ')).not.toContain('src/c.ts');
   });
 
-  test("in the full loop, an authored Minor's fix past its budget is dropped and deferred", async () => {
+  test("an authored Minor's fix past its budget is dropped, and the Minor is left past its budget", async () => {
     const {effects, world} = treeWorld();
     const minor = finding({
       file: 'src/d.ts',
@@ -81,9 +81,10 @@ describe('a fix past one finding’s budget', () => {
         ],
       }),
     ]);
-    const context = flowContext(effects, call);
+    const context = flowContext(effects, call, {
+      isUnacceptedAuthored: () => true,
+    });
 
-    context.loop = {isAuthored: () => true, isUnacceptedAuthored: () => true};
     context.state.findings.push(...targets);
     await runFix(context, 'round-1', targets);
 
@@ -91,10 +92,7 @@ describe('a fix past one finding’s budget', () => {
 
     settleLeftovers(context);
 
-    expect(minor).toMatchObject({
-      deferral: {by: 'driver', criterion: 3},
-      outcome: 'deferred',
-    });
+    expect(minor.outcome).toBe('scope-exceeded');
   });
 
   test.each([

@@ -1,8 +1,6 @@
 /** The count of findings a park withheld as security, carried through the run a person's accepts start. */
 import {describe, expect, test} from 'vitest';
-import {runStagesAfterAcceptedPark} from '../accepted-park-stages.js';
 import {NO_RESIDUALS} from '../comment-opening.js';
-import {runLoopStagesAfterAcceptedPark} from '../loop-flow.js';
 import {publishVerdict} from '../publish.js';
 import {problemKey} from '../security-record.js';
 import type {AuditState, Finding} from '../state.js';
@@ -93,10 +91,7 @@ describe('a Minor a park withheld', () => {
 
   // The rerun's PR review reads the whole pull request, so it can raise the Minor
   // again.
-  describe.each([
-    ['the specialist route', runStagesAfterAcceptedPark],
-    ['the full loop', runLoopStagesAfterAcceptedPark],
-  ])('over a cut-short park, in %s', (_route, runStages) => {
+  describe('over a cut-short park', () => {
     test.each<[string, Partial<Finding>]>([
       ['a tracked file', {}],
       [
@@ -110,7 +105,6 @@ describe('a Minor a park withheld', () => {
           prReview: [
             flagged({id: 'pr-review#1', outcome: 'recorded', ...cited}),
           ],
-          runStages,
           securityRecord: [flagged(cited)],
           withheldDeferred: 1,
         });
@@ -134,7 +128,6 @@ describe('a Minor a park withheld', () => {
           flagged({id: 'pr-review#1', line: 10, outcome: 'recorded'}),
           flagged({id: 'pr-review#2', line: raisedLine, outcome: 'recorded'}),
         ],
-        runStages,
         securityRecord: [flagged({line: 10}), flagged({id, line})],
         withheldDeferred: 2,
       });
@@ -144,7 +137,6 @@ describe('a Minor a park withheld', () => {
 
     test('is still counted when that PR review does not raise it again', async () => {
       const {context: rerunContext} = await rerun([], {
-        runStages,
         securityRecord: [flagged()],
         withheldDeferred: 1,
       });
@@ -165,7 +157,6 @@ describe('a Minor a park withheld', () => {
       const {context: rerunContext} = await rerun([], {
         earlierAccepts: [accept],
         prReview: [flagged({id: 'pr-review#1', outcome: 'recorded'})],
-        runStages,
         securityRecord: [flagged()],
         withheldDeferred: 1,
       });
@@ -188,7 +179,6 @@ describe('a Minor a park withheld', () => {
           },
         ],
         prReview: [{...settled, id: 'pr-review#1', outcome: 'recorded'}],
-        runStages,
         securityRecord: [flagged(), settled],
         withheld: [flagged()],
         withheldDeferred: 1,
@@ -283,7 +273,6 @@ describe('a Minor a park withheld', () => {
       ],
     ])('is still counted when the rerun raises %s', async (_name, raise) => {
       const {context: rerunContext} = await rerun([], {
-        runStages,
         securityRecord: [flagged({summary: `${WORDS} Fix: drop it.`})],
         withheldDeferred: 1,
         ...raise,
@@ -297,7 +286,6 @@ describe('a Minor a park withheld', () => {
         runPrReview: async () => {
           throw new Error('rate limit');
         },
-        runStages,
         withheldDeferred: 1,
       });
 

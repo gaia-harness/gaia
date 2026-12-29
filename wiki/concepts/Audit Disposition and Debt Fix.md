@@ -42,15 +42,15 @@ It becomes an issue only when the repository is confirmed `PRIVATE`. Otherwise i
 
 A finding on lines the pull request itself wrote is never waived. This rubric disposes of it:
 
-- Critical, Major and security findings: fixed in the pull request, parked for a human when the fix is too large, or, for a security finding the merge base is proven to have already, recorded locally ([[Audit Driver#The verdict]]). Never deferred, except a Minor no reviewer flagged as security: `gaia audit run --loop` can defer one that only repeats a security finding's words, and one it deferred before a security finding was raised in its file stays deferred. The summary then only counts it.
+- Critical, Major and security findings: fixed in the pull request, parked for a human when the fix is too large, or, for a security finding the merge base is proven to have already, recorded locally ([[Audit Driver#The verdict]]). Never deferred.
 - A Minor is fixed in the pull request when `gaia audit run` fixes it ([[Audit Driver#Routes]]), or when the fix rides an audit run already owed (a catch-up, a park, another finding's fix).
 - Otherwise a Minor is deferred when any of these holds:
   1. it is a rare edge case or needs an unusual environment;
   2. the fix needs a design decision the issue did not make;
   3. the fix reaches outside the pull request's paths or into protected files;
   4. the pull request is otherwise ready to merge and the fix would cost an extra audit run, above all when other pull requests wait on it;
-  5. it was raised on the fixes of an earlier finding after most of the run budget is used (the review-fix loop chasing its own output).
-- A deferred finding is tracked in one of the two places below, never waived. "It is only a Minor" is never the reason; one of the criteria must hold, and the record names which.
+  5. it was raised on the fixes of an earlier finding after most of the run budget is used (the audit chasing its own output).
+- A deferred finding is tracked in one of the two places below, never waived. "It is only a Minor" is never the reason; one of the criteria must hold.
 - A Note ([[Audit Driver#Notes]]) needs none of this: it is listed in the audit's summary, and never fixed, filed or tracked.
 - A finding whose only trigger is outside the threat model (crafted input, races) is closed as out of model, not tracked.
 
@@ -60,7 +60,7 @@ The threat model is [[Machinery Threat Model]], which covers GAIA's machinery on
 
 Track a deferred finding in either of these places, and never list it as unfiled:
 
-- the deferred span of the audit's summary, as a row with the key line above and the number of its criterion. `/gaia-residue` never offers a row without a key.
+- the residuals of the audit's summary, as a row with the key line above. `/gaia-residue` never offers a row without a key.
 - queued work in the same area, as a required item.
 
 ## The debt count

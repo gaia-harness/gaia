@@ -25,7 +25,6 @@ const comment = renderComment(
         summary: 'Accepted as a residual.',
       },
     ],
-    route: 'loop',
   })
 );
 

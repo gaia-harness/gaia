@@ -100,14 +100,9 @@ const acceptBullet = (
 
 /** The flags that rerun the audit a run was asked for, each with a space before it; empty for a plain default run. */
 export const rerunFlag = (
-  summary: Pick<
-    AuditSummary,
-    'isLoopRequested' | 'isSpecialistRequested' | 'isWordingAsked'
-  >
+  summary: Pick<AuditSummary, 'isSpecialistRequested' | 'isWordingAsked'>
 ): string => {
   const wording = summary.isWordingAsked === true ? ' --wording' : '';
-
-  if (summary.isLoopRequested === true) return ` --loop${wording}`;
 
   return `${summary.isSpecialistRequested ? ' --specialist' : ''}${wording}`;
 };

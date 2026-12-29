@@ -50,7 +50,7 @@ const recordFindingSchema = z.strictObject({
   fix_break: z.literal(true).optional(),
   id: z.string().optional(),
   line: z.number().int().optional(),
-  /** The fixer's `cannot_fix:`, `dispute:` and polish notes, which a reopened authored Minor's next fix reads, as does, outside a `--loop` run, that of a raise that replaces a carried one, and in a `--loop` run any carried finding's next fix and the judge. */
+  /** The fixer's `cannot_fix:`, `dispute:` and polish notes, which a reopened authored Minor's next fix reads, as does that of a raise that replaces a carried one. */
   notes: z.array(z.string()).optional(),
   outcome: z.literal(findingOutcomes).optional(),
   /** The question left open about it. */

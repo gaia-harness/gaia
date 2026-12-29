@@ -140,7 +140,6 @@ describe('the first run of a wiki wording change', () => {
 
   test.each<[string, Omit<World, 'files'>]>([
     ['under --specialist', {route: 'specialist'}],
-    ['under --loop', {route: 'loop'}],
     ['on a changed file mode', {modeChanged: [PAGE]}],
     ['on a protected page', {protectedPath: PAGE}],
     ['on an enforcement path', {enforcement: PAGE}],

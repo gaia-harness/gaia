@@ -72,7 +72,7 @@ type FindingOutcome = (typeof findingOutcomes)[number];
 /** The rows a capture file holds (`.claude/hooks/prompt-capture.sh`). */
 export const captureKinds = ['answer', 'message', 'prompt'] as const;
 
-const auditRoutes = ['default', 'light', 'loop', 'specialist'] as const;
+const auditRoutes = ['default', 'light', 'specialist'] as const;
 
 /** The routes a record carries: `none` when the audit stopped before routing. */
 export const recordRoutes = [...auditRoutes, 'none'] as const;
@@ -86,7 +86,7 @@ export type Finding = {
   challenger?: ChallengerVerdict;
   /** The challenger's verdict line, as it wrote it. */
   challengerText?: string;
-  /** Why a `deferred` finding was left for later work, and who decided. */
+  /** Why a carried `deferred` finding was left for later work, and who decided. */
   deferral?: Deferral;
   /** The required repair approach: a dispute's quoted requirement or a judge's redirect. */
   direction?: string;
@@ -108,8 +108,8 @@ export type Finding = {
   fixFiles?: string[];
   id: string;
   /**
-   * Whether it reads as on lines the pull request wrote: the full loop sets it
-   * on its findings, and any flow on the carried findings it settles.
+   * Whether it reads as on lines the pull request wrote, set on the carried
+   * findings a flow settles.
    */
   isAuthored?: boolean;
   /** Carried from an earlier run whose challenger ruled on it. */
@@ -118,8 +118,6 @@ export type Finding = {
   isChallenged?: boolean;
   /** Its unchecked direction came from a conflict ruling, so the direction check's own park that offers it for an accept is a conflict park. */
   isConflictDirection?: boolean;
-  /** Its direction needs an enforcement path; held only until its fix returns. */
-  isDirectionPastReach?: boolean;
   /** Set with a judge's `direction`, until `checkDirection` has read it. */
   isDirectionUnchecked?: boolean;
   /**
@@ -329,8 +327,8 @@ export type AuditState = {
   owedSuiteCommit?: string;
   /**
    * The finding ids an accepted park's record holds or its sibling and stale
-   * reference summaries name, and every head's accepts hold, on its rerun
-   * outside the full loop: a new finding takes none of them, and no fix review
+   * reference summaries name, and every head's accepts hold, on its rerun:
+   * a new finding takes none of them, and no fix review
    * is told one, so none can raise a carried finding in place.
    */
   parkedIds?: readonly string[];
@@ -465,16 +463,13 @@ export type FlowContext = {
   /** GAIA's own maintainer repo: maintainer checklists and gate steps apply. */
   isMaintainerRepo: boolean;
   /**
-   * See `unacceptedAuthored`: a Minor it holds for is fixed in the run. Absent fixes none;
-   * the full loop reads its own (`LoopContext`).
+   * See `unacceptedAuthored`: a Minor it holds for is fixed in the run. Absent fixes none.
    */
   isUnacceptedAuthored?: (finding: Finding) => boolean;
   /** A headless session with the autonomy switch on: protected paths are recorded, not fixed. */
   isUnattendedAutonomy: boolean;
   /** `--wording` was given; `isWordingChecked` decides. */
   isWordingAsked?: boolean;
-  /** The full review-and-fix loop's own facts; absent in every other flow. */
-  loop?: LoopContext;
   /**
    * The trusted copy of the audit's prompts, checklists and scripts, taken
    * from the merge base: every prompt read and machinery script run resolves
@@ -512,26 +507,9 @@ export type FlowContext = {
   wording?: WordingState;
 };
 
-/**
- * What the full review-and-fix loop carries through its steps. Its object is
- * shared by every copy of the flow context, so a mark set in one step is read
- * in the next.
- */
-export type LoopContext = {
-  /** Whether a finding sits on lines the pull request wrote. */
-  isAuthored: (finding: Finding) => boolean;
-  /** See `unacceptedAuthored`: the ones the loop still settles. */
-  isUnacceptedAuthored: (finding: Finding) => boolean;
-  /** The findings held when the last fix round ended; set then. */
-  lastRoundFindings?: ReadonlySet<Finding>;
-};
-
-/**
- * A route of the specialist audit: the specialist bound, its light route, or
- * the full loop, which runs every stage the specialist route runs.
- */
+/** A route of the specialist audit: the specialist bound, or its light route. */
 export const isSpecialistRoute = (route: RecordRoute): boolean =>
-  route === 'light' || route === 'loop' || route === 'specialist';
+  route === 'light' || route === 'specialist';
 
 /** Critical and Major findings are challenged and can reach the judge. */
 export const isCriticalOrMajor = (

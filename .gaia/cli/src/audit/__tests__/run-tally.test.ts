@@ -241,9 +241,20 @@ describe('the estimate', () => {
     );
   });
 
-  test('covers the full loop once the pull request has had one', () => {
-    expect(linesOf([entry(0, {requested_audit: 'loop'})]).at(-1)).toBe(
-      'Next loop audit: no estimate yet (1 of the 5 past full runs it needs)'
-    );
+  // Older drivers ran an audit called `loop`; no run can be asked for one now.
+  test('counts a loop run in the pull request’s tally, and offers no estimate for another', () => {
+    const lines = linesOf([
+      entry(0, {audit: 'loop', requested_audit: 'loop', route: 'loop'}),
+      entry(1),
+    ]);
+
+    expect(lines[0]).toBe(linesOf([entry(0), entry(1)])[0]);
+    expect(lines.join('\n')).not.toContain('Next loop audit');
+  });
+
+  test('counts an older loop record that no history entry holds', () => {
+    expect(
+      linesOf([], [olderRecord({route: 'loop', verdict: 'clean'})])[0]
+    ).toBe(linesOf([], [olderRecord({verdict: 'clean'})])[0]);
   });
 });

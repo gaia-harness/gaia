@@ -2,7 +2,7 @@ import {describe, expect, test} from 'vitest';
 import {recordedImpacts} from '../accept-history.js';
 import {acceptKey} from '../accept.js';
 import {descriptionSection} from '../comment-attention.js';
-import {parkedDescriptionFindings, parkedRoute} from '../parked-minors.js';
+import {parkedDescriptionFindings} from '../parked-minors.js';
 import {
   clean,
   MAJOR,
@@ -65,27 +65,6 @@ test('an interrupted run’s record keeps the impacts of the park it replaced', 
   expect(
     recordedImpacts({effects, mainRoot: '/main', pr: 12}, HEAD)(MAJOR.finding)
   ).toBe(MAJOR.impact);
-});
-
-describe('the parked run’s flow', () => {
-  test.each([
-    ['loop', 'loop'],
-    ['default', 'default'],
-  ] as const)('a record routed %s reads back as %s', (route, expected) => {
-    const effects = publishedRecord({verdict: 'parked'});
-
-    effects.files.set(
-      RECORD,
-      JSON.stringify({
-        ...(JSON.parse(effects.files.get(RECORD) ?? '{}') as object),
-        route,
-      })
-    );
-
-    expect(
-      parkedRoute({effects, mainRoot: '/main', pr: 12, preAuditHead: HEAD})
-    ).toBe(expected);
-  });
 });
 
 describe('a review that echoes an accept’s key on another defect', () => {

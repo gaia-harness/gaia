@@ -9,7 +9,7 @@ import {auditLabel, duration, money} from './comment-format.js';
 import type {AuditKind} from './comment-format.js';
 import {auditRecordSchema, listRecords, recordDirectory} from './record.js';
 import type {RecordContext, RunEntry} from './run-record.js';
-import {readRunEntries} from './run-record.js';
+import {historyRoutes, readRunEntries} from './run-record.js';
 import {parseJson} from './step-helpers.js';
 
 /** Fewer past runs than this give no estimate. */
@@ -21,20 +21,22 @@ type PastRun = RunEntry & {
 };
 
 // Not strict, so a record with another driver's fields still counts.
-const olderRecordSchema = z.object(
-  auditRecordSchema.pick({
-    accepted: true,
-    audit_folder: true,
-    cost_usd: true,
-    head: true,
-    pr: true,
-    route: true,
-    tier: true,
-    verdict: true,
-    wall_seconds: true,
-    written_at: true,
-  }).shape
-);
+const olderRecordSchema = z
+  .object(
+    auditRecordSchema.pick({
+      accepted: true,
+      audit_folder: true,
+      cost_usd: true,
+      head: true,
+      pr: true,
+      route: true,
+      tier: true,
+      verdict: true,
+      wall_seconds: true,
+      written_at: true,
+    }).shape
+  )
+  .extend({route: z.literal(historyRoutes)});
 
 const olderRuns = (
   context: RecordContext,
@@ -51,10 +53,10 @@ const olderRuns = (
       if (!parsed.success || recorded.has(parsed.data.audit_folder)) return [];
 
       const {accepted, tier, written_at: writtenAt, ...record} = parsed.data;
-      const audit = auditLabel({
-        isSpecialistRequested: false,
-        route: record.route,
-      });
+      const audit =
+        record.route === 'loop' ?
+          'loop'
+        : auditLabel({isSpecialistRequested: false, route: record.route});
 
       return [
         {
@@ -267,8 +269,7 @@ export const estimateLine = (
 /**
  * What `gaia audit runs` prints: the pull request's tally, a line for each
  * run's time, the line from the first run's start to the clean verdict once
- * there is one, then the estimate of each audit a person may pick next, the full
- * loop only once the pull request has had one.
+ * there is one, then the estimate of each audit a person may pick next.
  */
 export const runsLines = (context: RecordContext, pr: number): string[] => {
   const past = readPastRuns(context);
@@ -280,8 +281,5 @@ export const runsLines = (context: RecordContext, pr: number): string[] => {
     elapsedLine(own),
     estimateLine(past, 'default'),
     estimateLine(past, 'specialist'),
-    own.some((run) => run.requested_audit === 'loop') ?
-      estimateLine(past, 'loop')
-    : undefined,
   ].filter((line) => line !== undefined);
 };

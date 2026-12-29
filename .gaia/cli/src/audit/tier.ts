@@ -42,7 +42,7 @@ export {isTestFile} from './tier-prose.js';
 export type NarrowPlan = {
   /** The head the seed's review read, or the merge base for the whole branch: the delta starts here. */
   ancestor: string;
-  /** The seed's run ran the specialist route's stages: that route, or the full loop. */
+  /** The seed's run took the specialist route. */
   isSpecialistSeed: boolean;
   /** Planned from the merge base; only `leftovers` comes from an earlier record. */
   isWholeBranch?: true;
@@ -219,24 +219,19 @@ const findSeed = (
 const findingKey = ({file, line, severity, summary}: RecordFinding): string =>
   JSON.stringify([file, line, severity, summary]);
 
-const isSpecialistSeedRoute = (route: AuditRecord['route']): boolean =>
-  route === 'specialist' || route === 'loop';
-
 /**
  * The route a run was asked for, which decides the records it may narrow from;
  * the light route is chosen later, never asked for.
  */
 export type RunRoute = Exclude<RecordRoute, 'light' | 'none'>;
 
-// A specialist reads what a default run did not, and the full loop leaves no
-// authored finding untracked, which only its own record holds to.
+// A specialist reads what a default run did not.
 const SEEDS_BY_RUN_ROUTE: Record<
   RunRoute,
   {isUsable: (seed: AuditRecord['route']) => boolean; kind: string}
 > = {
   default: {isUsable: () => true, kind: 'default'},
-  loop: {isUsable: (seed) => seed === 'loop', kind: 'full-loop'},
-  specialist: {isUsable: isSpecialistSeedRoute, kind: 'specialist'},
+  specialist: {isUsable: (seed) => seed === 'specialist', kind: 'specialist'},
 };
 
 /** Why this run cannot narrow from `seed`, if it cannot. */
@@ -365,7 +360,7 @@ const planFromRecord = (
 
   const scope = {
     ancestor,
-    isSpecialistSeed: isSpecialistSeedRoute(seed.route),
+    isSpecialistSeed: seed.route === 'specialist',
     ...(seed.leftovers === undefined ? {} : {leftovers: seed.leftovers}),
     paths,
     priorFindings: seed.findings,
@@ -375,7 +370,7 @@ const planFromRecord = (
     : {prReviewedHead: seed.pr_reviewed_head}),
   };
 
-  // The prose tier runs no PR review, which a specialist or full-loop request
+  // The prose tier runs no PR review, which a specialist request
   // asks for, and no review of the change itself, which a protected file needs.
   if (
     needs.length === 0 &&
@@ -400,7 +395,7 @@ export const planTier = (
 
   const {inputs} = read;
 
-  // The prose tier runs no PR review, which the other routes ask for. The
+  // The prose tier runs no PR review, which the specialist route asks for. The
   // whole branch goes first: a plan from a record never parks on false wording.
   if (options.route === 'default') {
     const wiki = planWikiWording(context, inputs);

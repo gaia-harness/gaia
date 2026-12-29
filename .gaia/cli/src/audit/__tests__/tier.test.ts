@@ -192,11 +192,9 @@ const plan = (
   world: World = {},
   {
     effects = fakeEffects({onRun: answer(world)}),
-    isLoop = false,
     isSpecialist = false,
   }: {
     effects?: FakeEffects;
-    isLoop?: boolean;
     isSpecialist?: boolean;
   } = {}
 ): TierPlan => {
@@ -268,10 +266,7 @@ const plan = (
 
   return planTier(context, {
     driver: DRIVER,
-    route:
-      isLoop ? 'loop'
-      : isSpecialist ? 'specialist'
-      : 'default',
+    route: isSpecialist ? 'specialist' : 'default',
   });
 };
 
@@ -1008,15 +1003,6 @@ describe('the full audit is planned', () => {
     ).toBe('delta');
   });
 
-  test.each([
-    ['specialist', 'full'],
-    ['loop', 'delta'],
-  ] as const)('a full-loop run over a %s seed plans %s', (route, tier) => {
-    expect(
-      plan({changed: ['src/a.ts'], records: [{route}]}, {isLoop: true}).tier
-    ).toBe(tier);
-  });
-
   test('a specialist run never takes the prose tier', () => {
     expect(
       plan(
@@ -1058,6 +1044,10 @@ describe('the full audit is planned', () => {
     [
       'it has an unknown schema version',
       {text: JSON.stringify({...record({head: OTHER}), schema: 2})},
+    ],
+    [
+      'an older driver wrote it for a flow the audit no longer has',
+      {text: JSON.stringify({...record({head: OTHER}), route: 'loop'})},
     ],
   ])('a record that cannot be read: %s', (_kind, otherRecord) => {
     expect(plan({changed: ['src/a.ts'], otherRecord})).toEqual({

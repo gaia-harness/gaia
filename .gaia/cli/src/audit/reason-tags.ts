@@ -1,8 +1,8 @@
 /**
  * The reason tag each row of the summary's residuals list
  * carries: why the finding is still in the code after merge. One fixed set for
- * every flow; only the full loop's deferral criteria reach the design-decision
- * and edge-case tags.
+ * every flow; only a deferral an older driver recorded reaches the
+ * design-decision and edge-case tags.
  */
 import {
   isAbandonedFixNote,
@@ -42,7 +42,7 @@ export type ReasonTag = (typeof REASON_TAGS)[keyof typeof REASON_TAGS];
 export const isTriagedTag = (tag: ReasonTag | undefined): boolean =>
   tag !== REASON_TAGS.kept;
 
-/** The tag a loop-deferred finding's criterion maps to. */
+/** The tag a deferred finding's criterion maps to. */
 export const criterionTag = {
   1: REASON_TAGS.edgeCase,
   2: REASON_TAGS.designDecision,

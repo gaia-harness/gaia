@@ -2,13 +2,11 @@
 import {expect, test} from 'vitest';
 import {AuditStop} from '../audit-stop.js';
 import {runDefaultFlow} from '../default-flow.js';
-import {runLoopFlow} from '../loop-flow.js';
 import {runFlow} from '../run.js';
 import {
   harness as defaultHarness,
   protectedMajor,
 } from './default-flow-harness.js';
-import {harness as loopHarness} from './loop-harness.js';
 import {harness, MAJOR} from './run-harness.js';
 
 // Logs each sync with the outcome every finding has by then.
@@ -67,22 +65,6 @@ test('a finding the judge refutes is answered before the run goes on', async () 
   await runFlow(run.context, run.steps);
 
   const judged = run.log.indexOf('judge review#1');
-
-  expect(run.log[judged + 1]).toBe('threads refuted');
-});
-
-test('the full loop answers a Minor the judge declines after the last fix', async () => {
-  const run = watched(
-    loopHarness({
-      fixLeaves: {'review#1': 'recorded'},
-      judgeMinors: {'review#1': 'out-of-model'},
-      reviews: {review: [{severity: 'Minor'}]},
-    })
-  );
-
-  await runLoopFlow(run.context, run.steps);
-
-  const judged = run.log.indexOf('judge minors review#1');
 
   expect(run.log[judged + 1]).toBe('threads refuted');
 });

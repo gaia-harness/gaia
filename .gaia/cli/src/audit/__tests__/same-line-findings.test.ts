@@ -7,8 +7,7 @@ import {carriedFields} from '../re-report.js';
 import {addFindings} from '../review.js';
 import {runFlow} from '../run.js';
 import {commits, finding} from './fix-world.js';
-import {byId} from './loop-harness.js';
-import {MAJOR, MINOR, stopOf} from './run-harness.js';
+import {byId, MAJOR, MINOR, stopOf} from './run-harness.js';
 import {entry, onOneLine, withRealFix} from './same-line-world.js';
 
 const accept = (): Acceptance => {

@@ -2,7 +2,7 @@
  * One fix round through `runFix` on a real repository, with the model calls,
  * the fix verifier and the gate's other steps scripted.
  */
-import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {mkdirSync, readFileSync, symlinkSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import type {ProcessResult} from '../../util/run-process.js';
 import type {Effects} from '../effects.js';
@@ -17,8 +17,20 @@ import type {ScriptedCall} from './fix-world.js';
 import {finding, flowContext, scriptedCalls} from './fix-world.js';
 import {git, makeRepository, repair} from './gate-manifest-repo.js';
 
-// The checkout whose prompts the fixer is sent, as in a real run.
-const MACHINERY = path.resolve(import.meta.dirname, '../../../../..');
+const CHECKOUT = path.resolve(import.meta.dirname, '../../../../..');
+
+// The checkout's own prompts and scripts, beside instructions of the tree's
+// own. The driver searches the whole tree for instruction files, and in the
+// checkout that search would read every ignored file too.
+const makeMachinery = (scratch: string): string => {
+  const machinery = path.join(scratch, 'machinery');
+
+  mkdirSync(machinery);
+  symlinkSync(path.join(CHECKOUT, '.gaia'), path.join(machinery, '.gaia'));
+  writeFileSync(path.join(machinery, 'CLAUDE.md'), '# Project\n');
+
+  return machinery;
+};
 
 const SPLIT_PROMPT = 'maintainer-fixer-line-limit.md';
 
@@ -273,7 +285,7 @@ export const fixRound = async (
     }),
     isUnattendedAutonomy:
       answers.protectedPaths !== undefined && answers.isAttended !== true,
-    machineryRoot: MACHINERY,
+    machineryRoot: makeMachinery(scratch),
     mainRoot: root,
     preAuditHead: before,
     root,

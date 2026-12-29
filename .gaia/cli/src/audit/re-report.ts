@@ -7,11 +7,7 @@ import {matchingAccept} from './accept.js';
 import {carriedNotes, RE_REPORTED_NOTE} from './finding-notes.js';
 import {carriedFindings} from './finding-numbers.js';
 import {addFixFiles} from './fix-files.js';
-import {
-  deferralCriterionText,
-  isFixableMinor,
-  readsEarlierNotes,
-} from './minor-rubric.js';
+import {deferralCriterionText, isFixableMinor} from './minor-rubric.js';
 import type {RecordFinding} from './record.js';
 import {repoRelative, trackedPath} from './repo-relative.js';
 import type {TrackedIndex} from './repo-relative.js';
@@ -105,8 +101,8 @@ export const isCarried = (
 ): boolean => carriedFindings(context.state).some((prior) => prior.id === id);
 
 /**
- * Whether an earlier run deferred the carried finding under `id`: only the full
- * loop defers.
+ * Whether an earlier run deferred the carried finding under `id`: only an older
+ * driver defers.
  */
 export const isCarriedDeferred = (
   context: Pick<FlowContext, 'state'>,
@@ -149,7 +145,7 @@ const keptForFix = (
   finding: Finding,
   prior: Pick<RecordFinding, 'failure_scenario' | 'notes'>
 ): Pick<RecordFinding, 'failure_scenario' | 'notes'> =>
-  readsEarlierNotes(context, finding) ? prior : {};
+  isFixableMinor(context, finding) ? prior : {};
 
 /**
  * The question a carried finding keeps, or the driver's line for a missing one:
@@ -212,23 +208,6 @@ export const carriedFields = (
   summary: prior.summary,
 });
 
-/** Reopens a carried deferred finding in the full loop, to be settled again in this run. */
-export const settleDeferredAgain = (finding: Finding): void => {
-  finding.outcome = 'open';
-  delete finding.deferral;
-  delete finding.isQuestionCarried;
-  delete finding.question;
-  delete finding.unsettled;
-  finding.notes.push('deferred in an earlier run: settled again');
-};
-
-// Outside the full loop a prose-check one stays recorded, since no scope budget
-// bounds its fix.
-const isRetriedMinor = (context: FlowContext, finding: Finding): boolean =>
-  context.loop === undefined ?
-    isFixableMinor(context, finding)
-  : !isCriticalOrMajor(finding) && context.loop.isUnacceptedAuthored(finding);
-
 // The finding an earlier run left under the id `entry` echoes
 // (`carriedFindings`), rebuilt as this run's; the caller adds it once it accepts the
 // re-report. `entry` gives the scenario and category, as the re-report states
@@ -261,19 +240,12 @@ const adoptCarried = (
   finding.failureScenario ||= kept.failure_scenario ?? '';
   finding.notes = carriedNotes(kept, 'an earlier run');
 
-  // In the full loop a deferred one re-reported is settled again. Any other
-  // flow keeps it deferred: it is already tracked work.
-  if (finding.outcome === 'deferred' && context.loop !== undefined) {
-    settleDeferredAgain(finding);
-  }
-
-  // An earlier run can leave an authored Minor `recorded` or `polish`, and the
-  // full loop's judge reads only a decline made in this run. Reopen it for this
-  // run to fix, unless a person accepted it: the summary lists one left as
+  // An earlier run can leave an authored Minor `recorded` or `polish`. Reopen it
+  // for this run to fix, unless a person accepted it: the summary lists one left as
   // needing another audit run, which this is.
   if (
     (finding.outcome === 'recorded' || finding.outcome === 'polish') &&
-    isRetriedMinor(context, finding)
+    isFixableMinor(context, finding)
   ) {
     finding.outcome = 'open';
     finding.notes.push('declined in an earlier run: settled again');
@@ -347,7 +319,7 @@ type ReReport = {
  * and a settled one `isReopenable` allows that it raises to
  * Critical or Major, which would otherwise stand with nothing left to act on
  * it, dropping its earlier question and challenge; a carried recorded Minor
- * reopens only when raised to Critical (an unaccepted authored one is already reopened on adoption, except a prose-check one outside the full loop).
+ * reopens only when raised to Critical (an unaccepted authored one is already reopened on adoption, except a prose-check one).
  * An unflagged original with no file takes the re-report's. A security flag or a higher severity on the
  * re-report carries over, and neither is ever taken back; an unknown severity, or any
  * on a finding the challenger downgraded, is ignored.

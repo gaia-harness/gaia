@@ -110,31 +110,21 @@ export const capitalized = (text: string): string =>
 
 // The audits a run can be: a light route is the specialist audit.
 // subset of .gaia/cli/src/audit/state.ts#auditRoutes
-export const auditKinds = ['default', 'loop', 'specialist'] as const;
+export const auditKinds = ['default', 'specialist'] as const;
 
 export type AuditKind = (typeof auditKinds)[number];
 
 /** What names a run's audit; `none` as the route names the one that was asked for. */
-type AuditRequest = Pick<
-  AuditSummary,
-  'isLoopRequested' | 'isSpecialistRequested' | 'route'
->;
+type AuditRequest = Pick<AuditSummary, 'isSpecialistRequested' | 'route'>;
 
 /** The specialist audit ran, or was asked for and the run stopped before routing. */
 export const isSpecialistAudit = (summary: AuditRequest): boolean =>
   isSpecialistRoute(summary.route) ||
   (summary.route === 'none' && summary.isSpecialistRequested);
 
-/** The audit a run line names: the full loop, the specialist audit, or the default. */
-export const auditLabel = (summary: AuditRequest): AuditKind => {
-  if (summary.route === 'loop') return 'loop';
-
-  if (summary.route === 'none' && summary.isLoopRequested === true) {
-    return 'loop';
-  }
-
-  return isSpecialistAudit(summary) ? 'specialist' : 'default';
-};
+/** The audit a run line names. */
+export const auditLabel = (summary: AuditRequest): AuditKind =>
+  isSpecialistAudit(summary) ? 'specialist' : 'default';
 
 export const totalCost = (summary: AuditSummary): number =>
   summary.pricedCalls.reduce((sum, call) => sum + call.costUsd, 0);

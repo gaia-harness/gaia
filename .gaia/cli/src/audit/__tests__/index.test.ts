@@ -110,7 +110,7 @@ describe('runAudit', () => {
   });
 
   test.each(['{not json', JSON.stringify({specialist: ['a/**']})])(
-    'only the default audit refuses a malformed path-class file, before any model call, naming --specialist and --loop: %s',
+    'only the default audit refuses a malformed path-class file, before any model call, naming --specialist: %s',
     async (signalFile) => {
       const effects = passingEffects();
 
@@ -122,17 +122,12 @@ describe('runAudit', () => {
       await expect(runAudit(effects, OPTIONS, async () => {})).resolves.toBe(2);
       expect(output.stderr).toContain('is not valid');
       expect(output.stderr).toContain('--specialist');
-      expect(output.stderr).toContain('--loop');
       expect(effects.spawned).toEqual([]);
 
       output.stderr = '';
 
       await expect(
         runAudit(effects, {...OPTIONS, isSpecialist: true}, async () => {})
-      ).resolves.toBe(0);
-
-      await expect(
-        runAudit(effects, {...OPTIONS, isLoop: true}, async () => {})
       ).resolves.toBe(0);
     }
   );

@@ -85,8 +85,7 @@ const lightFixes = async (
     parkOnFixBreaks(context);
     await judgeStanding(
       {...flow, isSecurityTestsOnly: label === 'fix-review'},
-      'a security test still failing after its fix',
-      'last-fix-review'
+      'a security test still failing after its fix'
     );
 
     return reviewOwnFixes(flow, reviews);

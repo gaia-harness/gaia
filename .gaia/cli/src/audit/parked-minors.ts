@@ -43,12 +43,6 @@ const isCarriedMinor = (
     finding.outcome === 'deferred' ||
     (finding.outcome !== undefined && LEFT_STANDING.includes(finding.outcome)));
 
-// A Minor the fixer left or disputed takes the rerun's fix round again; one
-// past its scope budget or on a protected path (`scope-exceeded`,
-// `protected`), or deferred, keeps its outcome.
-// subset of .gaia/cli/src/audit/state.ts#findingOutcomes
-const REFIXED: readonly Finding['outcome'][] = ['open', 'polish', 'recorded'];
-
 type ParkedContext = Pick<
   FlowContext,
   'effects' | 'mainRoot' | 'pr' | 'preAuditHead'
@@ -190,20 +184,13 @@ export const replacedPark = (
   };
 };
 
-// A record finding as this run's, carried from `from`; `parkedMinors` says
-// which outcome it takes.
+// A record finding as this run's, carried from `from`, under its recorded
+// outcome.
 const asFinding = (
   prior: RecordFinding & {id: string},
-  isOutcomeKept: boolean,
   from = 'the parked run at this head'
 ): Finding => {
-  const outcome =
-    (
-      prior.outcome === undefined ||
-      (!isOutcomeKept && REFIXED.includes(prior.outcome))
-    ) ?
-      'open'
-    : prior.outcome;
+  const outcome = prior.outcome ?? 'open';
 
   return {
     ...carriedFields(prior),
@@ -217,7 +204,7 @@ const asFinding = (
 
 /** An earlier run's recorded finding as this run's, under its recorded outcome. */
 export const asPriorFinding = (prior: RecordFinding): Finding =>
-  asFinding({...prior, id: prior.id ?? ''}, true, 'the earlier run');
+  asFinding({...prior, id: prior.id ?? ''}, 'the earlier run');
 
 /**
  * Every finding id the parked run at this head recorded, a fixed finding's
@@ -258,15 +245,10 @@ export const reportedLeftovers = ({
   ),
 ];
 
-/** The route the parked run at this head took, when its record says. */
-export const parkedRoute = (
-  context: ParkedContext
-): AuditRecord['route'] | undefined => parkedRecord(context)?.route;
-
 /**
  * The parked run's findings on the pull request's description, which
  * `parkedMinors` skips since no fix edits the description, but a person still
- * has to read: the rerun after an accepted park, outside the full loop's stages,
+ * has to read: the rerun after an accepted park
  * keeps them under their recorded outcome, an open one as `recorded`, until its
  * PR review has read the description again.
  */
@@ -277,7 +259,7 @@ export const parkedDescriptionFindings = (context: ParkedContext): Finding[] =>
         prior.id !== undefined && prior.file === PR_BODY_FILE
     )
     .map((prior) => {
-      const finding = asFinding(prior, true);
+      const finding = asFinding(prior);
 
       return finding.outcome === 'open' ?
           {...finding, outcome: 'recorded'}
@@ -286,17 +268,13 @@ export const parkedDescriptionFindings = (context: ParkedContext): Finding[] =>
 
 /**
  * The Minors the parked run left at this head, from its record, as this run's:
- * the rerun starts at the PR review, so nothing else raises them again. In the
- * full loop one a fix round takes again reads as open; every other rerun
- * passes `isOutcomeKept` and keeps the outcome the record gave.
+ * the rerun starts at the PR review, so nothing else raises them again. Each
+ * keeps the outcome the record gave.
  */
-export const parkedMinors = (
-  context: ParkedContext,
-  {isOutcomeKept = false}: {isOutcomeKept?: boolean} = {}
-): Finding[] =>
+export const parkedMinors = (context: ParkedContext): Finding[] =>
   (parkedRecord(context)?.findings ?? [])
     .filter(isCarriedMinor)
-    .map((prior) => asFinding(prior, isOutcomeKept));
+    .map((prior) => asFinding(prior));
 
 /**
  * The Critical and Major code findings the parked run recorded or called polish,
@@ -316,7 +294,7 @@ export const parkedRecordedMajors = (
         isCriticalOrMajor(prior) &&
         (prior.outcome === 'recorded' || prior.outcome === 'polish')
     )
-    .map((prior) => asFinding(prior, true))
+    .map((prior) => asFinding(prior))
     .filter((finding) => !isAcceptedFinding(settling, finding));
 };
 
@@ -338,7 +316,7 @@ export const standingPriorFindings = (
         LEFT_STANDING.includes(prior.outcome) &&
         !held.some(({id}) => id === prior.id)
     )
-    .map((prior) => asFinding(prior, true, 'the earlier run'));
+    .map((prior) => asFinding(prior, 'the earlier run'));
 
 /** A carried deferred finding: tracked work any rerun keeps, unless a person's accept settles it (`settlingAccepts`). */
 export const isKeptDeferred = (
@@ -360,7 +338,7 @@ export const parkedStanding = (context: FlowContext): Finding[] => {
   const isKept = isKeptDeferred(context.state);
 
   return [
-    ...parkedMinors(context, {isOutcomeKept: true})
+    ...parkedMinors(context)
       .map((finding) => withCarriedRequirement(context, finding))
       .filter((finding) => finding.outcome !== 'deferred' || isKept(finding))
       .map((finding): Finding =>

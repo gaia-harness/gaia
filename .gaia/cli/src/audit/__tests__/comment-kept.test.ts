@@ -163,21 +163,17 @@ describe('a carried Minor on a rerun a person’s accepts end', () => {
     summary: 'a nit',
   });
 
-  test.each([
-    ['the full loop defers an authored one', true, 'deferred', 0],
-    ['any other flow records it as a leftover', false, 'recorded', 1],
-  ] as const)('%s', (_name, isLoop, outcome, leftoverCount) => {
+  test('is recorded as a leftover', () => {
     const state = emptyAuditState();
 
     settleCarriedLeftovers(state, [minor], {
       accepts: [],
       isAuthored: () => true,
-      isLoop,
     });
 
-    expect(state.findings.map((each) => each.outcome)).toEqual([outcome]);
+    expect(state.findings.map((each) => each.outcome)).toEqual(['recorded']);
     expect(state.findings[0]?.isAuthored).toBe(true);
-    expect(state.leftovers).toHaveLength(leftoverCount);
+    expect(state.leftovers).toHaveLength(1);
   });
 
   test('a leftover keeps the commit its line counts in, so its title can link', () => {
@@ -190,19 +186,6 @@ describe('a carried Minor on a rerun a person’s accepts end', () => {
     });
 
     expect(state.leftovers).toMatchObject([{raisedAt}]);
-  });
-
-  test('the full loop marks a deferred one authored and notes its criterion', () => {
-    const state = emptyAuditState();
-
-    settleCarriedLeftovers(state, [minor], {
-      accepts: [],
-      isAuthored: () => true,
-      isLoop: true,
-    });
-
-    expect(state.findings[0]?.isAuthored).toBe(true);
-    expect(state.findings[0]?.notes.at(-1)).toMatch(/^deferred \(criterion /);
   });
 });
 

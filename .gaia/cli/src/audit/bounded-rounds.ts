@@ -11,11 +11,7 @@ import type {EarlierPathsOf} from './fix-session.js';
 import {withoutReportedSiblings} from './fix-siblings.js';
 import type {FixOutcome} from './fix.js';
 import {judgeStanding} from './judge-standing.js';
-import {
-  authoredOpenMinors,
-  deferByDriver,
-  sharedAbandonMinors,
-} from './minor-rubric.js';
+import {authoredOpenMinors, sharedAbandonMinors} from './minor-rubric.js';
 import {takeLaterReview} from './own-fix-review.js';
 import {isWordingChecked, recordLeftAfterReview} from './prose-check.js';
 import {dropReRaised} from './re-raised-minors.js';
@@ -59,7 +55,7 @@ const maximumFixReviews = ({isFollowedByLastRound}: Bound): number =>
 // One fix review of `fix`: the next fix when the bound goes on, undefined
 // when it stops. The authored Minors it raises ride the next fix too; those the
 // last allowed fix review raises wait for the last round, and with none to come
-// they are left, and the full loop defers them.
+// they are left.
 const fixReview = async (
   flow: Flow,
   bound: Bound,
@@ -75,13 +71,7 @@ const fixReview = async (
   const major = confirmedForRepair(context, found);
   const minors = authoredOpenMinors(context, found);
 
-  if (review === maximumFixReviews(bound)) {
-    if (isFollowedByLastRound !== true) {
-      deferByDriver(context, minors, 'last-fix-review');
-    }
-
-    return undefined;
-  }
+  if (review === maximumFixReviews(bound)) return undefined;
 
   // It reopens the suite's finding, which `confirmedForRepair` then takes.
   const suite = failingSuite(context);
@@ -131,8 +121,7 @@ const boundedFix = async (
       isParkHeld:
         isFollowedByLastRound === true && isRetryPending(flow.context),
     },
-    `${label}: still standing after ${maximum} fix review${maximum === 1 ? '' : 's'}`,
-    isFollowedByLastRound === true ? 'round' : 'last-fix-review'
+    `${label}: still standing after ${maximum} fix review${maximum === 1 ? '' : 's'}`
   );
 };
 
@@ -141,7 +130,7 @@ const boundedFix = async (
  * one the run's one repair, with its fix review and its rerun, and parks when it
  * still fails.
  */
-export const settleSuite = async (flow: Flow): Promise<void> => {
+const settleSuite = async (flow: Flow): Promise<void> => {
   const {context, steps} = flow;
   const {suite} = context;
 
@@ -179,11 +168,7 @@ export const reviewOnce = async (
   }
 
   await reviewFix(flow, `${label}-fix-review`, fix);
-  await judgeStanding(
-    flow,
-    `${label}: still standing after its fix review`,
-    'after-last-round'
-  );
+  await judgeStanding(flow, `${label}: still standing after its fix review`);
 
   const gatedHead = gitText(context, 'rev-parse', 'HEAD');
 

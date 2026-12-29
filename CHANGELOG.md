@@ -14,6 +14,10 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+### Removed
+
+- **`gaia audit run --loop` is gone:** the flag ran an experimental review-and-fix loop that was never meant to clear a merge, and it now fails as an unknown flag. The default audit and `--specialist` work as before. The merge gate refuses a clean result left by an old `--loop` run: run `gaia audit run --pr <n>` for that pull request instead (#4233).
+
 ## [2.4.5] - 2026-12-29
 
 ### Changed

@@ -1,12 +1,10 @@
 /** The hidden run line's specialist-offer fields. */
-import {auditLabel, isSpecialistAudit} from './comment-format.js';
+import {isSpecialistAudit} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
 
 /** The run line's `offered=` and `reasons=` fields. */
 export const offeredFields = (summary: AuditSummary): string => {
   const signal = summary.specialistAuditSignal;
-
-  if (auditLabel(summary) === 'loop') return 'offered=no reasons=loop';
 
   if (signal === undefined) {
     return isSpecialistAudit(summary) ?

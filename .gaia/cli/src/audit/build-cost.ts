@@ -212,12 +212,7 @@ const headBranchUsage = (
 
 type PublishedRun = Pick<
   AuditSummary,
-  | 'calls'
-  | 'isLoopRequested'
-  | 'isSpecialistRequested'
-  | 'route'
-  | 'verdict'
-  | 'wallSeconds'
+  'calls' | 'isSpecialistRequested' | 'route' | 'verdict' | 'wallSeconds'
 >;
 
 /**

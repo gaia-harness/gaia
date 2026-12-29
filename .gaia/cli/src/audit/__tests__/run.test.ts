@@ -673,7 +673,6 @@ describe('the judge', () => {
       {
         answer: 'conflicts',
         barred: '',
-        is_on_enforcement_list: false,
         requirement: 'An unattended run never asks.',
         requirement_id: 'Q27',
         step: 'route section 6 through that question',
@@ -685,7 +684,6 @@ describe('the judge', () => {
       {
         answer: 'infeasible',
         barred: 'CHANGELOG.md',
-        is_on_enforcement_list: false,
         requirement: '',
         requirement_id: '',
         step: 'correct the 2.3.0 entry',

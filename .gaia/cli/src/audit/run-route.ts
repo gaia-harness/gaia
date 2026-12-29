@@ -1,4 +1,4 @@
-/** The routes a run can be asked for, and which one a run's flags take. */
+/** The routes a run can be asked for, and which one a run's flag takes. */
 import {recordRoutes} from './state.js';
 import type {RunRoute} from './tier.js';
 
@@ -7,15 +7,6 @@ export const runRoutes = recordRoutes.filter(
   (route): route is RunRoute => route !== 'light' && route !== 'none'
 );
 
-/** The route a run asked with `isLoop` and `isSpecialist` takes, which decides what its tier may narrow from. */
-export const runRoute = ({
-  isLoop,
-  isSpecialist,
-}: {
-  isLoop: boolean;
-  isSpecialist: boolean;
-}): RunRoute => {
-  if (isLoop) return 'loop';
-
-  return isSpecialist ? 'specialist' : 'default';
-};
+/** The route a run asked with `isSpecialist` takes, which decides what its tier may narrow from. */
+export const runRoute = ({isSpecialist}: {isSpecialist: boolean}): RunRoute =>
+  isSpecialist ? 'specialist' : 'default';

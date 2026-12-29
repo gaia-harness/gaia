@@ -10,7 +10,6 @@ export const HEAD = 'a'.repeat(40);
 export const OPTIONS: AuditOptions = {
   driver: '/main/.gaia/cli/gaia',
   isKeepTemp: false,
-  isLoop: false,
   isProgress: false,
   isSpecialist: false,
   mainDriver: '/main/.gaia/cli/gaia',

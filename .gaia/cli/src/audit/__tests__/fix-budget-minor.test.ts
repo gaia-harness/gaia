@@ -1,6 +1,5 @@
 import {describe, expect, test} from 'vitest';
 import {runFix} from '../fix.js';
-import type {FlowContext} from '../state.js';
 import {PROSE_SOURCE} from '../state.js';
 import {fixWith, HEAD_FILES} from './fix-budget-harness.js';
 import {stopsAtRerun} from './fix-drop-world.js';
@@ -15,13 +14,7 @@ import {
   writer,
 } from './fix-world.js';
 
-describe.each<[string, Partial<FlowContext>]>([
-  [
-    'in the full loop',
-    {loop: {isAuthored: () => true, isUnacceptedAuthored: () => true}},
-  ],
-  ['outside the full loop', {isUnacceptedAuthored: () => true}],
-])('authored Minors past the budget %s', (_flow, overrides) => {
+describe('authored Minors past the budget', () => {
   const several = (): ReturnType<typeof finding>[] => [
     finding({severity: 'Minor'}),
     finding({file: 'src/b.ts', id: 'review#2', severity: 'Minor'}),
@@ -62,7 +55,7 @@ describe.each<[string, Partial<FlowContext>]>([
 
     // The second round, when there is one, throws and leaves them as they are.
     await runFix(
-      flowContext(effects, call, overrides),
+      flowContext(effects, call, {isUnacceptedAuthored: () => true}),
       'round-1',
       targets
     ).catch(() => undefined);

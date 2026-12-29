@@ -33,19 +33,12 @@ const answers = [
 const directionCheckSchema = z.object({
   answer: z.literal(answers),
   barred: z.string(),
-  is_on_enforcement_list: z.boolean(),
   requirement: z.string(),
   requirement_id: z.string(),
   step: z.string(),
 });
 
 export const DIRECTION_CHECK_SCHEMA = z.toJSONSchema(directionCheckSchema);
-
-// The prompt is the merge base's, and an older one does not name the field, so
-// a reply without it keeps the rest of its answer.
-const directionReplySchema = directionCheckSchema.extend({
-  is_on_enforcement_list: z.boolean().catch(false),
-});
 
 type DirectionCheck = z.infer<typeof directionCheckSchema>;
 
@@ -58,7 +51,7 @@ const part = (text: string): string => oneLine(text).slice(0, PART_LIMIT);
 /** Why a judge's direction cannot be followed, and the findings its park may offer for an accept. */
 export type BadDirection = {reason: string; stopping: readonly Finding[]};
 
-// A refusal by the fixer ends better than this park: a Minor's is deferred,
+// A refusal by the fixer ends better than this park: a Minor's is
 // recorded or offered for an accept, and a fix past its scope budget parks with
 // the overrun named, which an accept settles on every later head.
 const isLeftToFixer = (
@@ -191,7 +184,7 @@ export const checkDirection = async (
   const check =
     result.isOk ?
       readStructuredReply(
-        directionReplySchema,
+        directionCheckSchema,
         result.structured,
         result.result
       )
@@ -202,20 +195,6 @@ export const checkDirection = async (
     kind: PROMPT,
     ...(check ?? {answer: 'none'}),
   });
-
-  // Left to the fixer below; this lets the full loop defer it when the fixer
-  // declines it or its fix is abandoned. A listed path in `barred` or `step`
-  // counts too: a merge base's older prompt does not explain the field.
-  if (
-    finding.severity === 'Minor' &&
-    check?.answer === 'infeasible' &&
-    (check.is_on_enforcement_list ||
-      enforcementPaths.some(
-        (file) => check.barred.includes(file) || check.step.includes(file)
-      ))
-  ) {
-    finding.isDirectionPastReach = true;
-  }
 
   return check === undefined || isLeftToFixer(finding, check) ?
       undefined

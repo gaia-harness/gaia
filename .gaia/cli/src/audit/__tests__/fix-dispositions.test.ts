@@ -2,6 +2,7 @@ import {beforeEach, describe, expect, test, vi} from 'vitest';
 import {settleDispute} from '../brief-dispute.js';
 import {runFix} from '../fix.js';
 import {PROSE_SOURCE} from '../state.js';
+import type {Finding} from '../state.js';
 import {fail} from './fake-effects.js';
 import {
   AUDIT,
@@ -46,16 +47,14 @@ const runWith = async (
 };
 
 const disposedWithNotes = async (
-  isLoop: boolean
+  severity: Finding['severity']
 ): Promise<Record<string, unknown>> => {
   const world = newWorld();
   const effects = worldEffects(world);
   const {call} = scriptedCalls([fixer(world, effects)]);
-  const context = flowContext(effects, call);
-
-  if (isLoop) {
-    context.loop = {isAuthored: () => true, isUnacceptedAuthored: () => true};
-  }
+  const context = flowContext(effects, call, {
+    isUnacceptedAuthored: () => true,
+  });
 
   await runFix(context, 'round-1', [
     finding({
@@ -65,6 +64,7 @@ const disposedWithNotes = async (
         'carried from the parked run at this head',
         'dispute: polish; brief: none',
       ],
+      severity,
     }),
   ]);
 
@@ -76,8 +76,8 @@ const disposedWithNotes = async (
 };
 
 describe('the fixer dispositions', () => {
-  test("hands the fixer a finding's earlier decline and dispute notes apart from its failure mode in the full loop", async () => {
-    expect(await disposedWithNotes(true)).toMatchObject({
+  test("hands the fixer an authored Minor's earlier decline and dispute notes apart from its failure mode", async () => {
+    expect(await disposedWithNotes('Minor')).toMatchObject({
       earlier_notes: [
         'cannot_fix: needs a schema change',
         'dispute: polish; brief: none',
@@ -86,8 +86,10 @@ describe('the fixer dispositions', () => {
     });
   });
 
-  test('hands the fixer no earlier notes on a Major outside the full loop', async () => {
-    expect(await disposedWithNotes(false)).not.toHaveProperty('earlier_notes');
+  test('hands the fixer no earlier notes on a Major', async () => {
+    expect(await disposedWithNotes('Major')).not.toHaveProperty(
+      'earlier_notes'
+    );
   });
 
   test('hands the fixer the files a finding lists, and none for one that lists none', async () => {

@@ -10,8 +10,6 @@ import {redirectFinding} from './direction-check.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
 import type {JudgeRuling} from './judge.js';
 import {isProtectedCritical, parkProtectedCritical} from './leftover-settle.js';
-import {authoredOpenMinors, deferByDriver} from './minor-rubric.js';
-import type {RaisedIn} from './minor-rubric.js';
 import {isRedirectLeft} from './own-fix-review.js';
 import {confirmedForRepair, fixAndHold, park, reviewFix} from './run-repair.js';
 import type {Flow} from './run-repair.js';
@@ -48,14 +46,12 @@ const offeredAlone = (
 
 // A redirect buys one fix and one fix review; a confirmed Critical or Major
 // after it parks, with no second judging, unless `recordPreexisting` records
-// it. It fixes none of its Minors: the full loop defers the authored ones when
-// no fix review is left to check their fix. With the last round still to come an
+// it. It fixes none of its Minors. With the last round still to come an
 // authored one stays open for it; in the specialist flow it is recorded once
 // that round has run.
 const followRedirect = async (
   flow: Flow,
-  {finding, ruling}: {finding: Finding; ruling: JudgeRuling},
-  raisedIn: RaisedIn
+  {finding, ruling}: {finding: Finding; ruling: JudgeRuling}
 ): Promise<void> => {
   const label = `judge-redirect-${publicStem(flow.context, finding)}`;
 
@@ -96,12 +92,6 @@ const followRedirect = async (
 
   if (flow.ownFixReviews !== undefined) flow.ownFixReviews.spent += 1;
 
-  deferByDriver(
-    flow.context,
-    authoredOpenMinors(flow.context, found),
-    raisedIn
-  );
-
   // A re-report that reopens `finding` puts it in `found` too.
   const standing = await flow.steps.recordPreexisting(
     flow.context,
@@ -140,8 +130,7 @@ const parkOnRuling = async (
 // A redirect is a repair: on the light route it takes the one there is.
 const redirectIfLeft = async (
   flow: Flow,
-  redirected: {finding: Finding; ruling: JudgeRuling},
-  raisedIn: RaisedIn
+  redirected: {finding: Finding; ruling: JudgeRuling}
 ): Promise<void> => {
   const {ownFixReviews} = flow;
 
@@ -159,19 +148,15 @@ const redirectIfLeft = async (
     ownFixReviews.isRepairSpent = true;
   }
 
-  await followRedirect(flow, redirected, raisedIn);
+  await followRedirect(flow, redirected);
 };
 
 // Every confirmed Critical or Major left at the cap goes to the judge, who
 // can refute it with evidence, redirect the repair once, or park; never
-// accept it. `raisedIn` places a redirect's fix review in the loop. A flow with
+// accept it. A flow with
 // `isSecurityTestsOnly` has it rule on failing security tests alone and leaves
 // any other finding to park.
-export const judgeStanding = async (
-  flow: Flow,
-  why: string,
-  raisedIn: RaisedIn
-): Promise<void> => {
+export const judgeStanding = async (flow: Flow, why: string): Promise<void> => {
   const {context, heldOut, isParkHeld, isSecurityTestsOnly, steps} = flow;
   const inScope =
     isSecurityTestsOnly === true ?
@@ -211,7 +196,7 @@ export const judgeStanding = async (
         finding.refutation = {by: 'Judge', reason};
       } else {
         // eslint-disable-next-line no-await-in-loop -- a redirect's fix and review must finish before the next ruling
-        await redirectIfLeft(flow, {finding, ruling}, raisedIn);
+        await redirectIfLeft(flow, {finding, ruling});
       }
     }
   }

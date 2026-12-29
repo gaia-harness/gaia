@@ -3,7 +3,6 @@ import type {Acceptance} from '../accept.js';
 import {runStagesAfterAcceptedPark} from '../accepted-park-stages.js';
 import type {FixOutcome} from '../fix.js';
 import type {FlowSteps} from '../flow-steps.js';
-import type {LoopSteps} from '../loop-flow.js';
 import {unacceptedAuthored} from '../minor-rubric.js';
 import type {AuditRecord, RecordFinding} from '../record.js';
 import {problemKey} from '../security-record.js';
@@ -46,7 +45,7 @@ export const raisedAgain = (file = 'src/own.ts'): Finding =>
 const isEveryLineAuthored = (): boolean => true;
 
 // The rerun over a park whose record holds `findings`. Lines in src/own.ts are
-// the pull request's own; in the full loop, every line is.
+// the pull request's own.
 export const rerun = async (
   findings: readonly RecordFinding[],
   {
@@ -69,7 +68,7 @@ export const rerun = async (
     isUnattendedAutonomy?: boolean;
     leftovers?: NonNullable<AuditRecord['leftovers']>;
     prReview?: Finding[];
-    runStages?: (context: FlowContext, steps: LoopSteps) => Promise<void>;
+    runStages?: (context: FlowContext, steps: FlowSteps) => Promise<void>;
     securityRecord?: readonly Finding[];
     withheld?: readonly Finding[];
     withheldDeferred?: number;
@@ -154,7 +153,7 @@ export const rerun = async (
     runWorthiness: async () => {},
     waitForCi: async () => ({kind: 'green'}),
     ...overrides,
-  } as Partial<LoopSteps> as LoopSteps;
+  } as Partial<FlowSteps> as FlowSteps;
 
   await runStages(context, steps).catch((error: unknown) => {
     context.state.routeReason = String(error);

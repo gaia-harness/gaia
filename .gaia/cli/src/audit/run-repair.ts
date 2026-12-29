@@ -13,7 +13,6 @@ import {
 import type {FixOutcome} from './fix.js';
 import type {FlowSteps} from './flow-steps.js';
 import {settleConflicts} from './judge.js';
-import {isLoopAuthoredMinor, PAST_REACH_NOTE} from './minor-rubric.js';
 import type {OwnFixReviews} from './own-fix-review.js';
 import {changedPaths} from './path-classes.js';
 import {dropRecordedReRaised} from './preexisting-settle.js';
@@ -95,47 +94,17 @@ const parkOnBadDirection = async (
   }
 };
 
-// A loop's authored Minor whose direction needs an enforcement path is past the
-// pull request's reach once its fixer declines it or its fix is abandoned, so
-// the driver defers it. `noteCounts` is each finding's note count before the fix.
-const notePastReach = (
-  context: FlowContext,
-  noteCounts: ReadonlyMap<Finding, number>,
-  {abandoned}: Pick<FixOutcome, 'abandoned'>
-): void => {
-  for (const [finding, count] of noteCounts) {
-    const isDeclined =
-      finding.outcome === 'recorded' &&
-      finding.notes.slice(count).some((note) => note.startsWith('cannot_fix:'));
-    const isAbandoned = abandoned !== undefined && finding.outcome === 'open';
-
-    if (
-      finding.isDirectionPastReach === true &&
-      (isDeclined || isAbandoned) &&
-      isLoopAuthoredMinor(context, finding)
-    ) {
-      finding.notes.push(PAST_REACH_NOTE);
-    }
-
-    delete finding.isDirectionPastReach;
-  }
-};
-
 /** Runs one fix of `findings` and holds out the security tests it could not pass. */
 export const fixAndHold = async (
   flow: FixFlow,
   label: string,
   findings: readonly Finding[]
 ): Promise<FixOutcome> => {
-  const noteCounts = new Map(
-    findings.map((finding) => [finding, finding.notes.length])
-  );
   const fix = await flow.steps.runFix(flow.context, label, findings, {
     beforeFixer: async (targets) => parkOnBadDirection(flow, targets),
     earlierPathsOf: flow.earlierPathsOf,
   });
 
-  notePastReach(flow.context, noteCounts, fix);
   flow.heldOut.push(...fix.heldOut);
 
   // As in the prose loop: a prose finding gets one fix. An abandoned round
