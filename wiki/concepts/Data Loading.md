@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-10-06
-updated: 2026-12-28
+updated: 2026-12-29
 tags: [concept, services, routing, data-loading]
 ---
 
@@ -59,13 +59,24 @@ The root's loader runs in the same request as a page's, so a request that gets n
 - **A post** gets `null`, and a message asks the user to check before sending it again: the server may have acted on it. A form that posts to another address goes back to its page.
 - **A new page** keeps the root's data, so its error shows in the layout ([[Routing#Error pages]]).
 
+For a fetcher's first load or post, this holds only on a page that renders `PrepareFetcher` for its path (below). On a route with a param, React Router looks up each address separately, so each needs its own.
+
 A load's 4xx or redirect passes through. `useKeepPage` (`apps/web/app/hooks/use-keep-page.ts`), called in the root, tells the middleware what is on screen. The middleware reads `unstable_initiator`, a name React Router can change in any release: the typecheck then fails. Use no `UNSAFE_` export of React Router: adopters' Claude copies the template's patterns, and such an export is a last resort. React Router's docs call these results read-only in client middleware, so `apps/web/.playwright/e2e/keep-page.spec.ts` is what fails when an update stops honoring the changed ones. What a component still handles itself: the `react-code` skill, `## Failed Requests`.
+
+At a fetcher's first use, React Router looks up its route and starts to download its code before any client middleware runs. The middleware sees neither failure: a failed lookup shows the `ErrorBoundary`, and failed code reloads the document. `PrepareFetcher` (`apps/web/app/components/prepare-fetcher/index.tsx`) does both while the page is open. Do not replace it with a bare `<Link>` and `<PrefetchPageLinks>`: on a page reached by a link inside the app that pair downloads nothing when the route is not known yet, and wherever it does download the code it also runs the route's and the root's loaders ahead of use.
+
+<!-- gaia:maintainer-only:start -->
+`apps/web/.playwright/e2e/fetcher-first-use.spec.ts` checks it against a production build of `apps/web/.playwright/fetcher-app/`, because the template has no fetcher of its own. Its reload cases fail when an update changes the tags `PrefetchPageLinks` renders.
+<!-- gaia:maintainer-only:end -->
 
 Known limits, accepted to keep the code small:
 
 - The "could not load" message closes after any later load that succeeds, so with several fetchers it can close early or late.
 - A loader that returns nothing loses the page when its reload fails: return `null`.
 - An app whose root opts out of reloads with `shouldRevalidate` is not covered.
+- `PrepareFetcher` does not help a fetcher used before its route was looked up and its code downloaded, or in a browser that asks to save data: React Router then looks nothing up ahead.
+- When the code cannot be downloaded while `PrepareFetcher` prepares it, React Router reloads the document. A marker in `sessionStorage`, set when the download fails, then keeps `PrepareFetcher` from downloading that path's code again in that tab, so the document does not reload without end. In Firefox and Safari, a refresh during the download counts as a failure too. Where `sessionStorage` cannot be written, it looks up the route but does not download the code.
+- That marker is set through the tags `PrefetchPageLinks` renders, and React Router does not promise their shape.
 
 With no connection, a page whose code the browser never downloaded shows the browser's own offline page, because React Router reloads the document when a route's code cannot load.
 

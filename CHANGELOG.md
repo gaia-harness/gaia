@@ -14,6 +14,10 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+### Changed
+
+- **A search field or inline save no longer loses the page when its first request fails:** when the connection dropped before a `useFetcher` had been used on a page, the page was replaced and everything typed was lost. A new component, `PrepareFetcher`, gets the fetcher ready while the page is open, and Claude now adds it to the page for each fetcher it writes. **Action required:** on each page of yours that uses a fetcher, render `<PrepareFetcher path="/resources/search" />` with the path the fetcher loads from or posts to (#4678).
+
 ## [2.4.4] - 2026-12-29
 
 ### Added
