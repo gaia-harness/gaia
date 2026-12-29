@@ -14,6 +14,8 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+## [2.4.5] - 2026-12-29
+
 ### Changed
 
 - **A search field or inline save no longer loses the page when its first request fails:** when the connection dropped before a `useFetcher` had been used on a page, the page was replaced and everything typed was lost. A new component, `PrepareFetcher`, gets the fetcher ready while the page is open, and Claude now adds it to the page for each fetcher it writes. **Action required:** on each page of yours that uses a fetcher, render `<PrepareFetcher path="/resources/search" />` with the path the fetcher loads from or posts to (#4678).
@@ -1249,7 +1251,8 @@ GAIA v1.0.0 is the inaugural public release of the GAIA React workflow, a Claude
 - **Quality gate.** Mandatory pre-commit pipeline: simplify, localization check, typecheck, lint, unit tests, E2E tests, dev smoke test, build. Zero warnings tolerated.
 - **Release tooling.** Tag-triggered `release.yml` builds a scrubbed tarball; `create-gaia` bootstrapper consumes it via `npx create-gaia@latest my-app`.
 
-[Unreleased]: https://github.com/gaia-harness/gaia/compare/v2.4.4...HEAD
+[Unreleased]: https://github.com/gaia-harness/gaia/compare/v2.4.5...HEAD
+[2.4.5]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.5
 [2.4.4]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.4
 [2.4.3]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.3
 [2.4.2]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.2
