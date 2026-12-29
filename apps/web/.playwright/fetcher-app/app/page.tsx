@@ -1,24 +1,25 @@
 import {useState} from 'react';
 import {useFetcher, useSearchParams} from 'react-router';
+import {useHydrated} from 'remix-utils/use-hydrated';
 import PrepareFetcher from '~/components/prepare-fetcher';
 
 const Page = () => {
   const fetcher = useFetcher();
   const [searchParams] = useSearchParams();
+  const isHydrated = useHydrated();
   const [item, setItem] = useState(() => searchParams.get('item'));
 
   return (
     <main>
       {item !== null && (
         <>
-          <PrepareFetcher
-            key={item}
-            path={`/items/${item}`}
-            routePattern="/items/:id"
-          />
-          <button onClick={() => setItem('2')} type="button">
-            Next item
-          </button>
+          <PrepareFetcher key={item} path={`/items/${item}`} />
+          {/* Not before hydration, when a click on it would do nothing. */}
+          {isHydrated && (
+            <button onClick={() => setItem('2')} type="button">
+              Next item
+            </button>
+          )}
         </>
       )}
       <PrepareFetcher path="/search" />

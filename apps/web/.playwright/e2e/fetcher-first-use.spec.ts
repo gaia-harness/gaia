@@ -163,13 +163,19 @@ for (const {delay, title} of [
   });
 }
 
-test('code that always fails does not reload again for a new address of its route', async ({
+test('after one failed download, no other address or path is prepared', async ({
   context,
   page,
 }) => {
   let documentCount = 0;
   page.on('domcontentloaded', () => {
     documentCount += 1;
+  });
+  let requested: string[] = [];
+  page.on('request', (request) => {
+    // Keeps only what the newest document asks for.
+    if (request.isNavigationRequest()) requested = [];
+    requested.push(new URL(request.url()).pathname);
   });
   await context.route('**/assets/search-*', async (route) => route.abort());
   await page.goto(`${origin}page?item=1`);
@@ -178,9 +184,11 @@ test('code that always fails does not reload again for a new address of its rout
   await draft.fill('unsaved words');
 
   await page.getByRole('button', {name: 'Next item'}).click();
+  await expect(page.locator('a[href="/items/2"]')).toHaveCount(1);
   // Nothing on the page shows that no download follows, so allow time for one.
   await setTimeout(1000);
 
   expect(documentCount).toBe(2);
+  expect(requested.join(' ')).not.toContain('/assets/save-');
   await expect(draft).toHaveValue('unsaved words');
 });

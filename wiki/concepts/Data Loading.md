@@ -59,7 +59,7 @@ The root's loader runs in the same request as a page's, so a request that gets n
 - **A post** gets `null`, and a message asks the user to check before sending it again: the server may have acted on it. A form that posts to another address goes back to its page.
 - **A new page** keeps the root's data, so its error shows in the layout ([[Routing#Error pages]]).
 
-For a fetcher's first load or post, this holds only on a page that renders `PrepareFetcher` for its path (below). On a route with a param, React Router looks up each address separately, so each needs its own, with the route's pattern as `routePattern` so that they share one failed-download marker.
+For a fetcher's first load or post, this holds only on a page that renders `PrepareFetcher` for its path (below). On a route with a param, React Router looks up each address separately, so each needs its own.
 
 A load's 4xx or redirect passes through. `useKeepPage` (`apps/web/app/hooks/use-keep-page.ts`), called in the root, tells the middleware what is on screen. The middleware reads `unstable_initiator`, a name React Router can change in any release: the typecheck then fails. Use no `UNSAFE_` export of React Router: adopters' Claude copies the template's patterns, and such an export is a last resort. React Router's docs call these results read-only in client middleware, so `apps/web/.playwright/e2e/keep-page.spec.ts` is what fails when an update stops honoring the changed ones. What a component still handles itself: the `react-code` skill, `## Failed Requests`.
 
@@ -75,10 +75,10 @@ Known limits, accepted to keep the code small:
 - A loader that returns nothing loses the page when its reload fails: return `null`.
 - An app whose root opts out of reloads with `shouldRevalidate` is not covered.
 - `PrepareFetcher` does not help a fetcher used before its route was looked up and its code downloaded, or in a browser that asks to save data: React Router then looks nothing up ahead.
-- When the code cannot be downloaded while `PrepareFetcher` prepares it, React Router reloads the document. A marker in `sessionStorage`, set when the download fails, then keeps `PrepareFetcher` from downloading the code for that `routePattern`, or else that `path`, again in that tab, so the document does not reload without end. In Firefox and Safari, a refresh during the download counts as a failure too. Where `sessionStorage` cannot be written, it looks up the route but does not download the code.
+- When the code cannot be downloaded while `PrepareFetcher` prepares it, React Router reloads the document. A marker in `sessionStorage`, set when the download fails, then stops every `PrepareFetcher` in that tab, whatever its path, from downloading code until the tab is closed, so the document reloads at most once. `PrepareFetcher` still looks up the route, but a fetcher whose code is not downloaded yet can lose the page at its first use. In Firefox and Safari, a refresh during a download can set the marker too. Where `sessionStorage` cannot be written, the effect is the same from the start.
 - That marker is set through the tags `PrefetchPageLinks` renders, and React Router does not promise their shape.
 - React Router splits a route's `clientMiddleware` export into its own file, which `PrefetchPageLinks` does not download, and no public API gives its address. A fetcher whose route, or a layout not yet on screen, exports it can still lose the page at first use.
-- React Router looks up all of a page's undiscovered links in one manifest request. When that URL is longer than 7,680 characters, it looks up none of them and reports no error, so a page with one `PrepareFetcher` per row of a long list may prepare nothing. Page the list, or post to one address with the id in the form data.
+- React Router looks up all of a page's undiscovered links in one manifest request. When that URL is longer than 7,680 characters, it looks up none of them and reports no error, so a page with one `PrepareFetcher` per row of a long list may prepare nothing.
 
 With no connection, a page whose code the browser never downloaded shows the browser's own offline page, because React Router reloads the document when a route's code cannot load.
 
