@@ -12,7 +12,7 @@ tags: [concept, audit, review]
 
 ## Routes
 
-- **Default**: one review and one fix round. It fixes the Critical and Major findings, the Minors on the pull request's own lines that are neither held as security nor listed because no user would notice them ([[#Minors the audit only lists]]), and a Minor on any line that breaks a stated requirement of the pull request. Other Minors are only recorded.
+- **Default**: one review and one fix round. It fixes the Critical and Major findings. Of the Minors not held as security, it fixes each one on the pull request's own lines that is not listed because no user would notice it ([[#Minors the audit only lists]]), and each one on any line that breaks a stated requirement of the pull request. Other Minors are only recorded.
 - **`--specialist`**: adds challengers, a PR review and the advisory tools (react-doctor, knip, the dependency advisories). A small change wholly inside the web app may take a lighter route without the challengers and the PR review. An unattended run with the autonomy switch on starts this route by itself when the specialist-audit signal fires. With a person present, the session asks before the run when the changed paths alone fire it ([[PR Merge Workflow#Run it]]).
 - **`--wording`**, beside either of these: also checks the wording the audit's own fixes wrote, and fixes what it finds. Add it only when a person asks for it.
 
