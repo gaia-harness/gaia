@@ -24,7 +24,7 @@ import {
   settleAcceptedOverBudget,
   settlingAccepts,
 } from './accept-settle.js';
-import {unfinishedPark} from './audit-stop.js';
+import {AuditStop, unfinishedPark} from './audit-stop.js';
 import {firstReviews, reviewOnce, specialistRounds} from './bounded-rounds.js';
 import type {FirstFindings} from './bounded-rounds.js';
 import {openFixBreaks} from './carried-breaks.js';
@@ -187,33 +187,60 @@ export const proseCheck = async (
 const isBoundSpent = ({ownFixReviews}: Flow): boolean =>
   ownFixReviews !== undefined && !isRedirectLeft(ownFixReviews);
 
+// The review of a CI fix can park before CI is read again, on a reason that says
+// nothing of the check, so the check is added to it.
+const namingCheck = async (
+  summary: string,
+  review: () => Promise<void>
+): Promise<void> => {
+  try {
+    await review();
+  } catch (error) {
+    if (error instanceof AuditStop && error.verdict === 'parked') {
+      error.message = `${error.message}; CI red: ${summary}`;
+    }
+
+    throw error;
+  }
+};
+
 /**
- * The CI wait, with up to `MAXIMUM_CI_FIXES` reviewed fixes of a red required
- * check, whatever the light route has spent; a run that will park parks before it.
+ * The CI wait, with up to `MAXIMUM_CI_FIXES` reviewed fixes of a required check
+ * red on a commit the audit pushed, whatever the light route has spent; a run
+ * that will park parks before it.
  */
 export const ciPath = async (flow: Flow): Promise<void> => {
   const {context, ownFixReviews, steps} = flow;
+  const ciFixes = {isRedPushed: false, spent: 0};
+  const ciFlow: Flow = {...flow, ciFixes};
 
   await steps.recordPreexisting(context, context.state.findings);
   parkOnLeftovers(context);
 
   let waited = await steps.waitForCi(context);
 
-  for (
-    let fixes = 1;
-    fixes <= MAXIMUM_CI_FIXES && waited.kind === 'new-failures';
-    fixes += 1
-  ) {
-    const label = fixes === 1 ? 'ci' : `ci-${fixes}`;
+  let round = 0;
+
+  while (ciFixes.spent < MAXIMUM_CI_FIXES && waited.kind === 'new-failures') {
+    round += 1;
+
+    const label = round === 1 ? 'ci' : `ci-${round}`;
+    const summary = waited.findings[0]?.summary ?? 'a required check';
+
+    ciFixes.isRedPushed =
+      gitText(context, 'rev-parse', 'HEAD') !== context.preAuditHead;
+    ciFixes.spent += Number(ciFixes.isRedPushed);
 
     /* eslint-disable no-await-in-loop -- each fix reads what CI said of the one before it */
-    const fix = await fixAndHold(flow, label, waited.findings);
+    const fix = await fixAndHold(ciFlow, label, waited.findings);
 
     if (ownFixReviews !== undefined) ownFixReviews.isCiFixNext = true;
 
-    await reviewOnce(flow, label, fix);
-    delete ownFixReviews?.isCiFixNext;
-    await proseCheck(flow, `${label}-prose`, fix.before);
+    await namingCheck(summary, async () => {
+      await reviewOnce(ciFlow, label, fix);
+      delete ownFixReviews?.isCiFixNext;
+      await proseCheck(ciFlow, `${label}-prose`, fix.before);
+    });
 
     // The pass before the wait has not read a test that fix changed.
     if (fix.isCommitted) {

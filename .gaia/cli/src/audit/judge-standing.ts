@@ -5,6 +5,7 @@
  */
 import {explainedPark} from './audit-stop.js';
 import {confirmedFindings, publicName, publicStem} from './challenge.js';
+import {MAXIMUM_CI_FIXES} from './ci-verdict.js';
 import {firstSentence} from './comment-format.js';
 import {redirectFinding} from './direction-check.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
@@ -127,26 +128,34 @@ const parkOnRuling = async (
   );
 };
 
-// A redirect is a repair: on the light route it takes the one there is.
+// A redirect is a repair: on the light route it takes the one there is, and one
+// of a red required check takes one of the run's CI fixes.
 const redirectIfLeft = async (
   flow: Flow,
   redirected: {finding: Finding; ruling: JudgeRuling}
 ): Promise<void> => {
-  const {ownFixReviews} = flow;
+  const {ciFixes, ownFixReviews} = flow;
+  const countedCiFixes =
+    redirected.finding.source === 'ci' && ciFixes?.isRedPushed === true ?
+      ciFixes
+    : undefined;
 
-  if (ownFixReviews !== undefined) {
-    if (!isRedirectLeft(ownFixReviews)) {
-      await parkOnRuling(flow, redirected.finding, {
-        reason: `the judge asked for another fix of ${redirected.finding.id} and the run has none left`,
-        secured:
-          'the judge asked for another fix of a security finding and the run has none left',
-      });
+  if (
+    (ownFixReviews !== undefined && !isRedirectLeft(ownFixReviews)) ||
+    (countedCiFixes !== undefined && countedCiFixes.spent >= MAXIMUM_CI_FIXES)
+  ) {
+    await parkOnRuling(flow, redirected.finding, {
+      reason: `the judge asked for another fix of ${redirected.finding.id} and the run has none left`,
+      secured:
+        'the judge asked for another fix of a security finding and the run has none left',
+    });
 
-      return;
-    }
-
-    ownFixReviews.isRepairSpent = true;
+    return;
   }
+
+  if (ownFixReviews !== undefined) ownFixReviews.isRepairSpent = true;
+
+  if (countedCiFixes !== undefined) countedCiFixes.spent += 1;
 
   await followRedirect(flow, redirected);
 };

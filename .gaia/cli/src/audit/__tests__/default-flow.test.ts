@@ -6,7 +6,9 @@ import {settleConflicts} from '../judge.js';
 import {addFindings} from '../review.js';
 import {summary} from './comment-fixtures.js';
 import {harness, protectedMajor} from './default-flow-harness.js';
+import type {FakeEffects} from './fake-effects.js';
 import {finding} from './fix-world.js';
+import {answerHead} from './run-harness.js';
 
 describe('runDefaultFlow', () => {
   test('one review, one fix, the final gate with one repair, worthiness and CI, then clean', async () => {
@@ -119,6 +121,9 @@ describe('runDefaultFlow', () => {
     };
     const {context, log, steps} = harness({ci: [failure, failure, failure]});
 
+    // The harness's HEAD is head-1, so the red commit is one the audit pushed.
+    context.preAuditHead = 'head-0';
+
     await expect(runDefaultFlow(context, steps)).rejects.toThrow(AuditStop);
     expect(log.filter((entry) => /^(?:ci$|fix ci)/u.test(entry))).toEqual([
       'ci',
@@ -127,6 +132,29 @@ describe('runDefaultFlow', () => {
       'fix ci ci#1',
       'ci',
     ]);
+  });
+
+  test('a fix of a check red on the pull request head is not one of the two', async () => {
+    const failure = {
+      findings: [finding({id: 'ci#1', source: 'ci', summary: 'check x fails'})],
+      kind: 'new-failures' as const,
+    };
+    const {context, log, steps} = harness({
+      ci: [failure, failure, failure, failure],
+    });
+    const {runFix} = steps;
+    let head = context.preAuditHead;
+
+    answerHead(context.effects as FakeEffects, () => head);
+
+    steps.runFix = async (...fix) => {
+      head = `${head}+`;
+
+      return runFix(...fix);
+    };
+
+    await expect(runDefaultFlow(context, steps)).rejects.toThrow(AuditStop);
+    expect(log.filter((entry) => entry.startsWith('fix ci'))).toHaveLength(3);
   });
 
   test.each(['scope-exceeded', 'fixed'] as const)(

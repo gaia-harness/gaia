@@ -45,6 +45,12 @@ export const openFindings = (findings: readonly Finding[]): Finding[] =>
 
 /** One flow's context, held-out findings and steps. */
 export type Flow = {
+  /**
+   * Set while the CI wait's fixes run: how many of `MAXIMUM_CI_FIXES` are spent,
+   * and whether the red read last is on a commit the audit pushed, so that a
+   * fix of it is counted.
+   */
+  ciFixes?: {isRedPushed: boolean; spent: number};
   context: FlowContext;
   heldOut: Finding[];
   /** Set for a bound whose discarded security test a later fix round retries. */

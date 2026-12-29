@@ -93,7 +93,7 @@ Merge by that page's `### 4. Merge` and `## Post-merge verification before clean
 bash .gaia/scripts/pr-wait-merge.sh --pr <N>
 ```
 
-Add `--attempts 20` to a merge queued with `--auto`. Only `MERGED` goes on to cleanup. On anything else, follow that page and stop.
+Add `--attempts 20` to a merge queued with `--auto`. Only `MERGED` goes on to cleanup. On anything else, follow that page. `CONFLICTING` and `STALE_CHECK` go back to this wait after the page's steps; every other verdict stops.
 
 ## 8. Cleanup
 

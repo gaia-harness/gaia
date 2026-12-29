@@ -233,9 +233,10 @@ const repairTargets = (
 };
 
 // Checks the head until nothing is left to fix. What the first review of the
-// audit's own commits and CI found takes one fix. A red check gets up to
-// `MAXIMUM_CI_FIXES`, whatever reviews are spent: `reviewOwnFixes` reads each,
-// and once the reviews are spent a break it finds parks the run.
+// audit's own commits and CI found takes one fix. A check red on a commit the
+// audit pushed gets up to `MAXIMUM_CI_FIXES`, whatever reviews are spent:
+// `reviewOwnFixes` reads each fix, and once the reviews are spent a break it
+// finds parks the run.
 const settleHead = async (
   context: FlowContext,
   steps: DefaultFlowSteps
@@ -273,7 +274,10 @@ const settleHead = async (
       parkOnLeftovers(context);
     }
 
-    ciFixes += Number(targets.some(({source}) => source === 'ci'));
+    ciFixes += Number(
+      targets.some(({source}) => source === 'ci') &&
+        gitText(context, 'rev-parse', 'HEAD') !== context.preAuditHead
+    );
     // eslint-disable-next-line no-await-in-loop -- as above
     fix = await steps.runFix(context, isRepair ? 'fix-review' : 'ci', targets);
     parkOnDiscardedTest(context);

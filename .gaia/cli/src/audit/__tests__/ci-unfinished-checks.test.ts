@@ -34,6 +34,9 @@ const ACTION_QUEUED: HeadChecks = {
 const ACTION_AWAITS_APPROVAL: HeadChecks = {
   runs: [reported('other', null, {status: 'waiting'})],
 };
+const ACTION_ENDED_UNMARKED: HeadChecks = {
+  runs: [{...reported('other', 'success'), status: 'in_progress'}],
+};
 const THIRD_PARTY_RUNNING: HeadChecks = {
   runs: [reported('other', null, {app: 'some-app'})],
 };
@@ -63,6 +66,12 @@ const UNFINISHED_TABLE: readonly (readonly [
     'missing, Actions awaiting approval',
     MISSING,
     ACTION_AWAITS_APPROVAL,
+    NEEDS_A_START,
+  ],
+  [
+    'missing, Actions ended but never marked completed',
+    MISSING,
+    ACTION_ENDED_UNMARKED,
     NEEDS_A_START,
   ],
   [

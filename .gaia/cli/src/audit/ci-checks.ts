@@ -77,7 +77,8 @@ const checkRunState = (conclusion: unknown): CheckState => {
 // environment's.
 const isRunningAction = (row: Record<string, unknown>): boolean =>
   row.app === 'github-actions' &&
-  !isCompletedRun(row) &&
+  // A job with a conclusion has ended, even one never marked completed.
+  typeof row.state !== 'string' &&
   row.status !== 'waiting';
 
 const commitStatusState = (state: unknown): CheckState => {

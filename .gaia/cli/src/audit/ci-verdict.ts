@@ -31,7 +31,11 @@ export type FinishedChecks = {
   rows: readonly CheckRow[];
 };
 
-/** How many of a run's fixes may take a red required check, besides a first fix that takes what `collectCi` found. */
+/**
+ * How many of a run's fixes may take a required check red on a commit the audit
+ * pushed. A fix of one red on the pull request's own head is not counted, nor is
+ * the first fix, which takes what `collectCi` found.
+ */
 export const MAXIMUM_CI_FIXES = 2;
 
 export const unreadable = (): AuditStop =>
@@ -189,8 +193,12 @@ const uncuredNote = ({state}: FlowContext, name: string): string => {
   return (
       !hasPassedSince &&
         state.findings.some(
-          ({file, outcome, source}) =>
-            source === 'ci' && file === name && outcome === 'fixed'
+          ({file, fixCommit, outcome, source}) =>
+            source === 'ci' &&
+            file === name &&
+            // A re-report reopens a finding and keeps the commit that took it.
+            (outcome === 'fixed' ||
+              (outcome === 'open' && fixCommit !== undefined))
         )
     ) ?
       'An earlier fix of this audit was to repair this check, and it still fails. Find what that fix missed. The new failure:\n'

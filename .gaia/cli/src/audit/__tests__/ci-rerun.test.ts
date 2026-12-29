@@ -380,6 +380,26 @@ describe('waitForCi on a check that failed', () => {
     });
   });
 
+  test('tells the next fix the same when a review reopened the finding the earlier fix took', async () => {
+    const {context} = stuckOn([failed], [4, 4], {isEnded: true});
+
+    context.state.findings = [
+      {file: 'test', fixCommit: 'c1', outcome: 'open', source: 'ci'},
+    ] as typeof context.state.findings;
+
+    const result = await waitForCi(context);
+
+    expect(result).toMatchObject({
+      findings: [
+        {
+          failure_scenario: expect.stringMatching(
+            /^An earlier fix of this audit was to repair this check, and it still fails/u
+          ) as string,
+        },
+      ],
+    });
+  });
+
   test('says nothing of an earlier fix when the check has passed since it', async () => {
     const {context} = stuckOn([failed], [4, 4], {isEnded: true});
 
