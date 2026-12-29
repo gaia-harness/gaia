@@ -60,9 +60,10 @@ const runEntrySchema = z.object({
   /** Absent when the run ended before it could publish. */
   ended_at: time.optional(),
   /**
-   * The findings the run ended with. `left` leaves out the fixed, refuted and disputed ones.
-   * Absent when the run ended before it could publish, or an older driver ran
-   * it.
+   * The findings the run ended with. `raised` leaves out those taken from an
+   * earlier run's record. `left` leaves out the fixed, refuted and disputed
+   * ones the run did not stop on. Absent when the run ended before it could
+   * publish, or an older driver ran it.
    */
   findings: z
     .object({
@@ -284,17 +285,20 @@ export const spendSessionId = ({
   unreportedSessionId = '',
 }: AuditSummary['calls'][number]): string => sessionId || unreportedSessionId;
 
-const findingCounts = (
-  findings: AuditSummary['findings']
-): RunEntry['findings'] => {
-  const countOf = (...outcomes: Finding['outcome'][]): number =>
-    findings.filter(({outcome}) => outcomes.includes(outcome)).length;
-  const fixed = countOf('fixed');
+const findingCounts = ({
+  findings,
+  stoppingFindings,
+}: AuditSummary): RunEntry['findings'] => {
+  const stopping = new Set(stoppingFindings.map(({id}) => id));
+  const closed = new Set<Finding['outcome']>(['disputed', 'fixed', 'refuted']);
 
   return {
-    fixed,
-    left: findings.length - fixed - countOf('refuted', 'disputed'),
-    raised: findings.length,
+    fixed: findings.filter(({outcome}) => outcome === 'fixed').length,
+    // A park can stop on a disputed finding, which then waits on a person.
+    left: findings.filter(
+      ({id, outcome}) => stopping.has(id) || !closed.has(outcome)
+    ).length,
+    raised: findings.filter((finding) => finding.isCarriedIn !== true).length,
   };
 };
 
@@ -329,7 +333,7 @@ export const recordRunEnd = (
     ci_wait_seconds: ciWaitSeconds(context),
     cost_usd: Number(totalCost(summary).toFixed(2)),
     ended_at: context.effects.now().toISOString(),
-    findings: findingCounts(summary.findings),
+    findings: findingCounts(summary),
     ...(summary.pricedCalls.some((call) => call.isMinimum === true) && {
       has_unpriced: true,
     }),

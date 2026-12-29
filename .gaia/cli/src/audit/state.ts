@@ -111,6 +111,8 @@ export type Finding = {
   isAuthored?: boolean;
   /** Carried from an earlier run whose challenger ruled on it. */
   isCarriedChallenged?: boolean;
+  /** Taken from an earlier run's record, so the run table does not count this run as raising it. */
+  isCarriedIn?: boolean;
   /** A challenger ruled on it this run; a `challenger` the driver set is no ruling. */
   isChallenged?: boolean;
   /** Its unchecked direction came from a conflict ruling, so the direction check's own park that offers it for an accept is a conflict park. */

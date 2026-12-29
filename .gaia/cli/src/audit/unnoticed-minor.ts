@@ -66,6 +66,21 @@ export const recordUnnoticed = (
   finding.notes.push(note);
 };
 
+/**
+ * Replaces the kept note with what a re-report's `entry` says. Only a finding
+ * held as security takes a new one, since `recordUnnoticed` would record any
+ * other, and an entry naming another file describes another place.
+ */
+export const retakeNote = (
+  finding: Finding,
+  entry: Record<string, unknown>,
+  isElsewhere: boolean
+): void => {
+  delete finding.unnoticedNote;
+
+  if (!isElsewhere && finding.isSecurity) recordUnnoticed(finding, entry);
+};
+
 /** Gives a finding `recordUnnoticed` recorded back to the fix, saying `why`. */
 export const reopenUnnoticed = (finding: Finding, why: string): void => {
   finding.outcome = 'open';

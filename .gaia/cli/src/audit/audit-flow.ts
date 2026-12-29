@@ -156,10 +156,15 @@ export const auditFlow: AuditFlow = async (session) => {
       const isAuthored = authoredLines({...roots, state});
 
       state.findings.push(
-        ...carried
-          .filter(isKeptDeferred(state))
-          .map((finding) => ({...finding, isAuthored: isAuthored(finding)})),
-        ...parkedDescriptionFindings(parked)
+        ...carried.filter(isKeptDeferred(state)).map((finding) => ({
+          ...finding,
+          isAuthored: isAuthored(finding),
+          isCarriedIn: true,
+        })),
+        ...parkedDescriptionFindings(parked).map((finding) => ({
+          ...finding,
+          isCarriedIn: true,
+        }))
       );
       settleCarriedLeftovers(
         state,
@@ -269,7 +274,14 @@ export const auditFlow: AuditFlow = async (session) => {
       driver: options.recordedDriver ?? options.driver,
       route: runRoute(options),
     });
-    carryFixBreaks(context);
+
+    try {
+      carryFixBreaks(context);
+    } finally {
+      // Nothing but the carried breaks is in the list yet, and a park from that
+      // call still publishes them.
+      for (const finding of state.findings) finding.isCarriedIn = true;
+    }
   }
 
   // The tier is on a stage event: the start event is written before the brief

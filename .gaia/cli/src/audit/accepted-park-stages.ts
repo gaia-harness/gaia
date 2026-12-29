@@ -10,11 +10,16 @@ import {
 } from './parked-minors.js';
 import type {Flow} from './run-repair.js';
 import {finishFlow} from './run.js';
-import type {FlowContext} from './state.js';
+import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {newSuiteState} from './suite.js';
 import {carryWithheldDeferred} from './withheld-carry.js';
 import {carryLeftovers} from './worthiness-recorded.js';
+
+const markCarriedIn = (finding: Finding): Finding => ({
+  ...finding,
+  isCarriedIn: true,
+});
 
 /**
  * The rerun after a person accepted every finding of a park that cut the flow
@@ -36,8 +41,8 @@ export const runStagesAfterAcceptedPark = async (
     'a person accepted every finding the last park stopped on; the stages it cut short run now';
   logEvent(context, {kind: 'route', route: 'specialist'});
   const {state} = context;
-  const carried = parkedStanding(context);
-  const described = parkedDescriptionFindings(context);
+  const carried = parkedStanding(context).map(markCarriedIn);
+  const described = parkedDescriptionFindings(context).map(markCarriedIn);
 
   state.findings.push(...carried, ...described);
   state.parkedIds = [

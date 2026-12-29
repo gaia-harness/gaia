@@ -21,7 +21,7 @@ import {
 import type {Finding, FlowContext, Severity} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE, severities} from './state.js';
 import {isSecurityCategory, stringOrEmpty} from './step-helpers.js';
-import {isUnnoticed, reopenUnnoticed} from './unnoticed-minor.js';
+import {isUnnoticed, reopenUnnoticed, retakeNote} from './unnoticed-minor.js';
 
 /** The severity `value` names, in any case; undefined when it names none. */
 export const namedSeverity = (value: unknown): Severity | undefined =>
@@ -421,7 +421,7 @@ export const absorbReReport = (
   // Each answer stands alone: a field this one leaves out does not hold.
   delete original.isFromFix;
   delete original.isRareAndHarmless;
-  delete original.unnoticedNote;
+  retakeNote(original, entry, isElsewhere);
   delete original.workedBefore;
   Object.assign(original, ownFixFields(entry));
 

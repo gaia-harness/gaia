@@ -1,5 +1,7 @@
+// gaia-line-limit: exempt until this file is split
 import {describe, expect, test, vi} from 'vitest';
 import path from 'node:path';
+import {auditFlow} from '../audit-flow.js';
 import {AuditStop, explainedPark} from '../audit-stop.js';
 import {MAXIMUM_CI_FIXES} from '../ci-verdict.js';
 import {parkOnSpentReviews} from '../default-flow-ci.js';
@@ -332,6 +334,48 @@ describe('a pull request whose runs keep parking on findings', () => {
     await runOnce(effects, onFindings, true);
 
     expect(entriesOf(effects).at(-1)?.after_stop).toBe(true);
+  });
+});
+
+describe('the counts a run records for the runs table', () => {
+  test('counts a disputed finding the run stopped on as left', async () => {
+    const effects = passingEffects();
+    const disputed = {...MAJOR, outcome: 'disputed' as const};
+
+    await runOnce(effects, async ({state}) => {
+      state.findings.push({...disputed});
+
+      throw new AuditStop('parked', 'a false sentence was left', [disputed]);
+    });
+
+    expect(entriesOf(effects)[0]?.findings).toStrictEqual({
+      fixed: 0,
+      left: 1,
+      raised: 1,
+    });
+  });
+
+  test('does not count the parked run’s findings as raised by the rerun on their accepts', async () => {
+    const effects = passingEffects(withMergeBase);
+    const minor = finding({
+      id: 'review#4',
+      outcome: 'recorded',
+      severity: 'Minor',
+      summary: 'a helper has a vague name',
+    });
+
+    await runOnce(effects, async (session) => {
+      session.state.findings.push({...minor});
+      await onFindings(session);
+    });
+    acceptLastPark(effects, {isEveryStageRun: true});
+
+    await expect(runOnce(effects, auditFlow)).resolves.toBe(0);
+    expect(entriesOf(effects).at(-1)?.findings).toStrictEqual({
+      fixed: 0,
+      left: 1,
+      raised: 0,
+    });
   });
 });
 
