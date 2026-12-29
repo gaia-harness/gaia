@@ -36953,6 +36953,7 @@ var recordAtHead = (context) => ownRecord(
   context,
   auditRecordSchema.safeParse(parseJson(textAtHead(context) ?? "")).data
 );
+var replacedRecord = (context) => recordAtHead(context) ?? ownRecord(context, readLoopRecord(parseJson(textAtHead(context) ?? "")));
 var parkedRecord = (context) => {
   const record3 = recordAtHead(context);
   return record3?.park ?? record3;
@@ -36973,7 +36974,7 @@ var unreadableAtHead = (context) => {
   };
 };
 var replacedFindings = (context) => {
-  const record3 = recordAtHead(context) ?? ownRecord(context, readLoopRecord(parseJson(textAtHead(context) ?? "")));
+  const record3 = replacedRecord(context);
   if (record3 === void 0) return unreadableAtHead(context);
   const {
     findings = [],
@@ -37000,7 +37001,7 @@ var replacedFindings = (context) => {
   };
 };
 var replacedPark = (context) => {
-  const record3 = recordAtHead(context);
+  const record3 = replacedRecord(context);
   if (record3?.verdict !== "parked") {
     return record3?.park === void 0 ? {} : { park: record3.park };
   }

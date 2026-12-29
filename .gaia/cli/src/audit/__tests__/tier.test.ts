@@ -12,6 +12,7 @@ import {registerTemporaryDirectories} from '../../fitness/check-support.js';
 import type {ProcessResult} from '../../util/run-process.js';
 import {realEffects, withTemporaryRoot} from '../effects.js';
 import {protectedPathStatus} from '../fix-commit.js';
+import {replacedPark} from '../parked-minors.js';
 import type {PathClassesResult} from '../path-classes.js';
 import type {AuditRecord} from '../record.js';
 import type {FlowContext} from '../state.js';
@@ -712,6 +713,50 @@ describe('a narrow tier is planned', () => {
       reason: `changes since ${READ.slice(0, 9)}`,
       recordedAt: '2026-12-11T00:00:00.000Z',
       tier: 'delta',
+    });
+  });
+
+  test('an interrupted run over a `--loop` park keeps the next run full', () => {
+    const head = 'e'.repeat(40);
+    const loopEffects = fakeEffects();
+    loopEffects.files.set(
+      `${RECORDS}/record-${head}.json`,
+      JSON.stringify({
+        ...record({
+          findings: [
+            {file: 'src/y.ts', severity: 'Major', summary: 'parked on'},
+          ],
+          head,
+          verdict: 'parked',
+        }),
+        route: 'loop',
+      })
+    );
+    const park = replacedPark({
+      effects: loopEffects,
+      mainRoot: '/main',
+      pr: 12,
+      preAuditHead: head,
+    });
+
+    expect(
+      plan({
+        changed: ['src/a.ts'],
+        records: [
+          {},
+          {
+            ...park,
+            findings: [],
+            head,
+            verdict: 'interrupted',
+            written_at: '2026-12-12T00:00:00.000Z',
+          },
+        ],
+      })
+    ).toMatchObject({
+      reason:
+        'a newer record on this pull request than the one to start from leaves findings standing',
+      tier: 'full',
     });
   });
 

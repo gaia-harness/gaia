@@ -73,6 +73,12 @@ const recordAtHead = (context: ParkedContext): AuditRecord | undefined =>
     auditRecordSchema.safeParse(parseJson(textAtHead(context) ?? '')).data
   );
 
+// The record at this head, a `--loop` one read too: what a publish replaces is
+// kept whichever flow wrote it.
+const replacedRecord = (context: ParkedContext): AuditRecord | undefined =>
+  recordAtHead(context) ??
+  ownRecord(context, readLoopRecord(parseJson(textAtHead(context) ?? '')));
+
 // What the park at this head left standing, from its own record or from that
 // of an interrupted run that replaced it.
 const parkedRecord = (
@@ -116,10 +122,7 @@ const unreadableAtHead = (context: ParkedContext): ReplacedFields => {
 
 /** What a record keeps of the one it replaces; each field's docblock in `record.ts` says what reads it. */
 export const replacedFindings = (context: ParkedContext): ReplacedFields => {
-  // A `--loop` record is replaced like any other, so its breaks are kept.
-  const record =
-    recordAtHead(context) ??
-    ownRecord(context, readLoopRecord(parseJson(textAtHead(context) ?? '')));
+  const record = replacedRecord(context);
 
   if (record === undefined) return unreadableAtHead(context);
 
@@ -164,7 +167,7 @@ export const replacedFindings = (context: ParkedContext): ReplacedFields => {
 export const replacedPark = (
   context: ParkedContext
 ): Pick<AuditRecord, 'park'> => {
-  const record = recordAtHead(context);
+  const record = replacedRecord(context);
 
   if (record?.verdict !== 'parked') {
     return record?.park === undefined ? {} : {park: record.park};

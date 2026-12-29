@@ -1,6 +1,6 @@
 /** What a rerun that a person's accepts end carries from the parked run's record. */
 import {describe, expect, test} from 'vitest';
-import {acceptedPark} from '../accept.js';
+import {acceptedPark, numberStopping} from '../accept.js';
 import {renderComment} from '../comment.js';
 import type {AuditSummary} from '../comment.js';
 import {publishVerdict} from '../publish.js';
@@ -186,7 +186,22 @@ describe('a park a `--loop` run left is not ended by its accepts', () => {
 
   test.each<[string, Partial<AuditSummary>]>([
     ['an interrupted', {reason: 'rate limit', verdict: 'interrupted'}],
-    ['a parked', {reason: 'the gate failed', verdict: 'parked'}],
+    // Accepts in force and no stopping finding, so the publish would keep the
+    // older park if it were still there to keep.
+    [
+      'a parked',
+      {
+        accepted: [
+          {
+            at: '2026-12-08T00:00:00Z',
+            finding: numberStopping(parked.stoppingFindings)[0]!,
+            reason: 'accepted',
+          },
+        ],
+        reason: 'the gate failed',
+        verdict: 'parked',
+      },
+    ],
   ])('once %s run has replaced its record', (_name, next) => {
     const effects = loopPark((current) => ({...current, route: 'loop'}));
 

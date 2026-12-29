@@ -332,7 +332,8 @@ export const didParkRunEveryStage = (context: AcceptContext): boolean =>
   readStopping(context)?.isEveryStageRun === true;
 
 // The stopping file names no route, so only the head's record says a `--loop`
-// run parked: its findings cannot be read back, and accepting its stopping ones
+// run parked. An accepted park's rerun reads that record through the current
+// schema, which rejects the `loop` route, so accepting the stopping findings
 // would drop the rest.
 const isLoopParkHead = (context: AcceptContext, head: string): boolean =>
   isLoopRecord(
