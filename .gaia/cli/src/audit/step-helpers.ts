@@ -54,6 +54,18 @@ export const git = (
   ...args: string[]
 ): ProcessResult => context.effects.run('git', ['-C', context.root, ...args]);
 
+/** The commit id at HEAD, SHA-1 or SHA-256; empty when git cannot give one. */
+export const headCommit = (
+  context: Pick<FlowContext, 'effects' | 'root'>
+): string => {
+  const head = git(context, 'rev-parse', 'HEAD');
+  const commit = head.stdout.trim();
+
+  return head.exitCode === 0 && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(commit) ?
+      commit
+    : '';
+};
+
 /** A file's text at a revision; undefined when it does not exist there. */
 export const showAt = (
   context: Pick<FlowContext, 'effects' | 'root'>,

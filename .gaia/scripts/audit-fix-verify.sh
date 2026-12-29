@@ -55,7 +55,10 @@
 #      "enforcement_paths_allowed":["<path>"],
 #      "entries":[{"member","finding_class","path","line","severity","title",
 #        "failure_mode","suggested_fix","direction","disposition","reason",
-#        "earlier_notes","earlier_fix_paths","fix_files"}]}
+#        "line_commit","earlier_notes","earlier_fix_paths","fix_files"}]}
+#     line counts in the commit being fixed. When the line cannot be found
+#     there, line_commit (optional) names the commit it counts in instead; it is
+#     for the fixer alone, and this script does not read it.
 #     earlier_notes (optional, a string array) holds an earlier fixer's
 #     reasons on a retried finding. It is the fixer's own text, so it never
 #     licenses removing or disabling a test.
@@ -97,7 +100,7 @@
 #     kinds: missing-disposition, undeclared-path, undeclared-revert,
 #     enforcement-path, head-moved, index-changed,
 #     requirement-quote, test-deleted, assertion-removed, test-disabled,
-#     weak-test-lost, bad-input.
+#     bad-input.
 #     requirement-quote's detail names the result's path:line and what failed.
 #     test-deleted names a deleted test file; assertion-removed names a test
 #     file and a removed assertion or test declaration line; test-disabled
@@ -107,12 +110,7 @@
 #     (each at most three per file). A fix entry licenses a test file by
 #     carrying its repo-relative path or its base name, as a whole name rather
 #     than part of a longer name or path, in path, title, failure_mode,
-#     suggested_fix, direction or repair_paths; one whose reason is test-value
-#     licenses only the file in its path. weak-test-lost names that file, which
-#     no entry licenses: it was deleted, holds fewer tests than at HEAD, its
-#     tests cannot be listed, or it gained a line that
-#     audit-fix-verify-tests-lib.sh's pattern for a weak test's file matches (at
-#     most three). Lines are compared with
+#     suggested_fix, direction or repair_paths. Lines are compared with
 #     literals masked, so a changed expected value keeps its assertion. check
 #     --writer-snapshot <tree> runs the lost-test check alone, on what changed
 #     between <tree> (a tree id of working content) and the working content
@@ -132,13 +130,10 @@
 # SHELL_DISABLE_PATTERN passes when the edit leaves every assertion and
 # declaration line as it was (context.skip(), a skip option, a Storybook tag or an
 # early return, each on a line of its own), as does a marker in a new file or one
-# that only moved within its file; a weak test's own file is searched for more
-# forms, a closed list (WEAK_TEST_DISABLE_PATTERN, WEAK_BATS_DISABLE_PATTERN), and
-# one outside it passes too; and a path in an
+# that only moved within its file; and a path in an
 # --extra-declared file is not judged, so a fixer repair edit to a test the
 # security writer or the gate's autofix also changed goes unchecked, except in a
-# weak test's own file and in a line-limit split, which the driver checks with
-# --writer-snapshot. An assertion wrapped over
+# line-limit split, which the driver checks with --writer-snapshot. An assertion wrapped over
 # several lines is compared
 # line by line, so a wrapped one added to a file can hide a wrapped one deleted
 # from it. Under --writer-sibling-snapshot a story's wrapped assertion is compared

@@ -164,10 +164,10 @@ describe('runPrReview', () => {
     );
   });
 
-  test('offers the Note level when the merge base has its prompts', async () => {
+  test('offers the Note level and a listed Minor when the merge base has their prompts', async () => {
     const {calls, context, effects} = setup({});
 
-    for (const name of ['note', 'review-own-fix']) {
+    for (const name of ['note', 'record-only', 'review-own-fix']) {
       const relative = `.gaia/audit/prompts/${name}.md`;
 
       effects.files.set(
@@ -179,6 +179,7 @@ describe('runPrReview', () => {
     await runPrReview(context);
 
     expect(calls[0]?.prompt).toContain('the "severity" "Note"');
+    expect(calls[0]?.prompt).toContain('"unnoticed_because"');
   });
 
   test('replaces the bundle spec with the brief', async () => {

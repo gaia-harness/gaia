@@ -5,6 +5,11 @@ import {
 } from './accept-settle.js';
 import {AuditStop} from './audit-stop.js';
 import {confirmedFindings} from './challenge.js';
+import {
+  beforeFixReview,
+  settleMinorBreaks,
+  unnamedRepairs,
+} from './fix-breaks.js';
 import type {EarlierPathsOf} from './fix-session.js';
 import {
   recordUnchangedSiblings,
@@ -16,6 +21,7 @@ import {settleConflicts} from './judge.js';
 import type {OwnFixReviews} from './own-fix-review.js';
 import {changedPaths} from './path-classes.js';
 import {dropRecordedReRaised} from './preexisting-settle.js';
+import {hasOwnFixPrompt} from './prompt-parts.js';
 import {recordLeft} from './prose-check.js';
 import {NO_FIX_LANDED} from './prose-repeats.js';
 import {foldTriedMinors} from './re-raised-minors.js';
@@ -266,7 +272,8 @@ export const withReopened = async (
  * Reviews what `fix` committed and challenges what the review raised. A full
  * test suite the fix owes runs beside the review, as does a check of the
  * audit's new wording where the flow has one. What those two find is open in
- * the run, not among the findings returned.
+ * the run, not among the findings returned. A Minor the fix broke is settled as
+ * `settleMinorBreaks` says.
  */
 export const reviewFix = async (
   flow: Flow,
@@ -275,6 +282,11 @@ export const reviewFix = async (
 ): Promise<Finding[]> => {
   const {context, steps} = flow;
   const {range, scope} = fixReviewRange(context, step, fix);
+  const ownRange = `${fix.before}...${fix.after}`;
+  const isWider = range !== ownRange;
+  const isAsked = hasOwnFixPrompt(context, {isWider});
+  const repairs = unnamedRepairs(context, fix.after);
+  const earlier = beforeFixReview(context);
   // One for both reading calls: either can start while a file of the suite, or
   // one the other call left, is there.
   const treeBefore = snapshotTree(context.effects, context.root);
@@ -292,7 +304,17 @@ export const reviewFix = async (
   const settled = await Promise.allSettled([
     testing,
     withReopened(context, async () =>
-      steps.runReview(reading, {label: 'Fix review', scope, step}, range)
+      steps.runReview(
+        reading,
+        {
+          ...(isAsked && isWider ? {fixRange: ownRange} : {}),
+          isOwnFix: isAsked,
+          label: 'Fix review',
+          scope,
+          step,
+        },
+        range
+      )
     ),
     checking,
   ]);
@@ -316,7 +338,20 @@ export const reviewFix = async (
     );
   }
 
+  const settleBreaks = (): void => {
+    settleMinorBreaks(context, {
+      earlier,
+      found,
+      isEachAnswered: isAsked && !isWider,
+      repairs,
+    });
+  };
+
+  // Before a challenger can stop the run, whose record then holds the marks, and
+  // again for a break the challengers lowered to Minor.
+  settleBreaks();
   await challenge(flow, unchallenged);
+  settleBreaks();
 
   return found;
 };

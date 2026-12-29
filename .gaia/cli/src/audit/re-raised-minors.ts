@@ -14,6 +14,7 @@ import {isTrackedSpelling} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor} from './state.js';
 import {git} from './step-helpers.js';
+import {isUnnoticed} from './unnoticed-minor.js';
 
 /**
  * Whether `raised` cites the line `entry` does, each counted in the commit that
@@ -74,6 +75,9 @@ const isRaiseTaken = (
   if (isCriticalOrMajor(prior) || !isFixableMinor(context, raised)) {
     return false;
   }
+
+  // Only a requirement it breaks says more than the review that recorded it.
+  if (isUnnoticed(prior)) return raised.requirement !== undefined;
 
   return (
     prior.outcome !== 'deferred' &&

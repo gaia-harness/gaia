@@ -1,0 +1,157 @@
+/** A Minor the audit's own fix broke follows one rule in both audits: listed, repaired while a repair is left, or parked on. */
+import {describe, expect, test} from 'vitest';
+import {REASON_TAGS} from '../reason-tags.js';
+import {reviewFix} from '../run-repair.js';
+import {runReview} from '../run-review.js';
+import type {Finding} from '../state.js';
+import {auditWorld, PROTECTED_CODE} from './fix-review-world.js';
+import {scriptedCalls} from './fix-world.js';
+import {write} from './gate-manifest-repo.js';
+import {
+  broken,
+  byText,
+  fixesOf,
+  ownFixRun,
+  parkedOn,
+  SOURCE,
+} from './own-fix-world.js';
+import {byId, harness, MAJOR, MINOR, parksWith, stopOf} from './run-harness.js';
+
+const STILL_BROKEN = /still broken/;
+
+describe('the specialist audit', () => {
+  const BREAK = {...MINOR, workedBefore: true} satisfies Partial<Finding>;
+
+  test('repairs one while a repair is left', async () => {
+    const run = harness({
+      reviews: {'fix-review-1': [BREAK], review: [MAJOR]},
+    });
+
+    expect(await stopOf(run)).toBeUndefined();
+    expect(run.log).toContain('fix fix-review-1');
+    expect(byId(run.context, 'fix-review-1#1')?.outcome).toBe('fixed');
+  });
+
+  test.each<[string, Partial<Finding>]>([
+    ['is rare and harmless', {...BREAK, isRareAndHarmless: true}],
+    [
+      'no user would notice',
+      {
+        ...BREAK,
+        outcome: 'recorded',
+        recordedTag: REASON_TAGS.unnoticed,
+      },
+    ],
+    ['was there before the fix', {...MINOR, workedBefore: false}],
+  ])('spends no repair on a Minor that %s', async (_name, minor) => {
+    const run = harness({
+      reviews: {'fix-review-1': [minor], review: [MAJOR]},
+    });
+
+    expect(await stopOf(run)).toBeUndefined();
+    expect(run.log).not.toContain('fix fix-review-1');
+    expect(byId(run.context, 'fix-review-1#1')?.outcome).toBe('recorded');
+  });
+
+  test('repairs a Minor no user would notice when it may be a security repair that did not hold', async () => {
+    const run = harness({
+      reviews: {
+        'fix-review-1': [
+          {
+            ...MINOR,
+            outcome: 'recorded',
+            recordedTag: REASON_TAGS.unnoticed,
+            workedBefore: false,
+          },
+        ],
+        review: [{...MAJOR, isSecurity: true}],
+      },
+    });
+
+    run.context.isUnacceptedAuthored = () => true;
+    await stopOf(run);
+
+    expect(run.log).toContain('fix fix-review-1');
+  });
+
+  test('parks on one when no repair is left, without waiting for CI', async () => {
+    const run = harness({
+      repairsFinalGate: true,
+      reviews: {'final-gate-fix-review': [BREAK]},
+    });
+
+    await parksWith(run, STILL_BROKEN);
+    expect(run.log).not.toContain('ci');
+  });
+
+  test.each([
+    ["that fix's commits alone", SOURCE, false],
+    [
+      'the whole branch, naming the commits to answer for',
+      PROTECTED_CODE,
+      true,
+    ],
+  ])(
+    'asks its fix review what the fix broke when it reads %s',
+    async (_name, file, isWholeBranch) => {
+      const world = auditWorld();
+      const fix = world.fix(() => {
+        write(world.root, file, 'changed\n');
+      });
+      const {call, specs} = scriptedCalls([() => ({result: '[]'})]);
+      const {context, steps} = harness({});
+
+      Object.assign(context, {...world.context, call});
+      await reviewFix(
+        {context, heldOut: [], steps: {...steps, runReview}},
+        'fix-review-1',
+        {...fix, heldOut: [], isCommitted: true}
+      );
+
+      const prompt = specs[0]?.prompt ?? '';
+
+      expect(prompt).toContain('Did it break anything that worked before it?');
+      expect(
+        prompt.includes(
+          `Only \`${fix.before}...${fix.after}\` is what the audit`
+        )
+      ).toBe(isWholeBranch);
+    }
+  );
+});
+
+describe('the default audit', () => {
+  const NOTICED = {summary: 'the button does nothing'};
+  const UNNOTICED = {
+    nearest_requirement: 'none',
+    summary: 'a log line lost its prefix',
+    unnoticed_because: 'only the server log shows it',
+  };
+
+  test('repairs the one a user would notice and lists the other', async () => {
+    const run = ownFixRun({
+      reviews: [[broken(NOTICED), broken(UNNOTICED)], []],
+    });
+
+    await run.run();
+
+    expect(fixesOf(run)).toHaveLength(2);
+    expect(byText(run, NOTICED.summary)?.outcome).toBe('fixed');
+    expect(byText(run, UNNOTICED.summary)).toMatchObject({
+      outcome: 'recorded',
+      recordedTag: 'No user would notice',
+    });
+  });
+
+  test('parks on the one a user would notice when no repair is left', async () => {
+    const run = ownFixRun({
+      reviews: [
+        [broken(NOTICED)],
+        [broken({...NOTICED, summary: 'the button is gone'})],
+        [broken({...NOTICED, summary: 'the form is gone'})],
+      ],
+    });
+
+    await expect(run.run()).rejects.toMatchObject(parkedOn(STILL_BROKEN));
+  });
+});

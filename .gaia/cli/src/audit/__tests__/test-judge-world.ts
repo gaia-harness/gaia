@@ -41,17 +41,10 @@ export const routed = (
   signal,
 });
 
-export const WEAK = routed('fix', {artifact: ARTIFACT});
 type Run = {
   /** What the judge says of each test it is asked about, by name. */
   answers?: Record<string, object>;
-  /** What the fixer reports for the weak test. */
-  disposition?: string;
   flow: 'default' | 'specialist';
-  /** Each gate step's exit codes, in order. */
-  gate?: Record<string, number[]>;
-  /** The merge base's fix verifier has no weak-test check. */
-  isBaseUnguarded?: boolean;
   /** The first judgment commits, moving HEAD. */
   isCommitting?: boolean;
   /** The judge's verdicts cannot be recorded. */
@@ -66,10 +59,7 @@ type Run = {
 /** One audit whose first review raises a Minor in src/d.ts, the only file that holds the pull request's own lines. */
 export const audit = async ({
   answers = {},
-  disposition = 'fixed',
   flow,
-  gate = {},
-  isBaseUnguarded = false,
   isCommitting = false,
   isRecordFailing = false,
   judgment = {},
@@ -85,7 +75,7 @@ export const audit = async ({
     flow === 'default' ?
       defaultHarness({})
     : specialistHarness({route: 'specialist'});
-  const {effects, world} = treeWorld({gate, worthinessRoutes: routes});
+  const {effects, world} = treeWorld({worthinessRoutes: routes});
   const {files, run} = effects;
   const asked: string[] = [];
 
@@ -104,10 +94,6 @@ export const audit = async ({
   files.set(
     '/machinery/.gaia/audit/prompts/worthiness.md',
     '{{VERDICT_FILE}} {{TESTS}}'
-  );
-  files.set(
-    '/machinery/.gaia/scripts/audit-fix-verify-tests-lib.sh',
-    isBaseUnguarded ? '' : 'add_error weak-test-lost'
   );
   Object.assign(
     context,
@@ -134,21 +120,13 @@ export const audit = async ({
           return callResult(judgment);
         }
 
-        const weakAnswer =
-          spec.resume === undefined ? disposition : 'cannot_fix';
-        const isTightened =
-          weakAnswer === 'fixed' &&
-          context.state.findings.some(({testName}) => testName !== undefined);
-
-        if (!isTightened) world.changed = [];
-
+        world.changed = [];
         fixer(world, effects, {
-          changes: isTightened ? ['src/d.ts', TEST_FILE] : ['src/d.ts'],
+          changes: ['src/d.ts'],
           entries: context.state.findings.map(({file, id}) => ({
-            changed_paths: file === TEST_FILE && !isTightened ? [] : [file],
-            disposition: file === TEST_FILE ? weakAnswer : 'fixed',
+            changed_paths: [file],
+            disposition: 'fixed',
             finding_class: `defect/${id}`,
-            reason: 'gate: it breaks a check',
           })),
         })(spec);
 

@@ -1,6 +1,6 @@
 /**
- * The default audit: one review against the brief, one fix round on what it
- * and the test judge beside it raised, then the final gate with at most one
+ * The default audit: one review against the brief with the test judge beside it,
+ * one fix round on what the review raised, then the final gate with at most one
  * repair. The last worthiness pass, one review of what the audit itself
  * committed and the CI wait then run side by side, and what the last two find is
  * fixed as `settleHead` says. No PR review.
@@ -292,18 +292,14 @@ export const runDefaultFlow = async (
   // Its own step name: an escalated specialist flow runs its own `review`
   // step, whose call files would otherwise overwrite these.
   const {range, scope} = firstReviewRange(context, {isSpecialist: false});
-  const {answer, weakTests} = await reviewWithTestJudge(
-    context,
-    async (reading) =>
-      steps.runReview(
-        reading,
-        {label: 'Review', scope, step: 'first-review'},
-        range
-      )
+  const answer = await reviewWithTestJudge(context, async (reading) =>
+    steps.runReview(
+      reading,
+      {label: 'Review', scope, step: 'first-review'},
+      range
+    )
   );
-  const findings = [
-    ...new Set([...answer, ...weakTests, ...openFixBreaks(context)]),
-  ];
+  const findings = [...new Set([...answer, ...openFixBreaks(context)])];
 
   context.state.reviewedHead = context.preAuditHead;
   // The fix runs before the challenger here, so an accepted conflict is

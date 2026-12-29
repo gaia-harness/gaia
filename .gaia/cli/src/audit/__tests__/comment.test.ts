@@ -360,13 +360,13 @@ describe('renderComment', () => {
     );
   });
 
-  test('a weak test with no new verdict after its fix is reported', () => {
+  test('a weak test with no new verdict after its file changed is reported', () => {
     const text = renderComment(
       summary({testValue: {checked: 0, notJudgedAgain: 1, recorded: 0}})
     );
 
     expect(text).toContain(
-      'Test value check: 1 weak test that may have been tightened not judged again, because no new verdict was recorded.'
+      'Test value check: 1 weak test in a changed file not judged again, because no new verdict was recorded.'
     );
   });
 

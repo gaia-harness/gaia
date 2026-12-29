@@ -44,13 +44,14 @@ A finding on lines the pull request itself wrote is never waived. This rubric di
 
 - Critical, Major and security findings: fixed in the pull request, parked for a human when the fix is too large, or, for a security finding the merge base is proven to have already, recorded locally ([[Audit Driver#The verdict]]). Never deferred.
 - A Minor is fixed in the pull request when `gaia audit run` fixes it ([[Audit Driver#Routes]]), or when the fix rides an audit run already owed (a catch-up, a park, another finding's fix).
+- A Minor the audit listed because no user would notice it ([[Audit Driver#Minors the audit only lists]]) needs no fix and none of the criteria below. The residuals track it.
 - Otherwise a Minor is deferred when any of these holds:
   1. it is a rare edge case or needs an unusual environment;
   2. the fix needs a design decision the issue did not make;
   3. the fix reaches outside the pull request's paths or into protected files;
   4. the pull request is otherwise ready to merge and the fix would cost an extra audit run, above all when other pull requests wait on it;
   5. it was raised on the fixes of an earlier finding after most of the run budget is used (the audit chasing its own output).
-- A deferred finding is tracked in one of the two places below. The audit never waives one: it records it in the residuals, and a person may later keep, file or dismiss it through `/gaia-residue`, which decides when it comes due. "It is only a Minor" is never the reason; one of the criteria must hold.
+- A deferred finding is tracked in one of the two places below. The audit never waives one: it records it in the residuals, and a person may later keep, file or dismiss it through `/gaia-residue`, which decides when it comes due. "It is only a Minor" is never the reason; one of the criteria must hold, or the audit must have listed it as one no user would notice.
 - A Note ([[Audit Driver#Notes]]) needs none of this: it is listed in the audit's summary, and never fixed, filed or tracked.
 - A finding whose only trigger is outside the threat model (crafted input, races) is closed as out of model, not tracked.
 

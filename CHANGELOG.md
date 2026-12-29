@@ -16,11 +16,17 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Changed
 
+- **The audit no longer fixes what no user would notice:** `gaia audit run` fixed every Minor finding on your pull request's own lines, and each of those fixes cost a review of its own. It now lists a Minor under Residuals, tagged `No user would notice`, when the review shows that nobody who uses the change would notice it and that it breaks no stated requirement; a weak test is listed the same way. Security findings, accessibility defects, lost input and false statements are still fixed, and so is any Minor the review is unsure about (#4692).
+- **A specialist audit parks on what its own fix broke:** when a fix made by `gaia audit run --specialist` breaks something small that a user would notice, the audit now repairs it, or parks when it has no repair left. Until now it could list the break and pass (#4692).
 - **A commit no longer lints again what just passed:** the Quality Gate's lint of your changed files now keeps its result, and the commit hook reuses it when nothing the lint reads has changed since. A lint that failed or fixed something is never reused (#4677).
 
 ### Removed
 
 - **`gaia audit run --loop` is gone:** the flag ran an experimental review-and-fix loop that was never meant to clear a merge, and it now fails as an unknown flag. The default audit and `--specialist` work as before. The merge gate refuses a clean result left by an old `--loop` run: run `gaia audit run --pr <n>` for that pull request instead (#4233).
+
+### Fixed
+
+- **A later fix in an audit is told where the problem now is:** when one fix of `gaia audit run` moved lines in a file, the next fix still got the old line number and could edit the wrong place. It is also told that an earlier fixer's notes never allow it to delete, skip or disable a test (#4690).
 
 ## [2.4.5] - 2026-12-29
 

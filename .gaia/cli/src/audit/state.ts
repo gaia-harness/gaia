@@ -34,9 +34,6 @@ export const PROSE_SOURCE = 'prose-check';
 /** The source of the finding a failing full test suite raises: only a passing suite settles it. */
 export const SUITE_SOURCE = 'test-suite';
 
-/** The source of a weak test the test judge found (`test-judge.ts`). */
-export const TEST_VALUE_SOURCE = 'test-value';
-
 /** Finding severities, most severe first. */
 export const severities = ['Critical', 'Major', 'Minor'] as const;
 
@@ -80,8 +77,8 @@ export const recordRoutes = [...auditRoutes, 'none'] as const;
 export type CaptureKind = (typeof captureKinds)[number];
 
 export type Finding = {
-  /** Why a fix round takes it whatever its line says (`requirement-admit.ts`, `test-judge.ts`, `own-fix-review.ts`). */
-  admittedAs?: 'fix-break' | 'requirement' | 'weak-test';
+  /** Why a fix round takes it whatever its line says (`requirement-admit.ts`, `fix-breaks.ts`). */
+  admittedAs?: 'fix-break' | 'requirement';
   category: string;
   challenger?: ChallengerVerdict;
   /** The challenger's verdict line, as it wrote it. */
@@ -146,8 +143,6 @@ export type Finding = {
   isSecurityByWords?: boolean;
   /** A review, a re-report or an earlier run's record says it repeats another finding's defect in unchanged code. */
   isSibling?: boolean;
-  /** A test check recorded this weak test after its fix, so the fix review's re-report still reopens it. */
-  isStillWeak?: boolean;
   /** Set when a tracked-file listing fails, on every finding present then and every one `addFindings` adds in that call, so its file may not match the one another spelling names. */
   isUnlisted?: boolean;
   line?: number;
@@ -160,7 +155,7 @@ export type Finding = {
   question?: string;
   /** HEAD when it was raised: the commit `line` counts in. */
   raisedAt?: string;
-  /** Why the review of an audit's fix recorded it, as its row's reason tag. */
+  /** Why a review recorded it, as its row's reason tag. */
   recordedTag?: ReasonTag;
   /** Who refuted it and why, set with a `refuted` or `disputed` outcome. */
   refutation?: {by: 'Challenger' | 'Judge' | 'Requirements'; reason: string};
@@ -170,8 +165,6 @@ export type Finding = {
   /** The step that raised it: a review, the PR review, CI. */
   source: string;
   summary: string;
-  /** The full name of the weak test it is about, on a finding of the test judge. */
-  testName?: string;
   /** The tracked file `file` names, when one matches (`trackedPath`). */
   trackedFile?: string;
   /** The `unsettled` line a carried finding's record kept. */

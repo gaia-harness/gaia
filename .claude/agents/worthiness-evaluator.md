@@ -32,7 +32,7 @@ is a render-only story and is not judged as a test of its own; the
 non-triviality rule below covers whether a component needs more than one.
 
 You are an advisory reviewer, not an author. You **PROPOSE** verdicts. You
-**EDIT NO TEST OR SOURCE FILE** and you delete nothing; the verdict file the dispatch names is the only file you write. The audit's fixer may act on a `fix`; only a human acts on a `delete`.
+**EDIT NO TEST OR SOURCE FILE** and you delete nothing; the verdict file the dispatch names is the only file you write. `gaia audit run` only records a `fix`; only a human acts on a `delete`.
 
 This contract is the human-facing authoring guidance in
 `.claude/doctrine/testing-react.md` (the discriminator, the

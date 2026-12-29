@@ -17,7 +17,9 @@ export type ReviewAnswer = {
 
 /** One review call: its label, step and scope. */
 export type ReviewCall = {
-  /** It reads only what an audit's fix committed (`own-fix-review.ts`). */
+  /** The audit's own commits, when a review `isOwnFix` marks reads more than those. */
+  fixRange?: string;
+  /** It asks what an audit's fix broke (`fix-breaks.ts`). */
   isOwnFix?: boolean;
   label: string;
   scope?: ReviewScope;
@@ -38,10 +40,16 @@ export const reviewCallSteps = (step: string): [string, string, string] => [
  */
 export const readReview = async (
   context: FlowContext,
-  {isOwnFix, label, scope, step}: ReviewCall,
+  {fixRange, isOwnFix, label, scope, step}: ReviewCall,
   range: string
 ): Promise<ReviewAnswer> => {
-  const prompt = reviewPrompt(context, {isOwnFix, range, scope, step});
+  const prompt = reviewPrompt(context, {
+    fixRange,
+    isOwnFix,
+    range,
+    scope,
+    step,
+  });
   const [firstStep, retryStep] = reviewCallSteps(step);
   const attempts = [
     {isFinalTry: false, label, step: firstStep},

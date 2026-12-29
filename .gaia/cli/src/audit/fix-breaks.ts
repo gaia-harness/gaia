@@ -1,0 +1,274 @@
+/**
+ * What the audit's own fix broke: which findings of a fix review name a break,
+ * and the one rule both audits settle such a Minor by. One that no user would
+ * notice, or that is rare and harmless, is recorded. Any other is repaired while
+ * a repair is left, and parks the run when none is (`parkOnFixBreaks`).
+ */
+import {settlingAccepts} from './accept-settle.js';
+import {isAcceptedFinding} from './accept.js';
+import {hunksBetween, lineAt} from './line-shift.js';
+import {REASON_TAGS} from './reason-tags.js';
+import type {ReasonTag} from './reason-tags.js';
+import {
+  findingFile,
+  holdsSecurity,
+  isFlagged,
+  statedProblem,
+} from './run-security.js';
+import type {Finding, FlowContext} from './state.js';
+import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
+import {isUnnoticed, reopenUnnoticed} from './unnoticed-minor.js';
+
+/** Records `finding` with the reason tag its row shows. */
+export const recordReviewed = (
+  finding: Finding,
+  {note, tag}: {note: string; tag: ReasonTag}
+): void => {
+  finding.outcome = 'recorded';
+  finding.recordedTag = tag;
+  finding.notes.push(note);
+
+  // An earlier review's break mark would park the run on what is now recorded.
+  if (finding.admittedAs === 'fix-break') delete finding.admittedAs;
+};
+
+/**
+ * Whether the review of an audit's fix says that fix broke `finding`. An answer
+ * with no `worked_before` may be naming a break, so only a plain no keeps a new
+ * finding from being repaired.
+ */
+export const isBreak = ({workedBefore}: Finding, isNew: boolean): boolean =>
+  isNew ? workedBefore !== false : workedBefore === true;
+
+/** Whether `finding` is a rare and harmless Minor, which no repair is spent on. */
+export const isHarmless = (finding: Finding): boolean =>
+  finding.isRareAndHarmless === true &&
+  !finding.isSecurity &&
+  !isCriticalOrMajor(finding);
+
+const isBreakRepair = ({admittedAs}: Finding): boolean =>
+  admittedAs === 'fix-break';
+
+const gitFile = ({file, trackedFile}: Finding): string | undefined =>
+  trackedFile ?? file;
+
+const isSameProblem = (first: Finding, second: Finding): boolean =>
+  statedProblem(first.summary) === statedProblem(second.summary);
+
+/** Whether the audit wrote the line `finding` cites at `after`, or git cannot say. */
+const isWritten = (
+  context: FlowContext,
+  after: string,
+  finding: Finding
+): boolean => {
+  const {line} = finding;
+  const file = gitFile(finding);
+
+  return (
+    line !== undefined &&
+    file !== undefined &&
+    lineAt(context, {file, line, raisedAt: after}, context.preAuditHead) ===
+      undefined
+  );
+};
+
+/**
+ * Whether `finding` may be `broken`, a repaired break of the same file, come
+ * back. The review that reads the repair calls a survivor wrong before its
+ * range, and may word it anew, so only a line that predates the audit, away
+ * from its edits and from the break, shows a different defect: doubt is a
+ * break. A break an earlier run left was written before this audit, so any line
+ * of its file counts. This does not catch a reworded report on an untouched
+ * line elsewhere in the file of a break this run made.
+ */
+const isSameBreak = (
+  context: FlowContext,
+  after: string,
+  {broken, finding}: {broken: Finding; finding: Finding}
+): boolean => {
+  const {line} = finding;
+  const file = gitFile(finding);
+
+  if (
+    isSameProblem(finding, broken) ||
+    context.state.carriedBreaks?.some(({id}) => id === broken.id) === true ||
+    line === undefined ||
+    broken.line === undefined ||
+    file === undefined
+  ) {
+    return true;
+  }
+
+  const hunks = hunksBetween(context, {
+    file,
+    from: after,
+    to: context.preAuditHead,
+  });
+  // A line the audit wrote, or one beside an edit, where it may have dropped
+  // code. A hunk with nothing on the `after` side sits between `start` and the
+  // line after it, and unknown hunks count as beside one.
+  const isBesideEdit = hunks?.some(({removed, start}) =>
+    removed === 0 ?
+      line === start || line === start + 1
+    : line >= start - 1 && line <= start + removed
+  );
+
+  return (
+    isBesideEdit !== false ||
+    lineAt(
+      context,
+      {file: gitFile(broken), line: broken.line, raisedAt: broken.raisedAt},
+      after
+    ) === line
+  );
+};
+
+/**
+ * A run that holds a security finding hands its reviews no earlier finding, so
+ * a repair that did not hold comes back as a new one. Read before the review.
+ */
+export const unnamedRepairs = (
+  context: FlowContext,
+  after: string
+): {
+  isMissedBreakRepair: (finding: Finding) => boolean;
+  mayBeMissedRepair: (finding: Finding) => boolean;
+} => {
+  const {findings} = context.state;
+  const isSecurityRun = holdsSecurity(findings);
+  const fixed =
+    isSecurityRun ? findings.filter(({outcome}) => outcome === 'fixed') : [];
+  const repairedBreaks = fixed.filter(isBreakRepair);
+  const repairedFiles = new Set(
+    fixed.filter((finding) => !isBreakRepair(finding)).map(findingFile)
+  );
+
+  return {
+    isMissedBreakRepair: (finding) =>
+      finding.isFromFix !== true &&
+      repairedBreaks.some((broken) =>
+        findingFile(broken) === findingFile(finding) ?
+          isSameBreak(context, after, {broken, finding})
+          // Cited at its cause, in another file than the break was.
+        : isSameProblem(broken, finding) || isWritten(context, after, finding)
+      ),
+    // In the file it was to repair, or, for a hole only half closed, a
+    // security finding in any file.
+    mayBeMissedRepair: (finding) =>
+      repairedFiles.has(findingFile(finding)) ||
+      (isSecurityRun && isFlagged(finding)),
+  };
+};
+
+/** Records a break of an audit's fix that is rare and harmless. */
+export const recordHarmlessBreak = (finding: Finding): void => {
+  recordReviewed(finding, {
+    note: "an audit's fix broke it: rare and harmless, recorded",
+    tag: REASON_TAGS.rareAndHarmless,
+  });
+};
+
+/**
+ * Whether `finding`, new from the review of an audit's fix, stays recorded as one
+ * no user would notice. A repair that did not hold was worth a fix, so one that
+ * may be that is opened again.
+ */
+export const keepsUnnoticed = (
+  finding: Finding,
+  {isMissedBreakRepair, mayBeMissedRepair}: ReturnType<typeof unnamedRepairs>
+): boolean => {
+  if (!isUnnoticed(finding)) return false;
+
+  const isMissed =
+    isMissedBreakRepair(finding) ||
+    (finding.workedBefore !== true &&
+      finding.isFromFix !== true &&
+      mayBeMissedRepair(finding));
+
+  if (isMissed)
+    reopenUnnoticed(finding, 'it may be a repair that did not hold');
+
+  return !isMissed;
+};
+
+/**
+ * The findings a review of an audit's fix answered about: those it returned, and
+ * each one already open that it says the fix broke, which it does not return.
+ */
+export const answeredFindings = (
+  found: readonly Finding[],
+  earlier: ReadonlySet<Finding>
+): Finding[] => [
+  ...new Set([
+    ...found,
+    ...[...earlier].filter(
+      ({outcome, workedBefore}) => outcome === 'open' && workedBefore === true
+    ),
+  ]),
+];
+
+/**
+ * Takes back the earlier findings' `worked_before` answers and returns those
+ * findings, so that only what the next review says is read after it.
+ */
+export const beforeFixReview = ({
+  state,
+}: Pick<FlowContext, 'state'>): ReadonlySet<Finding> => {
+  for (const finding of state.findings) delete finding.workedBefore;
+
+  return new Set(state.findings);
+};
+
+type FixReviewAnswer = {
+  earlier: ReadonlySet<Finding>;
+  found: readonly Finding[];
+  /**
+   * The review read the fix's commits alone and was asked what they broke, so a
+   * new finding with no answer may name a break.
+   */
+  isEachAnswered: boolean;
+  repairs: ReturnType<typeof unnamedRepairs>;
+};
+
+// Whether the specialist audit's fix review says the fix broke `finding`.
+const isMinorBreak = (
+  finding: Finding,
+  {earlier, isEachAnswered, repairs}: Omit<FixReviewAnswer, 'found'>
+): boolean => {
+  const isNew = !earlier.has(finding);
+
+  return (
+    isBreak(finding, isNew && isEachAnswered) ||
+    (isNew && repairs.isMissedBreakRepair(finding))
+  );
+};
+
+/**
+ * Settles each open Minor a fix review of the specialist audit says the fix
+ * broke: recorded when it is rare and harmless, else marked, so the next fix
+ * takes it and the run parks when there is none. Its Critical and Major breaks
+ * take the challengers and the judge, as any other does.
+ */
+export const settleMinorBreaks = (
+  context: FlowContext,
+  {found, ...answer}: FixReviewAnswer
+): void => {
+  const {earlier, repairs} = answer;
+  const accepts = settlingAccepts(context.state);
+
+  for (const finding of answeredFindings(found, earlier)) {
+    const isKept = !earlier.has(finding) && keepsUnnoticed(finding, repairs);
+
+    if (
+      !isKept &&
+      finding.outcome === 'open' &&
+      finding.file !== PR_BODY_FILE &&
+      !isCriticalOrMajor(finding) &&
+      !isAcceptedFinding(accepts, finding) &&
+      isMinorBreak(finding, answer)
+    ) {
+      if (isHarmless(finding)) recordHarmlessBreak(finding);
+      else finding.admittedAs = 'fix-break';
+    }
+  }
+};

@@ -112,6 +112,32 @@ describe('the fixer dispositions', () => {
     ]);
   });
 
+  test.each<[string, string, object]>([
+    ['the line moved to', '@@ -2,0 +3,2 @@', {line: 7}],
+    [
+      'it was raised at, with that commit, when the line is gone',
+      '@@ -5 +5 @@',
+      {line: 5, line_commit: 'raised-0'},
+    ],
+  ])('gives the fixer the line %s', async (_name, hunks, place) => {
+    const world = newWorld({hunks});
+    const effects = worldEffects(world);
+    const {call} = scriptedCalls([fixer(world, effects)]);
+
+    await runFix(flowContext(effects, call), 'round-1', [
+      finding({line: 5, raisedAt: 'raised-0', trackedFile: 'src/a.ts'}),
+    ]);
+
+    const {entries} = JSON.parse(
+      effects.files.get(`${AUDIT}/fix-1/dispositions.json`) ?? ''
+    ) as {entries: Record<string, unknown>[]};
+
+    expect({
+      line: entries[0]?.line,
+      line_commit: entries[0]?.line_commit,
+    }).toEqual({line_commit: undefined, ...place});
+  });
+
   // Only prose findings reach the fixer as Minors; the rest are recorded.
   test('a polish dispute is recorded as polish on a Minor', async () => {
     const {target} = await runWith(

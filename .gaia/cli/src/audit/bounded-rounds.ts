@@ -344,27 +344,23 @@ export const firstReviews = async (flow: Flow): Promise<FirstFindings> => {
   const {context, steps} = flow;
   const {range, scope} = firstReviewRange(context, {isSpecialist: true});
   let prReview: readonly Finding[] = [];
-  const {answer, weakTests} = await reviewWithTestJudge(
-    context,
-    async (reading) =>
-      withReopened(context, async () => {
-        const pair = await steps.runReviewPair(
-          reading,
-          {label: 'Review', scope, step: 'review'},
-          range
-        );
+  const answer = await reviewWithTestJudge(context, async (reading) =>
+    withReopened(context, async () => {
+      const pair = await steps.runReviewPair(
+        reading,
+        {label: 'Review', scope, step: 'review'},
+        range
+      );
 
-        ({prReview} = pair);
+      ({prReview} = pair);
 
-        return [...new Set([...pair.review, ...pair.prReview])];
-      })
+      return [...new Set([...pair.review, ...pair.prReview])];
+    })
   );
 
   return {
     ...answer,
-    found: [
-      ...new Set([...answer.found, ...weakTests, ...openFixBreaks(context)]),
-    ],
+    found: [...new Set([...answer.found, ...openFixBreaks(context)])],
     prReview,
   };
 };

@@ -190,6 +190,8 @@ export const ciPath = async (flow: Flow): Promise<void> => {
 
   await steps.recordPreexisting(context, context.state.findings);
   parkOnLeftovers(context);
+  // No repair is left to take one here, and every stage but the wait has run.
+  parkOnFixBreaks(context, {isEveryStageRun: true});
 
   const first = await steps.waitForCi(context);
 
@@ -249,15 +251,12 @@ export const finishFlow = async (flow: Flow): Promise<void> => {
 const lightReview = async (flow: Flow): Promise<FirstFindings | undefined> => {
   const {context, steps} = flow;
   const {range, scope} = firstReviewRange(context, {isSpecialist: true});
-  const {answer, weakTests} = await reviewWithTestJudge(
-    context,
-    async (reading) =>
-      steps.runReview(reading, {label: 'Review', scope, step: 'review'}, range)
+  const answer = await reviewWithTestJudge(context, async (reading) =>
+    steps.runReview(reading, {label: 'Review', scope, step: 'review'}, range)
   );
   const findings = [
     ...new Set([
       ...foldTriedMinors(context, answer),
-      ...weakTests,
       ...openFixBreaks(context),
     ]),
   ];

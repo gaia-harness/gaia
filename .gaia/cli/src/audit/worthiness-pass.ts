@@ -3,15 +3,14 @@
  * fix. The
  * test judge beside the first review (`test-judge.ts`) has judged most tests by
  * then, so this one asks only about those with no verdict at their current
- * content, and about those whose stored complaint a later change may have met.
+ * content, and about those asked again with no new verdict recorded.
  * Its verdicts are recorded only: a `fix` or `delete` becomes a leftover for
  * `/gaia-residue`, never an edit, and the merge-time presence check stays the
  * independent second gate.
  */
 import {freshStep} from './finding-names.js';
-import {RE_REPORTED_NOTE} from './finding-notes.js';
-import type {Finding, FlowContext} from './state.js';
-import {logEvent, TEST_VALUE_SOURCE} from './state.js';
+import type {FlowContext} from './state.js';
+import {logEvent} from './state.js';
 import {git} from './step-helpers.js';
 import {
   evaluate,
@@ -29,37 +28,8 @@ import type {RouteElement} from './worthiness.js';
 // a test already settled, and one still waiting for the evaluator.
 const QUIET_ROUTES = new Set(['evaluate', 'keep', 'settled']);
 
-const isWeakTestOf = (
-  finding: Finding,
-  {file, fullName}: RouteElement
-): boolean =>
-  finding.source === TEST_VALUE_SOURCE &&
-  file === finding.file &&
-  fullName === finding.testName;
-
-const isTightened = (finding: Finding, element: RouteElement): boolean =>
-  finding.outcome === 'fixed' && isWeakTestOf(finding, element);
-
-// A fix can meet a complaint with a second test and leave the judged one as it
-// was, so the stored verdict still matches the test's content but predates the
-// fix. The judge beside the review may also have left an outdated verdict
-// unanswered.
-const askAgain = (
-  {state}: FlowContext,
-  element: RouteElement
-): RouteElement => {
-  const complaint =
-    state.findings.find((candidate) => isTightened(candidate, element))
-      ?.failureScenario ??
-    state.judgedTests?.find((judged) => testOf(judged) === testOf(element))
-      ?.complaint;
-
-  return complaint === undefined ? element : (
-      {...element, complaint, route: 'evaluate'}
-    );
-};
-
-// For the pass after a later fix: only what the pass before it got no new verdict on.
+// What the judge beside the review, or the pass before this one, got no new
+// verdict on.
 const askUnanswered = (
   {state}: FlowContext,
   element: RouteElement
@@ -71,55 +41,6 @@ const askUnanswered = (
   return complaint === undefined ? element : (
       {...element, complaint, route: 'evaluate'}
     );
-};
-
-// A fix claimed to have tightened these, and the tests are still not worth keeping.
-const reopenStillWeak = (
-  {state}: FlowContext,
-  pending: readonly RouteElement[]
-): void => {
-  for (const finding of state.findings) {
-    if (pending.some((element) => isTightened(finding, element))) {
-      finding.outcome = 'recorded';
-      finding.isStillWeak = true;
-    }
-  }
-};
-
-// What the review of the audit's own fix found still wrong, which this pass's
-// verdict does not overrule: it runs beside that review.
-const isHeldByFixReview = ({admittedAs, notes, outcome}: Finding): boolean =>
-  admittedAs === 'fix-break' ||
-  (outcome === 'open' && notes.includes(RE_REPORTED_NOTE));
-
-// subset of .gaia/cli/src/audit/state.ts#findingOutcomes
-const NOT_FIXED: readonly Finding['outcome'][] = [
-  'open',
-  'polish',
-  'recorded',
-  'scope-exceeded',
-];
-
-// Another fix can meet a complaint whose own fix did not stand.
-const closeNowKept = (
-  {state}: FlowContext,
-  elements: readonly RouteElement[],
-  head: string | undefined
-): void => {
-  for (const finding of state.findings) {
-    const named = elements.filter((element) => isWeakTestOf(finding, element));
-
-    if (
-      !isHeldByFixReview(finding) &&
-      NOT_FIXED.includes(finding.outcome) &&
-      named.length > 0 &&
-      named.every(({route}) => route === 'keep')
-    ) {
-      finding.outcome = 'fixed';
-      // The finding's review thread is answered only when it names a commit.
-      finding.fixCommit = head;
-    }
-  }
 };
 
 const settleAsLeftover = (
@@ -226,11 +147,7 @@ const judgeTests = async (
 
   const answer = await askEvaluator(
     context,
-    routed.map((element) =>
-      isAfterLaterFix ?
-        askUnanswered(context, element)
-      : askAgain(context, element)
-    ),
+    routed.map((element) => askUnanswered(context, element)),
     // Its own files, so no verdict of a pass before it is read as new.
     isAfterLaterFix ? freshStep(context, 'worthiness-after-fix') : 'worthiness'
   );
@@ -257,9 +174,6 @@ const judgeTests = async (
 
   const head = git(context, 'rev-parse', 'HEAD');
   const raisedAt = head.exitCode === 0 ? head.stdout.trim() : undefined;
-
-  reopenStillWeak(context, pending);
-  closeNowKept(context, elements, raisedAt);
 
   for (const element of pending) settleAsLeftover(context, element, raisedAt);
 

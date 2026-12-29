@@ -21,6 +21,7 @@ import {
 import type {Finding, FlowContext, Severity} from './state.js';
 import {isCriticalOrMajor, PR_BODY_FILE, severities} from './state.js';
 import {stringOrEmpty} from './step-helpers.js';
+import {isUnnoticed, reopenUnnoticed} from './unnoticed-minor.js';
 
 /** The severity `value` names, in any case; undefined when it names none. */
 export const namedSeverity = (value: unknown): Severity | undefined =>
@@ -301,6 +302,23 @@ const takeStatement = (
   }
 };
 
+// Reopens a Minor no user would notice when a re-report says more of it than
+// that.
+const reopenContradicted = (
+  original: Finding,
+  {requirement, security, severity}: Record<string, unknown>
+): void => {
+  const named = namedSeverity(severity);
+  const isMore =
+    security === true ||
+    (named !== undefined && named !== 'Minor') ||
+    (requirement !== undefined && requirement !== null);
+
+  if (isMore && isUnnoticed(original)) {
+    reopenUnnoticed(original, 'a later review raised it as more than that');
+  }
+};
+
 /** What a re-report did to the finding this run already holds under its id. */
 type ReReport = {
   /** This re-report brought the carried finding into the run. */
@@ -319,10 +337,11 @@ type ReReport = {
  * raises to Critical or Major, which would otherwise stand with nothing left to
  * act on it, dropping its earlier question and challenge; a carried recorded
  * Minor reopens only when raised to Critical (an unaccepted authored one is
- * already reopened on adoption, except a prose-check one). An unflagged original
- * with no file takes the re-report's. A security flag or a higher severity on
- * the re-report carries over, and neither is ever taken back; an unknown
- * severity, or any on a finding the challenger downgraded, is ignored.
+ * already reopened on adoption, except a prose-check one and one no user would
+ * notice, which any raise, a security flag or a named requirement reopens). An
+ * unflagged original with no file takes the re-report's. A security flag or a
+ * higher severity on the re-report carries over, and neither is ever taken back;
+ * an unknown severity, or any on a finding the challenger downgraded, is ignored.
  */
 export const absorbReReport = (
   context: FlowContext,
@@ -349,13 +368,15 @@ export const absorbReReport = (
 
   addOnce(context, original);
 
+  // First, since a claimed requirement is read only from an open finding.
+  reopenContradicted(original, entry);
+
   if (!isElsewhere) takeStatement(context, original, entry);
 
   // One note per reopening: the judge counts the fixes that did not hold.
-  if (original.outcome === 'fixed' || original.isStillWeak === true) {
+  if (original.outcome === 'fixed') {
     original.outcome = 'open';
     original.notes.push(RE_REPORTED_NOTE);
-    delete original.isStillWeak;
   }
 
   // A fileless security finding covers every file; naming one would narrow it.

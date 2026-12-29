@@ -23,6 +23,7 @@ import {
   minorLimits,
   notePart,
   ownFixPart,
+  recordOnlyPart,
   wordingRepair,
 } from './prompt-parts.js';
 import {
@@ -40,12 +41,13 @@ import {
 } from './repo-relative.js';
 import type {TrackedIndex} from './repo-relative.js';
 import {claimRequirement} from './requirement-claim.js';
-import type {ReviewScope} from './review-scope.js';
+import type {ReviewCall} from './run-review.js';
 import {markRunSecurity, runSecuritySet} from './run-security.js';
 import {scopePrompt} from './scope-prompt.js';
 import {markSecuritySeen} from './security-seen.js';
 import type {Finding, FlowContext, Severity} from './state.js';
-import {git, parseArray, stringOrEmpty} from './step-helpers.js';
+import {headCommit, parseArray, stringOrEmpty} from './step-helpers.js';
+import {recordUnnoticed} from './unnoticed-minor.js';
 
 const CHECKLIST_DIRECTORY = '.gaia/audit/checklists';
 
@@ -147,11 +149,12 @@ const changedPathsOf = (
 export const reviewPrompt = (
   context: FlowContext,
   {
+    fixRange,
     isOwnFix = false,
     range,
     scope,
     step,
-  }: {isOwnFix?: boolean; range: string; scope?: ReviewScope; step: string}
+  }: Omit<ReviewCall, 'label'> & {range: string}
 ): string => {
   const {briefFile, hasRequirements, machineryRoot} = context;
   const checklists = matchedChecklists(context, [
@@ -173,9 +176,10 @@ export const reviewPrompt = (
     }).trim(),
     ...minorLimits(context),
     ...notePart(context),
+    ...recordOnlyPart(context),
     ...wordingRepair(context),
     ...(scope === undefined ? [] : [scopePrompt(context, scope)]),
-    ...(isOwnFix ? ownFixPart(context) : []),
+    ...(isOwnFix ? ownFixPart(context, fixRange) : []),
     ...checklists.map(({body}) => body),
   ].join('\n\n');
 };
@@ -280,8 +284,8 @@ const runTrackedFiles = (
  * adds no new finding; an entry reusing an id for another file is added, and
  * one flagging security there also marks the original. An unknown
  * severity reads as Major so it is challenged. A note is kept apart and is not
- * among the returned findings. Every stage adds through here,
- * so each applies this run's security set.
+ * among the returned findings; a Minor no user would notice is, recorded. Every
+ * stage adds through here, so each applies this run's security set.
  */
 export const addFindings = (
   context: FlowContext,
@@ -290,13 +294,7 @@ export const addFindings = (
 ): Finding[] => {
   const {everyAccept = [], findings} = context.state;
   // The commit the finding's `line` counts in, since a later fix shifts lines.
-  const head = git(context, 'rev-parse', 'HEAD');
-  const sha = head.stdout.trim();
-  // A SHA-1 or a SHA-256 object id.
-  const raisedAt =
-    head.exitCode === 0 && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha) ?
-      sha
-    : '';
+  const raisedAt = headCommit(context);
   let count = lastFindingNumber(context.state, source);
   const {isUnlisted, tracked} =
     raw.length === 0 ?
@@ -306,6 +304,7 @@ export const addFindings = (
   const adopted: Finding[] = [];
   // One finding per accept key: a second entry echoing it is numbered as new.
   const keyed = new Set<string>();
+  const entries = new Map<Finding, Record<string, unknown>>();
   const added = raw
     .filter(
       (entry): entry is Record<string, unknown> =>
@@ -372,6 +371,8 @@ export const addFindings = (
 
       setFixFiles(finding, entry.fix_files);
       claimRequirement(context, finding, entry.requirement);
+      // An accept settles the one that echoes its key.
+      if (key === undefined) entries.set(finding, entry);
 
       return [finding];
     });
@@ -384,6 +385,8 @@ export const addFindings = (
     findings,
     runSecuritySet(findings, recordedAccepts(context.state))
   );
+
+  for (const [finding, entry] of entries) recordUnnoticed(finding, entry);
 
   // Written before anything publishes, whatever the verdict.
   if ([...reFlagged, ...added].some((finding) => finding.isSecurity)) {

@@ -183,22 +183,37 @@ describe('a break the repair missed, reported as new by a security run', () => {
     });
   });
 
-  test('takes a new report in the file of a break an earlier run left as that break', async () => {
-    // The earlier run's fix wrote line 8, so it predates this audit.
-    const audit = run({
-      again: {line: 8},
-      first: rewritten(ORIGINAL, 5, 'firstFix'),
-      isBreakCarried: true,
-      repair: rewritten(ORIGINAL, 5, 'repaired'),
-    });
+  test.each([
+    ['', {}],
+    [
+      ', though the review says no user would notice it',
+      {
+        nearest_requirement: 'none',
+        unnoticed_because: 'only the server log shows it',
+      },
+    ],
+  ])(
+    'repairs a new report in the file of a break an earlier run left as that break%s',
+    async (_name, answers) => {
+      // The earlier run's fix wrote line 8, so it predates this audit.
+      const audit = run({
+        again: {line: 8, ...answers},
+        first: rewritten(ORIGINAL, 5, 'firstFix'),
+        isBreakCarried: true,
+        repair: rewritten(ORIGINAL, 5, 'repaired'),
+      });
 
-    recordAt(audit, audit.context.preAuditHead, {
-      findings: [{...BROKEN, file: FILE, id: 'earlier#1', line: 5}],
-    });
-    carryFixBreaks(audit.context);
-    await audit.run();
+      recordAt(audit, audit.context.preAuditHead, {
+        findings: [{...BROKEN, file: FILE, id: 'earlier#1', line: 5}],
+      });
+      carryFixBreaks(audit.context);
+      await audit.run();
 
-    expect(fixesOf(audit)).toHaveLength(2);
-    expect(byText(audit, 'the total is off')?.admittedAs).toBe('fix-break');
-  });
+      expect(fixesOf(audit)).toHaveLength(2);
+      expect(byText(audit, 'the total is off')).toMatchObject({
+        admittedAs: 'fix-break',
+        outcome: 'fixed',
+      });
+    }
+  );
 });

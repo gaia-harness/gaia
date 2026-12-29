@@ -43,7 +43,7 @@ export type LeftoverEntry = {
   /** The finding's severity, when a review raised it. */
   severity?: string;
   summary: string;
-  /** Why it is still in the code; an entry no review raised needs another run. */
+  /** Why it is still in the code; `leftoverRow` gives an entry without one its tag. */
   tag?: ReasonTag;
   /** The test a test-value row is about: with `path`, what identifies the row. */
   test?: {fullName: string; signal: string};
@@ -167,7 +167,10 @@ export const leftoverRow = (
   entry: LeftoverEntry,
   label?: RowLabel
 ): LeftRow => {
-  const tag = entry.tag ?? REASON_TAGS.anotherRun;
+  // No record keeps the tag of a weak test, which no fix takes.
+  const untagged =
+    entry.test === undefined ? REASON_TAGS.anotherRun : REASON_TAGS.unnoticed;
+  const tag = entry.tag ?? untagged;
 
   return {
     file: entry.path,
@@ -187,7 +190,6 @@ export const leftoverRow = (
     ...(entry.severity === undefined ? {} : {severity: entry.severity}),
     summary: entry.summary,
     tag,
-    ...(entry.test === undefined ? {} : {testName: entry.test.fullName}),
   };
 };
 
