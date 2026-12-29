@@ -167,7 +167,7 @@ test.each([
   }
 );
 
-test('the light route makes no third fix for a red CI after a repair that commits nothing', async () => {
+test('the light route fixes a red CI after a repair that commits nothing, and still gives the gate none', async () => {
   const run = ownFixRun({
     ci: [RED],
     edits: [
@@ -177,12 +177,13 @@ test('the light route makes no third fix for a red CI after a repair that commit
       undefined,
     ],
     findings: [{severity: 'Minor'}],
-    reviews: [[reported({id: 'review#1', worked_before: false})]],
+    reviews: [[reported({id: 'review#1', worked_before: false})], []],
     route: 'light',
   });
 
-  await expect(run.run()).rejects.toMatchObject(parkedOn(/CI red/));
-  expect(fixesOf(run)).toHaveLength(2);
+  await run.run();
+
+  expect(fixesOf(run)).toHaveLength(3);
   expect(run.gateLimits).toEqual([0]);
 });
 
@@ -245,4 +246,21 @@ test('the light route parks on a Major its one repair missed, before the final g
   );
   expect(isGateReached).toBe(false);
   expect(fixesOf(run)).toHaveLength(2);
+});
+
+test('the light route reviews a CI fix past its bound, and no other commit', () => {
+  const run = ownFixRun({route: 'light'});
+  const reviews = {
+    ...startOwnFixReviews(run.context.preAuditHead),
+    isCiFixNext: true,
+    spent: 2,
+  };
+  const fix = run.world.fix(() => {
+    write(run.world.root, SOURCE, 'const a = 9;\n');
+  });
+
+  expect(takeLaterReview(run.context, reviews, {fix, label: 'ci'})).toBe(true);
+  expect(() =>
+    takeLaterReview(run.context, reviews, {fix, label: 'prose'})
+  ).toThrow('after both fix reviews were spent');
 });

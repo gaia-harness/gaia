@@ -1,5 +1,6 @@
 import {describe, expect, test, vi} from 'vitest';
-import {collectCi, readStartChecks, waitForCi} from '../ci.js';
+import {readStartChecks} from '../ci-start.js';
+import {collectCi, waitForCi} from '../ci.js';
 import {
   BASE_TIP,
   instantSleeps,

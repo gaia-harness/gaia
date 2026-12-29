@@ -24,11 +24,16 @@ import {isCriticalOrMajor, logEvent} from './state.js';
 import {gitText} from './step-helpers.js';
 import {isTestFile} from './tier.js';
 
-/** The first review can lead to one repair, and the second reads that repair. */
+/**
+ * The first review can lead to one repair, and the second reads that repair. A
+ * fix of a red required check is reviewed past this bound too.
+ */
 const MAXIMUM_REVIEWS = 2;
 
 /** How far the reviews of one run's own fixes have come. */
 export type OwnFixReviews = {
+  /** The next commit `takeLaterReview` is asked about fixes a red required check. */
+  isCiFixNext?: boolean;
   /** A judge's redirect or the repair has taken the one repair. */
   isRepairSpent?: boolean;
   /** The commit up to which nothing the audit committed is left to review. */
@@ -41,7 +46,7 @@ export const startOwnFixReviews = (since: string): OwnFixReviews => ({
   spent: 0,
 });
 
-/** Whether no review is left to read another fix. */
+/** Whether no review is left for another fix, except one of a red required check. */
 export const areReviewsSpent = ({spent}: OwnFixReviews): boolean =>
   spent >= MAXIMUM_REVIEWS;
 
@@ -65,16 +70,20 @@ const hasCode = (
 /**
  * Whether a fix review reads `fix`, a later stage's commit: only one that
  * changed code, which it counts against the run's bound. Parks when no review
- * is left for it.
+ * is left for it, unless it is a CI fix (`isCiFixNext`), which always gets one.
  */
 export const takeLaterReview = (
   context: FlowContext,
   reviews: OwnFixReviews,
   {fix, label}: {fix: {after: string; before: string}; label: string}
 ): boolean => {
+  const isCiFix = reviews.isCiFixNext === true;
+
+  delete reviews.isCiFixNext;
+
   if (!hasCode(context, fix)) return false;
 
-  if (areReviewsSpent(reviews)) {
+  if (!isCiFix && areReviewsSpent(reviews)) {
     throw unfinishedPark(
       `the ${label} fix changed code after both fix reviews were spent`
     );

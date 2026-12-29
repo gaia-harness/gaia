@@ -29,6 +29,9 @@
 #                     check or workflow and nothing stands in, which ends
 #                     the wait at once
 #   6   CLOSED        the pull request was closed without merging
+#   7   STALE_CHECK   GitHub still lists a required check as running although its
+#                     Actions run has ended; stderr gives the command that
+#                     starts the job again, which this script never runs itself
 #   2   a refusal rather than a verdict: a usage error, no gh on PATH, or a gh
 #       that never answered across the whole bound (see $reads_ok below)
 #   130 / 143         a SIGINT or SIGTERM interrupted the wait
@@ -94,6 +97,10 @@ PROGRAM_NAME="pr-wait-merge.sh"
 DEFAULT_ATTEMPTS=5
 DEFAULT_INTERVAL=30
 
+# Seconds between the two reads that must both show a check unfinished after its
+# run has ended. The default bound has room for both.
+STALE_CHECK_SPACING=120
+
 usage() {
   cat <<EOF
 Usage: bash .gaia/scripts/$PROGRAM_NAME --pr <number> [--repo <[HOST/]OWNER/REPO>]
@@ -120,7 +127,7 @@ Usage: bash .gaia/scripts/$PROGRAM_NAME --pr <number> [--repo <[HOST/]OWNER/REPO
 
 Prints one verdict token on stdout and exits:
   MERGED (0), GREEN (0, --until-green only), CONFLICTING (3), CHECK_FAILED (4),
-  TIMEOUT (5), CLOSED (6).
+  TIMEOUT (5), CLOSED (6), STALE_CHECK (7).
 Exit 2 is a refusal rather than a verdict: a usage error, no gh, or a gh that
 never answered.
 EOF
@@ -281,6 +288,7 @@ attempt=0
 reads_ok=0
 DECLARED_REQUIRED=""
 GREEN_BLOCKER=""
+next_stale_read=0
 
 while [ "$attempt" -lt "$ATTEMPTS" ]; do
   attempt=$((attempt + 1))
@@ -343,6 +351,17 @@ while [ "$attempt" -lt "$ATTEMPTS" ]; do
     break
   fi
 
+  # Counted in sleeps, and skipped in a wait too short for two reads.
+  waited_seconds=$(((attempt - 1) * INTERVAL))
+  if [ -n "$state" ] && [ "$waited_seconds" -ge "$next_stale_read" ] &&
+    [ $(((ATTEMPTS - 1) * INTERVAL)) -ge "$STALE_CHECK_SPACING" ]; then
+    next_stale_read=$((waited_seconds + STALE_CHECK_SPACING))
+    if stale_check_found; then
+      verdict="STALE_CHECK"
+      break
+    fi
+  fi
+
   # Sleep between reads, never after the last one: a bound of N attempts owes
   # N-1 waits, and sleeping after the final read would add the interval to
   # every timeout for nothing.
@@ -393,6 +412,10 @@ case "$verdict" in
   CHECK_FAILED)
     printf '%s: %s\n' "$PROGRAM_NAME" "$(explain_failure)" >&2
     exit 4
+    ;;
+  STALE_CHECK)
+    printf '%s: %s\n' "$PROGRAM_NAME" "$(explain_stale_checks)" >&2
+    exit 7
     ;;
   *)
     printf '%s: PR #%s was still open after %s attempt(s) %s second(s) apart.\n' \

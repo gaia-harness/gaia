@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-12-07
-updated: 2026-12-29
+updated: 2026-12-30
 tags: [concept, audit, review]
 ---
 
@@ -69,6 +69,8 @@ An audit reviews while CI runs, but waits for every required check before its fi
 
 - A run that only ends an accepted park does not wait: every required check must already have passed when you start it.
 - A check that also fails on the base branch, or that failed because the CI service broke, is not the pull request's to fix. The run parks, and the reason names the check.
+- When a run parks because GitHub still lists a check as running although its Actions run has ended, the audit has already started the job again once, or GitHub refused. Run the command the reason gives, then audit again.
+- A check that turns red on a commit the audit pushed gets up to two fixes in a run. When it is still red, the run parks and names it.
 
 ## The checks after a fix
 
@@ -80,7 +82,7 @@ Commit every file the branch needs before the audit. The checks read a file that
 
 A default audit reviews what it committed, unless that changed only comments and docs. The lighter specialist route does the same for its first fix. The reviewer is a new read-only session that never sees what the fixer said. `.gaia/audit/prompts/review-own-fix.md` says what it reports.
 
-A run makes at most two of these reviews, with one repair between them. A break the second review finds parks the run.
+A run makes at most two of these reviews, with one repair between them. A break the second review finds parks the run. A fix of a red required check is reviewed past that bound, and a break its review finds then parks the run too.
 
 - **The next run** takes up a break that was still there when the run parked. No other parked finding is held this way, nor is a break held as a security finding: when the next run audits in full, such a finding counts again only when the new review raises it.
 - **An earlier record that cannot be read**: when the reason names one, every run keeps parking until a person moves or deletes that file.
