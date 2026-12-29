@@ -99,7 +99,7 @@ const acceptBullet = (
   ];
 };
 
-/** The flags that rerun the audit a run was asked for, each with a space before it; empty for a plain default run. */
+/** The flags the next run needs, each with a space before it: those of the audit this run was asked for, and the one that goes on after the stop. */
 export const rerunFlag = (
   summary: Pick<
     AuditSummary,
@@ -138,7 +138,7 @@ export const parkSteps = (
   '',
   ...(flag.includes(AFTER_STOP_FLAG) ?
     [
-      `The last runs in a row all parked on findings, so the next one needs a person's word. \`${AFTER_STOP_FLAG}\` gives it: only a person decides to add it.`,
+      `This pull request's audits keep parking on findings, so unless every finding is accepted, the next run needs a person's word. \`${AFTER_STOP_FLAG}\` gives it: only a person decides to add it.`,
       '',
     ]
   : []),

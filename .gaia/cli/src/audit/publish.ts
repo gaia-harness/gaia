@@ -179,7 +179,8 @@ export const publishVerdict = (
   dropLoopPark(recordContext, published.head);
 
   // The run history takes a verdict only once the record holds it. It feeds
-  // shown costs alone, so a failed append does not fail the publish.
+  // the shown costs and the stop of `stop-rule.ts`, never a verdict, so a failed
+  // append does not fail the publish.
   const appendRunHistory = (verdict: RecordVerdict): void => {
     try {
       recordRunEnd(context, published, verdict);
