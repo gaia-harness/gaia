@@ -103,16 +103,16 @@ See [how many tokens GAIA uses](https://docs.gaiaharness.com/models-and-context/
 
 GAIA [configures all of it](https://docs.gaiaharness.com/getting-started/project-layout/#the-frontend-stack) for you.
 
-| Area | What you get |
-| --- | --- |
-| App | [React Router 8](https://reactrouter.com/) with server rendering, and [TypeScript](https://www.typescriptlang.org/) in strict mode |
-| UI | [Tailwind](https://tailwindcss.com/), [shadcn/ui](https://ui.shadcn.com/) on [Base UI](https://base-ui.com/), [lucide-react](https://lucide.dev/) icons, dark mode, and toasts |
-| Forms | [Conform](https://conform.guide/) and [Zod](https://zod.dev/) |
-| Languages | [remix-i18next](https://github.com/sergiodxa/remix-i18next), with working examples |
-| Tests | [Storybook](https://storybook.js.org/) stories run by [Vitest](https://vitest.dev/) in a real browser with accessibility checks, and [Playwright](https://playwright.dev/) end to end |
-| Visual tests | [Chromatic](https://www.chromatic.com/), in light and dark mode |
-| API mocks | [MSW](https://mswjs.io/), shared by tests and Storybook |
-| Code quality | [ESLint](https://eslint.org/), [Stylelint](https://stylelint.io/), [Prettier](https://prettier.io/), and [commitlint](https://commitlint.js.org/) |
+| Area         | What you get                                                                                                                                                                          |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| App          | [React Router 8](https://reactrouter.com/) with server rendering, and [TypeScript](https://www.typescriptlang.org/) in strict mode                                                    |
+| UI           | [Tailwind](https://tailwindcss.com/), [shadcn/ui](https://ui.shadcn.com/) on [Base UI](https://base-ui.com/), [lucide-react](https://lucide.dev/) icons, dark mode, and toasts        |
+| Forms        | [Conform](https://conform.guide/) and [Zod](https://zod.dev/)                                                                                                                         |
+| Languages    | [remix-i18next](https://github.com/sergiodxa/remix-i18next), with working examples                                                                                                    |
+| Tests        | [Storybook](https://storybook.js.org/) stories run by [Vitest](https://vitest.dev/) in a real browser with accessibility checks, and [Playwright](https://playwright.dev/) end to end |
+| Visual tests | [Chromatic](https://www.chromatic.com/), in light and dark mode                                                                                                                       |
+| API mocks    | [MSW](https://mswjs.io/), shared by tests and Storybook                                                                                                                               |
+| Code quality | [ESLint](https://eslint.org/), [Stylelint](https://stylelint.io/), [Prettier](https://prettier.io/), and [commitlint](https://commitlint.js.org/)                                     |
 
 GAIA doesn't pick a host or a backend. Ask Claude to [set up deployment](https://docs.gaiaharness.com/getting-started/deployment/) for yours.
 
@@ -136,19 +136,19 @@ The [workflow overview](https://docs.gaiaharness.com/workflow/) shows each step.
 
 You don't need these day to day. The statusline suggests most of them when they have work to do.
 
-| Command | What it does |
-| --- | --- |
-| [`/gaia-debt`](https://docs.gaiaharness.com/workflow/debt/) | Fixes the tech-debt backlog, most severe first |
-| [`/gaia-next`](https://docs.gaiaharness.com/workflow/autonomy/#run-it-in-a-loop) | Runs the next open job. A bare `/loop` repeats it until none are left |
-| [`/update-deps`](https://docs.gaiaharness.com/maintenance/update-deps/) | Resolves security advisories and updates packages, with the code changes a major version needs |
-| [`/update-gaia`](https://docs.gaiaharness.com/maintenance/update-gaia/) | Brings in the latest GAIA release and keeps your customizations |
-| [`/gaia-wiki`](https://docs.gaiaharness.com/maintenance/wiki/) | Brings the wiki up to date with the code and cleans it up |
-| [`/gaia-cleanse`](https://docs.gaiaharness.com/maintenance/cleanse/) | Removes stale, repeated, or contradictory text from Claude's memory and rules |
-| [`/gaia-codify`](https://docs.gaiaharness.com/maintenance/codify/) | Turns a recurring audit finding into a check, a skill, or a rule |
-| [`/gaia-residue`](https://docs.gaiaharness.com/maintenance/residue/) | Sorts the findings audits left unfixed |
-| [`/gaia-fitness`](https://docs.gaiaharness.com/maintenance/fitness/) | Grades your Claude setup from F to A+ and offers fixes |
-| [`/gaia-react-perf`](https://docs.gaiaharness.com/skills/react-performance/) | Finds why a component re-renders when it shouldn't |
-| [`/gaia-forensics`](https://docs.gaiaharness.com/maintenance/forensics/) | Turns a GAIA command or hook that went wrong into a bug report |
+| Command                                                                          | What it does                                                                                   |
+| -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| [`/gaia-debt`](https://docs.gaiaharness.com/workflow/debt/)                      | Fixes the tech-debt backlog, most severe first                                                 |
+| [`/gaia-next`](https://docs.gaiaharness.com/workflow/autonomy/#run-it-in-a-loop) | Runs the next open job. A bare `/loop` repeats it until none are left                          |
+| [`/update-deps`](https://docs.gaiaharness.com/maintenance/update-deps/)          | Resolves security advisories and updates packages, with the code changes a major version needs |
+| [`/update-gaia`](https://docs.gaiaharness.com/maintenance/update-gaia/)          | Brings in the latest GAIA release and keeps your customizations                                |
+| [`/gaia-wiki`](https://docs.gaiaharness.com/maintenance/wiki/)                   | Brings the wiki up to date with the code and cleans it up                                      |
+| [`/gaia-cleanse`](https://docs.gaiaharness.com/maintenance/cleanse/)             | Removes stale, repeated, or contradictory text from Claude's memory and rules                  |
+| [`/gaia-codify`](https://docs.gaiaharness.com/maintenance/codify/)               | Turns a recurring audit finding into a check, a skill, or a rule                               |
+| [`/gaia-residue`](https://docs.gaiaharness.com/maintenance/residue/)             | Sorts the findings audits left unfixed                                                         |
+| [`/gaia-fitness`](https://docs.gaiaharness.com/maintenance/fitness/)             | Grades your Claude setup from F to A+ and offers fixes                                         |
+| [`/gaia-react-perf`](https://docs.gaiaharness.com/skills/react-performance/)     | Finds why a component re-renders when it shouldn't                                             |
+| [`/gaia-forensics`](https://docs.gaiaharness.com/maintenance/forensics/)         | Turns a GAIA command or hook that went wrong into a bug report                                 |
 
 ### Rules, Hooks, Skills
 
