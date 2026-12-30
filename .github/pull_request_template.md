@@ -16,7 +16,7 @@
 
 ## Checklist
 
-- [ ] Quality gate is green locally: `pnpm typecheck`, `bash .gaia/scripts/frontend-lint-delta.sh --root . --working-tree`, `pnpm test`, `pnpm build`. Zero warnings.
+- [ ] Followed `wiki/decisions/Quality Gate.md` before each commit. Zero warnings.
 - [ ] Updated `CHANGELOG.md` under `## [Unreleased]` if this change is user-visible.
 - [ ] Updated or added wiki pages in `wiki/concepts`, `wiki/decisions`, or `wiki/modules` if this change affects a documented pattern.
 - [ ] Verified the change does not break the first-run `/gaia-init` flow (if touching `.claude/`, language files, or branding paths).

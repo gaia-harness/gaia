@@ -24,7 +24,7 @@ Write few tests, mostly integration. Which test, and at which layer: `.claude/do
 
 ## 4. Keep Code Clean
 
-Lint once, when the code and its tests are written, never after each edit: `bash .gaia/scripts/frontend-lint-delta.sh --root . --working-tree`. It fixes formatting and auto-fixable lint in the web app's changed files and runs the `lint` script of each other changed member. Where a member's script only reports, fix what it flags. Do not run it again to confirm your fixes: the commit hook or the Quality Gate lints them. Never run `eslint` on a folder.
+Lint once, when the code and its tests are written, never after each edit: `bash .gaia/scripts/frontend-lint-delta.sh --root . --working-tree`. It fixes formatting and auto-fixable lint in the web app's changed JavaScript and TypeScript files and runs the `lint` script of each other changed member. Where a member's script only reports, fix what it flags. Do not run it again to confirm your fixes: the commit hook or the Quality Gate lints them. Never run `eslint` on a folder.
 <!-- gaia:maintainer-only:start -->
 `.gaia/cli`'s `lint` only reports; `pnpm -C .gaia/cli lint:fix` applies the fixable findings.
 <!-- gaia:maintainer-only:end -->

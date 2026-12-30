@@ -12,7 +12,8 @@
 #     another member can consume a library.
 #   - the package defines the scripts and the lint-staged config the hook looks
 #     for, since the hook skips a missing one in silence
-#   - it is a .ts, .tsx or .css file, the kinds lint-staged reads
+#   - it is a .ts, .tsx or .css file, the kinds lint-staged lints. A .css file
+#     outside app/, which lint-staged skips, still counts as covered.
 # The hook runs only the tests a change affects; CI runs the full suite.
 #
 # Exit: 0 with an answer, where no output means the hook covers every path; 1

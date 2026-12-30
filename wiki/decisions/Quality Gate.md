@@ -75,13 +75,13 @@ grep -vE '^\.gaia/(cli|tests|scripts)/'
 
 ## What the hook and the audit run
 
-A check runs once before the first audit. When `gaia audit run` will read this commit, leave out what the commit hook or that audit runs anyway.
+When `gaia audit run` will read this commit, leave out what the commit hook or that audit runs anyway.
 
 **Will an audit read it?** Yes only when the commit is on a branch whose pull request you will take to the merge by [[PR Merge Workflow]], and that pull request is neither of the two kinds that run no audit ([[PR Merge Workflow#Run the audit]]). Otherwise run every step: a commit on the default branch, work that ends without a pull request, a dependency bump that takes a review instead, or any commit you cannot tell about.
 
 When an audit will read it:
 
-- **Steps 3 to 5** go to the commit hook when this check exits 0 and prints nothing. On any path it prints, or another exit, run them here.
+- **Steps 3 to 5**, all but step 5's `gate-member-warnings.sh`, go to the commit hook when this check exits 0 and prints nothing. On any path it prints, or another exit, run them here.
 
   ```bash
   <the Quick check> | bash .gaia/scripts/gate-hook-gaps.sh
