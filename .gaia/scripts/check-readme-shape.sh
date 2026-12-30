@@ -8,7 +8,8 @@
 # Exit 0 clean; 1 on a finding, a raw HTML table, or a README.md that is missing
 # or holds no words; 2 on a usage error. A host without node fails.
 #
-# Badges, link targets, HTML tags, HTML comments and fenced code are not counted.
+# Headings, images, link targets, HTML tags, HTML comments and fenced code are
+# not counted.
 #
 # Maintainer-only, folded into .gaia/tests/shell-lint.sh.
 set -euo pipefail
