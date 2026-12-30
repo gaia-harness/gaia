@@ -62,6 +62,8 @@ indented line~  ```bash\n  ls\n  ```
 wrapped link or image~[two\nlines](a.md)
 wrapped link or image~[text](\na.md)
 wrapped link or image~![two\nlines](a.png)
+wrapped link or image~[![Build](https://a/b.svg)\n](https://a)
+wrapped link or image~[see [1] the\ndocs](a.md)
 table row with no leading pipe~A | B\n--- | ---\nfoo | bar
 table row with no leading pipe~A | B\n| --- | --- |
 ROWS
@@ -70,6 +72,14 @@ ROWS
   run bash "$CHECK" --root "$ROOT"
   [ "$status" -eq 1 ]
   grep -qF -- 'README.md:3: table row with no leading pipe: ' <<<"$output"
+
+  printf 'A | B\n--- | ---\nfoo | bar\nbaz | qux\n' > "$ROOT/README.md"
+  run bash "$CHECK" --root "$ROOT"
+  [ "$status" -eq 1 ]
+  local line
+  for line in 1 2 3 4; do
+    grep -qF -- "README.md:$line: table row with no leading pipe: " <<<"$output" || { echo "line $line: $output"; return 1; }
+  done
 }
 
 @test "a refused form inside code or a comment passes, and so does an image tag alone on its line" {

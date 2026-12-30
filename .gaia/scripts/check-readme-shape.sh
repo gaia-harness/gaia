@@ -62,14 +62,22 @@ const hide = (inlineCode) =>
 const findings = [];
 const refuse = (index, message) => findings.push(`README.md:${index + 1}: ${message}`);
 
+// Complete pairs go first, innermost outward, so a "]" inside a link's text
+// cannot pass for the end of that text.
+const unclosed = (text) => {
+  const rest = text.replace(/!?\[[^[\]]*\](?:\([^)]*\)|(?!\())/g, '');
+  return rest === text ? text : unclosed(rest);
+};
+
 const plain = hide(() => '`');
+let inTable = false;
 plain.forEach((text, index) => {
-  const previous = plain[index - 1] ?? '';
-  const followsRow = previous.startsWith('|') && !HEADING.test(text) && !LIST_ITEM.test(text);
+  if (text.trim() === '' || HEADING.test(text) || LIST_ITEM.test(text)) inTable = false;
+  else if (text.startsWith('|') || DELIMITER_ROW.test(text)) inTable = true;
   if (text.includes('\t')) refuse(index, 'tab: use spaces');
   if (/^\s+\S/.test(text)) refuse(index, 'indented line: start it at the margin, with no nested list, paragraph or fence');
-  if (/\[[^\]]*$|\]\([^)]*$/.test(text)) refuse(index, 'wrapped link or image: keep it on one line');
-  if (text.trim() !== '' && !text.startsWith('|') && (followsRow || [text, plain[index + 1] ?? ''].some((row) => DELIMITER_ROW.test(row)))) {
+  if (/\[[^\]]*$|\]\([^)]*$/.test(unclosed(text))) refuse(index, 'wrapped link or image: keep it on one line');
+  if (text.trim() !== '' && !text.startsWith('|') && (inTable || [text, plain[index + 1] ?? ''].some((row) => DELIMITER_ROW.test(row)))) {
     refuse(index, 'table row with no leading pipe: start it with `|`, or leave a blank line after the table');
   }
 });
