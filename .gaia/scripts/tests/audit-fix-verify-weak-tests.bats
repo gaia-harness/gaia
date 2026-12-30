@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # bats file_tags=installed-dependencies
 # audit-fix-verify.sh: what a weak test's fix may do to test files. The check
-# counts tests with the extractor, which needs the installed `typescript`.
+# lists tests with the extractor, which needs the installed `typescript`.
 
 . "$BATS_TEST_DIRNAME/helpers/audit-fix-verify-fixture.sh"
 
@@ -53,7 +53,7 @@ check_weak_test() {
   edit_test "/^\}\);\$/d;/names the owner/d"
   printf '});\n' >>"$REPO/$TEST_FILE"
   check_weak_test
-  assert_fail_kind weak-test-lost "$TEST_FILE: it holds 1 tests, and held 2" || return 1
+  assert_fail_kind weak-test-lost "$TEST_FILE: the test 'names the owner' is gone" || return 1
   # row: a file the extractor cannot read
   reset_case
   seed_weak_test
@@ -100,7 +100,64 @@ check_weak_test() {
   seed_weak_test suite/a.bats
   printf '@test "a" {\n  true\n}\n' >"$REPO/suite/a.bats"
   check_weak_test suite/a.bats
-  assert_fail_kind weak-test-lost "suite/a.bats: it holds 1 tests, and held 2"
+  assert_fail_kind weak-test-lost "suite/a.bats: the test 'b' is gone"
+}
+
+# rewrite_test <title> [<line>...]: gives the test of that title these lines as its body.
+rewrite_test() {
+  local title="$1"
+  shift
+  TITLE="$title" BODY="$(printf '%s\n' "$@")" awk '
+    index($0, "it(\047" ENVIRON["TITLE"] "\047") { print; if (ENVIRON["BODY"] != "") print ENVIRON["BODY"]; skipping = 1; next }
+    skipping && /^}\);/ { skipping = 0 }
+    !skipping { print }' "$REPO/$TEST_FILE" >"$BATS_TEST_TMPDIR/edited" && cp "$BATS_TEST_TMPDIR/edited" "$REPO/$TEST_FILE"
+}
+
+# bats test_tags=protected
+@test "lost tests: beside a weak test's fix, each test of its file keeps its name, and one no entry names its body" {
+  # row: a neighbor emptied
+  seed_weak_test
+  rewrite_test 'lists the rows'
+  edit_test "s/toBe\('ada'\)/toEqual({name: 'ada'})/"
+  check_weak_test
+  assert_fail_kind weak-test-lost "$TEST_FILE: the test 'lists the rows', which no entry names, was changed" || return 1
+  # row: a neighbor weakened in a literal alone
+  reset_case
+  seed_weak_test
+  edit_test "s/toHaveLength\(3\)/toHaveLength(0)/"
+  check_weak_test
+  assert_fail_kind weak-test-lost "$TEST_FILE: the test 'lists the rows', which no entry names, was changed" || return 1
+  # row: the weak test swapped for another, so the file holds as many
+  reset_case
+  seed_weak_test
+  edit_test "s/names the owner/renders/"
+  check_weak_test
+  assert_fail_kind weak-test-lost "$TEST_FILE: the test 'names the owner' is gone" || return 1
+  # row: a neighbor swapped for another
+  reset_case
+  seed_weak_test
+  edit_test "s/lists the rows/renders/"
+  check_weak_test
+  assert_fail_kind weak-test-lost "$TEST_FILE: the test 'lists the rows' is gone" || return 1
+  # row: a test with no literal title lost, a named one added
+  reset_case
+  seed_weak_test
+  printf '%s\n' "it(title, () => {" '  expect(rows).toEqual([]);' '});' >>"$REPO/$TEST_FILE"
+  git -C "$REPO" commit -qam untitled
+  take_baseline
+  take_digests
+  edit_test "s/it\(title,/it('empties',/"
+  check_weak_test
+  assert_fail_kind weak-test-lost "$TEST_FILE: a test with no literal title is gone" || return 1
+  # row: another entry names the file, so its repair may change the neighbor
+  reset_case
+  seed_weak_test
+  write_dispositions "$(jq -c --arg path "$TEST_FILE" '.entries | .[1].title = "the rows in " + $path + " are wrong"' "$DISPOSITIONS_FILE")"
+  take_baseline
+  take_digests
+  edit_test "s/toHaveLength\(3\)/toHaveLength(4)/"
+  check_weak_test
+  assert_passes
 }
 
 # bats test_tags=protected

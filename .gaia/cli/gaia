@@ -37040,6 +37040,9 @@ var readPlanInputs = (context) => {
   }
   return { inputs: { classes, records }, ok: true };
 };
+var hasUnreadStories = ({
+  state
+}) => (state?.unreadTests ?? []).length > 0;
 var planFromRecord = (context, { classes, driver, records, route }) => {
   const seed = findSeed(context, { driver, records });
   if (seed?.reviewed_head === void 0 || seed.findings === void 0) {
@@ -37073,7 +37076,7 @@ var planFromRecord = (context, { classes, driver, records, route }) => {
     recordedAt: seed.written_at,
     ...seed.pr_reviewed_head === void 0 ? {} : { prReviewedHead: seed.pr_reviewed_head }
   };
-  if (needs.length === 0 && (context.state.unreadTests ?? []).length === 0 && route === "default" && seed.verdict === "clean" && whyNotProseTier(context, { ancestor, classes, paths }) === void 0) {
+  if (needs.length === 0 && !hasUnreadStories(context) && route === "default" && seed.verdict === "clean" && whyNotProseTier(context, { ancestor, classes, paths }) === void 0) {
     return { ...scope, reason: `prose only since ${since}`, tier: "prose" };
   }
   return { ...scope, reason: `changes since ${since}`, tier: "delta" };
@@ -41122,7 +41125,7 @@ var lostTestKinds = [
 var lostTestNotes = {
   "assertion-removed": "it removed a test assertion",
   "test-deleted": "it deleted a test",
-  "weak-test-lost": "it deleted or stopped a weak test, or left its file unreadable"
+  "weak-test-lost": "it lost, stopped or changed a test it may not, or left the file unreadable"
 };
 var otherLostKinds = [
   "assertion-removed",

@@ -111,11 +111,11 @@
 #     carrying its repo-relative path or its base name, as a whole name rather
 #     than part of a longer name or path, in path, title, failure_mode,
 #     suggested_fix, direction or repair_paths; one whose reason is test-value
-#     licenses only the file in its path. weak-test-lost names that file, which
-#     no entry licenses: it was deleted, holds fewer tests than at HEAD, its
-#     tests cannot be listed, or it gained a line that
-#     audit-fix-verify-tests-lib.sh's pattern for a weak test's file matches (at
-#     most three). Lines are compared with
+#     licenses only the file in its path. weak-test-lost names that file: it was
+#     deleted, its tests cannot be listed, a test it held at HEAD is gone by its
+#     full name or, with no entry naming that test, changed (at most three), or
+#     it gained a line that audit-fix-verify-tests-lib.sh's pattern for a weak
+#     test's file matches (at most three). Lines are compared with
 #     literals masked, so a changed expected value keeps its assertion. check
 #     --writer-snapshot <tree> runs the lost-test check alone, on what changed
 #     between <tree> (a tree id of working content) and the working content
@@ -137,7 +137,8 @@
 # early return, each on a line of its own), as does a marker in a new file or one
 # that only moved within its file; a weak test's own file is searched for more
 # forms, a closed list (WEAK_TEST_DISABLE_PATTERN, WEAK_BATS_DISABLE_PATTERN), and
-# one outside it passes too; and a path in an
+# one outside it passes too, as do a change to a test there with no literal
+# title and a row taken out of the weak test's own table; and a path in an
 # --extra-declared file is not judged, so a fixer repair edit to a test the
 # security writer or the gate's autofix also changed goes unchecked, except in a
 # weak test's own file and in a line-limit split, which the driver checks with

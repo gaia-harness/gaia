@@ -2,7 +2,8 @@
 #
 # The lost-test checks of audit-fix-verify.sh: refuse a delta that deletes a
 # test file, removes an assertion or test declaration line, or adds a marker that
-# stops tests running, and one that takes a test out of a weak test's own file.
+# stops tests running, and one that loses a test of a weak test's own file or
+# changes one there that no entry names.
 # Sourced only by audit-fix-verify.sh from its own directory, so a pinned copy
 # sources the pinned library. That script's header states what the check judges,
 # what it exempts and what it misses.
@@ -261,24 +262,52 @@ refuse_lost_tests() {
   return 0
 }
 
-# count_tests <tree> <path>: how many tests the file holds, by the extractor that
-# lists the tests for the test judge, so a file it cannot read fails.
-count_tests() {
-  local listed
-  _git cat-file blob "$1:$2" >"$TEMPORARY_DIRECTORY/counted-test" || return 1
-  listed="$(cd "$ROOT" && node .gaia/scripts/test-signals/extract-test-signals.mjs "$2" --stdin --report-unmatchable \
-    <"$TEMPORARY_DIRECTORY/counted-test" 2>/dev/null)" || return 1
-  grep -c . <<<"$listed"
-  return 0
+# list_tests <tree> <path> <out-file>: the file's tests, one JSON object each, by
+# the extractor that lists the tests for the test judge, so a file it cannot
+# read fails.
+list_tests() {
+  _git cat-file blob "$1:$2" >"$TEMPORARY_DIRECTORY/listed-test" || return 1
+  (cd "$ROOT" && node .gaia/scripts/test-signals/extract-test-signals.mjs "$2" --stdin --report-unmatchable \
+    <"$TEMPORARY_DIRECTORY/listed-test" 2>/dev/null) >"$3"
 }
 
-# refuse_lost_weak_tests <from> <to>: a weak-test-lost error for each file of a
-# test-value entry that is gone, holds fewer tests, cannot be read or gained a
-# line of its disable pattern. Such an entry names its own test file,
-# which refuse_lost_tests reads as a license to remove the test, and only a
-# person may allow that.
+# list_test_losses <path> <named-text-file>: prints what the tests in tests-after
+# lack of those in tests-before: each one gone by its full name, and each one
+# whose signal changed though no entry names it. A weak test's entry names it by
+# the title weak-tests.ts gives; any other entry names every test of a file it
+# licenses.
+list_test_losses() {
+  local is_licensed=false
+  names_test_file "$1" "$2" && is_licensed=true
+  jq -rn --arg path "$1" --argjson is_licensed "$is_licensed" \
+    --slurpfile dispositions "$DISPOSITIONS_FILE" \
+    --slurpfile before "$TEMPORARY_DIRECTORY/tests-before" \
+    --slurpfile after "$TEMPORARY_DIRECTORY/tests-after" '
+    def held($tests; $name): [$tests[] | select(.fullName == $name) | .signal];
+    def count($signals; $signal): [$signals[] | select(. == $signal)] | length;
+    [$dispositions[0].entries[] | select(.disposition == "fix" and .reason == "test-value" and .path == $path)
+      | .title | ltrimstr("Weak test: ")] as $weak
+    | ([$before[] | .fullName // empty] | unique[]) as $name
+    | held($before; $name) as $old
+    | held($after; $name) as $new
+    | if ($new | length) < ($old | length) then "the test \u0027\($name)\u0027 is gone"
+      elif $is_licensed or any($weak[]; . == $name) then empty
+      elif any($old[]; . as $signal | count($new; $signal) < count($old; $signal)) then
+        "the test \u0027\($name)\u0027, which no entry names, was changed"
+      else empty end' || return 1
+  jq -rn --slurpfile before "$TEMPORARY_DIRECTORY/tests-before" --slurpfile after "$TEMPORARY_DIRECTORY/tests-after" '
+    def untitled($tests): [$tests[] | select(.unmatchable)] | length;
+    if untitled($after) < untitled($before) then "a test with no literal title is gone" else empty end'
+}
+
+# refuse_lost_weak_tests <from> <to> <named-text-file>: a weak-test-lost error for
+# each file of a test-value entry that is gone, lost a test, changed one no entry
+# names, cannot be read or gained a line of its disable pattern. Such an entry
+# names its own test file, which refuse_lost_tests reads as a license to remove
+# the test, and only a person may allow that. The named text is that of the
+# other entries.
 refuse_lost_weak_tests() {
-  local from="$1" to="$2" file_path before after disable_pattern
+  local from="$1" to="$2" named_file="$3" file_path disable_pattern
   while IFS= read -r file_path; do
     [ -n "$file_path" ] || continue
     _git diff --quiet "$from" "$to" -- ":(literal)$file_path" && continue
@@ -286,12 +315,13 @@ refuse_lost_weak_tests() {
       add_error weak-test-lost "$file_path: the file was deleted"
       continue
     fi
-    if ! before="$(count_tests "$from" "$file_path")" || ! after="$(count_tests "$to" "$file_path")"; then
+    if ! list_tests "$from" "$file_path" "$TEMPORARY_DIRECTORY/tests-before" ||
+      ! list_tests "$to" "$file_path" "$TEMPORARY_DIRECTORY/tests-after" ||
+      ! list_test_losses "$file_path" "$named_file" >"$TEMPORARY_DIRECTORY/tests-lost"; then
       add_error weak-test-lost "$file_path: its tests cannot be listed"
       continue
     fi
-    [ "$after" -ge "$before" ] ||
-      add_error weak-test-lost "$file_path: it holds $after tests, and held $before"
+    add_line_errors weak-test-lost "$file_path" "$TEMPORARY_DIRECTORY/tests-lost"
     write_changed_lines "$from" "$to" "$file_path" || {
       add_error weak-test-lost "$file_path: its change cannot be read"
       continue
@@ -309,10 +339,14 @@ check_test_deletions() {
   local working_tree
   # A weak test's texts are the test judge's, which can cite a test to fold it
   # into, so such an entry licenses its own file alone.
-  jq -r '.entries[] | select(.disposition == "fix")
-    | if .reason == "test-value" then {path} else . end
-    | .path, .title, .failure_mode, .suggested_fix, .direction, (.repair_paths // [])[]
-    | select(type == "string")' "$DISPOSITIONS_FILE" >"$TEMPORARY_DIRECTORY/named" || {
+  {
+    jq -r '.entries[] | select(.disposition == "fix" and .reason != "test-value")
+      | .path, .title, .failure_mode, .suggested_fix, .direction, (.repair_paths // [])[]
+      | select(type == "string")' "$DISPOSITIONS_FILE" >"$TEMPORARY_DIRECTORY/named-by-others" &&
+      cp "$TEMPORARY_DIRECTORY/named-by-others" "$TEMPORARY_DIRECTORY/named" &&
+      jq -r '.entries[] | select(.disposition == "fix" and .reason == "test-value") | .path' \
+        "$DISPOSITIONS_FILE" >>"$TEMPORARY_DIRECTORY/named"
+  } || {
     add_error bad-input "cannot read the fix entries of $DISPOSITIONS_FILE"
     return 0
   }
@@ -321,7 +355,7 @@ check_test_deletions() {
     return 0
   }
   refuse_lost_tests HEAD "$working_tree" "$TEMPORARY_DIRECTORY/named" "$TEMPORARY_DIRECTORY/extra"
-  refuse_lost_weak_tests HEAD "$working_tree"
+  refuse_lost_weak_tests HEAD "$working_tree" "$TEMPORARY_DIRECTORY/named-by-others"
 }
 
 # `check --writer-snapshot <tree>` and its sibling form: judges only what

@@ -349,7 +349,7 @@ describe(
         );
         expect(state.tests.join('\n')).toContain(
           kind === 'test-deleted' ? 'it deleted a test' : (
-            'it deleted or stopped a weak test'
+            'it lost, stopped or changed a test it may not'
           )
         );
       }

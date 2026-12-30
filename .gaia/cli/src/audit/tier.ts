@@ -321,6 +321,12 @@ const readPlanInputs = (context: FlowContext): PlanInputsResult => {
   return {inputs: {classes, records}, ok: true};
 };
 
+// `planReplayRun` (audit-floor/tape.ts) plans with no state.
+const hasUnreadStories = ({
+  state,
+}: Partial<Pick<FlowContext, 'state'>>): boolean =>
+  (state?.unreadTests ?? []).length > 0;
+
 /** The plan from an earlier reviewed record on this pull request. */
 const planFromRecord = (
   context: FlowContext,
@@ -373,11 +379,11 @@ const planFromRecord = (
   };
 
   // The prose tier runs no PR review, which a specialist request asks for, no
-  // review of the change itself, which a protected file needs, and no fix round,
-  // which an unreadable story needs.
+  // review of the change itself, which a protected file needs, and no fix round
+  // that takes an unreadable story.
   if (
     needs.length === 0 &&
-    (context.state.unreadTests ?? []).length === 0 &&
+    !hasUnreadStories(context) &&
     route === 'default' &&
     seed.verdict === 'clean' &&
     whyNotProseTier(context, {ancestor, classes, paths}) === undefined

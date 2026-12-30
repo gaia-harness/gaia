@@ -24,7 +24,7 @@ const lostTestNotes = {
   'assertion-removed': 'it removed a test assertion',
   'test-deleted': 'it deleted a test',
   'weak-test-lost':
-    'it deleted or stopped a weak test, or left its file unreadable',
+    'it lost, stopped or changed a test it may not, or left the file unreadable',
 } satisfies Record<(typeof lostTestKinds)[number], string>;
 
 const otherLostKinds = [
