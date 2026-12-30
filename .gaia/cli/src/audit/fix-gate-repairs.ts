@@ -5,6 +5,7 @@
 import {FixAbandoned} from './fix-abandoned.js';
 import {changelogScopeCheck} from './fix-companions.js';
 import {stageablePaths} from './fix-declared.js';
+import {findingClass} from './fix-entry.js';
 import {removeLintExemptions, removeStaleMarkers} from './fix-exempt.js';
 import {canAskUndo, repairByFixer} from './fix-gate-fixer.js';
 import {fixTreeChecks} from './fix-guards.js';
@@ -12,12 +13,17 @@ import type {LengthFailure} from './fix-length.js';
 import {readLengthFailure} from './fix-length.js';
 import {repairWriterFile} from './fix-security.js';
 import type {FixSession} from './fix-session.js';
+import {changedPaths} from './fix-session.js';
 import {changedSinceSplit, undoSplits} from './fix-split-undo.js';
 import {answerLength} from './fix-split.js';
+import {standingFixes} from './fix-undo.js';
 import {MANIFEST_STEP_NAME, releaseManifestStep} from './gate-manifest.js';
 import {UNDECLARED_FILES_STEP_NAME} from './gate-new-files.js';
 import type {GateResult} from './gate-steps.js';
 import {runFixGate} from './gate.js';
+import {isWeakTest} from './state.js';
+import type {Finding} from './state.js';
+import {noteClaimedStories} from './unread-tests.js';
 
 // One repair per failing step, two per fix across steps: a third failure is
 // a fix that does not converge: the fixer undoes it alone when it can, or the
@@ -198,19 +204,44 @@ const answerFailure = async (
  * that count too. After a split, a failure that needs any repair but the
  * manifest's undoes the split, and so does a failed tree check. Once the
  * repairs are spent the fixer gets one more turn, which may only undo the fix
- * that breaks the step (`canAskUndo`). `pass` keeps the
- * rerun's logs apart from the first gate's.
+ * that breaks the step (`canAskUndo`). `targets` are the findings of the fix
+ * that no drop has taken out, one the fixer declined or a repair undid
+ * included. `pass` keeps the rerun's logs apart from the first gate's.
  */
 export const gateWithRepairs = async (
   session: FixSession,
+  targets: readonly Finding[],
   pass = ''
 ): Promise<void> => {
   const stem = `fix-${session.round}${pass}`;
-  const fixGate = async (run: number) =>
-    runFixGate(session.context, `${stem}-${run}`, {
+
+  const fixGate = async (run: number) => {
+    // Before each run: a repair can give up a story the fixer had reported fixed.
+    noteClaimedStories(session, targets);
+
+    // With no suite state the gate runs the unit suite itself. Only a weak
+    // test's fix in the tree asks for that: the fixer can decline one, or edit
+    // its file and still call it polish, and a repair can undo one.
+    const weak = targets.filter(isWeakTest);
+    const weakClasses = new Set(weak.map(findingClass));
+    const changed = weak.length > 0 ? changedPaths(session.context) : [];
+    const isWeakFixInTree =
+      weak.some(({file, trackedFile}) =>
+        changed.includes(trackedFile ?? file)
+      ) ||
+      standingFixes(session).some((entry) =>
+        weakClasses.has(entry.findingClass)
+      );
+    const gated =
+      isWeakFixInTree ?
+        {...session.context, suite: undefined}
+      : session.context;
+
+    return runFixGate(gated, `${stem}-${run}`, {
       manifestStep: () => releaseManifestStep(session),
       newFiles: stageablePaths(session),
     });
+  };
   let gate = await fixGate(1);
   let runs = 1;
   let isManifestRepaired = false;

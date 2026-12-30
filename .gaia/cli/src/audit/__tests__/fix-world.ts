@@ -81,11 +81,14 @@ export type World = {
   untracked: string[];
   /** Per verifier check, its errors; an empty list passes. */
   verdicts: string[][];
-  /** Each worthiness `route` answer, in order; a missing one is empty. */
-  worthinessRoutes: object[][];
+  /** Each worthiness `route` answer, in order: its tests, or its tests beside the story files it cannot read. A missing one is empty. */
+  worthinessRoutes: (object[] | UnreadableRoute)[];
   writerChecks: number[];
   writerDelta: string[];
 };
+
+/** What the route step prints, with exit 4, when it cannot read some story files. */
+type UnreadableRoute = {tests: object[]; unreadable: object[]};
 
 const ROOT = '/tree';
 
@@ -570,7 +573,12 @@ export const worldEffects = (world: World): FakeEffects => {
       }
 
       if (args[0]?.endsWith('worthiness-step.sh') && args[1] === 'route') {
-        return ok(JSON.stringify(world.worthinessRoutes.shift() ?? []));
+        const answer = world.worthinessRoutes.shift() ?? [];
+
+        return {
+          ...ok(JSON.stringify(answer)),
+          exitCode: Array.isArray(answer) ? 0 : 4,
+        };
       }
 
       if (command === 'bash' && args[2] === 'bounded-run') {

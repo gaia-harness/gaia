@@ -29,6 +29,7 @@ import {firstReviews, reviewOnce, specialistRounds} from './bounded-rounds.js';
 import type {FirstFindings} from './bounded-rounds.js';
 import {openFixBreaks} from './carried-breaks.js';
 import {MAXIMUM_CI_FIXES} from './ci-verdict.js';
+import {describedReview} from './description-review.js';
 import {checkingWording} from './false-wording.js';
 import {excludeUntracked} from './fix-exclude.js';
 import {recordUnchangedSiblings} from './fix-siblings.js';
@@ -65,6 +66,7 @@ import {isCriticalOrMajor, logEvent} from './state.js';
 import {gitText} from './step-helpers.js';
 import {newSuiteState} from './suite.js';
 import {reviewWithTestJudge} from './test-judge.js';
+import {unreadTestFindings} from './unread-tests.js';
 
 /** Prose loops whose commits get a fix review, per prose check. */
 const MAXIMUM_PROSE_PASSES = 2;
@@ -304,11 +306,16 @@ const lightReview = async (flow: Flow): Promise<FirstFindings | undefined> => {
   const {context, steps} = flow;
   const {range, scope} = firstReviewRange(context, {isSpecialist: true});
   const answer = await reviewWithTestJudge(context, async (reading) =>
-    steps.runReview(reading, {label: 'Review', scope, step: 'review'}, range)
+    steps.runReview(
+      reading,
+      {...describedReview(context), label: 'Review', scope, step: 'review'},
+      range
+    )
   );
   const findings = [
     ...new Set([
       ...foldTriedMinors(context, answer),
+      ...unreadTestFindings(context),
       ...openFixBreaks(context),
     ]),
   ];

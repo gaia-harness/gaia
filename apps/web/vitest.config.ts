@@ -186,5 +186,8 @@ export default defineConfig({
         setupFiles: ['./test/setup.story-dark.ts'],
       }),
     ],
+    // Vitest hides a passing test's console output when an agent runs it, and
+    // the warnings in it are for Claude to fix.
+    silent: false,
   },
 });

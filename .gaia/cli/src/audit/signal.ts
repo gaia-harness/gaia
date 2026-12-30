@@ -27,7 +27,7 @@ import {
 } from './path-classes.js';
 import {isHeldAsSecurity} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
-import {isCriticalOrMajor} from './state.js';
+import {isCriticalOrMajor, isSettledByCheck} from './state.js';
 
 /**
  * The audit's own machinery: a change to it fires the offer whatever the
@@ -151,13 +151,15 @@ const resolvedOutcomes: ReadonlySet<Finding['outcome']> = new Set([
 ]);
 
 /**
- * Whether a person's accept or the sibling record has settled `finding`:
- * the specialist audit would add nothing to either.
+ * Whether a person's accept or the sibling record has settled `finding`, or
+ * only a script's result can (`isSettledByCheck`): the specialist audit would
+ * add nothing to any of them.
  */
 export const isSettledOutsideRun = (
   context: FlowContext,
   finding: Finding
 ): boolean =>
+  isSettledByCheck(finding) ||
   // An accept counts only once a flow settled the finding under it: one the fix
   // left open still needs the specialist audit's challenger to read the ruling.
   ((finding.outcome === 'recorded' || finding.outcome === 'scope-exceeded') &&

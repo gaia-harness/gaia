@@ -167,7 +167,7 @@ export const leftoverRow = (
   entry: LeftoverEntry,
   label?: RowLabel
 ): LeftRow => {
-  // No record keeps the tag of a weak test, which no fix takes.
+  // No record keeps the tag of a weak test.
   const untagged =
     entry.test === undefined ? REASON_TAGS.anotherRun : REASON_TAGS.unnoticed;
   const tag = entry.tag ?? untagged;

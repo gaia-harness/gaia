@@ -66,7 +66,7 @@ describe('buildBrief: closing issues by authors who cannot write to the reposito
     expect(inputOf(effects)).toContain(
       '# context-only issue #9: Issue 9\n\n> issue 9 body\n'
     );
-    expect(brief.requirements.map(({id}) => id)).toEqual(['Q1', 'Q4', 'Q6']);
+    expect(brief.requirements.map(({id}) => id)).toEqual(['Q1', 'Q6']);
     expect(brief.sources.issues).toEqual([7]);
     expect(brief.sources.contextOnlyIssues).toEqual([8, 9]);
     expect(brief.sources.contextOnlyDropped).toBe(4);
@@ -162,7 +162,7 @@ describe('buildBrief: closing issues by authors who cannot write to the reposito
     );
     const requirements = [
       {id: 'Q1', source: 'prompt (latest)', text: 'a'},
-      {id: 'Q2', source: 'the PR description', text: 'b'},
+      {id: 'Q2', source: 'the user', text: 'b'},
       {id: 'Q3', source: 'issue #7 (title)', text: 'c'},
       {id: 'Q4', source: 'issue #999', text: 'd'},
       // A number outside an issue label names no issue.
@@ -235,7 +235,7 @@ describe('buildBrief: closing issues by authors who cannot write to the reposito
     const requirements = [
       {id: 'Q1', source: 'PR description', text: 'Issue 8 body.'},
       {id: 'Q2', source: 'prompt', text: 'issue 9 body'},
-      {id: 'Q3', source: 'PR description', text: 'Do the thing.'},
+      {id: 'Q3', source: 'prompt', text: 'Do the thing.'},
       {id: 'Q4', source: 'issue #7', text: 'issue 7 body'},
     ];
     const {call} = fakeCall(
@@ -309,7 +309,7 @@ describe('buildBrief: closing issues by authors who cannot write to the reposito
       {id: 'K1', source: 'prompt', text: 'Keep the capture wording.'},
       {
         id: 'K2',
-        source: 'PR description',
+        source: 'prompt',
         text: 'Keep the description wording.',
       },
       {id: 'K3', source: 'issue #7', text: 'Keep the writer wording.'},

@@ -3,6 +3,7 @@ import {describe, expect, test} from 'vitest';
 import {FixAbandoned} from '../fix-abandoned.js';
 import {nextRerun} from '../fix-rerun.js';
 import type {RerunReason} from '../fix-rerun.js';
+import {TEST_VALUE_SOURCE} from '../state.js';
 import type {Finding} from '../state.js';
 import {finding} from './fix-world.js';
 
@@ -38,6 +39,47 @@ describe('the next attempt at an abandoned round', () => {
     expect(
       next(targets, {used: ['over-budget', 'without-minors']})
     ).toBeUndefined();
+  });
+
+  describe('with a weak test in the round', () => {
+    const weak = finding({
+      id: 'test-value#1',
+      severity: 'Minor',
+      source: TEST_VALUE_SOURCE,
+    });
+
+    test('leaves the weak test out before any other finding, once', () => {
+      expect(next([major, minor, weak])).toEqual({
+        reason: 'without-weak-tests',
+        targets: [major, minor],
+      });
+      expect(
+        next([major, minor], {used: ['without-weak-tests']})
+      ).toMatchObject({reason: 'without-minors'});
+    });
+
+    test('never runs a round for a weak test alone', () => {
+      const undone = new FixAbandoned('why', 'why', {
+        findingIds: [major.id],
+        kind: 'undone-fix',
+      });
+
+      expect(next([overran, weak])).toBeUndefined();
+      expect(next([major, weak], {error: undone})).toBeUndefined();
+    });
+
+    test('leaves out only the weak test whose fix lost a test', () => {
+      const other = finding({...weak, id: 'test-value#2'});
+      const error = new FixAbandoned('why', 'why', {
+        findingIds: [weak.id],
+        kind: 'undone-fix',
+      });
+
+      expect(next([major, weak, other], {error})).toEqual({
+        reason: 'without-undone',
+        targets: [major, other],
+      });
+    });
   });
 
   test('is none for a round of one kind that overran nothing', () => {

@@ -216,6 +216,10 @@ export const mswSeedPlugin = (): Plugin => ({
   apply: (_, {command}) =>
     command === 'serve' && process.env.MSW_SEED === 'true',
   config: () => ({
+    // This plugin makes the dependency cache's config hash differ from a plain
+    // `pnpm dev`'s. In a shared folder each server rebuilds the other's cache
+    // mid-run, and a page can reload under the test that opened it.
+    cacheDir: 'node_modules/.vite-msw-seed',
     define: {'import.meta.env.GAIA_MSW_SEED': 'true'},
   }),
   configureServer: (server) => {

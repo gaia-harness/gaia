@@ -212,7 +212,9 @@ const rowTexts = (row: CaptureRow): readonly string[] =>
  * The trusted texts one source label names. A label the distiller prompt does
  * not define names every capture, the PR description and every writer issue:
  * only a run with no context-only issue keeps such a label (context-only
- * requirements drop it otherwise), and there all of those are trusted.
+ * requirements drop it otherwise), and there all of those are trusted. The
+ * description reaches this check without its design choices, and as an empty
+ * text when the caller asks what the other sources state.
  */
 const textsOf = (label: string, sources: QuoteSources): string[] => {
   const {context, readRepositoryFile, rows} = sources;

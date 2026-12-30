@@ -2578,3 +2578,29 @@ bash_call_passes() {
     held || return 1
   done <<<"$files"
 }
+
+# bats test_tags=protected
+@test "Claude cannot commit a change to the script that decides whether the gate runs type check, lint and tests" {
+  local script=.gaia/scripts/gate-hook-gaps.sh change before
+  mkdir -p "$TREE/.githooks"
+  cp "$REPO_ROOT/.githooks/pre-commit" "$TREE/.githooks/pre-commit"
+  before=$(git -C "$TREE" rev-parse HEAD)
+  git -C "$TREE" cat-file -e "HEAD:$script"
+
+  for change in edit delete; do
+    echo "case: $change"
+    git -C "$TREE" reset -q HEAD -- "$script"
+    git -C "$TREE" checkout -q -- "$script"
+    if [ "$change" = edit ]; then
+      printf 'exit 0\n' >"$TREE/$script"
+      git -C "$TREE" add "$script"
+    else
+      git -C "$TREE" rm -q "$script"
+    fi
+    run env CLAUDECODE=1 git -C "$TREE" -c core.hooksPath=.githooks commit -qm "$change"
+    [ "$status" -ne 0 ] || return 1
+    grep -qF -- 'this commit changes protected files' <<<"$output" || return 1
+    grep -qF -- "$script" <<<"$output" || return 1
+    [ "$(git -C "$TREE" rev-parse HEAD)" = "$before" ] || return 1
+  done
+}

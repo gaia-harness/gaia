@@ -260,13 +260,13 @@ describe('runWorthiness', () => {
   });
 
   test('keeps a second-route failure after evaluating', async () => {
-    const {calls, context} = setup({routes: [[element('evaluate')], 4]});
+    const {calls, context} = setup({routes: [[element('evaluate')], 3]});
 
     await runWorthiness(context);
 
     expect(calls).toHaveLength(1);
     expect(context.state.testValue).toEqual({
-      failure: 'its route step exited 4',
+      failure: 'its route step exited 3',
     });
   });
 });

@@ -129,6 +129,7 @@ describe('buildBrief', () => {
       captureRows: 3,
       contextOnlyDropped: 0,
       contextOnlyIssues: [],
+      descriptionDropped: 0,
       droppedRows: 0,
       issues: [7],
       leftOutIssues: [],

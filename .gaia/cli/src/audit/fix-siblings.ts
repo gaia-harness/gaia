@@ -16,7 +16,7 @@ import {
   staleReferenceSummary,
 } from './same-defect.js';
 import type {Finding, FlowContext} from './state.js';
-import {SUITE_SOURCE} from './state.js';
+import {isSettledByCheck, isWeakTest} from './state.js';
 import {git} from './step-helpers.js';
 
 /**
@@ -250,9 +250,10 @@ export const recordReportedSiblings = (
         entry.staleReferences
       : [];
 
-    // A failing suite has no twin elsewhere: a sibling would copy its failure
-    // into a finding that outlives the suite's pass.
-    const siblings = origin.source === SUITE_SOURCE ? [] : entry.siblings;
+    // A sibling would copy the check's failure into a finding that outlives its
+    // pass. The test judge reads every changed test itself.
+    const siblings =
+      isSettledByCheck(origin) || isWeakTest(origin) ? [] : entry.siblings;
 
     return [
       ...siblings

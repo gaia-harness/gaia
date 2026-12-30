@@ -28,7 +28,9 @@
 // Effective play, as Storybook 11.0.1's `defineStory` composes it: the story
 // argument's `play`; for `.extend`, the source story's input play when the
 // extend argument sets no `play` key (`{...source.input, ...input}`, so a
-// `play: undefined` overrides it); then the meta's play.
+// `play: undefined` overrides it); then the meta's play. A play written as
+// `<Story>.play` is that story's effective play, and `<Story>.input.play` its
+// input play alone, never its meta's.
 //
 // signal: "sha256:" + hex sha256 of these regions, each normalized and
 // comment-free exactly as a test signal is, joined by "\n", for every entry
@@ -49,7 +51,8 @@
 //
 // Refusal (StoryShapeRefusal, the first one any check raises; the file format
 // and the meta's own shape report as `default`): a play bound to an import or a
-// mutable binding, a play the extractor cannot read, an `export {…}` clause or
+// mutable binding, a play the extractor cannot read (`<Story>.composed.play`
+// included), an `export {…}` clause or
 // `export *`, a `.test()` whose name is not a string literal or whose story is
 // not an exported story declared before it, a top-level assignment to a story
 // or the meta, an `.extend` of something other than a same-file story, a cycle,
@@ -337,6 +340,15 @@ export function extractStorySignals({ts, sourceFile, textWithoutComments, normal
     }
   }
 
+  // `<Story>.input.play`, for a same-file story.
+  const isStoryInputPlay = (value) =>
+    ts.isPropertyAccessExpression(value) &&
+    value.name.text === 'play' &&
+    ts.isPropertyAccessExpression(value.expression) &&
+    value.expression.name.text === 'input' &&
+    ts.isIdentifier(value.expression.expression) &&
+    Boolean(storyCall(value.expression.expression.text));
+
   // A resolved play is null (no play key), UNDEFINED_PLAY, or {nodes: [...]}.
   function resolvePlayValue(expression, context) {
     const value = unwrap(expression);
@@ -365,6 +377,11 @@ export function extractStorySignals({ts, sourceFile, textWithoutComments, normal
     if (ts.isPropertyAccessExpression(value) && ts.isIdentifier(value.expression) && value.name.text === 'play' && storyCall(value.expression.text)) {
       // A story's `play` getter: its input play, else the meta's.
       return effectivePlay(value.expression.text, context) ?? UNDEFINED_PLAY;
+    }
+    if (isStoryInputPlay(value)) {
+      // Never the meta's: an absent input play is `undefined` here, so the
+      // reusing story falls back to its own meta's play.
+      return inputPlay(value.expression.expression.text, context) ?? UNDEFINED_PLAY;
     }
     context.refuse('play is not a function, a same-file identifier, or a story play reference the extractor can read');
     return null;

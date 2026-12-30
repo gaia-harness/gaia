@@ -99,6 +99,7 @@
     ".gaia/scripts/precommit-packages.sh",
     ".gaia/scripts/audited-commit-check.sh",
     ".gaia/scripts/frontend-lint-delta.sh",
+    ".gaia/scripts/gate-hook-gaps.sh",
     ".gaia/scripts/eslint-keyed-cache.mjs",
     ".gaia/scripts/check-settings-drift.sh",
     ".gaia/scripts/check-hook-scope-manifest.sh"

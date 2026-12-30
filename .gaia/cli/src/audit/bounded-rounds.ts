@@ -32,6 +32,7 @@ import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
 import {gitText} from './step-helpers.js';
 import {failingSuite, parkOnFailingSuite, runDueSuite} from './suite.js';
 import {reviewWithTestJudge} from './test-judge.js';
+import {unreadTestFindings} from './unread-tests.js';
 import {newWordingState, openWording} from './wording-beside.js';
 import type {WordingState} from './wording-beside.js';
 
@@ -290,7 +291,8 @@ const recordUnfixedPrReview = (
  * polish, PR-body findings and the Minors no fix takes (`isFixableMinor`) are
  * recorded, never fixed. Its authored Minors are fixed too, with any an earlier
  * fix left open (`authoredOpenMinors`) and the `carried` ones a parked run at
- * this head left unfixed.
+ * this head left unfixed. The same fix takes the story files the run's route
+ * could not read, since no first review ran to hand them to one.
  */
 export const prReviewPath = async (
   flow: Flow,
@@ -322,7 +324,9 @@ export const prReviewPath = async (
 
   recordUnfixedPrReview(context, found);
 
-  const major = confirmedFindings(found);
+  const major = [
+    ...new Set([...confirmedFindings(found), ...unreadTestFindings(context)]),
+  ];
 
   if (major.length > 0 || minors.length > 0) {
     await boundedFix(flow, [...major, ...minors], {label: 'pr-review'});
@@ -360,7 +364,13 @@ export const firstReviews = async (flow: Flow): Promise<FirstFindings> => {
 
   return {
     ...answer,
-    found: [...new Set([...answer.found, ...openFixBreaks(context)])],
+    found: [
+      ...new Set([
+        ...answer.found,
+        ...unreadTestFindings(context),
+        ...openFixBreaks(context),
+      ]),
+    ],
     prReview,
   };
 };

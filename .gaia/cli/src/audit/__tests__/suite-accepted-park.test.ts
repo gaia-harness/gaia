@@ -6,7 +6,7 @@ import type {AuditSummary} from '../comment.js';
 import {acceptableStopping} from '../leftover-settle.js';
 import {publishVerdict} from '../publish.js';
 import {runFlow} from '../run.js';
-import {emptyAuditState, SUITE_SOURCE} from '../state.js';
+import {emptyAuditState, SUITE_SOURCE, UNREAD_TEST_SOURCE} from '../state.js';
 import type {AuditState, Finding} from '../state.js';
 import {owedFile} from '../suite-owed.js';
 import {argvOf, fail, ok} from './fake-effects.js';
@@ -42,22 +42,24 @@ test('a park offers the other standing findings, never the failing suite', () =>
   ]);
 });
 
-test('a park that stopped on the failing suite never offers it', () => {
-  const stopping = finding({id: 'review#1'});
-  const standing = finding({id: 'review#2'});
-  const suite = finding({
-    challenger: 'stands',
-    file: '',
-    id: 'test-suite#1',
-    outcome: 'scope-exceeded',
-    source: SUITE_SOURCE,
-  });
+test.each([SUITE_SOURCE, UNREAD_TEST_SOURCE])(
+  'a park that stopped on a %s finding never offers it',
+  (source) => {
+    const stopping = finding({id: 'review#1'});
+    const standing = finding({id: 'review#2'});
+    const unsettled = finding({
+      challenger: 'stands',
+      id: `${source}#1`,
+      outcome: 'scope-exceeded',
+      source,
+    });
 
-  expect(acceptableStopping([suite], [suite, standing])).toEqual([]);
-  expect(
-    acceptableStopping([suite, stopping], [suite, stopping, standing])
-  ).toEqual([stopping, standing]);
-});
+    expect(acceptableStopping([unsettled], [unsettled, standing])).toEqual([]);
+    expect(
+      acceptableStopping([unsettled, stopping], [unsettled, stopping, standing])
+    ).toEqual([stopping, standing]);
+  }
+);
 
 /** An accepted park whose last commit still owes a suite. */
 const acceptedWithOwedSuite = (

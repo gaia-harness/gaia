@@ -14,6 +14,19 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+### Changed
+
+- **The Quality Gate no longer repeats what the commit hook and the audit run:** when an audit will read a commit, it leaves out the type check, lint and tests that the commit hook runs on that commit, and the full browser suite, dev smoke test and build that `gaia audit run` runs. Claude still runs each browser test the work added or changed, and a commit with no audit after it keeps the full gate (#4706).
+- **Claude lints once,** when the code and its tests are written, instead of after each edit (#4706).
+- **The audit tightens weak tests again, at no extra round:** since 2.4.6 `gaia audit run` only listed a test your pull request wrote that would still pass with the code broken. When the audit has something else to fix, it now tightens those tests in the same round, and never deletes or skips one to do it. A weak test alone still starts no fix round and never stops the merge: it is listed under Residuals (#4704).
+- **The audit no longer treats a pull request description as your requirements:** Claude often writes the description, so `gaia audit run` could hold your code to a design choice you never asked for. The description now states requirements only when your prompts, your answers and the linked issues state none, its `## Design choices` section never does, and code that does not do what it says is still reported, graded by what a user would meet. To disagree with a finding, tell Claude why in a session on the branch instead of writing it in the description (#4705).
+
+### Fixed
+
+- **Claude now sees console warnings from passing tests:** Vitest hid them whenever Claude ran the suite, so the Quality Gate's check for them found nothing. Claude now reads them in the commit's output and fixes each one your change adds. The template's own tests no longer print a missing `HydrateFallback` warning (#4706).
+- **Browser test runs no longer rebuild a cache under each other:** the test servers that hold seeded data shared one dependency cache with the normal dev server, and each rebuilt it for itself on every run, which could reload a page in the middle of a test. They now keep their own (#4706).
+- **The audit no longer passes on stories the merge check cannot read:** when a changed story file was written in a way GAIA cannot read, `gaia audit run` could end clean and the merge was then refused. The audit now rewrites the file in its fix round, checks again at the end, and parks with the file and the reason when it still cannot be read. A story that reuses another story's play with `OtherStory.input.play` is now read (#4703).
+
 ## [2.4.6] - 2026-12-30
 
 ### Changed

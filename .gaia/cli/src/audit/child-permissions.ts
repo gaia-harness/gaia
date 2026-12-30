@@ -15,6 +15,7 @@ const DRIVER_OWNED_FILES = [
   'brief.md',
   'calls/**',
   'child-sessions.txt',
+  'description.md',
   'design-choices.md',
   'distiller-input.md',
   'dropped-fix-*.patch',

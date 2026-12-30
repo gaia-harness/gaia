@@ -268,7 +268,7 @@ describe('runAudit', () => {
       };
     });
     expect(output.stderr).toContain(
-      'gaia audit: No requirement found in 29 captured prompts, the PR description and 1 closing issue; the audit judged against the code alone.\n'
+      'gaia audit: No requirement found in 29 captured prompts, the PR description and 1 closing issue; the audit had none to judge the code against.\n'
     );
   });
 

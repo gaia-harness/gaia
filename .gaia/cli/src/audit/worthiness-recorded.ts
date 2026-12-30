@@ -17,6 +17,7 @@ import {WORTHINESS_CLASS_PREFIX} from './record.js';
 import type {AuditState, FlowContext, Leftover} from './state.js';
 import {lines, parseJson} from './step-helpers.js';
 import {newestRecord} from './tier.js';
+import type {JudgedTest} from './worthiness-route.js';
 import {pruneRecordedTests, recordedFile} from './worthiness.js';
 import type {PruneContext} from './worthiness.js';
 
@@ -32,8 +33,6 @@ const recordedRowSchema = z.object({
   signal: z.string(),
   source: z.literal('worthiness'),
 });
-
-type JudgedTest = NonNullable<AuditState['judgedTests']>[number];
 
 type RecordedRow = z.infer<typeof recordedRowSchema>;
 

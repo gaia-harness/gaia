@@ -171,6 +171,7 @@ const renderApp = async (
         ],
         Component: App,
         ErrorBoundary: () => <h1>Bare error</h1>,
+        HydrateFallback: () => null,
         id: 'root',
         loader: answer('root'),
         middleware: [keepPageMiddleware] as RouteObject['middleware'],
