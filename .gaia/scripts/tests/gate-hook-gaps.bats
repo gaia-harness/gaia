@@ -10,9 +10,11 @@ setup() {
   printf '#!/bin/sh\n' >"$REPO/.githooks/pre-commit"
   chmod +x "$REPO/.githooks/pre-commit"
   git -C "$REPO" init -q
-  printf '[{"name":"web","path":"apps/web"},{"name":"bare","path":"apps/bare"},{"name":"kit","path":"packages/kit"}]\n' >"$REPO/.gaia/packages.json"
+  printf '[{"name":"web","path":"apps/web"},{"name":"bare","path":"apps/bare"},{"name":"unstaged","path":"apps/unstaged"},{"name":"kit","path":"packages/kit"}]\n' >"$REPO/.gaia/packages.json"
   add_member apps/web '{"typecheck":"tsc","test:lint-staged":"vitest"}'
   add_member apps/bare '{"typecheck":"tsc"}'
+  add_member apps/unstaged '{"typecheck":"tsc","test:lint-staged":"vitest"}'
+  printf '{"scripts":{"typecheck":"tsc","test:lint-staged":"vitest"}}\n' >"$REPO/apps/unstaged/package.json"
   add_member packages/kit '{"typecheck":"tsc","test:lint-staged":"vitest"}'
 }
 
@@ -41,6 +43,7 @@ gaps() {
     "apps/web/vite.config.ts|gap" \
     "apps/web/package.json|gap" \
     "apps/bare/app/a.ts|gap" \
+    "apps/unstaged/app/a.ts|gap" \
     "packages/kit/app/a.ts|gap" \
     "scripts/a.ts|gap"; do
     path=${row%%|*}
@@ -53,6 +56,11 @@ gaps() {
 }
 
 @test "every path is a gap in a clone whose git does not run the hook" {
+  gaps apps/web/app/a.ts
+  [ "$status" -eq 0 ]
+  [[ "$output" == *$'\n'apps/web/app/a.ts ]]
+  arm_hook
+  chmod -x "$REPO/.githooks/pre-commit"
   gaps apps/web/app/a.ts
   [ "$status" -eq 0 ]
   [[ "$output" == *$'\n'apps/web/app/a.ts ]]

@@ -21,7 +21,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Fixed
 
-- **Claude now sees console warnings from passing tests:** Vitest hid them whenever Claude ran the suite, so the Quality Gate's check for them found nothing. Claude now reads them in the commit's output and fixes each one your change adds (#4706).
+- **Claude now sees console warnings from passing tests:** Vitest hid them whenever Claude ran the suite, so the Quality Gate's check for them found nothing. Claude now reads them in the commit's output and fixes each one your change adds. The template's own tests no longer print a missing `HydrateFallback` warning (#4706).
 - **Browser test runs no longer rebuild a cache under each other:** the test servers that hold seeded data shared one dependency cache with the normal dev server, and each rebuilt it for itself on every run, which could reload a page in the middle of a test. They now keep their own (#4706).
 
 ## [2.4.6] - 2026-12-30
