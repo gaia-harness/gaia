@@ -1,15 +1,7 @@
 #!/usr/bin/env bash
 # shell-lint.sh: run shellcheck over every tracked shell script, bats suite, and
 # git hook, then parse every tracked shell script with bash 3.2, then the
-# repo-authored guards shellcheck cannot model: the hook
-# array-guard (.gaia/scripts/lint-hook-array-guard.sh), the git path-quoting
-# guard (.gaia/scripts/lint-git-path-quoting.sh), the workflow
-# run-interpolation guard (.gaia/scripts/lint-workflow-run-interpolation.sh),
-# the errexit status-read guard (.gaia/scripts/lint-errexit-status-read.sh),
-# the SIGPIPE-reader guard (.gaia/scripts/lint-sigpipe-readers.sh), the hook
-# cwd-relative-load guard (.gaia/scripts/lint-hook-cwd-relative-loads.sh), the
-# hook jq-availability guard (.gaia/scripts/lint-hook-jq-availability.sh), and
-# the jq `as`-binding guard (.gaia/scripts/lint-jq-as-binding.sh).
+# repo-authored guards, one `run_guard` call each below.
 # Exit 0 when clean, 1 on any finding at or above the severity floor, and 1 on
 # a pass that cannot run at all (no shellcheck binary, an empty *.sh discovery
 # set, an unusable bash-3.2 interpreter). A red gate is therefore not always a
@@ -688,6 +680,13 @@ fi
 # for the same reason as the drift check above.
 echo "--> check-protected-tests (a protected bats test removed or untagged since the merge base)"
 if ! run_guard check-protected-tests; then
+  status=1
+fi
+
+# Fold in the README word limits here because shell-lint.yml runs this gate on a
+# pull request that changes only Markdown.
+echo "--> check-readme-shape (a root README block over its word limit)"
+if ! run_guard check-readme-shape; then
   status=1
 fi
 

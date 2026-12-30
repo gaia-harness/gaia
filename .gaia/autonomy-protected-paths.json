@@ -119,6 +119,7 @@
     ".gaia/tests/distribution/lib/lib.sh",
     ".gaia/scripts/lint-*.sh",
     ".gaia/scripts/check-protected-tests.sh",
+    ".gaia/scripts/check-readme-shape.sh",
     ".gaia/scripts/check-retired-paths.sh",
     ".gaia/scripts/guard-awk-lib.sh",
     ".gaia/scripts/guard-discovery-lib.sh",
