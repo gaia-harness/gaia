@@ -11,6 +11,9 @@ import type {FlowContext} from './state.js';
 import {PR_BODY_FILE} from './state.js';
 import {isRecord, isSecurityCategory, stringOrEmpty} from './step-helpers.js';
 
+/** The whole description's file in an audit folder; a run whose description is empty writes none. */
+export const DESCRIPTION_FILE_NAME = 'description.md';
+
 /** What the first review's call adds; read after `firstReviewRange`, which can widen the plan. */
 export const describedReview = ({
   descriptionFile,
@@ -54,16 +57,15 @@ export const isDescriptionChanged = (
   {descriptionFile, effects}: Pick<FlowContext, 'descriptionFile' | 'effects'>,
   seed: AuditRecord
 ): boolean => {
-  if (
-    descriptionFile === undefined ||
-    !(seed.findings ?? []).some(isDescriptionMinor)
-  ) {
-    return false;
-  }
+  if (!(seed.findings ?? []).some(isDescriptionMinor)) return false;
 
   const earlier = effects.readFile(
-    path.join(seed.audit_folder, path.basename(descriptionFile))
+    path.join(seed.audit_folder, DESCRIPTION_FILE_NAME)
   );
 
-  return earlier !== undefined && earlier !== effects.readFile(descriptionFile);
+  return (
+    earlier !== undefined &&
+    (descriptionFile === undefined ||
+      earlier !== effects.readFile(descriptionFile))
+  );
 };

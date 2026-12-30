@@ -34,8 +34,9 @@
 #
 # readable asks about the working files it is given, committed or not. It exits 4,
 # with one stderr line per file, when the extractor refuses one that route would
-# select. A file outside the test globs, one that is gone, one that does not parse,
-# and any file when the extractor cannot run are no refusal.
+# select. A file outside the test globs, one that is gone and one that does not
+# parse are no refusal. When none is refused and the extractor cannot run on one,
+# it exits 3, with the reason on stderr.
 #
 # WORTHINESS_LEDGER_PATH is a test seam shared with the ledger writer; route and
 # record read the same file through it.
@@ -362,7 +363,7 @@ EOF
 report_unreadable() { printf 'worthiness-step: cannot read the tests of %s: %s\n' "$1" "$2" >&2; }
 
 cmd_readable() {
-  local root='' file scope_ere packages_status=0 extractor_status refusal_file is_refused=no
+  local root='' file scope_ere packages_status=0 extractor_status refusal_file is_refused=no failure=''
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --root) require_value "$1" "$#"; root="$(absolute "$2")"; shift 2 ;;
@@ -378,14 +379,21 @@ cmd_readable() {
   refusal_file="$scratch_directory/refusal"
   for file in "$@"; do
     [ -n "$scope_ere" ] && [[ "$file" =~ $scope_ere ]] && [ -f "$file" ] || continue
+    test_signals_available || die_input "the test-signal extractor cannot run, so $file was not checked"
     extractor_status=0
     test_signals_signals "$file" >/dev/null 2>"$refusal_file" || extractor_status=$?
-    if [ "$extractor_status" -eq "$TEST_SIGNALS_UNRESOLVABLE_SHAPE_STATUS" ] || [ "$extractor_status" -eq "$TEST_SIGNALS_OLD_FORMAT_STATUS" ]; then
-      report_unreadable "$file" "$(head -n 1 "$refusal_file")"
-      is_refused=yes
-    fi
+    case "$extractor_status" in
+      # 5 and 6: the file does not parse.
+      0 | 5 | 6) ;;
+      "$TEST_SIGNALS_UNRESOLVABLE_SHAPE_STATUS" | "$TEST_SIGNALS_OLD_FORMAT_STATUS")
+        report_unreadable "$file" "$(head -n 1 "$refusal_file")"
+        is_refused=yes
+        ;;
+      *) failure="the test-signal extractor exited $extractor_status on $file: $(head -n 1 "$refusal_file")" ;;
+    esac
   done
   [ "$is_refused" = no ] || exit 4
+  [ -z "$failure" ] || die_input "$failure"
 }
 
 [ "$#" -ge 1 ] || die_usage 'usage: worthiness-step.sh route|record|settle|prune|readable ...'

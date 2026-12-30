@@ -229,16 +229,26 @@ test('a run whose flow ended clean parks on a story still unread, and only count
   });
 });
 
-test('a finding called fixed reopens when its story still cannot be read', async () => {
-  const state = {
-    ...emptyAuditState(),
-    findings: [{...unreadFinding, outcome: 'fixed' as const}],
-  };
+test.each([
+  {outcome: 'fixed' as const},
+  {
+    outcome: 'disputed' as const,
+    refutation: {by: 'Requirements' as const, reason: 'the brief keeps it'},
+  },
+])(
+  'a finding called $outcome reopens when its story still cannot be read',
+  async (settled) => {
+    const state = {
+      ...emptyAuditState(),
+      findings: [{...unreadFinding, ...settled}],
+    };
 
-  await wholeAudit([unread(STORY), unread(STORY)], state);
+    await wholeAudit([unread(STORY), unread(STORY)], state);
 
-  expect(state.findings[0]?.outcome).toBe('open');
-});
+    expect(state.findings[0]?.outcome).toBe('open');
+    expect(state.findings[0]?.refutation).toBeUndefined();
+  }
+);
 
 test.each([
   [0, 'prose'],

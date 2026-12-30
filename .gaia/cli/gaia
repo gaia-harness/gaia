@@ -34310,6 +34310,7 @@ import path51 from "node:path";
 
 // src/audit/description-review.ts
 import path30 from "node:path";
+var DESCRIPTION_FILE_NAME = "description.md";
 var describedReview = ({
   descriptionFile,
   state: { tier }
@@ -34322,13 +34323,11 @@ var cappedClaims = (raw) => raw.map((entry) => {
 });
 var isDescriptionMinor = ({ file: file2, severity }) => file2 === PR_BODY_FILE && severity === "Minor";
 var isDescriptionChanged = ({ descriptionFile, effects }, seed) => {
-  if (descriptionFile === void 0 || !(seed.findings ?? []).some(isDescriptionMinor)) {
-    return false;
-  }
+  if (!(seed.findings ?? []).some(isDescriptionMinor)) return false;
   const earlier = effects.readFile(
-    path30.join(seed.audit_folder, path30.basename(descriptionFile))
+    path30.join(seed.audit_folder, DESCRIPTION_FILE_NAME)
   );
-  return earlier !== void 0 && earlier !== effects.readFile(descriptionFile);
+  return earlier !== void 0 && (descriptionFile === void 0 || earlier !== effects.readFile(descriptionFile));
 };
 
 // src/audit/path-classes.ts
@@ -42873,7 +42872,10 @@ var keepUnreadTests = ({ state }, unread2) => {
       if (still === void 0) finding.outcome = "fixed";
       else {
         finding.failureScenario = unreadScenario(still);
-        if (finding.outcome === "fixed") finding.outcome = "open";
+        if (finding.outcome === "fixed" || finding.outcome === "disputed") {
+          finding.outcome = "open";
+          delete finding.refutation;
+        }
       }
     }
   }
@@ -43616,8 +43618,9 @@ var dropUnfixedWeakTests = (context) => {
   dropWeakTests(context, ({ outcome }) => outcome !== "fixed");
 };
 var weakTestTargets = (context) => {
-  const { findings, fixes, judgedTests = [] } = context.state;
-  const weak = fixes.length > 0 ? [] : judgedTests.filter(isWeak);
+  const { findings, firstRoute, fixes, judgedTests } = context.state;
+  const known = judgedTests ?? firstRoute ?? [];
+  const weak = fixes.length > 0 ? [] : known.filter(isWeak);
   if (weak.length === 0 || !canGuardWeakTests(context)) return [];
   const added = addFindings(
     context,
@@ -47108,7 +47111,7 @@ var buildBrief = async (input2, call) => {
 `);
     return file2;
   };
-  const descriptionFile = path93.join(auditFolder, "description.md");
+  const descriptionFile = path93.join(auditFolder, DESCRIPTION_FILE_NAME);
   const isDescribed = pullRequest.description !== "";
   if (isDescribed) {
     effects.writeFile(descriptionFile, `${pullRequest.description}

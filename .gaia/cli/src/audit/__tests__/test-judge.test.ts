@@ -3,6 +3,9 @@ import {describe, expect, test} from 'vitest';
 import {runFix} from '../fix.js';
 import {recheckFindings} from '../review-scope.js';
 import {addFindings} from '../review.js';
+import {weakTestTargets} from '../weak-tests.js';
+import type {RouteElement} from '../worthiness-route.js';
+import {NO_FIX, raisedAgain, rerun, STANDING} from './accepted-park-world.js';
 import {
   ARTIFACT,
   audit,
@@ -303,4 +306,34 @@ test('no later run is handed a weak test: its verdict waits in the ledger', asyn
   expect(recheckFindings(context.state.findings).map(({file}) => file)).toEqual(
     ['src/d.ts']
   );
+});
+
+test('a rerun after an accepted park offers a stored weak test to its first fix round', async () => {
+  const offered: string[] = [];
+
+  await rerun([STANDING], {
+    runFix: async (context) => {
+      context.effects.writeFile(
+        '/machinery/.gaia/scripts/audit-fix-verify-tests-lib.sh',
+        'add_error weak-test-lost'
+      );
+      offered.push(...weakTestTargets(context).map(({file}) => file));
+
+      return NO_FIX;
+    },
+    runPrReview: async ({state}) => {
+      const major = {
+        ...raisedAgain(),
+        severity: 'Major' as const,
+        summary: 'a new defect',
+      };
+
+      state.firstRoute = [{...(WEAK as RouteElement), file: 'src/own.ts'}];
+      state.findings.push(major);
+
+      return [major];
+    },
+  });
+
+  expect(offered[0]).toBe('src/own.ts');
 });

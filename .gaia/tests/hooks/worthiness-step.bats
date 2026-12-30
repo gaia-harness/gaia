@@ -359,6 +359,20 @@ reset_verdict_state() {
   [ "$status" -eq 0 ]
 }
 
+@test "readable exits 3, never 0, when the extractor cannot run on a story it is given" {
+  rm -f "$REPO/.gaia/scripts/test-signals"
+  mkdir -p "$REPO/.gaia/scripts/test-signals"
+  write_stub_tool "$REPO/.gaia/scripts/test-signals/extract-test-signals.mjs" 3 '' 'stub cannot resolve typescript
+'
+  run --separate-stderr bash "$STEP" readable --root "$REPO" "$MARKER_STORY"
+  [ "$status" -eq 3 ] || { echo "row extractor exit 3: status $status" >&2; return 1; }
+  grep -qF -- "stub cannot resolve typescript" <<<"$stderr"
+
+  rm -rf "$REPO/.gaia/scripts/test-signals"
+  run --separate-stderr bash "$STEP" readable --root "$REPO" "$MARKER_STORY"
+  [ "$status" -eq 3 ] || { echo "row no extractor: status $status" >&2; return 1; }
+}
+
 @test "route stops on a classifier or signal extractor that cannot run, never an empty list" {
   commit_widget_edits
   local tool stub status_code

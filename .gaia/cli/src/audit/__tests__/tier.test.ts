@@ -1286,9 +1286,15 @@ test.each([
     [],
     ['Minor', 'Major'],
   ],
+  [
+    'is dropped once the description was emptied',
+    ['Drafts expire.\n'],
+    ['Major'],
+    true,
+  ],
 ])(
   'on a run that reads only new changes, a Minor on the description %s',
-  (_name, raisedOn, carried) => {
+  (_name, raisedOn, carried, isEmptied = false) => {
     const effects = fakeEffects({
       onRun: answer({changed: ['src/a.ts']}),
     });
@@ -1314,7 +1320,10 @@ test.each([
           },
         ],
       },
-      {descriptionFile: '/f/description.md', effects}
+      {
+        ...(isEmptied ? {} : {descriptionFile: '/f/description.md'}),
+        effects,
+      }
     );
 
     expect(tier.tier).toBe('delta');

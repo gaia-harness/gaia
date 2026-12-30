@@ -113,8 +113,8 @@ export type RouteContext = Pick<
 >;
 
 // The route decides, whatever the fixer said: a file it reads settles its
-// finding, and one it still refuses reopens a finding called fixed. A finding
-// left states why its file is refused now.
+// finding, and one it still refuses reopens a finding called fixed or disputed.
+// A finding left states why its file is refused now.
 const keepUnreadTests = (
   {state}: RouteContext,
   unread: readonly UnreadTest[]
@@ -131,7 +131,10 @@ const keepUnreadTests = (
       else {
         finding.failureScenario = unreadScenario(still);
 
-        if (finding.outcome === 'fixed') finding.outcome = 'open';
+        if (finding.outcome === 'fixed' || finding.outcome === 'disputed') {
+          finding.outcome = 'open';
+          delete finding.refutation;
+        }
       }
     }
   }

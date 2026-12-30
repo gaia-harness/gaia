@@ -50,11 +50,13 @@ export const dropUnfixedWeakTests = (
 /**
  * The weak tests for the fix round about to start, as findings. Only the run's
  * first round gets any: a later one may have no repair left for what their fix
- * breaks. A judge that gave no verdict in time offers none.
+ * breaks. A flow with no test judge before that round takes the verdicts the
+ * run's first route read from the ledger.
  */
 export const weakTestTargets = (context: FlowContext): Finding[] => {
-  const {findings, fixes, judgedTests = []} = context.state;
-  const weak = fixes.length > 0 ? [] : judgedTests.filter(isWeak);
+  const {findings, firstRoute, fixes, judgedTests} = context.state;
+  const known: readonly JudgedTest[] = judgedTests ?? firstRoute ?? [];
+  const weak = fixes.length > 0 ? [] : known.filter(isWeak);
 
   if (weak.length === 0 || !canGuardWeakTests(context)) return [];
 

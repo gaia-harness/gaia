@@ -25,6 +25,7 @@ import {
   withoutDescriptionQuotes,
   withStatedSources,
 } from './description-demands.js';
+import {DESCRIPTION_FILE_NAME} from './description-review.js';
 import {fitDistillerInput, renderDistillerInput} from './distiller-input.js';
 import type {Effects} from './effects.js';
 import type {CallResult, CallSpec} from './model.js';
@@ -382,7 +383,7 @@ export const buildBrief = async (
     return file;
   };
 
-  const descriptionFile = path.join(auditFolder, 'description.md');
+  const descriptionFile = path.join(auditFolder, DESCRIPTION_FILE_NAME);
   const isDescribed = pullRequest.description !== '';
 
   if (isDescribed) {
