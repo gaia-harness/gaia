@@ -3,7 +3,7 @@ type: concept
 title: Release Workflow
 status: active
 created: 2026-04-22
-updated: 2026-12-23
+updated: 2026-12-30
 tags: [release, claude, maintainer, versioning]
 ---
 
@@ -25,11 +25,9 @@ How GAIA cuts a public release. Two surfaces (the template repo (`gaia-harness/g
 | `CHANGELOG.md`                           | Keep-a-Changelog format. `## [Unreleased]` at top; `/gaia-release` graduates it to a versioned section.       |
 | `.github/workflows/release.yml`          | Tag-triggered (`v*.*.*`). Builds scrubbed tarball, creates GitHub Release with a body taken from the CHANGELOG. A manual dispatch against an existing tag is a dry run that publishes nothing. |
 
-## Versioning (SemVer)
+## Versioning
 
-- **Major**: breaking changes to skill/command API, Node bump, framework major upgrade, removed/renamed `.claude/` paths.
-- **Minor**: new skills, commands, wiki concept pages; opt-in features.
-- **Patch**: bugfixes, docs, in-range dependency bumps.
+GAIA numbers releases `X.Y.Z` but does not follow Semantic Versioning strictly: any release can carry features, and a breaking change can ship without a major version. Its CHANGELOG entry says what the adopter has to do. The maintainer picks the bump.
 
 ## Cutting a release
 

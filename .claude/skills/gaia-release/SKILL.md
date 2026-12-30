@@ -20,7 +20,7 @@ Invocation: `/gaia-release patch|minor|major`. The argument is the **sole author
 
 If the argument is missing, including when `/gaia-release` is reached as part of a larger batch of work ("ship this then release", a multi-step plan that ends in release, a chained workflow), **STOP and ask the maintainer via `AskUserQuestion`** before any preflight / branch / commit step. Do not infer the bump from commit prefixes, diff size, or the `gaia-maintainer release bump` proposal.
 
-The conventional-commit scan over-proposes `minor` for CI/plumbing commits incorrectly tagged `feat:` that are patch-level in spirit; the maintainer is the only reliable source for semver intent. Never proceed without an explicit `patch|minor|major` from the maintainer.
+The conventional-commit scan proposes `minor` for any `feat:` commit, and a patch release can carry one; the maintainer is the only reliable source for the bump. Never proceed without an explicit `patch|minor|major` from the maintainer.
 
 ## Pre-flight: Worktree check
 
