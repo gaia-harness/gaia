@@ -537,7 +537,6 @@ export type FlowContext = {
 export const isSpecialistRoute = (route: RecordRoute): boolean =>
   route === 'light' || route === 'specialist';
 
-/** Critical and Major findings are challenged and can reach the judge. */
 export const isCriticalOrMajor = (
   finding: Pick<Finding, 'severity'>
 ): boolean => finding.severity === 'Critical' || finding.severity === 'Major';

@@ -69,7 +69,7 @@ const deferredCall = () => {
 };
 
 describe('challengeFindings', () => {
-  test('calls the refuter once per open Critical or Major with the finding, range and brief', async () => {
+  test('calls the refuter with the finding, range and brief, once per open Critical or Major no script settles', async () => {
     const {call, specs} = replyingCall({
       'challenge-review-1-1': 'STANDS: real',
     });
@@ -78,6 +78,7 @@ describe('challengeFindings', () => {
       finding('review-1#1', 'Critical'),
       finding('review-1#2', 'Minor'),
       finding('review-1#3', 'Major', {outcome: 'refuted'}),
+      finding('unread-test#1', 'Major', {source: 'unread-test'}),
     ];
 
     await challengeFindings(context, findings, unruled);

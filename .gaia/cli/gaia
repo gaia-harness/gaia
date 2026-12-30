@@ -30626,7 +30626,9 @@ var settleEach = async (findings, call) => {
   return failures;
 };
 var challengeFindings = async (context, findings, options) => {
-  const queue = confirmedFindings(findings);
+  const queue = confirmedFindings(findings).filter(
+    (finding) => !isSettledByCheck(finding)
+  );
   const treeBefore = snapshotTree(context.effects, context.root);
   const failures = await settleEach(
     queue,
