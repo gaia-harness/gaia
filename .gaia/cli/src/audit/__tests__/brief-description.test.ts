@@ -191,6 +191,40 @@ describe('buildBrief: what the pull request description may state', () => {
     ]);
   });
 
+  test.each([
+    [
+      'holds only some words of the sentence',
+      'Fix the retry logic in the client by caching three attempts in local storage.',
+      'Fix the retry logic in the client',
+      ['Q2'],
+    ],
+    [
+      'is a quote too short under the description',
+      'Fix the cost table so it is sorted by date.',
+      'cost table',
+      [],
+    ],
+  ])(
+    'a description requirement is not relabelled when the prompt %s',
+    async (_name, description, quote, kept) => {
+      const prompted =
+        kept.length === 0 ?
+          []
+        : [{id: 'Q2', quote, source: 'prompt', text: 'Retries work.'}];
+      const brief = await distill(world({description, prompts: [quote]}), [
+        {
+          id: 'Q1',
+          quote,
+          source: 'PR description',
+          text: 'The client caches retry attempts.',
+        },
+        ...prompted,
+      ]);
+
+      expect(idsOf(brief)).toEqual(kept);
+    }
+  );
+
   test('a source naming it beside another counts only when the other one holds the quote', async () => {
     const source = 'prompt, PR description';
     const brief = await distill(

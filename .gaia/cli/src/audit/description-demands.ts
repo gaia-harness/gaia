@@ -46,12 +46,87 @@ const withoutDescription = (sources: QuoteSources): QuoteSources => ({
   context: {...sources.context, description: ''},
 });
 
+// What opens a list item, a heading or a quoted line.
+const BLOCK_MARKER_PATTERN = /^(?:[*+>-]|\d{1,9}[.)]|#{1,6}) (?:\[[ x]\] )?/iu;
+// Only before an opening capital or mark, so `e.g. this` stays in one piece.
+const SENTENCE_BREAK_PATTERN = /(?<=[.!?])\s+(?=["'(*[_`\p{Lu}])/u;
+const CLOSING_PUNCTUATION_PATTERN = /(?<![!.?])[!.?]+$/u;
+
+// A blank line, a marker or a heading ends the block a sentence can run in.
+const blocksOf = (text: string): string[] => {
+  const blocks: string[][] = [[]];
+
+  for (const untrimmed of text.split('\n')) {
+    const line = untrimmed.trim();
+    const marker = BLOCK_MARKER_PATTERN.exec(line)?.[0];
+
+    if (line === '' || marker !== undefined) blocks.push([]);
+    blocks.at(-1)?.push(line.slice(marker?.length ?? 0));
+    if (marker?.startsWith('#')) blocks.push([]);
+  }
+
+  return blocks.map((lines) => lines.join(' '));
+};
+
+const sentencesOf = (text: string): string[] =>
+  blocksOf(text).flatMap((block) =>
+    block
+      .split(SENTENCE_BREAK_PATTERN)
+      .map((sentence) => sentence.replaceAll(/\s+/gu, ' ').trim())
+      .filter((sentence) => sentence !== '')
+  );
+
+/**
+ * The texts another source must hold to take over `requirement`: each whole
+ * description sentence, or run of sentences, its quote can come from. A quote
+ * the description does not hold stands for itself, since its label is then the
+ * distiller's mistake. None when the quote is too short for the description, or
+ * no sentence can be told to hold it.
+ */
+const statedTexts = (
+  requirement: QuotedRequirement,
+  sources: QuoteSources
+): string[] => {
+  const described = {...requirement, source: 'PR description'};
+  const [drop] = withQuotedSources([described], sources).dropped;
+
+  if (drop?.reason === 'quote not in its source') {
+    return [requirement.quote ?? ''];
+  }
+  if (drop !== undefined) return [];
+
+  const sentences = sentencesOf(sources.context.description);
+  const longestRun = sentencesOf(requirement.quote ?? '').length + 1;
+
+  for (let size = 1; size <= longestRun; size += 1) {
+    const runs = sentences
+      .slice(0, Math.max(sentences.length - size + 1, 0))
+      .map((_sentence, start) => sentences.slice(start, start + size).join(' '))
+      .filter(
+        (run) =>
+          withQuotedSources([described], {
+            ...sources,
+            context: {...sources.context, description: run},
+          }).kept.length > 0
+      );
+
+    // A source may end the sentence without its punctuation.
+    if (runs.length > 0) {
+      return runs.map((run) => run.replace(CLOSING_PUNCTUATION_PATTERN, ''));
+    }
+  }
+
+  return [];
+};
+
 /**
  * Gives a requirement labelled with the description alone the label of a prompt,
- * answer or writer issue that also holds its quote. The description often
- * repeats what a person said, and the distiller can name the wrong one of the
- * two. A message is left out: it can be another session's status report, which
- * only the distiller can tell from a relayed ruling.
+ * answer or writer issue that also holds the whole description sentence its
+ * quote comes from. The description often repeats what a person said, and the
+ * distiller can name the wrong one of the two. A few shared words are not
+ * enough: the requirement can then say what only the description asks. A message
+ * is left out: it can be another session's status report, which only the
+ * distiller can tell from a relayed ruling.
  */
 export const withStatedSources = (
   requirements: readonly QuotedRequirement[],
@@ -64,27 +139,30 @@ export const withStatedSources = (
     ...sources.context.issues.map(({number}) => `issue #${number}`),
   ];
   const stated = new Map<QuotedRequirement, string>();
-  let pending = requirements.filter(isDescriptionOnly);
+  let pending = requirements
+    .filter(isDescriptionOnly)
+    .flatMap((requirement) => {
+      const texts = statedTexts(requirement, sources);
+
+      return texts.length === 0 ? [] : [{requirement, texts}];
+    });
 
   // One call for each label, which folds that label's texts once.
   for (const source of labels) {
     if (pending.length === 0) break;
 
-    const relabelled = pending.map((requirement) => ({
-      ...requirement,
-      source,
-    }));
-    const held = new Set(withQuotedSources(relabelled, others).kept);
+    const copies = pending.map(({requirement, texts}) =>
+      texts.map((quote) => ({...requirement, quote, source}))
+    );
+    const held = new Set(withQuotedSources(copies.flat(), others).kept);
 
-    for (const [index, requirement] of pending.entries()) {
-      const copy = relabelled[index];
-
-      if (copy !== undefined && held.has(copy)) {
+    for (const [index, {requirement}] of pending.entries()) {
+      if (copies[index]?.every((copy) => held.has(copy))) {
         stated.set(requirement, source);
       }
     }
 
-    pending = pending.filter((requirement) => !stated.has(requirement));
+    pending = pending.filter(({requirement}) => !stated.has(requirement));
   }
 
   return requirements.map((requirement) => {

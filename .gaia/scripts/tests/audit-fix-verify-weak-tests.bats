@@ -149,6 +149,20 @@ rewrite_test() {
   edit_test "s/it\(title,/it('empties',/"
   check_weak_test
   assert_fail_kind weak-test-lost "$TEST_FILE: a test with no literal title is gone" || return 1
+  # rows: a table test whose title is tokens alone, removed or emptied
+  local row
+  for row in "| is gone" "test.each(cases)('\$name', () => {});|, which no entry names, was changed"; do
+    reset_case
+    seed_weak_test
+    printf '%s\n' "test.each(cases)('\$name', ({input}) => { expect(parse(input)).toBe(true); });" >>"$REPO/$TEST_FILE"
+    git -C "$REPO" commit -qam table
+    take_baseline
+    take_digests
+    REPLACEMENT="${row%%|*}" awk '/^test\.each/ { print ENVIRON["REPLACEMENT"]; next } { print }' \
+      "$REPO/$TEST_FILE" >"$BATS_TEST_TMPDIR/edited" && cp "$BATS_TEST_TMPDIR/edited" "$REPO/$TEST_FILE"
+    check_weak_test
+    assert_fail_kind weak-test-lost "$TEST_FILE: the test '\$name'${row##*|}" || return 1
+  done
   # row: another entry names the file, so its repair may change the neighbor
   reset_case
   seed_weak_test

@@ -160,6 +160,20 @@ describe.each(['default', 'specialist'] as const)('in the %s audit', (flow) => {
     expect(rows(context)).toEqual([LISTED]);
   });
 
+  test('a tightened test that fails the unit suite is undone in the fix gate', async () => {
+    const {asked, commitCount, context, stop} = await audit({
+      flow,
+      gate: {unit: [1]},
+      routes: [[WEAK], [WEAK]],
+    });
+
+    expect(stop).toBeUndefined();
+    expect(asked).toContain('continued');
+    expect(outcomes(context)).toEqual(['src/d.ts fixed']);
+    expect(commitCount).toBe(1);
+    expect(rows(context)).toEqual([LISTED]);
+  });
+
   test('a merge base with no weak-test check hands no weak test to the fixer', async () => {
     const {context, stop} = await audit({
       flow,

@@ -12,8 +12,11 @@
 // Invocation:
 //   node .gaia/scripts/test-signals/extract-test-signals.mjs <repo-relative-test-path>
 //   ... --stdin   (read source bytes from stdin instead of disk)
-//   ... --report-unmatchable   (also emit {"unmatchable":true,"firstLine":N} for a
-//       test whose own or an enclosing describe title is not a literal)
+//   ... --report-unmatchable   (also emit
+//       {"unmatchable":true,"firstLine":N,"fullName":"...","signal":"sha256:..."}
+//       for a test whose own or an enclosing describe title is not a literal, or
+//       whose `.each`/`.for` title has no literal text to match rows by; fullName
+//       is the titles as written)
 //
 // Output (stdout): one JSON object per discovered test(...)/it(...) call,
 // newline-delimited:
@@ -472,10 +475,24 @@ function visit(node, ancestors, unmatchable) {
       // unmatchable: test.skip(), a hook, a step or test.use(...) declares none.
       const declares = node.arguments.slice(1).some((argument) => ts.isFunctionLike(argument)) &&
         !ts.isFunctionLike(node.arguments[0]) && !calleeChainHasProperty(node, new Set(['step']));
-      if (title === null && reportUnmatchable && declares) {
-        lines.push(JSON.stringify({unmatchable: true, firstLine: rangeOf(node)[0]}));
-      } else if (title !== null && (!anyExpands || rowPattern !== null)) {
-        const hashed = [...ancestors.flatMap(({table}) => table ?? []), node];
+      const hashed = [...ancestors.flatMap(({table}) => table ?? []), node];
+      if (title === null || (anyExpands && rowPattern === null)) {
+        if (reportUnmatchable && declares) {
+          lines.push(
+            JSON.stringify({
+              unmatchable: true,
+              firstLine: rangeOf(node)[0],
+              // A title that is no literal is named by its source text, so a
+              // caller can still tell this test's body from another's.
+              fullName: [
+                ...ancestors.map((segment) => segment.title ?? '<computed>'),
+                title ?? normalize(textWithoutComments(node.arguments[0].getStart(sourceFile), node.arguments[0].getEnd())),
+              ].join(' '),
+              signal: signalFor(hashed),
+            }),
+          );
+        }
+      } else {
         lines.push(
           JSON.stringify({
             fullName: segments.map((segment) => segment.title).join(' '),

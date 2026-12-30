@@ -130,6 +130,25 @@ describe("the default audit's review of its own fix", () => {
       expect(byText(run, 'the last row is gone')).toBeDefined();
     });
 
+    test('keeps a report whose severity names no tier', async () => {
+      const run = ownFixRun({
+        findings: [{severity: 'Minor'}, weak],
+        reviews: [
+          [
+            {
+              ...reported({id: weak.id, worked_before: false}),
+              severity: 'important',
+            },
+          ],
+          [],
+        ],
+      });
+
+      await run.run();
+
+      expect(byText(run, 'the last row is gone')).toBeDefined();
+    });
+
     test('repairs what it broke, as a finding of its own', async () => {
       const run = ownFixRun({
         findings: [{severity: 'Minor'}, weak],

@@ -31,6 +31,7 @@ import {oracleOutcome} from './oracle-notice.js';
 import type {FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
 import {git} from './step-helpers.js';
+import {hasOpenWeakTest} from './weak-test-report.js';
 import {storiesToCheck, UNREADABLE_EXIT} from './worthiness-route.js';
 
 export {runBounded} from './bounded-run.js';
@@ -254,8 +255,7 @@ const tierSteps = (
       GAIA_VERIFY_LINE_LIMIT_PULL_REQUEST_BASE: context.base,
     },
   }));
-  const hasDelta = paths === undefined || paths.length > 0;
-  const isMaintainerDelta = context.isMaintainerRepo && hasDelta;
+  const isMaintainerDelta = context.isMaintainerRepo && paths?.length !== 0;
   // A failed build fails the gate like any step, so a repair sees it.
   const isRebuildingBundles =
     context.isMaintainerRepo &&
@@ -291,9 +291,11 @@ const tierSteps = (
     // repair can fix.
     ...(isMaintainerDelta && manifestStep ? [manifestStep] : []),
     readingSteps,
-    // A flow that carries a suite state runs the suite beside the fix review.
+    // A flow that carries a suite state runs the suite beside the fix review,
+    // except with an open weak test: a tightened test that fails has to fail
+    // here, where only its own fix is undone.
     // A data file the gate pattern does not match can still fail a test.
-    ...(context.suite === undefined ?
+    ...(context.suite === undefined || hasOpenWeakTest(context.state) ?
       [
         () => ({
           sideBySide: hasCodeChange(context, {isAffecting}) ? [unitStep] : [],
