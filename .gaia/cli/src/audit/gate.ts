@@ -31,6 +31,7 @@ import {oracleOutcome} from './oracle-notice.js';
 import type {FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
 import {git} from './step-helpers.js';
+import {UNREADABLE_EXIT} from './worthiness-route.js';
 
 export {runBounded} from './bounded-run.js';
 
@@ -185,6 +186,42 @@ export const finalTierSteps: readonly GateStep[] = [
   {args: ['build'], command: 'pnpm', name: 'build', timeoutSeconds: 900},
 ];
 
+const STORY_FILE = /\.stories\.[jt]sx?$/;
+
+// Only files this fix changed: an unreadable story it left alone would fail
+// every fix. A step from before the `readable` verb exits 2, and the check at
+// the run's end then still stands.
+const readableStoriesSteps = (
+  {machineryRoot}: FlowContext,
+  paths: readonly string[] | undefined
+): readonly GateStep[] => {
+  const stories = (paths ?? []).filter((file) => STORY_FILE.test(file));
+
+  return stories.length === 0 ?
+      []
+    : [
+        {
+          args: [
+            path.join(machineryRoot, '.gaia/scripts/worthiness-step.sh'),
+            'readable',
+            '--root',
+            '.',
+            ...stories,
+          ],
+          command: 'bash',
+          judge: ({exitCode}) => ({
+            isFailing: exitCode === UNREADABLE_EXIT,
+            log:
+              exitCode === UNREADABLE_EXIT ?
+                'The merge gate refuses a story file whose tests it cannot read. Rewrite each named story in a supported shape: `wiki/decisions/Stories as Tests.md`.\n'
+              : '',
+          }),
+          name: 'readable-stories',
+          timeoutSeconds: 300,
+        },
+      ];
+};
+
 const ORACLES_TIMEOUT_SECONDS = 1200;
 
 /** The steps a tier runs for what changed, in order. */
@@ -233,6 +270,7 @@ const tierSteps = (
     return {
       sideBySide: [
         ...(hasCode ? [typecheckStep, knipStep] : []),
+        ...readableStoriesSteps(context, paths),
         ...(isMaintainerDelta ? harnessSteps : []),
       ],
     };

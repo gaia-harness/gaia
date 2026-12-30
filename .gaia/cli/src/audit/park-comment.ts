@@ -141,7 +141,7 @@ export const parkSteps = (
   heading,
   '',
   '- **Fix it**, push, and run the audit again.',
-  '- **Disagree with it?** Say why in the pull request description. The next audit reads it, though a model still decides whether your reasoning covers this finding.',
+  '- **Disagree with it?** Say why to Claude, in a session on this branch. The next audit reads your prompt, though a model still decides whether your reasoning covers this finding.',
   ...acceptBullet(pr, findings, isAcceptUnavailable),
   '',
   ...(flag.includes(AFTER_STOP_FLAG) ?

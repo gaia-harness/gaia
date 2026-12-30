@@ -32,6 +32,7 @@ import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
 import {gitText} from './step-helpers.js';
 import {failingSuite, parkOnFailingSuite, runDueSuite} from './suite.js';
 import {reviewWithTestJudge} from './test-judge.js';
+import {unreadTestFindings} from './unread-tests.js';
 import {newWordingState, openWording} from './wording-beside.js';
 import type {WordingState} from './wording-beside.js';
 
@@ -360,7 +361,13 @@ export const firstReviews = async (flow: Flow): Promise<FirstFindings> => {
 
   return {
     ...answer,
-    found: [...new Set([...answer.found, ...openFixBreaks(context)])],
+    found: [
+      ...new Set([
+        ...answer.found,
+        ...unreadTestFindings(context),
+        ...openFixBreaks(context),
+      ]),
+    ],
     prReview,
   };
 };

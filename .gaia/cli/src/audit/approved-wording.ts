@@ -46,22 +46,56 @@ const firstUnfenced = (
   return after === -1 ? -1 : openedAt + 1 + after;
 };
 
-/**
- * The PR body's section under `heading`, verbatim, up to the next level-two
- * heading; empty when the body has none. The heading matches in any case, and
- * not inside a fenced block, where it is a sample.
- */
-export const bodySection = (description: string, heading: string): string => {
-  const lines = description.split('\n');
+type Span = {end: number; start: number};
+
+// The lines of the first section under `heading`, its heading line at `start`,
+// up to the next level-two heading. The heading matches in any case, and not
+// inside a fenced block, where it is a sample.
+const sectionSpan = (
+  lines: readonly string[],
+  heading: string
+): Span | undefined => {
   const start = firstUnfenced(
     lines,
     (line) => line.trimEnd().toLowerCase() === heading.toLowerCase()
   );
 
-  if (start === -1) return '';
+  if (start === -1) return undefined;
 
-  const rest = lines.slice(start + 1);
-  const end = firstUnfenced(rest, (line) => line.startsWith('## '));
+  const length = firstUnfenced(lines.slice(start + 1), (line) =>
+    line.startsWith('## ')
+  );
 
-  return (end === -1 ? rest : rest.slice(0, end)).join('\n').trim();
+  return {end: length === -1 ? lines.length : start + 1 + length, start};
+};
+
+/** The PR body's section under `heading`, verbatim; empty when the body has none. */
+export const bodySection = (description: string, heading: string): string => {
+  const lines = description.split('\n');
+  const span = sectionSpan(lines, heading);
+
+  return span === undefined ? '' : (
+      lines
+        .slice(span.start + 1, span.end)
+        .join('\n')
+        .trim()
+    );
+};
+
+/** The PR body without any section under `heading`. */
+export const withoutSection = (
+  description: string,
+  heading: string
+): string => {
+  const kept: string[] = [];
+  let lines = description.split('\n');
+  let span = sectionSpan(lines, heading);
+
+  while (span !== undefined) {
+    kept.push(...lines.slice(0, span.start));
+    lines = lines.slice(span.end);
+    span = sectionSpan(lines, heading);
+  }
+
+  return [...kept, ...lines].join('\n').trim();
 };

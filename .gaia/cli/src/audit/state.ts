@@ -21,6 +21,7 @@ import type {SpecialistAuditSignal} from './signal.js';
 import type {SuiteState} from './suite.js';
 import type {TierPlan} from './tier.js';
 import type {WordingState} from './wording-beside.js';
+import type {JudgedTest, RouteElement, UnreadTest} from './worthiness-route.js';
 
 /** The verdicts a record carries; only `clean` is a passing verdict. */
 export const recordVerdicts = ['clean', 'interrupted', 'parked'] as const;
@@ -33,6 +34,23 @@ export const PROSE_SOURCE = 'prose-check';
 
 /** The source of the finding a failing full test suite raises: only a passing suite settles it. */
 export const SUITE_SOURCE = 'test-suite';
+
+/** The source of a weak test the test judge found, which a fix round takes (`weak-tests.ts`). */
+export const TEST_VALUE_SOURCE = 'test-value';
+
+/** The source of the finding a story file raises when the merge gate cannot read its tests. */
+export const UNREAD_TEST_SOURCE = 'unread-test';
+
+/**
+ * Whether only a script's own result settles `finding`: no reviewer, judge or
+ * person can, so none is asked, and it is never offered for an accept.
+ */
+export const isSettledByCheck = ({source}: Pick<Finding, 'source'>): boolean =>
+  source === SUITE_SOURCE || source === UNREAD_TEST_SOURCE;
+
+/** Whether `finding` is a weak test: only the test judge says whether its fix holds. */
+export const isWeakTest = ({source}: Pick<Finding, 'source'>): boolean =>
+  source === TEST_VALUE_SOURCE;
 
 /** Finding severities, most severe first. */
 export const severities = ['Critical', 'Major', 'Minor'] as const;
@@ -77,8 +95,8 @@ export const recordRoutes = [...auditRoutes, 'none'] as const;
 export type CaptureKind = (typeof captureKinds)[number];
 
 export type Finding = {
-  /** Why a fix round takes it whatever its line says (`requirement-admit.ts`, `fix-breaks.ts`). */
-  admittedAs?: 'fix-break' | 'requirement';
+  /** Why a fix round takes it whatever its line says (`requirement-admit.ts`, `fix-breaks.ts`, `weak-tests.ts`). */
+  admittedAs?: 'fix-break' | 'requirement' | 'weak-test';
   category: string;
   challenger?: ChallengerVerdict;
   /** The challenger's verdict line, as it wrote it. */
@@ -167,6 +185,8 @@ export type Finding = {
   /** The step that raised it: a review, the PR review, CI. */
   source: string;
   summary: string;
+  /** The full name of the test, on a weak test's finding. */
+  testName?: string;
   /** The tracked file `file` names, when one matches (`trackedPath`). */
   trackedFile?: string;
   /**
@@ -267,6 +287,8 @@ export type AuditState = {
   /** Every accept recorded on this pull request, on any head; absent when none can count. */
   everyAccept?: Acceptance[];
   findings: Finding[];
+  /** The route made before the run's first model call, for the first review's test judge. */
+  firstRoute?: readonly RouteElement[];
   fixes: FixRecord[];
   /** This run's PR review finished, whether or not its head could be read. */
   hasPrReviewRun?: boolean;
@@ -317,16 +339,7 @@ export type AuditState = {
   /** See `FlowContext`. */
   isUnattendedAutonomy: boolean;
   /** The tests in scope, as the run last routed them. */
-  judgedTests?: readonly {
-    /** The stored complaint of a test asked about again with no new verdict recorded. */
-    complaint?: string;
-    file: string;
-    fullName: string;
-    /** This run sent the test to the evaluator, which may have given no verdict. */
-    isNewVerdict?: boolean;
-    route: string;
-    signal: string;
-  }[];
+  judgedTests?: readonly JudgedTest[];
   leftovers: Leftover[];
   /** The rare and harmless findings, kept apart from `findings` so that only the summary reads them. */
   noteFindings?: readonly NoteFinding[];
@@ -354,6 +367,8 @@ export type AuditState = {
    */
   reviewedHead?: string;
   route: RecordRoute;
+  /** Why the last route of the changed tests failed and what to do; absent when it answered. */
+  routeFailure?: string;
   routeReason: string;
   securityTests: SecurityTestRecord[];
   /**
@@ -377,6 +392,8 @@ export type AuditState = {
    * accepted park only when the wording check is still owed; absent runs in full.
    */
   tier?: TierPlan;
+  /** The changed story files whose tests the last route could not read. */
+  unreadTests?: readonly UnreadTest[];
   /**
    * Every accept recorded on this pull request when none can count: they
    * settle nothing, but a security one's words still stay out of the summary.
@@ -464,6 +481,8 @@ export type FlowContext = {
   /** Absolute path of `brief.md`, which every judging call reads. */
   briefFile: string;
   call: StepCall;
+  /** The whole PR description, which the first review reads (`description-review.ts`); absent when empty. */
+  descriptionFile?: string;
   /** The design choices the PR body states, verbatim; absent or empty when none. */
   designChoicesFile?: string;
   effects: Effects;

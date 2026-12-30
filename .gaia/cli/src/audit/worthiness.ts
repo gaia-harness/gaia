@@ -6,9 +6,16 @@ import {unfinishedPark} from './audit-stop.js';
 import {isHeadMoved} from './head-check.js';
 import {readPrompt} from './model.js';
 import type {FlowContext} from './state.js';
-import {logEvent} from './state.js';
+import {logEvent, UNREAD_TEST_SOURCE} from './state.js';
 import {git, parseJson} from './step-helpers.js';
 import {snapshotTree} from './tree-check.js';
+import {
+  failureText,
+  parseRoutes,
+  testOf,
+  UNREADABLE_EXIT,
+} from './worthiness-route.js';
+import type {RouteElement, UnreadTest} from './worthiness-route.js';
 
 export type PruneContext = Pick<
   FlowContext,
@@ -99,74 +106,71 @@ export const pruneRecordedTests = (context: PruneContext): PruneResult => {
   return {text: held, unread};
 };
 
-export type RouteElement = {
-  artifact: null | string;
-  /** The artifact of the earlier verdict, on a test asked about again. */
-  complaint?: string;
-  file: string;
-  firstLine: number;
-  fullName: string;
-  /** When the stored verdict was given; null when there is none. */
-  judgedAt?: null | string;
-  route: string;
-  signal: string;
-};
+export type RouteContext = Pick<
+  FlowContext,
+  'auditFolder' | 'effects' | 'machineryRoot' | 'root' | 'runFolder' | 'state'
+>;
 
-export const testOf = ({
-  file,
-  fullName,
-  signal,
-}: Pick<RouteElement, 'file' | 'fullName' | 'signal'>): string =>
-  JSON.stringify([file, fullName, signal]);
+// A file the route now reads settles its finding, whatever the fixer said of it.
+const keepUnreadTests = (
+  {state}: RouteContext,
+  unread: readonly UnreadTest[]
+): void => {
+  const files = new Set(unread.map(({file}) => file));
 
-const isRouteElement = (value: unknown): value is RouteElement => {
-  if (value === null || typeof value !== 'object') return false;
+  state.unreadTests = unread;
 
-  const element = value as Record<string, unknown>;
-
-  return (
-    typeof element.file === 'string' &&
-    typeof element.fullName === 'string' &&
-    typeof element.route === 'string'
-  );
-};
-
-const parseRoutes = (text: string): RouteElement[] | undefined => {
-  try {
-    const parsed: unknown = JSON.parse(text === '' ? '[]' : text);
-
-    return Array.isArray(parsed) ? parsed.filter(isRouteElement) : undefined;
-  } catch {
-    return undefined;
+  for (const finding of state.findings) {
+    if (finding.source === UNREAD_TEST_SOURCE && !files.has(finding.file)) {
+      finding.outcome = 'fixed';
+    }
   }
 };
 
-export const routeOnce = (context: FlowContext): RouteElement[] | undefined => {
+export const routeOnce = (
+  context: RouteContext
+): RouteElement[] | undefined => {
   const routed = runWorthinessStep(context, 'route', [
     '--root',
     context.root,
     '--run-folder',
     context.runFolder,
   ]);
-  const elements =
-    routed.exitCode === 0 ? parseRoutes(routed.stdout) : undefined;
+  const parsed = parseRoutes(routed);
 
-  if (elements === undefined) {
-    // The step's stderr can name a changed test, so only the run log has it.
+  if (parsed === undefined) {
     logEvent(context, {
       exitCode: routed.exitCode,
       kind: 'worthiness-route-failed',
-      stderr: routed.stderr.trim().slice(-200),
+      stderr: routed.stderr.trim(),
     });
-    context.state.testValue = {
-      failure:
-        routed.exitCode === 0 ?
-          "its route step's output did not parse"
-        : `its route step exited ${routed.exitCode}`,
-    };
+
+    const isAnswered =
+      routed.exitCode === 0 || routed.exitCode === UNREADABLE_EXIT;
+    const failure =
+      isAnswered ?
+        "its route step's output did not parse"
+      : `its route step exited ${routed.exitCode}`;
+
+    context.state.testValue = {failure};
+    context.state.routeFailure =
+      (isAnswered ? '' : failureText(routed.stderr)) ||
+      `The test value check failed: ${failure}.`;
+
+    return undefined;
   }
 
-  return elements;
+  context.state.routeFailure = undefined;
+  keepUnreadTests(context, parsed.unread);
+
+  if (parsed.unread.length > 0) {
+    logEvent(context, {
+      files: parsed.unread,
+      kind: 'worthiness-tests-unread',
+    });
+  }
+
+  return parsed.elements;
 };
 
 // Routes whose stored complaint can be asked about again. A `settled` test has
@@ -175,7 +179,7 @@ const STORED_COMPLAINTS = new Set(['delete', 'file', 'fix']);
 
 // The first parent only, so a change that a merge brought in counts from the merge.
 const isFileCommittedSince = (
-  context: FlowContext,
+  context: RouteContext,
   file: string,
   judgedAt: string
 ): boolean => {
@@ -199,7 +203,7 @@ const isFileCommittedSince = (
  * before them, so an unsettled complaint older than the last commit to its test's
  * file is asked about again.
  */
-export const routeFirst = (context: FlowContext): RouteElement[] | undefined =>
+export const routeFirst = (context: RouteContext): RouteElement[] | undefined =>
   routeOnce(context)?.map((element) => {
     const {artifact, file, judgedAt, route} = element;
 

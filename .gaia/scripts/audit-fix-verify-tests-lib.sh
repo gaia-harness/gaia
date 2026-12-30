@@ -2,9 +2,10 @@
 #
 # The lost-test checks of audit-fix-verify.sh: refuse a delta that deletes a
 # test file, removes an assertion or test declaration line, or adds a marker that
-# stops tests running. Sourced only by audit-fix-verify.sh from its own
-# directory, so a pinned copy sources the pinned library. That script's header
-# states what the check judges, what it exempts and what it misses.
+# stops tests running, and one that takes a test out of a weak test's own file.
+# Sourced only by audit-fix-verify.sh from its own directory, so a pinned copy
+# sources the pinned library. That script's header states what the check judges,
+# what it exempts and what it misses.
 #
 # Reads the caller's ROOT, TEMPORARY_DIRECTORY, DISPOSITIONS_FILE,
 # WRITER_SNAPSHOT and MAY_REPLACE_IN_STORIES (command_writer_check sets
@@ -28,6 +29,15 @@ ASSERTION_PATTERN="($DECLARATION_PATTERN|"'(^|[^A-Za-z0-9_])(expect(\.[A-Za-z]+)
 # a command can start.
 SCRIPT_DISABLE_PATTERN='(^|[^A-Za-z0-9_])(it|test|describe)(\.[A-Za-z]+)*\.(skip|skipIf|runIf|only|todo|fixme)([^A-Za-z0-9_]|$)'
 SHELL_DISABLE_PATTERN='(^|[;&|{)]|(^|[[:space:]])(then|else|do)[[:space:]])[[:space:]]*skip([[:space:];&|}]|$)'
+
+# The further forms refused in a weak test's own file: a skip, only or todo
+# option, a skip called on or destructured from the test context, a return with
+# no value (in bats, `return 0` too), and Storybook's `!test` tag. A number after
+# a skip, or an array after the option, is a query's paging or a filter, not a
+# test's. The list is closed on purpose: it catches an honest fixer's mistake,
+# and the test judge's last look records what passes it.
+WEAK_TEST_DISABLE_PATTERN="($SCRIPT_DISABLE_PATTERN|"'(^|[^A-Za-z0-9_])(skip|only|todo)[[:space:]]*:[[:space:]]*[^[:space:]0-9[]|(^|[^A-Za-z0-9_])skip[[:space:]]*\(([^0-9]|$)|(^|[^A-Za-z0-9_$.])return[[:space:]]*([;}]|$)|["`'"'"']!test["`'"'"'])'
+WEAK_BATS_DISABLE_PATTERN="($SHELL_DISABLE_PATTERN|"'(^|[;&|{)]|(^|[[:space:]])(then|else|do)[[:space:]])[[:space:]]*return([[:space:]]+0)?[[:space:]]*([;&|}]|$))'
 
 # Trims each line and masks string and number literals, so a changed expected
 # value reads as the same assertion. A double-quoted or backquoted string that
@@ -251,11 +261,56 @@ refuse_lost_tests() {
   return 0
 }
 
+# count_tests <tree> <path>: how many tests the file holds, by the extractor that
+# lists the tests for the test judge, so a file it cannot read fails.
+count_tests() {
+  local listed
+  _git cat-file blob "$1:$2" >"$TEMPORARY_DIRECTORY/counted-test" || return 1
+  listed="$(cd "$ROOT" && node .gaia/scripts/test-signals/extract-test-signals.mjs "$2" --stdin --report-unmatchable \
+    <"$TEMPORARY_DIRECTORY/counted-test" 2>/dev/null)" || return 1
+  grep -c . <<<"$listed"
+  return 0
+}
+
+# refuse_lost_weak_tests <from> <to>: a weak-test-lost error for each file of a
+# test-value entry that is gone, holds fewer tests, cannot be read or gained a
+# line of its disable pattern. Such an entry names its own test file,
+# which refuse_lost_tests reads as a license to remove the test, and only a
+# person may allow that.
+refuse_lost_weak_tests() {
+  local from="$1" to="$2" file_path before after disable_pattern
+  while IFS= read -r file_path; do
+    [ -n "$file_path" ] || continue
+    _git diff --quiet "$from" "$to" -- ":(literal)$file_path" && continue
+    if ! _git cat-file -e "$to:$file_path" 2>/dev/null; then
+      add_error weak-test-lost "$file_path: the file was deleted"
+      continue
+    fi
+    if ! before="$(count_tests "$from" "$file_path")" || ! after="$(count_tests "$to" "$file_path")"; then
+      add_error weak-test-lost "$file_path: its tests cannot be listed"
+      continue
+    fi
+    [ "$after" -ge "$before" ] ||
+      add_error weak-test-lost "$file_path: it holds $after tests, and held $before"
+    write_changed_lines "$from" "$to" "$file_path" || {
+      add_error weak-test-lost "$file_path: its change cannot be read"
+      continue
+    }
+    disable_pattern="$WEAK_TEST_DISABLE_PATTERN"
+    case "$file_path" in *.bats) disable_pattern="$WEAK_BATS_DISABLE_PATTERN" ;; esac
+    list_added_markers "$disable_pattern" >"$TEMPORARY_DIRECTORY/markers-new"
+    add_line_errors weak-test-lost "$file_path" "$TEMPORARY_DIRECTORY/markers-new"
+  done < <(jq -r '[.entries[] | select(.disposition == "fix" and .reason == "test-value") | .path] | unique[]' "$DISPOSITIONS_FILE")
+}
+
 # The fixer's check: HEAD against the working content. Needs
 # $TEMPORARY_DIRECTORY/extra, which command_check writes first.
 check_test_deletions() {
   local working_tree
+  # A weak test's texts are the test judge's, which can cite a test to fold it
+  # into, so such an entry licenses its own file alone.
   jq -r '.entries[] | select(.disposition == "fix")
+    | if .reason == "test-value" then {path} else . end
     | .path, .title, .failure_mode, .suggested_fix, .direction, (.repair_paths // [])[]
     | select(type == "string")' "$DISPOSITIONS_FILE" >"$TEMPORARY_DIRECTORY/named" || {
     add_error bad-input "cannot read the fix entries of $DISPOSITIONS_FILE"
@@ -266,6 +321,7 @@ check_test_deletions() {
     return 0
   }
   refuse_lost_tests HEAD "$working_tree" "$TEMPORARY_DIRECTORY/named" "$TEMPORARY_DIRECTORY/extra"
+  refuse_lost_weak_tests HEAD "$working_tree"
 }
 
 # `check --writer-snapshot <tree>` and its sibling form: judges only what

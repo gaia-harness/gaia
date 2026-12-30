@@ -65,6 +65,6 @@ export const emptyBriefLine = (summary: AuditSummary): string | undefined => {
   const outcome = isAnyDropped ? 'kept from' : 'found in';
 
   return emptySources === '' ? undefined : (
-      `No requirement ${outcome} ${emptySources}; the audit judged against the code alone.${droppedRequirementsNote(sources)}`
+      `No requirement ${outcome} ${emptySources}; the audit had none to judge the code against.${droppedRequirementsNote(sources)}`
     );
 };

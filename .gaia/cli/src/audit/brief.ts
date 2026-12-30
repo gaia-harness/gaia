@@ -2,8 +2,10 @@
  * The brief: the requirement list every review, challenger, fixer and judge
  * works against. A Sonnet call, retried once on an unreadable reply, distills
  * it from the branch's captured prompts, menu answers and relayed messages,
- * the issues the PR closes, and the PR description. A closing issue whose
- * author cannot write to the repository is context only, never a source.
+ * the issues the PR closes, and the PR description, which counts only when none
+ * of the others states a requirement and never by its design choices. A closing
+ * issue whose author cannot write to the repository is context only, never a
+ * source.
  * Captures and the brief stay under the gitignored
  * `.gaia/local`; only the distilled list ever reaches GitHub.
  */
@@ -13,10 +15,15 @@ import {
   APPROVED_WORDING_HEADING,
   bodySection,
   DESIGN_CHOICES_HEADING,
+  withoutSection,
 } from './approved-wording.js';
 import {AuditStop} from './audit-stop.js';
 import {readCaptureRows, readPullRequest} from './brief-sources.js';
 import {withoutContextOnlySources} from './context-only-requirements.js';
+import {
+  withoutDescriptionLabels,
+  withoutDescriptionQuotes,
+} from './description-demands.js';
 import {fitDistillerInput, renderDistillerInput} from './distiller-input.js';
 import type {Effects} from './effects.js';
 import type {CallResult, CallSpec} from './model.js';
@@ -33,6 +40,8 @@ export type Brief = {
   /** The PR body's approved wording, verbatim; empty when it has none. */
   approvedFile: string;
   briefFile: string;
+  /** The whole PR description, GAIA's own spans left out; absent when it is empty. */
+  descriptionFile?: string;
   /** The design choices the PR body states, verbatim; empty when it has none. */
   designChoicesFile: string;
   requirements: QuotedRequirement[];
@@ -63,6 +72,8 @@ export type BriefSources = {
   contextOnlyDropped?: number;
   /** Closing issues read as context only: absent from runs before the rule. */
   contextOnlyIssues?: number[];
+  /** Requirements dropped because only the PR description states them. */
+  descriptionDropped?: number;
   /** Oldest capture rows left out to keep the input under the cap. */
   droppedRows: number;
   /** The closing issues that state requirements; context-only ones are left out. */
@@ -233,7 +244,8 @@ const distill = async (
  * Builds the brief and writes `brief.md` into the audit folder, with the
  * approved wording beside it in `approved.md` and the stated design choices in
  * `design-choices.md`: the distiller paraphrases, and drops a choice that is no
- * requirement, so both reach their readers only as written.
+ * requirement, so both reach their readers only as written. The whole
+ * description goes to `description.md`, for the first review.
  */
 export const buildBrief = async (
   input: BriefInput,
@@ -250,10 +262,14 @@ export const buildBrief = async (
     runFolder,
   } = input;
   const {rows, sessions} = readCaptureRows(effects, mainRoot, runFolder);
-  const {context, dropped, kept} = fitDistillerInput(
-    rows,
-    readPullRequest(effects, root, pr)
-  );
+  const pullRequest = readPullRequest(effects, root, pr);
+  const {context, dropped, kept} = fitDistillerInput(rows, {
+    ...pullRequest,
+    description: withoutSection(
+      pullRequest.description,
+      DESIGN_CHOICES_HEADING
+    ),
+  });
   const sources: BriefSources = {
     captureRows: kept.length,
     contextOnlyIssues: context.issues
@@ -308,20 +324,25 @@ export const buildBrief = async (
     // forced by the schema and never asked to be verbatim, so it is removed
     // unchecked: checking would drop requirements over a quote nobody asked for,
     // and showing it would pass a guess off as evidence.
-    let quoted: QuotedRequirement[] = trusted.map(
-      ({quote: _unchecked, ...rest}) => rest
+    let demands = withoutDescriptionLabels(
+      trusted.map(({quote: _unchecked, ...rest}) => rest)
     );
 
     if (template.includes('`quote`')) {
-      const checked = withQuotedSources(trusted, {
+      const quoteSources = {
         context,
         readRepositoryFile: trackedFileReader(effects, root),
         rows: kept,
-      });
+      };
+      const checked = withQuotedSources(trusted, quoteSources);
 
-      quoted = checked.kept;
+      demands = withoutDescriptionQuotes(checked.kept, quoteSources);
       sources.quoteDropped = checked.dropped;
     }
+
+    // Settled before the secret check: a requirement it drops still shows that
+    // the user stated one.
+    sources.descriptionDropped = demands.dropped;
 
     const redacted: QuoteDrop[] = [];
 
@@ -332,7 +353,7 @@ export const buildBrief = async (
         onQuoteRedacted: (id, reason) => redacted.push({id, reason}),
         root,
       },
-      quoted
+      demands.kept
     );
 
     // A redacted quote is evidence of nothing, so its requirement goes.
@@ -348,16 +369,24 @@ export const buildBrief = async (
 
   const writeSection = (name: string, heading: string): string => {
     const file = path.join(auditFolder, name);
-    const section = bodySection(context.description, heading);
+    const section = bodySection(pullRequest.description, heading);
 
     effects.writeFile(file, section === '' ? '' : `${section}\n`);
 
     return file;
   };
 
+  const descriptionFile = path.join(auditFolder, 'description.md');
+  const isDescribed = pullRequest.description !== '';
+
+  if (isDescribed) {
+    effects.writeFile(descriptionFile, `${pullRequest.description}\n`);
+  }
+
   return {
     approvedFile: writeSection('approved.md', APPROVED_WORDING_HEADING),
     briefFile,
+    ...(isDescribed ? {descriptionFile} : {}),
     designChoicesFile: writeSection(
       'design-choices.md',
       DESIGN_CHOICES_HEADING

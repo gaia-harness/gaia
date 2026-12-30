@@ -13,25 +13,15 @@ import {lastFindingNumber} from './finding-numbers.js';
 import {setFixFiles} from './fix-files.js';
 import {threatModelFile} from './machinery.js';
 import {readPrompt} from './model.js';
+import {namedSeverity} from './named-severity.js';
 import {
   addNote,
   isGradedNote,
   readNote,
   withSecurityMark,
 } from './note-finding.js';
-import {
-  minorLimits,
-  notePart,
-  ownFixPart,
-  recordOnlyPart,
-  wordingRepair,
-} from './prompt-parts.js';
-import {
-  absorbReReport,
-  citedLine,
-  namedSeverity,
-  ownFixFields,
-} from './re-report.js';
+import {ownFixPart, reviewParts} from './prompt-parts.js';
+import {absorbReReport, citedLine, ownFixFields} from './re-report.js';
 import {
   branchFiles,
   growIndex,
@@ -48,6 +38,7 @@ import {markSecuritySeen} from './security-seen.js';
 import type {Finding, FlowContext, Severity} from './state.js';
 import {headCommit, parseArray, stringOrEmpty} from './step-helpers.js';
 import {recordUnnoticed} from './unnoticed-minor.js';
+import {isWeakTestReport} from './weak-test-report.js';
 
 const CHECKLIST_DIRECTORY = '.gaia/audit/checklists';
 
@@ -149,6 +140,7 @@ const changedPathsOf = (
 export const reviewPrompt = (
   context: FlowContext,
   {
+    descriptionFile,
     fixRange,
     isOwnFix = false,
     range,
@@ -174,10 +166,7 @@ export const reviewPrompt = (
     readPrompt(context, 'review', {
       THREAT_MODEL_FILE: threatModelFile(machineryRoot),
     }).trim(),
-    ...minorLimits(context),
-    ...notePart(context),
-    ...recordOnlyPart(context),
-    ...wordingRepair(context),
+    ...reviewParts(context, descriptionFile),
     ...(scope === undefined ? [] : [scopePrompt(context, scope)]),
     ...(isOwnFix ? ownFixPart(context, fixRange) : []),
     ...checklists.map(({body}) => body),
@@ -311,6 +300,7 @@ export const addFindings = (
         entry !== null && typeof entry === 'object' && !Array.isArray(entry)
     )
     .map(withSecurityMark)
+    .filter((entry) => !isWeakTestReport(entry))
     .filter((entry) => {
       const reReport = absorbReReport(context, entry, tracked);
 

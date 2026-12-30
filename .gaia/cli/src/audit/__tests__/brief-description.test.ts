@@ -1,0 +1,183 @@
+import {describe, expect, test} from 'vitest';
+import {buildBrief} from '../brief.js';
+import {
+  callResult,
+  distill,
+  fakeCall,
+  FOLDER,
+  input,
+  inputOf,
+  world,
+} from './brief-fixtures.js';
+
+const DESCRIPTION = [
+  'Saving a draft keeps its title.',
+  '',
+  '## Design choices',
+  '',
+  '- Drafts live in local storage.',
+  '',
+  '## Test plan',
+  '',
+  'Open a draft twice.',
+].join('\n');
+
+const UNQUOTED = 'Read {{INPUT_FILE}} whole.';
+
+const fromDescription = {
+  id: 'Q1',
+  quote: 'Saving a draft keeps its title.',
+  source: 'PR description',
+  text: 'A saved draft keeps its title.',
+};
+
+const idsOf = (brief: Awaited<ReturnType<typeof distill>>): string[] =>
+  brief.requirements.map(({id}) => id);
+
+describe('buildBrief: what the pull request description may state', () => {
+  test.each([
+    [
+      'a prompt',
+      {prompts: ['Let people delete a draft.']},
+      {quote: 'Let people delete a draft.', source: 'prompt'},
+    ],
+    [
+      'an answer',
+      {answers: [{answer: 'Ask before a delete.', question: 'Confirm?'}]},
+      {quote: 'Ask before a delete.', source: 'answer'},
+    ],
+    [
+      'a closing issue',
+      {
+        issues: {
+          7: {body: 'A draft cannot be deleted.', isWriter: true, title: 'T'},
+        },
+      },
+      {quote: 'A draft cannot be deleted.', source: 'issue #7'},
+    ],
+  ])(
+    'it adds no requirement when %s states one',
+    async (_name, sources, stated) => {
+      const effects = world({description: DESCRIPTION, ...sources});
+      const brief = await distill(effects, [
+        fromDescription,
+        {id: 'Q2', text: 'A draft can be deleted.', ...stated},
+      ]);
+
+      expect(idsOf(brief)).toEqual(['Q2']);
+      expect(brief.sources.descriptionDropped).toBe(1);
+      expect(effects.files.get(brief.briefFile)).not.toContain('title');
+    }
+  );
+
+  test('it stays a source when nothing else states a requirement', async () => {
+    const brief = await distill(
+      world({description: DESCRIPTION, prompts: ['go on']}),
+      [fromDescription]
+    );
+
+    expect(idsOf(brief)).toEqual(['Q1']);
+    expect(brief.sources.descriptionDropped).toBe(0);
+  });
+
+  test('a source naming it beside another counts only when the other one holds the quote', async () => {
+    const source = 'prompt, PR description';
+    const brief = await distill(
+      world({
+        description: DESCRIPTION,
+        prompts: ['Let people delete a draft.'],
+      }),
+      [
+        {...fromDescription, source},
+        {
+          id: 'Q2',
+          quote: 'Let people delete a draft.',
+          source,
+          text: 'A draft can be deleted.',
+        },
+      ]
+    );
+
+    expect(idsOf(brief)).toEqual(['Q2']);
+  });
+
+  test('a design choice is never a requirement, nor read by the distiller', async () => {
+    const effects = world({description: DESCRIPTION});
+    const brief = await distill(effects, [
+      fromDescription,
+      {
+        id: 'Q2',
+        quote: 'Drafts live in local storage.',
+        source: 'PR description',
+        text: 'Drafts are kept in local storage.',
+      },
+    ]);
+
+    expect(idsOf(brief)).toEqual(['Q1']);
+    expect(inputOf(effects)).toContain('Saving a draft keeps its title.');
+    expect(inputOf(effects)).toContain('Open a draft twice.');
+    expect(inputOf(effects)).not.toContain('local storage');
+    expect(effects.files.get(brief.designChoicesFile)).toBe(
+      '- Drafts live in local storage.\n'
+    );
+  });
+
+  test('a description of design choices alone is no source, so no distiller runs', async () => {
+    const effects = world({
+      description: '## Design choices\n\n- Drafts live in local storage.',
+    });
+    const {call, specs} = fakeCall([callResult({})], effects);
+    const brief = await buildBrief(input(effects), call);
+
+    expect(specs).toEqual([]);
+    expect(brief.requirements).toEqual([]);
+    expect(brief.sources.usedPrDescription).toBe(false);
+  });
+
+  test.each([
+    ['PR description', ['Q2']],
+    ['the pull request body', ['Q2']],
+    ['issue #7, PR description', ['Q1', 'Q2']],
+    ['prompt (on the PR description)', ['Q1', 'Q2']],
+  ])(
+    'a prompt that asks for no quote is read by its labels: %s',
+    async (source, kept) => {
+      const brief = await distill(
+        world({
+          description: DESCRIPTION,
+          issues: {7: {body: 'Drafts.', isWriter: true, title: 'T'}},
+          prompt: UNQUOTED,
+          prompts: ['Let people delete a draft.'],
+        }),
+        [
+          {...fromDescription, source},
+          {id: 'Q2', source: 'prompt', text: 'A draft can be deleted.'},
+        ]
+      );
+
+      expect(idsOf(brief)).toEqual(kept);
+    }
+  );
+});
+
+describe('buildBrief: the description the first review reads', () => {
+  test('it is written whole, without the spans GAIA adds', async () => {
+    const effects = world({
+      description: `${DESCRIPTION}\n<!-- gaia-build-cost:start -->\ncost\n<!-- gaia-build-cost:end -->`,
+    });
+    const brief = await distill(effects, []);
+
+    expect(brief.descriptionFile).toBe(`${FOLDER}/description.md`);
+    expect(effects.files.get(`${FOLDER}/description.md`)).toBe(
+      `${DESCRIPTION}\n`
+    );
+  });
+
+  test('an empty description gives no file', async () => {
+    const effects = world({prompts: ['Let people delete a draft.']});
+    const brief = await distill(effects, []);
+
+    expect(brief.descriptionFile).toBeUndefined();
+    expect(effects.files.has(`${FOLDER}/description.md`)).toBe(false);
+  });
+});

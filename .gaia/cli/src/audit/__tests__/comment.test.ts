@@ -62,7 +62,7 @@ describe('renderComment', () => {
     );
 
     expect(text).toContain(
-      'No requirement found in 29 captured prompts, the PR description and 1 closing issue; the audit judged against the code alone.'
+      'No requirement found in 29 captured prompts, the PR description and 1 closing issue; the audit had none to judge the code against.'
     );
     expect(text).not.toContain('Judged against');
   });
@@ -122,10 +122,10 @@ describe('renderComment', () => {
     );
 
     expect(text).toContain(
-      'No requirement kept from 12 captured prompts and the PR description; the audit judged against the code alone.'
+      'No requirement kept from 12 captured prompts and the PR description; the audit had none to judge the code against.'
     );
     expect(text).toContain(
-      'the audit judged against the code alone. 2 requirements with a source or text the audit cannot trust were dropped.'
+      'the audit had none to judge the code against. 2 requirements with a source or text the audit cannot trust were dropped.'
     );
     // The exception line names the issue; the warning does not repeat it.
     expect(text.match(/Issue #?8 /g)).toHaveLength(1);
@@ -148,7 +148,7 @@ describe('renderComment', () => {
     );
 
     expect(text).toContain(
-      'No requirement kept from 12 captured prompts and the PR description; the audit judged against the code alone.'
+      'No requirement kept from 12 captured prompts and the PR description; the audit had none to judge the code against.'
     );
     expect(text).toContain(
       '1 requirement with a source or text the audit cannot trust was dropped.'

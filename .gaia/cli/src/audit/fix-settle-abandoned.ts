@@ -55,6 +55,7 @@ const rerunText = {
   'over-budget': 'the fix past its scope budget',
   'without-minors': 'its smaller findings',
   'without-undone': 'the fix that failed a check',
+  'without-weak-tests': 'its weak tests',
 } satisfies Record<RerunReason, string>;
 
 // The ones the guard names, and the ones an earlier repair of this attempt undid.
@@ -124,7 +125,7 @@ const markOverrun = (
 };
 
 // No rerun takes these again, so each is settled here, as after an undo that
-// stood.
+// stood. A weak test's fix that the verifier refused still says `fixed`.
 const settleLeftOut = (
   session: FixSession,
   findings: readonly Finding[],

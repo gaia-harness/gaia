@@ -1,9 +1,8 @@
 /**
- * The test judge beside the first review. Its verdicts wait in the ledger for the
- * last pass (`worthiness-pass.ts`), which records them: no fix takes a weak test,
- * since a review, which has the brief, reports each case it requires that no test
- * proves. A judge that gives no verdict costs the review nothing: its tests stay
- * unjudged, never kept.
+ * The test judge beside the first review. Its verdicts wait in the ledger: the
+ * run's first fix round takes the weak tests among them (`weak-tests.ts`), and the
+ * last pass (`worthiness-pass.ts`) records what is left. A judge that gives no
+ * verdict costs the review nothing: its tests stay unjudged, never kept.
  */
 import {AuditStop} from './audit-stop.js';
 import {reviewCallSteps} from './run-review.js';
@@ -11,6 +10,8 @@ import {fulfilledOrThrow} from './side-by-side.js';
 import type {FlowContext} from './state.js';
 import {callFiles} from './step-helpers.js';
 import {snapshotTree} from './tree-check.js';
+import {testOf} from './worthiness-route.js';
+import type {RouteElement} from './worthiness-route.js';
 import {
   evaluate,
   EVALUATOR_CHANGED_TREE,
@@ -19,9 +20,8 @@ import {
   recordVerdicts,
   routeFirst,
   routeOnce,
-  testOf,
 } from './worthiness.js';
-import type {Evaluated, RouteElement} from './worthiness.js';
+import type {Evaluated} from './worthiness.js';
 
 const STEP = 'test-judge';
 
@@ -67,7 +67,9 @@ export const reviewWithTestJudge = async <Answer>(
   review: (reading: FlowContext) => Promise<Answer>
 ): Promise<Answer> => {
   const routed =
-    context.state.judgedTests === undefined ? routeFirst(context) : undefined;
+    context.state.judgedTests === undefined ?
+      (context.state.firstRoute ?? routeFirst(context))
+    : undefined;
 
   if (routed === undefined) return review(context);
 

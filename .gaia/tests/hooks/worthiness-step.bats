@@ -303,8 +303,8 @@ reset_verdict_state() {
 }
 
 # One fixture serves every row: each broken input is restored before the next
-# row, and the old-format story runs last because it stays committed.
-@test "route fails closed, never an empty list: a missing classifier, a package load failure, an extractor refusal" {
+# row.
+@test "route fails closed, never an empty list: a missing classifier, a package load failure" {
   commit_widget_edits
 
   rm -f "$REPO/.gaia/scripts/classifier"
@@ -322,13 +322,41 @@ reset_verdict_state() {
   [ -n "$stderr" ] || { echo "row package-load-failure: empty stderr" >&2; return 1; }
   [ "$output" != "[]" ] || { echo "row package-load-failure: printed an empty list" >&2; return 1; }
   rm -f "$REPO/.gaia/packages.json"
+}
 
-  cp "$HOME_ROOT/.gaia/tests/hooks/fixtures/test-signals/csf3-old-format.stories.tsx" "$REPO/apps/web/app/components/Marker/old.stories.tsx"
-  commit_paths apps/web/app/components/Marker/old.stories.tsx
+@test "route exits 4 on story files it cannot read, naming every one with its reason beside the tests it could read" {
+  local marker_folder="apps/web/app/components/Marker"
+  commit_widget_edits
+  cp "$HOME_ROOT/.gaia/tests/hooks/fixtures/test-signals/csf3-old-format.stories.tsx" "$REPO/$marker_folder/old.stories.tsx"
+  printf '%s\n' \
+    "import preview from '#.storybook/preview';" \
+    "import {sharedPlay} from './shared-play';" \
+    "const meta = preview.meta({title: 'Internal/Imported'});" \
+    "export const UsesImportedPlay = meta.story({play: sharedPlay});" >"$REPO/$marker_folder/imported.stories.tsx"
+  commit_paths "$marker_folder"
+
   run_route
-  [ "$status" -eq 3 ] || { echo "row extractor-refusal: status $status" >&2; return 1; }
-  grep -qF -- "old-format" <<<"$stderr" || { echo "row extractor-refusal: stderr lacks the reason: $stderr" >&2; return 1; }
-  [ "$output" != "[]" ] || { echo "row extractor-refusal: printed an empty list" >&2; return 1; }
+  [ "$status" -eq 4 ]
+  [ "$(jq -c '[.unreadable[] | [.file, .isOldFormat]]' <<<"$output")" = \
+    "[[\"$marker_folder/imported.stories.tsx\",false],[\"$marker_folder/old.stories.tsx\",true]]" ]
+  jq -r '.unreadable[0].reason' <<<"$output" | grep -qF -- "UsesImportedPlay: play is bound to the imported identifier sharedPlay"
+  [ "$(jq -c --arg file "$WIDGET" '[.tests[] | select(.file == $file and .route == "evaluate") | .fullName]' <<<"$output")" = '["first","second","third"]' ]
+  grep -F -- "$marker_folder/imported.stories.tsx" <<<"$stderr" | grep -qF -- "sharedPlay"
+  grep -F -- "$marker_folder/old.stories.tsx" <<<"$stderr" | grep -qF -- "migrate-csf4"
+}
+
+@test "readable exits 4 naming each uncommitted story it is given that the merge gate could not read, and 0 when it can read them all" {
+  local marker_folder="apps/web/app/components/Marker"
+  cp "$HOME_ROOT/.gaia/tests/hooks/fixtures/test-signals/csf3-old-format.stories.tsx" "$REPO/$marker_folder/old.stories.tsx"
+  cp "$REPO/$marker_folder/old.stories.tsx" "$REPO/outside-the-globs.stories.tsx"
+
+  run --separate-stderr bash "$STEP" readable --root "$REPO" "$MARKER_STORY" "$marker_folder/old.stories.tsx"
+  [ "$status" -eq 4 ]
+  grep -F -- "$marker_folder/old.stories.tsx" <<<"$stderr" | grep -qF -- "migrate-csf4"
+  grep -qF -- "$MARKER_STORY" <<<"$stderr" && return 1
+
+  run --separate-stderr bash "$STEP" readable --root "$REPO" "$MARKER_STORY" outside-the-globs.stories.tsx "$marker_folder/gone.stories.tsx"
+  [ "$status" -eq 0 ]
 }
 
 @test "route stops on a classifier or signal extractor that cannot run, never an empty list" {

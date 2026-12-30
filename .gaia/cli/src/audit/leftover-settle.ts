@@ -19,7 +19,7 @@ import {
 } from './run-security.js';
 import type {RunSecuritySet} from './run-security.js';
 import type {AuditState, Finding, FlowContext, Leftover} from './state.js';
-import {isCriticalOrMajor, PR_BODY_FILE, SUITE_SOURCE} from './state.js';
+import {isCriticalOrMajor, isSettledByCheck, PR_BODY_FILE} from './state.js';
 
 /** A confirmed Critical whose only fix edits a protected path. */
 export const isProtectedCritical = (finding: Finding): boolean =>
@@ -127,7 +127,7 @@ const unacceptedStanding = (
     (finding) =>
       breaks.has(finding) ||
       (isStanding(finding, set) &&
-        finding.source !== SUITE_SOURCE &&
+        !isSettledByCheck(finding) &&
         !(
           finding.outcome === 'scope-exceeded' &&
           isAcceptedFinding(accepts, finding)
@@ -164,9 +164,9 @@ export const isAcceptedParkKept = ({
  * none offers nothing. A scope-exceeded one an accept already settles
  * (`settlingAccepts`) is not standing: it would be asked for again. A
  * requirement-conflict park offers only its conflicts: accepting them reruns
- * the whole flow (`acceptedPark`), which fixes or parks on the rest. A failing
- * test suite is never offered: no accept makes it pass, and a park that stopped
- * only on it offers nothing.
+ * the whole flow (`acceptedPark`), which fixes or parks on the rest. One only a
+ * script's result settles (`isSettledByCheck`) is never offered, and a park that
+ * stopped only on such ones offers nothing.
  */
 export const acceptableStopping = (
   stopping: readonly Finding[],
@@ -176,7 +176,7 @@ export const acceptableStopping = (
     ...recorded
   }: RecordedAccepts & {isConflictPark?: boolean} = {}
 ): readonly Finding[] => {
-  const offered = stopping.filter((finding) => finding.source !== SUITE_SOURCE);
+  const offered = stopping.filter((finding) => !isSettledByCheck(finding));
 
   if (offered.length === 0) return [];
 
