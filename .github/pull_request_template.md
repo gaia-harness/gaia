@@ -8,9 +8,9 @@
 
 ## Type of change
 
-- [ ] Bug fix (patch)
-- [ ] New feature / skill / command (minor)
-- [ ] Breaking change (major)
+- [ ] Bug fix
+- [ ] New feature / skill / command
+- [ ] Breaking change
 - [ ] Documentation / wiki only
 - [ ] Dependency bump
 
