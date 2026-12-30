@@ -92,6 +92,20 @@ expect_finding() {
   [ "$status" -eq 0 ]
 }
 
+@test "a paragraph after a nested list is not counted toward the nested item" {
+  printf -- '- %s\n  - %s\n\n  %s\n' "$(words 5)" "$(words 30)" "$(words 30)" > "$ROOT/README.md"
+  run bash "$CHECK" --root "$ROOT"
+  [ "$status" -eq 0 ]
+}
+
+@test "a wrapped link, image or tag does not split its paragraph" {
+  local hidden
+  for hidden in '[docs](\nhttps://example.com/)' 'docs\n![two\nlines](a.png)' 'docs <span\nid="a"\n>'; do
+    printf "%s $hidden\n%s\n" "$(words 35)" "$(words 30)" > "$ROOT/README.md"
+    expect_finding 'README.md:1: paragraph of 66 words, limit 60'
+  done
+}
+
 @test "a table without leading pipes is held to the cell limit" {
   printf 'Command | What it does\n--- | ---\nfoo | %s\n' "$(words 36)" > "$ROOT/README.md"
   expect_finding 'README.md:3: table cell of 36 words, limit 35'

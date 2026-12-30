@@ -46,6 +46,9 @@ try {
 
 // Newlines stay, so line numbers stay true.
 const blank = (text) => text.replace(/[^\n]/g, '');
+// For what is hidden inside a block: a line left empty would end the block, so
+// each one keeps a mark that counts as no word.
+const mask = (text) => blank(text).replace(/^/gm, '.');
 const outsideCode = source
   .replace(/\r\n?/g, '\n')
   // A backtick fence's opening line holds no other backtick; one that does is a
@@ -67,9 +70,12 @@ withoutInlineCode.split('\n').forEach((text, index) => {
 const prose = outsideCode
   // A tag, unless it sits in inline code, where `<n>` is a placeholder. The
   // space keeps the words on each side of a `<br>` apart.
-  .replace(/(`+)[^`\n]+\1|<\/?[A-Za-z][^>]*>/g, (match) => (match.startsWith('`') ? match : ` ${blank(match)}`))
-  .replace(/!\[[^\]]*\]\([^)]*\)/g, blank)
-  .replace(/\]\([^)]*\)/g, (match) => `]${blank(match)}`);
+  .replace(/(`+)[^`\n]+\1|<\/?[A-Za-z][^>]*>/g, (match) => {
+    if (match.startsWith('`')) return match;
+    return ` ${match.includes('\n') ? mask(match) : ''}`;
+  })
+  .replace(/!\[[^\]]*\]\([^)]*\)/g, mask)
+  .replace(/\]\([^)]*\)/g, (match) => `]${mask(match)}`);
 
 const countWords = (text) => text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
 
@@ -105,7 +111,10 @@ lines.forEach((text, index) => {
   }
 });
 
-// A blank line ends a list item only when the next text is not indented.
+const columns = (text) => text.replace(/\t/g, '    ').length;
+
+// A blank line ends a list item only when the next text is indented less than
+// the item's own text.
 let afterBlank = false;
 lines.forEach((text, index) => {
   const line = index + 1;
@@ -114,7 +123,7 @@ lines.forEach((text, index) => {
     else close();
     return;
   }
-  if (afterBlank && !/^\s/.test(sourceLines[index])) close();
+  if (afterBlank && columns(sourceLines[index].match(/^\s*/)[0]) < open.indent) close();
   afterBlank = false;
   if (/^#{1,6} /.test(text)) {
     close();
@@ -126,6 +135,7 @@ lines.forEach((text, index) => {
   } else if (LIST_ITEM.test(text)) {
     close();
     add('list item', line, text.replace(LIST_ITEM, ''));
+    open.indent = columns(sourceLines[index].match(LIST_ITEM)?.[0] ?? '');
   } else add('paragraph', line, text);
 });
 close();
