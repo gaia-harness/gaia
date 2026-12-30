@@ -31,7 +31,6 @@ import {oracleOutcome} from './oracle-notice.js';
 import type {FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
 import {git} from './step-helpers.js';
-import {hasOpenWeakTest} from './weak-test-report.js';
 import {storiesToCheck, UNREADABLE_EXIT} from './worthiness-route.js';
 
 export {runBounded} from './bounded-run.js';
@@ -292,10 +291,11 @@ const tierSteps = (
     ...(isMaintainerDelta && manifestStep ? [manifestStep] : []),
     readingSteps,
     // A flow that carries a suite state runs the suite beside the fix review,
-    // except with an open weak test: a tightened test that fails has to fail
-    // here, where only its own fix is undone.
+    // but the gate of a fix that tightens a weak test is handed none
+    // (`gateWithRepairs`): one that fails has to fail here, where only its own
+    // fix is undone.
     // A data file the gate pattern does not match can still fail a test.
-    ...(context.suite === undefined || hasOpenWeakTest(context.state) ?
+    ...(context.suite === undefined ?
       [
         () => ({
           sideBySide: hasCodeChange(context, {isAffecting}) ? [unitStep] : [],

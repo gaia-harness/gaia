@@ -218,6 +218,20 @@ describe.each(['default', 'specialist'] as const)('in the %s audit', (flow) => {
   });
 });
 
+test('a specialist rerun that left the weak test out runs no unit suite in its fix gate', async () => {
+  const {commitCount, context, stop} = await audit({
+    flow: 'specialist',
+    // Another finding's fix breaks the suite for as long as the gate runs it.
+    gate: {unit: [1, 1, 1, 1, 1, 1]},
+    routes: [[WEAK], [WEAK]],
+  });
+
+  expect(stop).toBeUndefined();
+  expect(outcomes(context)).toEqual(['src/d.ts fixed']);
+  expect(commitCount).toBe(1);
+  expect(rows(context)).toEqual([LISTED]);
+});
+
 test('only the first round of a run takes a weak test: a later one may have no repair left', async () => {
   const UNJUDGED = [routed('evaluate')];
   const {context} = await audit({

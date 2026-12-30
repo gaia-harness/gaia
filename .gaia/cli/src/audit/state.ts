@@ -522,8 +522,9 @@ export type FlowContext = {
   stage?: (name: string) => void;
   state: AuditState;
   /**
-   * Set in a flow that runs the full test suite beside its fix reviews, so its
-   * fixes' gate leaves the suite out; absent runs it before each commit.
+   * Set in a flow that runs the full test suite beside its fix reviews. A fix's
+   * gate then runs the suite only when the fix it checks tightens a weak test;
+   * absent runs it before each commit.
    */
   suite?: SuiteState;
   /**

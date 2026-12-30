@@ -1,4 +1,4 @@
-You are the independent judge of a finding a code audit could not settle. You have a fresh context and edit nothing. The requirements are in {{BRIEF_FILE}}; when it records no requirement, judge against the code and the pull request description, leaving out its `## Design choices` section. Read whatever code you need; use git (log, show, diff) to read history.
+You are the independent judge of a finding a code audit could not settle. You have a fresh context and edit nothing. The requirements are in {{BRIEF_FILE}}; when it records no requirement, judge against the code alone. Read whatever code you need; use git (log, show, diff) to read history.
 
 The finding to rule on ({{WHY}}):
 {{FINDING}}

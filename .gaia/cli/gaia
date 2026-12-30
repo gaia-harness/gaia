@@ -31241,7 +31241,7 @@ var ciSpansOf = (rows, required2, now) => {
 };
 
 // src/audit/gate.ts
-import path28 from "node:path";
+import path27 from "node:path";
 
 // src/audit/commit-checks.ts
 var import_picomatch3 = __toESM(require_picomatch2(), 1);
@@ -32652,10 +32652,711 @@ var oracleLine = ({
   return sentences.length === 0 ? void 0 : sentences.join(" ");
 };
 
-// src/audit/named-severity.ts
-var namedSeverity = (value) => severities.find(
-  (tier) => typeof value === "string" && tier.toLowerCase() === value.toLowerCase()
+// src/audit/worthiness-route.ts
+var testOf = ({
+  file: file2,
+  fullName,
+  signal
+}) => JSON.stringify([file2, fullName, signal]);
+var isRouteElement = (value) => {
+  if (value === null || typeof value !== "object") return false;
+  const element2 = value;
+  return typeof element2.file === "string" && typeof element2.fullName === "string" && typeof element2.route === "string";
+};
+var STORY_FILE = /\.stories\.[jt]sx?$/;
+var storiesToCheck = (paths, claimed) => [
+  .../* @__PURE__ */ new Set([
+    ...(paths ?? []).filter((file2) => STORY_FILE.test(file2)),
+    ...claimed ?? []
+  ])
+];
+var UNREADABLE_EXIT = 4;
+var routedSchema2 = external_exports.object({
+  tests: external_exports.array(external_exports.unknown()),
+  unreadable: external_exports.array(
+    external_exports.object({
+      file: external_exports.string(),
+      isOldFormat: external_exports.boolean(),
+      reason: external_exports.string()
+    })
+  ).min(1)
+});
+var parseRoutes = ({
+  exitCode,
+  stdout
+}) => {
+  const parsed2 = parseJson(stdout === "" ? "[]" : stdout);
+  if (exitCode === 0) {
+    return Array.isArray(parsed2) ? { elements: parsed2.filter(isRouteElement), unread: [] } : void 0;
+  }
+  if (exitCode !== UNREADABLE_EXIT) return void 0;
+  const { data } = routedSchema2.safeParse(parsed2);
+  return data && {
+    elements: data.tests.filter(isRouteElement),
+    unread: data.unreadable.map((entry) => ({
+      ...entry,
+      reason: entry.reason.replace(/^extract-test-signals: /, "")
+    }))
+  };
+};
+var failureText = (stderr) => {
+  const lines2 = stderr.split("\n").map((line) => line.trim()).filter((line) => line !== "");
+  return [
+    .../* @__PURE__ */ new Set([
+      ...lines2.slice(-1),
+      ...lines2.filter((line) => line.startsWith("Next step: "))
+    ])
+  ].join(" ").replace(/^worthiness-step: /, "");
+};
+
+// src/audit/gate.ts
+var valueSetsStep = {
+  args: ["value-sets"],
+  command: ".gaia/cli/gaia",
+  name: "value-sets",
+  timeoutSeconds: 300
+};
+var cliBundleStep = {
+  args: ["-C", ".gaia/cli", "bundle"],
+  command: "pnpm",
+  name: "cli-bundle",
+  timeoutSeconds: 300
+};
+var isOlderLintScript = ({ exitCode, stderr }) => exitCode === 2 && stderr.includes("unknown argument: --working-tree") || exitCode === 127 && stderr.includes("frontend-lint-delta.sh: No such file");
+var lintStep = {
+  args: [
+    ".gaia/scripts/frontend-lint-delta.sh",
+    "--root",
+    ".",
+    "--working-tree"
+  ],
+  command: "bash",
+  fallback: {
+    applies: isOlderLintScript,
+    step: { args: ["lint"], command: "pnpm", name: "lint", timeoutSeconds: 900 }
+  },
+  name: "lint",
+  timeoutSeconds: 900
+};
+var scopedLintStep = ({
+  base
+}) => ({
+  ...lintStep,
+  args: [...lintStep.args, "--base", base]
+});
+var routeTypeSteps = (context) => {
+  const listed = (verb, args) => splitZStream(git(context, ...gitZArgs(verb, args)).stdout);
+  const configs = [
+    ...listed("ls-files", ["--", ":(glob)**/react-router.config.*"]),
+    // That config is optional, so an app without one is known by its Vite plugin.
+    ...listed("grep", [
+      "--no-color",
+      "-l",
+      "-F",
+      "-e",
+      "@react-router/dev/vite",
+      "--",
+      ":(glob)**/vite.config.*"
+    ])
+  ];
+  const folders = new Set(configs.map((config2) => path27.posix.dirname(config2)));
+  return [...folders].map((folder) => ({
+    args: ["--filter", `./${folder}`, "exec", "react-router", "typegen"],
+    command: "pnpm",
+    name: "route-types",
+    timeoutSeconds: 300
+  }));
+};
+var typecheckStep = {
+  args: ["typecheck"],
+  command: "pnpm",
+  name: "typecheck",
+  timeoutSeconds: 900
+};
+var KNIP_NOT_RUN_EXITS = [2, 127];
+var knipStep = {
+  args: [".gaia/scripts/push-knip.sh", "--working-tree", "."],
+  command: "bash",
+  // The typecheck beside it removes and rewrites the generated route types,
+  // and knip reports every import of one as unresolved while they are gone.
+  isRetriedAlone: true,
+  isSkipped: ({ stdout }) => !/^(?:PASS|PRE-EXISTING) {2}knip /m.test(stdout),
+  judge: ({ exitCode }) => ({
+    isFailing: exitCode !== 0 && !KNIP_NOT_RUN_EXITS.includes(exitCode),
+    log: ""
+  }),
+  name: "knip",
+  timeoutSeconds: 600
+};
+var unitStep = {
+  args: ["test:ci"],
+  command: "pnpm",
+  name: "unit",
+  timeoutSeconds: 1800
+};
+var maintainerFixTierSteps = [
+  {
+    args: [".gaia/tests/verify-harness.sh", "round"],
+    command: "bash",
+    // The driver takes the line-limit failure out of the log it shows a repair
+    // (`fix-length.ts`), and the checks after that one can print more than the
+    // log's tail holds.
+    isLoggedWhole: true,
+    name: "verify-harness",
+    // Shell-lint over the round's delta (whole tree when the delta touches a
+    // shell-lint input), line-limit, the distribution checks, and, for each
+    // that fails, a re-run on the merge base (line-limit: the audited head).
+    timeoutSeconds: 1800
+  }
+];
+var DEV_SMOKE_SKIPPED = "GAIA dev smoke: skipped";
+var finalTierSteps = [
+  { args: ["pw"], command: "pnpm", name: "e2e", timeoutSeconds: 1800 },
+  {
+    args: [".gaia/scripts/dev-smoke.sh"],
+    command: "bash",
+    isSkipped: ({ stdout }) => stdout.startsWith(DEV_SMOKE_SKIPPED),
+    name: "dev-smoke",
+    timeoutSeconds: 600
+  },
+  { args: ["build"], command: "pnpm", name: "build", timeoutSeconds: 900 }
+];
+var readableStoriesSteps = ({ machineryRoot, state }, paths) => {
+  const stories = storiesToCheck(paths, state.storiesClaimedFixed);
+  return stories.length === 0 ? [] : [
+    {
+      args: [
+        path27.join(machineryRoot, ".gaia/scripts/worthiness-step.sh"),
+        "readable",
+        "--root",
+        ".",
+        ...stories
+      ],
+      command: "bash",
+      isSkipped: ({ exitCode }) => exitCode !== 0 && exitCode !== UNREADABLE_EXIT,
+      judge: ({ exitCode }) => ({
+        isFailing: exitCode === UNREADABLE_EXIT,
+        log: exitCode === UNREADABLE_EXIT ? "The merge gate refuses a story file whose tests it cannot read. Rewrite each named story in a supported shape: `wiki/decisions/Stories as Tests.md`.\n" : ""
+      }),
+      name: "readable-stories",
+      timeoutSeconds: 300
+    }
+  ];
+};
+var ORACLES_TIMEOUT_SECONDS = 1200;
+var tierSteps = (context, {
+  manifestStep,
+  paths,
+  tier
+}) => {
+  const isAffecting = isGateAffecting(context, tier, paths);
+  if (tier === "final") return isAffecting ? finalTierSteps : [];
+  const harnessSteps = maintainerFixTierSteps.map((step) => ({
+    ...step,
+    env: {
+      GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD: context.preAuditHead,
+      GAIA_VERIFY_LINE_LIMIT_BASE: context.preAuditHead,
+      GAIA_VERIFY_LINE_LIMIT_PULL_REQUEST_BASE: context.base
+    }
+  }));
+  const isMaintainerDelta = context.isMaintainerRepo && paths?.length !== 0;
+  const isRebuildingBundles = context.isMaintainerRepo && (paths === void 0 || paths.some(isCliBundleInput));
+  const readingSteps = () => {
+    const hasCode2 = hasCodeChange(context, { isAffecting });
+    if (hasCode2) startCheckedTree(context);
+    return {
+      sideBySide: [
+        ...hasCode2 ? [typecheckStep, knipStep] : [],
+        ...readableStoriesSteps(context, paths),
+        ...isMaintainerDelta ? harnessSteps : []
+      ]
+    };
+  };
+  return [
+    // The steps that write files come before the ones that read them, and the
+    // bundles before value sets, which runs one. The exception is the typecheck,
+    // which rewrites the route types beside knip (`isRetriedAlone`).
+    ...isRebuildingBundles ? [cliBundleStep] : [],
+    ...isAffecting ? [...routeTypeSteps(context), scopedLintStep(context)] : [],
+    valueSetsStep,
+    // Built at its turn: building it stages the index copy it reads, and a
+    // failure to stage must not pre-empt an earlier step's failure, which a
+    // repair can fix.
+    ...isMaintainerDelta && manifestStep ? [manifestStep] : [],
+    readingSteps,
+    // A flow that carries a suite state runs the suite beside the fix review,
+    // but the gate of a fix that tightens a weak test is handed none
+    // (`gateWithRepairs`): one that fails has to fail here, where only its own
+    // fix is undone.
+    // A data file the gate pattern does not match can still fail a test.
+    ...context.suite === void 0 ? [
+      () => ({
+        sideBySide: hasCodeChange(context, { isAffecting }) ? [unitStep] : []
+      })
+    ] : []
+  ];
+};
+var runTier = async (context, {
+  label,
+  manifestStep,
+  newFiles,
+  tier
+}) => {
+  const logFile = path27.join(context.auditFolder, `gate-${label}.log`);
+  const steps = [
+    ...newFiles ? [undeclaredFilesStep(context, newFiles)] : [],
+    ...tierSteps(context, {
+      manifestStep,
+      paths: changedPaths2(context, tier),
+      tier
+    })
+  ];
+  context.stage?.("Checks");
+  const run84 = async () => {
+    const result = await timeStage(
+      context,
+      "Checks",
+      async () => runSteps(context, { label, logFile, steps, tier })
+    );
+    if (tier === "fix") settleCheckedTree(context, result);
+    else if (result.isPassing) recordFinalPass(context);
+    return result;
+  };
+  return withNewFilesMarked(context, newFiles ?? [], run84);
+};
+var runGate = async (context, tier, label) => runTier(context, { label, tier });
+var runFixGate = async (context, label, {
+  manifestStep,
+  newFiles
+}) => runTier(context, { label, manifestStep, newFiles, tier: "fix" });
+var runOracles = async (context) => {
+  const script2 = path27.join(
+    context.machineryRoot,
+    ".gaia/scripts/audit-frontend-oracles.sh"
+  );
+  const folder = path27.join(context.auditFolder, "oracles");
+  const result = await timeStage(
+    context,
+    "Oracles",
+    async () => runBoundedAsync(context, ORACLES_TIMEOUT_SECONDS, [
+      "bash",
+      script2,
+      "--root",
+      context.root,
+      "--base",
+      context.base,
+      "--out",
+      folder
+    ])
+  );
+  const failure2 = result.exitCode === 0 ? [] : [
+    `The oracle script did not finish (exit ${result.exitCode}); an oracle it did not reach did not run.`
+  ];
+  const table = [result.stdout.trim(), ...failure2].filter((part2) => part2 !== "").join("\n\n");
+  context.effects.mkdir(folder);
+  context.effects.writeFile(path27.join(folder, "results.md"), `${table}
+`);
+  context.state.oracles = oracleOutcome(table);
+  logEvent(context, { exitCode: result.exitCode, kind: "oracles" });
+  return table;
+};
+
+// src/audit/ci-required.ts
+var AUDIT_STATUS = "GAIA-Audit";
+var readBaseBranch = (context) => {
+  const base = context.effects.run(
+    "gh",
+    [
+      "pr",
+      "view",
+      String(context.pr),
+      "--json",
+      "baseRefName",
+      "--jq",
+      ".baseRefName"
+    ],
+    { cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS }
+  );
+  const branch = base.stdout.trim();
+  return base.exitCode !== 0 || branch === "" ? void 0 : branch;
+};
+var readDeclared = (context) => {
+  const baseBranch = readBaseBranch(context);
+  if (baseBranch === void 0) return void 0;
+  const declared = runBounded(context, GH_TIMEOUT_SECONDS, [
+    "bash",
+    "-c",
+    String.raw`REPO=""; . "$1" && resolve_declared_required "$2" && { is_stand_in=$CHECKS_STAND_IN; [ "$DECLARED_REQUIRED" != "[]" ] || is_stand_in=$RULES_ARE_UNAVAILABLE; printf "%s\n%s\n%s" "$DECLARED_REQUIRED" "$is_stand_in" "$REQUIRED_WORKFLOWS"; }`,
+    "read-required",
+    requiredLibrary(context),
+    baseBranch
+  ]);
+  if (declared.exitCode !== 0) return void 0;
+  try {
+    const [checks = "", isStandIn, ...workflows] = declared.stdout.split("\n");
+    const parsed2 = JSON.parse(checks);
+    if (!Array.isArray(parsed2)) return void 0;
+    const names = /* @__PURE__ */ new Set([
+      ...parsed2.filter((name) => typeof name === "string"),
+      ...workflows.filter((name) => name !== "")
+    ]);
+    return { isStandIn: isStandIn === "yes", names: [...names] };
+  } catch {
+    return void 0;
+  }
+};
+var readNothingRequired = (context) => {
+  const declared = readDeclared(context);
+  if (declared?.names.length !== 0) return void 0;
+  if (!declared.isStandIn) return "nothing-required";
+  logEvent(context, { kind: "ci-not-read", why: "no check can be required" });
+  return "green";
+};
+var FAILING = '(.bucket == "fail" or .bucket == "cancel")';
+var isNoneFailingNow = (context) => {
+  const count = (filter, ...flags) => {
+    const read = context.effects.run(
+      "gh",
+      [
+        "pr",
+        "checks",
+        String(context.pr),
+        ...flags,
+        "--json",
+        "bucket,name",
+        "--jq",
+        `map(select(${FAILING} and ${filter})) | length`
+      ],
+      { cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS }
+    );
+    const failing2 = read.stdout.trim();
+    if (!/^\d+$/.test(failing2)) return void 0;
+    if (failing2 !== "0") return false;
+    return read.exitCode === 0 ? true : void 0;
+  };
+  const isNoneFailing = count(`.name != "${AUDIT_STATUS}"`, "--required");
+  if (isNoneFailing !== void 0) return isNoneFailing;
+  const declared = readDeclared(context);
+  return declared?.isStandIn === true ? count(
+    `(.name | IN(${declared.names.map((name) => JSON.stringify(name)).join(", ")}))`
+  ) : void 0;
+};
+var readRequiredNames = (context) => readDeclared(context)?.names.filter((name) => name !== AUDIT_STATUS);
+
+// src/audit/ci-rerun.ts
+var POLL_SECONDS = 10;
+var CANCEL_POLLS = 7 * 60 / POLL_SECONDS;
+var RERUN_POLLS = 45 * 60 / POLL_SECONDS;
+var isStopped = (context) => context.effects.isStopped?.() === true;
+var pollUntil = async (context, polls, isDone) => {
+  for (let poll = 1; poll <= polls && !isStopped(context); poll += 1) {
+    if (isDone()) return true;
+    await sleep(context, POLL_SECONDS * 1e3);
+  }
+  return false;
+};
+var stuckRuns = (rows, stuck) => {
+  const isAnyMissing = stuck.some(
+    (name) => !rows.some((row) => row.name === name)
+  );
+  const runs = rows.filter(
+    (row) => row.isRunningAction === true && row.state === "pending" && (isAnyMissing || stuck.includes(row.name))
+  ).flatMap(({ url: url2 }) => runIdOf(url2) ?? []);
+  return [...new Set(runs)];
+};
+var runGh2 = (context, ...args) => {
+  const result = context.effects.run("gh", ["run", ...args], {
+    cwd: context.root,
+    timeoutSeconds: GH_TIMEOUT_SECONDS
+  });
+  return { isOk: result.exitCode === 0, stdout: result.stdout.trim() };
+};
+var attemptOf = (context, run84) => {
+  const { stdout } = runGh2(
+    context,
+    "view",
+    run84,
+    "--json",
+    "attempt,status",
+    "--jq",
+    String.raw`"\(.attempt) \(.status)"`
+  );
+  const [, number4, status] = /^(\d+) (\w+)$/.exec(stdout) ?? [];
+  return number4 === void 0 ? void 0 : { isCompleted: status === "completed", number: Number(number4) };
+};
+var restart = async (context, run84, { head, required: required2 }) => {
+  const stuck = attemptOf(context, run84);
+  if (stuck === void 0) return { isLeftCancelled: false, run: run84 };
+  const ended = { hasEnded: true, isLeftCancelled: false, run: run84 };
+  if (stuck.isCompleted) return ended;
+  const isCancelled = runGh2(context, "cancel", run84).isOk;
+  if (!isCancelled && attemptOf(context, run84)?.isCompleted === true) {
+    return ended;
+  }
+  const { state } = context;
+  if (isCancelled) {
+    state.ciLeftCancelled = [...state.ciLeftCancelled ?? [], run84];
+  }
+  const isEnded = await pollUntil(
+    context,
+    CANCEL_POLLS,
+    () => attemptOf(context, run84)?.isCompleted === true
+  );
+  const replaced = isEnded ? readRows(context, head, required2)?.filter((row) => runIdOf(row.url) === run84).map(({ id }) => id) : void 0;
+  if (isStopped(context) || !runGh2(context, "rerun", run84).isOk) {
+    return { isLeftCancelled: isCancelled, run: run84 };
+  }
+  state.ciLeftCancelled = state.ciLeftCancelled?.filter((left) => left !== run84);
+  return { isLeftCancelled: false, number: stuck.number, replaced, run: run84 };
+};
+var hasNewResults = (context, restarts, { head, required: required2, rows }) => {
+  if (restarts.some((restarted) => restarted.replaced === void 0)) {
+    return false;
+  }
+  const runs = new Set(restarts.map(({ run: run84 }) => run84));
+  const replaced = /* @__PURE__ */ new Set([
+    ...rows.filter((row) => runs.has(runIdOf(row.url) ?? "")).map(({ id }) => id),
+    ...restarts.flatMap((restarted) => restarted.replaced ?? [])
+  ]);
+  const now = readRows(context, head, required2);
+  return now !== void 0 && required2.every((name) => {
+    const own2 = now.filter((row) => row.name === name);
+    return own2.length > 0 && own2.every((row) => row.state !== "pending" && !replaced.has(row.id));
+  });
+};
+var waitForReruns = async (context, restarts, waited) => (
+  // Until a new attempt has its own results, the head can still show the
+  // cancelled one's checks: a failure, or a skipped job that reads as a pass.
+  // A run can also stay open on a job no required check waits for.
+  pollUntil(context, RERUN_POLLS, () => {
+    const attempts = restarts.map(({ number: number4 = 0, run: run84 }) => {
+      const now = attemptOf(context, run84);
+      return now !== void 0 && now.number > number4 ? now : void 0;
+    });
+    if (attempts.includes(void 0)) return false;
+    return attempts.every((attempt) => attempt?.isCompleted === true) || hasNewResults(context, restarts, waited);
+  })
 );
+var notRerun = { isFinished: false, leftCancelled: [] };
+var rerunStuckChecks = async (context, { head, required: required2 }) => {
+  if (required2.length === 0 || isStopped(context)) return notRerun;
+  const rows = readRows(context, head, required2);
+  if (rows === void 0) return notRerun;
+  const stuck = required2.filter((name) => isAnyRowPending(rows, name));
+  if (stuck.length === 0) return { isFinished: true, leftCancelled: [] };
+  const runs = stuckRuns(rows, stuck);
+  const restarts = await Promise.all(
+    runs.map(async (run84) => restart(context, run84, { head, required: required2 }))
+  );
+  const started = restarts.filter(({ hasEnded: hasEnded2 }) => hasEnded2 !== true);
+  const isRerun = restarts.length > 0 && started.every(({ number: number4 }) => number4 !== void 0) && await waitForReruns(context, started, { head, required: required2, rows });
+  const leftCancelled = restarts.filter(({ isLeftCancelled }) => isLeftCancelled).map(({ run: run84 }) => run84);
+  logEvent(context, { isRerun, kind: "ci-rerun", leftCancelled, runs, stuck });
+  return { isFinished: isRerun, leftCancelled };
+};
+var rerunFailedChecks = async (context, failed) => {
+  const runs = [...new Set(failed.flatMap(({ url: url2 }) => runIdOf(url2) ?? []))];
+  const started = await Promise.all(
+    runs.map(async (run84) => {
+      const isEnded = await pollUntil(
+        context,
+        RERUN_POLLS,
+        () => attemptOf(context, run84)?.isCompleted !== false
+      );
+      const number4 = attemptOf(context, run84)?.number;
+      return isEnded && number4 !== void 0 && runGh2(context, "rerun", run84, "--failed").isOk ? [{ number: number4, run: run84 }] : [];
+    })
+  );
+  const restarts = started.flat();
+  logEvent(context, {
+    kind: "ci-rerun-failed",
+    runs: restarts.map(({ run: run84 }) => run84)
+  });
+  if (restarts.length === 0) return "none";
+  const isFinished = await pollUntil(
+    context,
+    RERUN_POLLS,
+    () => restarts.every(({ number: number4, run: run84 }) => {
+      const now = attemptOf(context, run84);
+      return now !== void 0 && now.number > number4 && now.isCompleted;
+    })
+  );
+  return isFinished ? "finished" : "unfinished";
+};
+
+// src/audit/ci-stale.ts
+var STALE_CHECK_SPACING_SECONDS = 120;
+var staleChecks = (context, rows, required2) => {
+  const pending = rows.filter(({ name, state }) => state === "pending" && required2.includes(name)).flatMap(({ name, url: url2 }) => {
+    const [, run84, job] = /\/actions\/runs\/(\d+)\/job\/(\d+)/.exec(url2) ?? [];
+    return run84 === void 0 || job === void 0 ? [] : [{ job, name, run: run84 }];
+  });
+  const ended = new Set(
+    [...new Set(pending.map(({ run: run84 }) => run84))].filter(
+      (run84) => attemptOf(context, run84)?.isCompleted === true
+    )
+  );
+  return pending.filter(({ run: run84 }) => ended.has(run84));
+};
+var describeStale = (stale) => {
+  const isRunShared = new Set(stale.map(({ run: run84 }) => run84)).size < stale.length;
+  const described = stale.map(
+    ({ job, name, run: run84 }) => `GitHub still lists required check ${name} as running although its Actions run ${run84} has ended; start the job again with \`gh run rerun --job ${job}\``
+  ).join("; ");
+  return isRunShared ? `${described} (GitHub restarts one job of a run at a time)` : described;
+};
+var rerunStaleChecks = (context, stale, { names }) => {
+  const restartedRuns = /* @__PURE__ */ new Set();
+  const restarted = [];
+  const left = [];
+  const waiting = [];
+  for (const check2 of stale) {
+    const { job, name, run: run84 } = check2;
+    if (names.has(name)) {
+      left.push(check2);
+    } else if (restartedRuns.has(run84)) {
+      waiting.push(name);
+    } else if (runGh2(context, "rerun", "--job", job).isOk) {
+      restartedRuns.add(run84);
+      restarted.push(name);
+    } else {
+      left.push(check2);
+    }
+  }
+  logEvent(context, {
+    checks: stale,
+    kind: "ci-rerun-stale",
+    notRestarted: left.map(({ name }) => name),
+    waiting
+  });
+  if (left.length > 0) {
+    throw unfinishedPark(
+      `CI did not finish: ${describeStale(left)}, then run the audit again`
+    );
+  }
+  context.stage?.("Restarting a CI job GitHub left unfinished");
+  for (const name of restarted) names.add(name);
+};
+var settleStale = async (context, head, reruns) => {
+  const required2 = readRequiredNames(context);
+  const readStale = () => {
+    const rows = required2 && readRows(context, head, required2);
+    if (required2 === void 0 || rows === void 0) {
+      throw unfinishedPark("CI did not finish");
+    }
+    return staleChecks(context, rows, required2);
+  };
+  let stale = readStale();
+  if (stale.length > 0) {
+    const suspects = new Set(stale.map(({ job }) => job));
+    await sleep(context, STALE_CHECK_SPACING_SECONDS * 1e3);
+    if (isStopped(context)) {
+      throw new AuditStop("interrupted", "the CI wait was stopped");
+    }
+    stale = readStale().filter(({ job }) => suspects.has(job));
+  }
+  if (stale.length > 0) {
+    rerunStaleChecks(context, stale, reruns);
+  } else if (reruns.isReread) {
+    throw unfinishedPark("CI did not finish");
+  } else {
+    reruns.isReread = true;
+  }
+};
+var watchStale = (context, {
+  intervalSeconds,
+  required: required2,
+  reruns
+}) => {
+  let reads = 0;
+  let suspects = [];
+  return (rows) => {
+    const isDue2 = reads * intervalSeconds % STALE_CHECK_SPACING_SECONDS === 0;
+    reads += 1;
+    if (!isDue2) return false;
+    const now = staleChecks(context, rows, required2);
+    const stale = now.filter(
+      ({ job }) => suspects.some((suspect) => suspect.job === job)
+    );
+    suspects = now;
+    if (stale.length === 0) return false;
+    rerunStaleChecks(context, stale, reruns);
+    return true;
+  };
+};
+
+// src/audit/ci-log-tail.ts
+var LOG_TAIL_LINES = 60;
+var OTHER_JOBS_LOG_LINES = 300;
+var jobOf = (line) => line.includes("	") ? line.slice(0, line.indexOf("	")) : "";
+var JOB_TIME = /^\d{4}-\d\d-\d\dT[\d.:]+Z$/u;
+var gatheredBy = (jobTimes, ownJob, required2) => {
+  const times = new Map(
+    jobTimes.split("\n").map((line) => {
+      const [name = "", ...stamps] = line.split("	");
+      return [
+        name,
+        stamps.map((stamp) => JOB_TIME.test(stamp) ? stamp : void 0)
+      ];
+    })
+  );
+  const ownStart = times.get(ownJob ?? "")?.[0];
+  return (job) => {
+    if (required2.includes(job)) return false;
+    const end = times.get(job)?.[1];
+    return ownStart === void 0 || end === void 0 || end <= ownStart;
+  };
+};
+var tailPerJob = (lines2, {
+  isGathered,
+  ownJob
+}) => {
+  const linesByJob = /* @__PURE__ */ new Map();
+  for (const line of lines2) {
+    const job = jobOf(line);
+    const jobLines = linesByJob.get(job);
+    if (jobLines === void 0) linesByJob.set(job, [line]);
+    else jobLines.push(line);
+  }
+  const own2 = linesByJob.get(ownJob ?? "") ?? [];
+  const others = [...linesByJob].filter(([job]) => job !== (ownJob ?? "") && isGathered(job)).map(([, jobLines]) => jobLines);
+  const otherTail = Math.min(
+    LOG_TAIL_LINES,
+    Math.ceil(OTHER_JOBS_LOG_LINES / Math.max(others.length, 1))
+  );
+  return [
+    ...others.flatMap((jobLines) => jobLines.slice(-otherTail)),
+    ...own2.slice(-LOG_TAIL_LINES)
+  ];
+};
+
+// src/audit/head-check.ts
+var leftHead = (fixes, preAuditHead) => fixes.at(-1)?.after ?? preAuditHead;
+var movedHeadReason = (context, left) => {
+  const now = git(context, "rev-parse", "HEAD").stdout.trim();
+  const isSameBranch = git(context, "branch", "--show-current").stdout.trim() === context.branch;
+  if (now === left && isSameBranch) return void 0;
+  return `HEAD moved during the audit from ${left.slice(0, 9)} to ${now.slice(0, 9) || "a commit git could not read"}${isSameBranch ? "" : ", off the audited branch"}, and the audit did not move it: no review is sure to have read what differs, so a person should look before the next audit`;
+};
+var isHeadMoved = (context) => movedHeadReason(
+  context,
+  leftHead(context.state.fixes, context.preAuditHead)
+) !== void 0;
+var refuseMovedHead = (context) => {
+  if (isHeadMoved(context)) {
+    throw new FixAbandoned(
+      "HEAD is not where the run left it",
+      "HEAD moved while it ran"
+    );
+  }
+};
+var parkOnMovedHead = (context, reason) => {
+  if (isHeadMoved(context)) throw new AuditStop("parked", reason);
+};
+
+// src/audit/review.ts
+var import_picomatch5 = __toESM(require_picomatch2(), 1);
+import path52 from "node:path";
 
 // src/audit/accept-settle.ts
 var settlingAccepts = ({
@@ -32773,6 +33474,11 @@ var listsFile = ({ fixFiles = [] }, file2, { isAtHead }) => fixFiles.some(
   (entry) => withoutMark(entry) === file2 && (isAtHead || entry.startsWith(NEW_FILE))
 );
 
+// src/audit/named-severity.ts
+var namedSeverity = (value) => severities.find(
+  (tier) => typeof value === "string" && tier.toLowerCase() === value.toLowerCase()
+);
+
 // src/audit/unnoticed-minor.ts
 var isNamedMinor = ({ severity }) => typeof severity === "string" && severity.toLowerCase() === "minor";
 var answersOf = (entry) => {
@@ -32847,7 +33553,7 @@ var sharedAbandonMinors = (context, findings) => findings.filter(
 );
 
 // src/audit/requirement-quotes.ts
-import path27 from "node:path";
+import path28 from "node:path";
 
 // src/audit/context-only-requirements.ts
 var ISSUE_NUMBER_PATTERN = /#(\d+)/g;
@@ -33257,12 +33963,12 @@ var textsOf = (label, sources) => {
   ];
 };
 var trackedFileReader = (effects, root) => (relativePath) => {
-  const relative = path27.relative(root, path27.resolve(root, relativePath));
-  const isOutside = relative === "" || relative.startsWith("..") || path27.isAbsolute(relative);
+  const relative = path28.relative(root, path28.resolve(root, relativePath));
+  const isOutside = relative === "" || relative.startsWith("..") || path28.isAbsolute(relative);
   if (isOutside) return void 0;
   const shown2 = effects.run(
     "git",
-    ["-C", root, "show", `HEAD:${relative.split(path27.sep).join("/")}`],
+    ["-C", root, "show", `HEAD:${relative.split(path28.sep).join("/")}`],
     { cwd: root, timeoutSeconds: GIT_SHOW_TIMEOUT_SECONDS }
   );
   return shown2.exitCode === 0 ? shown2.stdout : void 0;
@@ -33566,717 +34272,6 @@ var readNote = (entry, place) => {
 var addNote = ({ state }, note) => {
   state.noteFindings = [...state.noteFindings ?? [], note];
 };
-
-// src/audit/weak-test-report.ts
-var hasOpenWeakTest = ({
-  findings
-}) => findings.some((finding) => finding.outcome === "open" && isWeakTest(finding));
-var isWeakTestReport = (entry) => typeof entry.id === "string" && entry.id.startsWith(`${TEST_VALUE_SOURCE}#`) && entry.worked_before !== true && entry.security !== true && (entry.requirement === void 0 || entry.requirement === null) && (isGradedNote(entry) || namedSeverity(entry.severity) === "Minor");
-
-// src/audit/worthiness-route.ts
-var testOf = ({
-  file: file2,
-  fullName,
-  signal
-}) => JSON.stringify([file2, fullName, signal]);
-var isRouteElement = (value) => {
-  if (value === null || typeof value !== "object") return false;
-  const element2 = value;
-  return typeof element2.file === "string" && typeof element2.fullName === "string" && typeof element2.route === "string";
-};
-var STORY_FILE = /\.stories\.[jt]sx?$/;
-var storiesToCheck = (paths, claimed) => [
-  .../* @__PURE__ */ new Set([
-    ...(paths ?? []).filter((file2) => STORY_FILE.test(file2)),
-    ...claimed ?? []
-  ])
-];
-var UNREADABLE_EXIT = 4;
-var routedSchema2 = external_exports.object({
-  tests: external_exports.array(external_exports.unknown()),
-  unreadable: external_exports.array(
-    external_exports.object({
-      file: external_exports.string(),
-      isOldFormat: external_exports.boolean(),
-      reason: external_exports.string()
-    })
-  ).min(1)
-});
-var parseRoutes = ({
-  exitCode,
-  stdout
-}) => {
-  const parsed2 = parseJson(stdout === "" ? "[]" : stdout);
-  if (exitCode === 0) {
-    return Array.isArray(parsed2) ? { elements: parsed2.filter(isRouteElement), unread: [] } : void 0;
-  }
-  if (exitCode !== UNREADABLE_EXIT) return void 0;
-  const { data } = routedSchema2.safeParse(parsed2);
-  return data && {
-    elements: data.tests.filter(isRouteElement),
-    unread: data.unreadable.map((entry) => ({
-      ...entry,
-      reason: entry.reason.replace(/^extract-test-signals: /, "")
-    }))
-  };
-};
-var failureText = (stderr) => {
-  const lines2 = stderr.split("\n").map((line) => line.trim()).filter((line) => line !== "");
-  return [
-    .../* @__PURE__ */ new Set([
-      ...lines2.slice(-1),
-      ...lines2.filter((line) => line.startsWith("Next step: "))
-    ])
-  ].join(" ").replace(/^worthiness-step: /, "");
-};
-
-// src/audit/gate.ts
-var valueSetsStep = {
-  args: ["value-sets"],
-  command: ".gaia/cli/gaia",
-  name: "value-sets",
-  timeoutSeconds: 300
-};
-var cliBundleStep = {
-  args: ["-C", ".gaia/cli", "bundle"],
-  command: "pnpm",
-  name: "cli-bundle",
-  timeoutSeconds: 300
-};
-var isOlderLintScript = ({ exitCode, stderr }) => exitCode === 2 && stderr.includes("unknown argument: --working-tree") || exitCode === 127 && stderr.includes("frontend-lint-delta.sh: No such file");
-var lintStep = {
-  args: [
-    ".gaia/scripts/frontend-lint-delta.sh",
-    "--root",
-    ".",
-    "--working-tree"
-  ],
-  command: "bash",
-  fallback: {
-    applies: isOlderLintScript,
-    step: { args: ["lint"], command: "pnpm", name: "lint", timeoutSeconds: 900 }
-  },
-  name: "lint",
-  timeoutSeconds: 900
-};
-var scopedLintStep = ({
-  base
-}) => ({
-  ...lintStep,
-  args: [...lintStep.args, "--base", base]
-});
-var routeTypeSteps = (context) => {
-  const listed = (verb, args) => splitZStream(git(context, ...gitZArgs(verb, args)).stdout);
-  const configs = [
-    ...listed("ls-files", ["--", ":(glob)**/react-router.config.*"]),
-    // That config is optional, so an app without one is known by its Vite plugin.
-    ...listed("grep", [
-      "--no-color",
-      "-l",
-      "-F",
-      "-e",
-      "@react-router/dev/vite",
-      "--",
-      ":(glob)**/vite.config.*"
-    ])
-  ];
-  const folders = new Set(configs.map((config2) => path28.posix.dirname(config2)));
-  return [...folders].map((folder) => ({
-    args: ["--filter", `./${folder}`, "exec", "react-router", "typegen"],
-    command: "pnpm",
-    name: "route-types",
-    timeoutSeconds: 300
-  }));
-};
-var typecheckStep = {
-  args: ["typecheck"],
-  command: "pnpm",
-  name: "typecheck",
-  timeoutSeconds: 900
-};
-var KNIP_NOT_RUN_EXITS = [2, 127];
-var knipStep = {
-  args: [".gaia/scripts/push-knip.sh", "--working-tree", "."],
-  command: "bash",
-  // The typecheck beside it removes and rewrites the generated route types,
-  // and knip reports every import of one as unresolved while they are gone.
-  isRetriedAlone: true,
-  isSkipped: ({ stdout }) => !/^(?:PASS|PRE-EXISTING) {2}knip /m.test(stdout),
-  judge: ({ exitCode }) => ({
-    isFailing: exitCode !== 0 && !KNIP_NOT_RUN_EXITS.includes(exitCode),
-    log: ""
-  }),
-  name: "knip",
-  timeoutSeconds: 600
-};
-var unitStep = {
-  args: ["test:ci"],
-  command: "pnpm",
-  name: "unit",
-  timeoutSeconds: 1800
-};
-var maintainerFixTierSteps = [
-  {
-    args: [".gaia/tests/verify-harness.sh", "round"],
-    command: "bash",
-    // The driver takes the line-limit failure out of the log it shows a repair
-    // (`fix-length.ts`), and the checks after that one can print more than the
-    // log's tail holds.
-    isLoggedWhole: true,
-    name: "verify-harness",
-    // Shell-lint over the round's delta (whole tree when the delta touches a
-    // shell-lint input), line-limit, the distribution checks, and, for each
-    // that fails, a re-run on the merge base (line-limit: the audited head).
-    timeoutSeconds: 1800
-  }
-];
-var DEV_SMOKE_SKIPPED = "GAIA dev smoke: skipped";
-var finalTierSteps = [
-  { args: ["pw"], command: "pnpm", name: "e2e", timeoutSeconds: 1800 },
-  {
-    args: [".gaia/scripts/dev-smoke.sh"],
-    command: "bash",
-    isSkipped: ({ stdout }) => stdout.startsWith(DEV_SMOKE_SKIPPED),
-    name: "dev-smoke",
-    timeoutSeconds: 600
-  },
-  { args: ["build"], command: "pnpm", name: "build", timeoutSeconds: 900 }
-];
-var readableStoriesSteps = ({ machineryRoot, state }, paths) => {
-  const stories = storiesToCheck(paths, state.storiesClaimedFixed);
-  return stories.length === 0 ? [] : [
-    {
-      args: [
-        path28.join(machineryRoot, ".gaia/scripts/worthiness-step.sh"),
-        "readable",
-        "--root",
-        ".",
-        ...stories
-      ],
-      command: "bash",
-      isSkipped: ({ exitCode }) => exitCode !== 0 && exitCode !== UNREADABLE_EXIT,
-      judge: ({ exitCode }) => ({
-        isFailing: exitCode === UNREADABLE_EXIT,
-        log: exitCode === UNREADABLE_EXIT ? "The merge gate refuses a story file whose tests it cannot read. Rewrite each named story in a supported shape: `wiki/decisions/Stories as Tests.md`.\n" : ""
-      }),
-      name: "readable-stories",
-      timeoutSeconds: 300
-    }
-  ];
-};
-var ORACLES_TIMEOUT_SECONDS = 1200;
-var tierSteps = (context, {
-  manifestStep,
-  paths,
-  tier
-}) => {
-  const isAffecting = isGateAffecting(context, tier, paths);
-  if (tier === "final") return isAffecting ? finalTierSteps : [];
-  const harnessSteps = maintainerFixTierSteps.map((step) => ({
-    ...step,
-    env: {
-      GAIA_VERIFY_LINE_LIMIT_AUDITED_HEAD: context.preAuditHead,
-      GAIA_VERIFY_LINE_LIMIT_BASE: context.preAuditHead,
-      GAIA_VERIFY_LINE_LIMIT_PULL_REQUEST_BASE: context.base
-    }
-  }));
-  const isMaintainerDelta = context.isMaintainerRepo && paths?.length !== 0;
-  const isRebuildingBundles = context.isMaintainerRepo && (paths === void 0 || paths.some(isCliBundleInput));
-  const readingSteps = () => {
-    const hasCode2 = hasCodeChange(context, { isAffecting });
-    if (hasCode2) startCheckedTree(context);
-    return {
-      sideBySide: [
-        ...hasCode2 ? [typecheckStep, knipStep] : [],
-        ...readableStoriesSteps(context, paths),
-        ...isMaintainerDelta ? harnessSteps : []
-      ]
-    };
-  };
-  return [
-    // The steps that write files come before the ones that read them, and the
-    // bundles before value sets, which runs one. The exception is the typecheck,
-    // which rewrites the route types beside knip (`isRetriedAlone`).
-    ...isRebuildingBundles ? [cliBundleStep] : [],
-    ...isAffecting ? [...routeTypeSteps(context), scopedLintStep(context)] : [],
-    valueSetsStep,
-    // Built at its turn: building it stages the index copy it reads, and a
-    // failure to stage must not pre-empt an earlier step's failure, which a
-    // repair can fix.
-    ...isMaintainerDelta && manifestStep ? [manifestStep] : [],
-    readingSteps,
-    // A flow that carries a suite state runs the suite beside the fix review,
-    // except with an open weak test: a tightened test that fails has to fail
-    // here, where only its own fix is undone.
-    // A data file the gate pattern does not match can still fail a test.
-    ...context.suite === void 0 || hasOpenWeakTest(context.state) ? [
-      () => ({
-        sideBySide: hasCodeChange(context, { isAffecting }) ? [unitStep] : []
-      })
-    ] : []
-  ];
-};
-var runTier = async (context, {
-  label,
-  manifestStep,
-  newFiles,
-  tier
-}) => {
-  const logFile = path28.join(context.auditFolder, `gate-${label}.log`);
-  const steps = [
-    ...newFiles ? [undeclaredFilesStep(context, newFiles)] : [],
-    ...tierSteps(context, {
-      manifestStep,
-      paths: changedPaths2(context, tier),
-      tier
-    })
-  ];
-  context.stage?.("Checks");
-  const run84 = async () => {
-    const result = await timeStage(
-      context,
-      "Checks",
-      async () => runSteps(context, { label, logFile, steps, tier })
-    );
-    if (tier === "fix") settleCheckedTree(context, result);
-    else if (result.isPassing) recordFinalPass(context);
-    return result;
-  };
-  return withNewFilesMarked(context, newFiles ?? [], run84);
-};
-var runGate = async (context, tier, label) => runTier(context, { label, tier });
-var runFixGate = async (context, label, {
-  manifestStep,
-  newFiles
-}) => runTier(context, { label, manifestStep, newFiles, tier: "fix" });
-var runOracles = async (context) => {
-  const script2 = path28.join(
-    context.machineryRoot,
-    ".gaia/scripts/audit-frontend-oracles.sh"
-  );
-  const folder = path28.join(context.auditFolder, "oracles");
-  const result = await timeStage(
-    context,
-    "Oracles",
-    async () => runBoundedAsync(context, ORACLES_TIMEOUT_SECONDS, [
-      "bash",
-      script2,
-      "--root",
-      context.root,
-      "--base",
-      context.base,
-      "--out",
-      folder
-    ])
-  );
-  const failure2 = result.exitCode === 0 ? [] : [
-    `The oracle script did not finish (exit ${result.exitCode}); an oracle it did not reach did not run.`
-  ];
-  const table = [result.stdout.trim(), ...failure2].filter((part2) => part2 !== "").join("\n\n");
-  context.effects.mkdir(folder);
-  context.effects.writeFile(path28.join(folder, "results.md"), `${table}
-`);
-  context.state.oracles = oracleOutcome(table);
-  logEvent(context, { exitCode: result.exitCode, kind: "oracles" });
-  return table;
-};
-
-// src/audit/ci-required.ts
-var AUDIT_STATUS = "GAIA-Audit";
-var readBaseBranch = (context) => {
-  const base = context.effects.run(
-    "gh",
-    [
-      "pr",
-      "view",
-      String(context.pr),
-      "--json",
-      "baseRefName",
-      "--jq",
-      ".baseRefName"
-    ],
-    { cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS }
-  );
-  const branch = base.stdout.trim();
-  return base.exitCode !== 0 || branch === "" ? void 0 : branch;
-};
-var readDeclared = (context) => {
-  const baseBranch = readBaseBranch(context);
-  if (baseBranch === void 0) return void 0;
-  const declared = runBounded(context, GH_TIMEOUT_SECONDS, [
-    "bash",
-    "-c",
-    String.raw`REPO=""; . "$1" && resolve_declared_required "$2" && { is_stand_in=$CHECKS_STAND_IN; [ "$DECLARED_REQUIRED" != "[]" ] || is_stand_in=$RULES_ARE_UNAVAILABLE; printf "%s\n%s\n%s" "$DECLARED_REQUIRED" "$is_stand_in" "$REQUIRED_WORKFLOWS"; }`,
-    "read-required",
-    requiredLibrary(context),
-    baseBranch
-  ]);
-  if (declared.exitCode !== 0) return void 0;
-  try {
-    const [checks = "", isStandIn, ...workflows] = declared.stdout.split("\n");
-    const parsed2 = JSON.parse(checks);
-    if (!Array.isArray(parsed2)) return void 0;
-    const names = /* @__PURE__ */ new Set([
-      ...parsed2.filter((name) => typeof name === "string"),
-      ...workflows.filter((name) => name !== "")
-    ]);
-    return { isStandIn: isStandIn === "yes", names: [...names] };
-  } catch {
-    return void 0;
-  }
-};
-var readNothingRequired = (context) => {
-  const declared = readDeclared(context);
-  if (declared?.names.length !== 0) return void 0;
-  if (!declared.isStandIn) return "nothing-required";
-  logEvent(context, { kind: "ci-not-read", why: "no check can be required" });
-  return "green";
-};
-var FAILING = '(.bucket == "fail" or .bucket == "cancel")';
-var isNoneFailingNow = (context) => {
-  const count = (filter, ...flags) => {
-    const read = context.effects.run(
-      "gh",
-      [
-        "pr",
-        "checks",
-        String(context.pr),
-        ...flags,
-        "--json",
-        "bucket,name",
-        "--jq",
-        `map(select(${FAILING} and ${filter})) | length`
-      ],
-      { cwd: context.root, timeoutSeconds: GH_TIMEOUT_SECONDS }
-    );
-    const failing2 = read.stdout.trim();
-    if (!/^\d+$/.test(failing2)) return void 0;
-    if (failing2 !== "0") return false;
-    return read.exitCode === 0 ? true : void 0;
-  };
-  const isNoneFailing = count(`.name != "${AUDIT_STATUS}"`, "--required");
-  if (isNoneFailing !== void 0) return isNoneFailing;
-  const declared = readDeclared(context);
-  return declared?.isStandIn === true ? count(
-    `(.name | IN(${declared.names.map((name) => JSON.stringify(name)).join(", ")}))`
-  ) : void 0;
-};
-var readRequiredNames = (context) => readDeclared(context)?.names.filter((name) => name !== AUDIT_STATUS);
-
-// src/audit/ci-rerun.ts
-var POLL_SECONDS = 10;
-var CANCEL_POLLS = 7 * 60 / POLL_SECONDS;
-var RERUN_POLLS = 45 * 60 / POLL_SECONDS;
-var isStopped = (context) => context.effects.isStopped?.() === true;
-var pollUntil = async (context, polls, isDone) => {
-  for (let poll = 1; poll <= polls && !isStopped(context); poll += 1) {
-    if (isDone()) return true;
-    await sleep(context, POLL_SECONDS * 1e3);
-  }
-  return false;
-};
-var stuckRuns = (rows, stuck) => {
-  const isAnyMissing = stuck.some(
-    (name) => !rows.some((row) => row.name === name)
-  );
-  const runs = rows.filter(
-    (row) => row.isRunningAction === true && row.state === "pending" && (isAnyMissing || stuck.includes(row.name))
-  ).flatMap(({ url: url2 }) => runIdOf(url2) ?? []);
-  return [...new Set(runs)];
-};
-var runGh2 = (context, ...args) => {
-  const result = context.effects.run("gh", ["run", ...args], {
-    cwd: context.root,
-    timeoutSeconds: GH_TIMEOUT_SECONDS
-  });
-  return { isOk: result.exitCode === 0, stdout: result.stdout.trim() };
-};
-var attemptOf = (context, run84) => {
-  const { stdout } = runGh2(
-    context,
-    "view",
-    run84,
-    "--json",
-    "attempt,status",
-    "--jq",
-    String.raw`"\(.attempt) \(.status)"`
-  );
-  const [, number4, status] = /^(\d+) (\w+)$/.exec(stdout) ?? [];
-  return number4 === void 0 ? void 0 : { isCompleted: status === "completed", number: Number(number4) };
-};
-var restart = async (context, run84, { head, required: required2 }) => {
-  const stuck = attemptOf(context, run84);
-  if (stuck === void 0) return { isLeftCancelled: false, run: run84 };
-  const ended = { hasEnded: true, isLeftCancelled: false, run: run84 };
-  if (stuck.isCompleted) return ended;
-  const isCancelled = runGh2(context, "cancel", run84).isOk;
-  if (!isCancelled && attemptOf(context, run84)?.isCompleted === true) {
-    return ended;
-  }
-  const { state } = context;
-  if (isCancelled) {
-    state.ciLeftCancelled = [...state.ciLeftCancelled ?? [], run84];
-  }
-  const isEnded = await pollUntil(
-    context,
-    CANCEL_POLLS,
-    () => attemptOf(context, run84)?.isCompleted === true
-  );
-  const replaced = isEnded ? readRows(context, head, required2)?.filter((row) => runIdOf(row.url) === run84).map(({ id }) => id) : void 0;
-  if (isStopped(context) || !runGh2(context, "rerun", run84).isOk) {
-    return { isLeftCancelled: isCancelled, run: run84 };
-  }
-  state.ciLeftCancelled = state.ciLeftCancelled?.filter((left) => left !== run84);
-  return { isLeftCancelled: false, number: stuck.number, replaced, run: run84 };
-};
-var hasNewResults = (context, restarts, { head, required: required2, rows }) => {
-  if (restarts.some((restarted) => restarted.replaced === void 0)) {
-    return false;
-  }
-  const runs = new Set(restarts.map(({ run: run84 }) => run84));
-  const replaced = /* @__PURE__ */ new Set([
-    ...rows.filter((row) => runs.has(runIdOf(row.url) ?? "")).map(({ id }) => id),
-    ...restarts.flatMap((restarted) => restarted.replaced ?? [])
-  ]);
-  const now = readRows(context, head, required2);
-  return now !== void 0 && required2.every((name) => {
-    const own2 = now.filter((row) => row.name === name);
-    return own2.length > 0 && own2.every((row) => row.state !== "pending" && !replaced.has(row.id));
-  });
-};
-var waitForReruns = async (context, restarts, waited) => (
-  // Until a new attempt has its own results, the head can still show the
-  // cancelled one's checks: a failure, or a skipped job that reads as a pass.
-  // A run can also stay open on a job no required check waits for.
-  pollUntil(context, RERUN_POLLS, () => {
-    const attempts = restarts.map(({ number: number4 = 0, run: run84 }) => {
-      const now = attemptOf(context, run84);
-      return now !== void 0 && now.number > number4 ? now : void 0;
-    });
-    if (attempts.includes(void 0)) return false;
-    return attempts.every((attempt) => attempt?.isCompleted === true) || hasNewResults(context, restarts, waited);
-  })
-);
-var notRerun = { isFinished: false, leftCancelled: [] };
-var rerunStuckChecks = async (context, { head, required: required2 }) => {
-  if (required2.length === 0 || isStopped(context)) return notRerun;
-  const rows = readRows(context, head, required2);
-  if (rows === void 0) return notRerun;
-  const stuck = required2.filter((name) => isAnyRowPending(rows, name));
-  if (stuck.length === 0) return { isFinished: true, leftCancelled: [] };
-  const runs = stuckRuns(rows, stuck);
-  const restarts = await Promise.all(
-    runs.map(async (run84) => restart(context, run84, { head, required: required2 }))
-  );
-  const started = restarts.filter(({ hasEnded: hasEnded2 }) => hasEnded2 !== true);
-  const isRerun = restarts.length > 0 && started.every(({ number: number4 }) => number4 !== void 0) && await waitForReruns(context, started, { head, required: required2, rows });
-  const leftCancelled = restarts.filter(({ isLeftCancelled }) => isLeftCancelled).map(({ run: run84 }) => run84);
-  logEvent(context, { isRerun, kind: "ci-rerun", leftCancelled, runs, stuck });
-  return { isFinished: isRerun, leftCancelled };
-};
-var rerunFailedChecks = async (context, failed) => {
-  const runs = [...new Set(failed.flatMap(({ url: url2 }) => runIdOf(url2) ?? []))];
-  const started = await Promise.all(
-    runs.map(async (run84) => {
-      const isEnded = await pollUntil(
-        context,
-        RERUN_POLLS,
-        () => attemptOf(context, run84)?.isCompleted !== false
-      );
-      const number4 = attemptOf(context, run84)?.number;
-      return isEnded && number4 !== void 0 && runGh2(context, "rerun", run84, "--failed").isOk ? [{ number: number4, run: run84 }] : [];
-    })
-  );
-  const restarts = started.flat();
-  logEvent(context, {
-    kind: "ci-rerun-failed",
-    runs: restarts.map(({ run: run84 }) => run84)
-  });
-  if (restarts.length === 0) return "none";
-  const isFinished = await pollUntil(
-    context,
-    RERUN_POLLS,
-    () => restarts.every(({ number: number4, run: run84 }) => {
-      const now = attemptOf(context, run84);
-      return now !== void 0 && now.number > number4 && now.isCompleted;
-    })
-  );
-  return isFinished ? "finished" : "unfinished";
-};
-
-// src/audit/ci-stale.ts
-var STALE_CHECK_SPACING_SECONDS = 120;
-var staleChecks = (context, rows, required2) => {
-  const pending = rows.filter(({ name, state }) => state === "pending" && required2.includes(name)).flatMap(({ name, url: url2 }) => {
-    const [, run84, job] = /\/actions\/runs\/(\d+)\/job\/(\d+)/.exec(url2) ?? [];
-    return run84 === void 0 || job === void 0 ? [] : [{ job, name, run: run84 }];
-  });
-  const ended = new Set(
-    [...new Set(pending.map(({ run: run84 }) => run84))].filter(
-      (run84) => attemptOf(context, run84)?.isCompleted === true
-    )
-  );
-  return pending.filter(({ run: run84 }) => ended.has(run84));
-};
-var describeStale = (stale) => {
-  const isRunShared = new Set(stale.map(({ run: run84 }) => run84)).size < stale.length;
-  const described = stale.map(
-    ({ job, name, run: run84 }) => `GitHub still lists required check ${name} as running although its Actions run ${run84} has ended; start the job again with \`gh run rerun --job ${job}\``
-  ).join("; ");
-  return isRunShared ? `${described} (GitHub restarts one job of a run at a time)` : described;
-};
-var rerunStaleChecks = (context, stale, { names }) => {
-  const restartedRuns = /* @__PURE__ */ new Set();
-  const restarted = [];
-  const left = [];
-  const waiting = [];
-  for (const check2 of stale) {
-    const { job, name, run: run84 } = check2;
-    if (names.has(name)) {
-      left.push(check2);
-    } else if (restartedRuns.has(run84)) {
-      waiting.push(name);
-    } else if (runGh2(context, "rerun", "--job", job).isOk) {
-      restartedRuns.add(run84);
-      restarted.push(name);
-    } else {
-      left.push(check2);
-    }
-  }
-  logEvent(context, {
-    checks: stale,
-    kind: "ci-rerun-stale",
-    notRestarted: left.map(({ name }) => name),
-    waiting
-  });
-  if (left.length > 0) {
-    throw unfinishedPark(
-      `CI did not finish: ${describeStale(left)}, then run the audit again`
-    );
-  }
-  context.stage?.("Restarting a CI job GitHub left unfinished");
-  for (const name of restarted) names.add(name);
-};
-var settleStale = async (context, head, reruns) => {
-  const required2 = readRequiredNames(context);
-  const readStale = () => {
-    const rows = required2 && readRows(context, head, required2);
-    if (required2 === void 0 || rows === void 0) {
-      throw unfinishedPark("CI did not finish");
-    }
-    return staleChecks(context, rows, required2);
-  };
-  let stale = readStale();
-  if (stale.length > 0) {
-    const suspects = new Set(stale.map(({ job }) => job));
-    await sleep(context, STALE_CHECK_SPACING_SECONDS * 1e3);
-    if (isStopped(context)) {
-      throw new AuditStop("interrupted", "the CI wait was stopped");
-    }
-    stale = readStale().filter(({ job }) => suspects.has(job));
-  }
-  if (stale.length > 0) {
-    rerunStaleChecks(context, stale, reruns);
-  } else if (reruns.isReread) {
-    throw unfinishedPark("CI did not finish");
-  } else {
-    reruns.isReread = true;
-  }
-};
-var watchStale = (context, {
-  intervalSeconds,
-  required: required2,
-  reruns
-}) => {
-  let reads = 0;
-  let suspects = [];
-  return (rows) => {
-    const isDue2 = reads * intervalSeconds % STALE_CHECK_SPACING_SECONDS === 0;
-    reads += 1;
-    if (!isDue2) return false;
-    const now = staleChecks(context, rows, required2);
-    const stale = now.filter(
-      ({ job }) => suspects.some((suspect) => suspect.job === job)
-    );
-    suspects = now;
-    if (stale.length === 0) return false;
-    rerunStaleChecks(context, stale, reruns);
-    return true;
-  };
-};
-
-// src/audit/ci-log-tail.ts
-var LOG_TAIL_LINES = 60;
-var OTHER_JOBS_LOG_LINES = 300;
-var jobOf = (line) => line.includes("	") ? line.slice(0, line.indexOf("	")) : "";
-var JOB_TIME = /^\d{4}-\d\d-\d\dT[\d.:]+Z$/u;
-var gatheredBy = (jobTimes, ownJob, required2) => {
-  const times = new Map(
-    jobTimes.split("\n").map((line) => {
-      const [name = "", ...stamps] = line.split("	");
-      return [
-        name,
-        stamps.map((stamp) => JOB_TIME.test(stamp) ? stamp : void 0)
-      ];
-    })
-  );
-  const ownStart = times.get(ownJob ?? "")?.[0];
-  return (job) => {
-    if (required2.includes(job)) return false;
-    const end = times.get(job)?.[1];
-    return ownStart === void 0 || end === void 0 || end <= ownStart;
-  };
-};
-var tailPerJob = (lines2, {
-  isGathered,
-  ownJob
-}) => {
-  const linesByJob = /* @__PURE__ */ new Map();
-  for (const line of lines2) {
-    const job = jobOf(line);
-    const jobLines = linesByJob.get(job);
-    if (jobLines === void 0) linesByJob.set(job, [line]);
-    else jobLines.push(line);
-  }
-  const own2 = linesByJob.get(ownJob ?? "") ?? [];
-  const others = [...linesByJob].filter(([job]) => job !== (ownJob ?? "") && isGathered(job)).map(([, jobLines]) => jobLines);
-  const otherTail = Math.min(
-    LOG_TAIL_LINES,
-    Math.ceil(OTHER_JOBS_LOG_LINES / Math.max(others.length, 1))
-  );
-  return [
-    ...others.flatMap((jobLines) => jobLines.slice(-otherTail)),
-    ...own2.slice(-LOG_TAIL_LINES)
-  ];
-};
-
-// src/audit/head-check.ts
-var leftHead = (fixes, preAuditHead) => fixes.at(-1)?.after ?? preAuditHead;
-var movedHeadReason = (context, left) => {
-  const now = git(context, "rev-parse", "HEAD").stdout.trim();
-  const isSameBranch = git(context, "branch", "--show-current").stdout.trim() === context.branch;
-  if (now === left && isSameBranch) return void 0;
-  return `HEAD moved during the audit from ${left.slice(0, 9)} to ${now.slice(0, 9) || "a commit git could not read"}${isSameBranch ? "" : ", off the audited branch"}, and the audit did not move it: no review is sure to have read what differs, so a person should look before the next audit`;
-};
-var isHeadMoved = (context) => movedHeadReason(
-  context,
-  leftHead(context.state.fixes, context.preAuditHead)
-) !== void 0;
-var refuseMovedHead = (context) => {
-  if (isHeadMoved(context)) {
-    throw new FixAbandoned(
-      "HEAD is not where the run left it",
-      "HEAD moved while it ran"
-    );
-  }
-};
-var parkOnMovedHead = (context, reason) => {
-  if (isHeadMoved(context)) throw new AuditStop("parked", reason);
-};
-
-// src/audit/review.ts
-var import_picomatch5 = __toESM(require_picomatch2(), 1);
-import path52 from "node:path";
 
 // src/audit/prompt-parts.ts
 import path29 from "node:path";
@@ -37154,6 +37149,9 @@ var scopePrompt = (context, scope) => {
     ...fullFilesParts
   ].join("\n\n");
 };
+
+// src/audit/weak-test-report.ts
+var isWeakTestReport = (entry) => typeof entry.id === "string" && entry.id.startsWith(`${TEST_VALUE_SOURCE}#`) && entry.worked_before !== true && entry.security !== true && (entry.requirement === void 0 || entry.requirement === null) && (isGradedNote(entry) || namedSeverity(entry.severity) === "Minor");
 
 // src/audit/review.ts
 var CHECKLIST_DIRECTORY = ".gaia/audit/checklists";
@@ -43134,7 +43132,8 @@ var gateWithRepairs = async (session, targets, pass = "") => {
   const stem = `fix-${session.round}${pass}`;
   const fixGate = async (run84) => {
     noteClaimedStories(session, targets);
-    return runFixGate(session.context, `${stem}-${run84}`, {
+    const gated = targets.some(isWeakTest) ? { ...session.context, suite: void 0 } : session.context;
+    return runFixGate(gated, `${stem}-${run84}`, {
       manifestStep: () => releaseManifestStep(session),
       newFiles: stageablePaths(session)
     });
@@ -46809,7 +46808,9 @@ var withStatedSources = (requirements, sources) => {
   }
   return requirements.map((requirement) => {
     const source = stated.get(requirement);
-    return source === void 0 ? requirement : { ...requirement, source };
+    if (source === void 0) return requirement;
+    const quote = requirement.quote?.trim().replace(CLOSING_PUNCTUATION_PATTERN, "");
+    return { ...requirement, quote, source };
   });
 };
 var hasPersonRequirement = (unquoted, sources) => {

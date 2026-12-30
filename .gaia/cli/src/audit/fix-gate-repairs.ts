@@ -18,6 +18,7 @@ import {MANIFEST_STEP_NAME, releaseManifestStep} from './gate-manifest.js';
 import {UNDECLARED_FILES_STEP_NAME} from './gate-new-files.js';
 import type {GateResult} from './gate-steps.js';
 import {runFixGate} from './gate.js';
+import {isWeakTest} from './state.js';
 import type {Finding} from './state.js';
 import {noteClaimedStories} from './unread-tests.js';
 
@@ -214,7 +215,13 @@ export const gateWithRepairs = async (
     // Before each run: a repair can give up a story the fixer had reported fixed.
     noteClaimedStories(session, targets);
 
-    return runFixGate(session.context, `${stem}-${run}`, {
+    // With no suite state the gate runs the unit suite itself.
+    const gated =
+      targets.some(isWeakTest) ?
+        {...session.context, suite: undefined}
+      : session.context;
+
+    return runFixGate(gated, `${stem}-${run}`, {
       manifestStep: () => releaseManifestStep(session),
       newFiles: stageablePaths(session),
     });

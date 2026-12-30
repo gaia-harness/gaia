@@ -1,16 +1,7 @@
-/** A weak test's fix: whether one is in hand, and what a fix review says of it. */
+/** What a fix review says of a weak test's fix. */
 import {namedSeverity} from './named-severity.js';
 import {isGradedNote} from './note-finding.js';
-import {isWeakTest, TEST_VALUE_SOURCE} from './state.js';
-import type {Finding} from './state.js';
-
-/** Whether a weak test is still waiting on the fix round in hand. */
-export const hasOpenWeakTest = ({
-  findings,
-}: {
-  findings: readonly Finding[];
-}): boolean =>
-  findings.some((finding) => finding.outcome === 'open' && isWeakTest(finding));
+import {TEST_VALUE_SOURCE} from './state.js';
 
 /**
  * Whether a fix review's `entry` only says that a weak test's fix did not hold.

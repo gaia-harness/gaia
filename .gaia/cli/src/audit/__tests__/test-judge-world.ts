@@ -112,6 +112,8 @@ export const audit = async ({
   };
 
   let isRaised = isClean;
+  // A rerun is not handed a weak test the fixer was continued over.
+  let isContinued = false;
 
   files.set(
     '/machinery/.gaia/audit/prompts/worthiness.md',
@@ -152,11 +154,17 @@ export const audit = async ({
         // The fixer undoes a weak test's fix when a check it broke continues it.
         const weakAnswer =
           spec.resume === undefined ? disposition : 'cannot_fix';
-        const targets = context.state.findings.map(({file, id, source}) => {
-          const answer = source === TEST_VALUE_SOURCE ? weakAnswer : 'fixed';
+        const isLeftOut = isContinued && spec.resume === undefined;
 
-          return {answer, file, id};
-        });
+        isContinued ||= spec.resume !== undefined;
+
+        const targets = context.state.findings
+          .filter(({source}) => !isLeftOut || source !== TEST_VALUE_SOURCE)
+          .map(({file, id, source}) => {
+            const answer = source === TEST_VALUE_SOURCE ? weakAnswer : 'fixed';
+
+            return {answer, file, id};
+          });
         const changed = targets
           .filter(({answer}) => answer === 'fixed')
           .map(({file}) => file);

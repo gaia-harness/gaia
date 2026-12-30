@@ -168,7 +168,15 @@ export const withStatedSources = (
   return requirements.map((requirement) => {
     const source = stated.get(requirement);
 
-    return source === undefined ? requirement : {...requirement, source};
+    if (source === undefined) return requirement;
+
+    // The new source may end the sentence without its punctuation, and the
+    // quote check reads this quote against that source.
+    const quote = requirement.quote
+      ?.trim()
+      .replace(CLOSING_PUNCTUATION_PATTERN, '');
+
+    return {...requirement, quote, source};
   });
 };
 
