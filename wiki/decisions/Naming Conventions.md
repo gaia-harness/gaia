@@ -4,7 +4,7 @@ status: active
 priority: 2
 date: 2026-10-03
 created: 2026-10-03
-updated: 2026-12-03
+updated: 2026-12-30
 tags: [decision, git, conventions]
 ---
 
@@ -24,7 +24,7 @@ Conventional Commits 1.0.0: `type(scope)!: summary`, a lowercase imperative summ
 
 ## Type versus branch prefix
 
-The type says what changed: it drives the semver bump and the CHANGELOG section. The branch prefix says which workflow produced the branch. A `/gaia-debt` fix therefore commits with the type of what it changed, such as `fix:` or `refactor:`, on a `debt/` branch.
+The type says what changed. The branch prefix says which workflow produced the branch. A `/gaia-debt` fix therefore commits with the type of what it changed, such as `fix:` or `refactor:`, on a `debt/` branch.
 
 `legacyTypes` in `.gaia/conventional-commits.json` names types the GAIA CLI still reads in history and commitlint rejects for new commits.
 
