@@ -10,6 +10,7 @@
 #   worthiness-step.sh settle --run-folder <dir> --file <f> --full-name <n> --signal <s>
 #                             --as residual --first-line <n> --reason <text>
 #   worthiness-step.sh prune  --root <tree> --run-folder <dir>
+#   worthiness-step.sh readable --root <tree> <file>...
 #
 # A recorded row belongs to the test its path and name identify; its line and
 # signal tell apart two tests in one file that share a name. A test judged again
@@ -23,11 +24,19 @@
 # as proving nothing.
 #
 # route prints a JSON array, one element per test the selection library emits:
-# {file, fullName, signal, firstLine, authored, route, artifact, judgedAt}. Exit 3 on
-# an extractor refusal, a package error, a missing node, classifier or extractor,
-# or a tool that cannot run, with the reason on stderr: a silent empty list would
-# read as nothing to do. A base that does not resolve prints [] and exits 0, as
-# the merge hook allows.
+# {file, fullName, signal, firstLine, authored, route, verdict, artifact, judgedAt}.
+# Exit 4 when the extractor refused a story file: stdout is then an object,
+# {"tests": <that array for every file it could read>, "unreadable": [{file,
+# reason, isOldFormat}]}, and stderr has one line per refused file. Exit 3 on a
+# package error, a missing node, classifier or extractor, or a tool that cannot
+# run, with the reason on stderr. A silent empty list would read as nothing to do.
+# A base that does not resolve prints [] and exits 0, as the merge hook allows.
+#
+# readable asks about the working files it is given, committed or not. It exits 4,
+# with one stderr line per file, when the extractor refuses one that route would
+# select. A file outside the test globs, one that is gone and one that does not
+# parse are no refusal. When none is refused and the extractor cannot run on one,
+# it exits 3, with the reason on stderr.
 #
 # WORTHINESS_LEDGER_PATH is a test seam shared with the ledger writer; route and
 # record read the same file through it.
@@ -121,7 +130,7 @@ split("\n") | map(select(length > 0) | index("\t") as $tab | {path: .[:$tab], te
      elif $authored then "fix"
      else "file" end) as $route
   | {file: $record.path, fullName: $test.fullName, signal: $test.signal, firstLine: $first,
-     authored: $authored, route: $route, artifact: ($stored.artifact // null),
+     authored: $authored, route: $route, verdict: ($stored.verdict // null), artifact: ($stored.artifact // null),
      judgedAt: ($stored.auditedAt // null)})
 '
 
@@ -145,8 +154,9 @@ cmd_route() {
   local classifier="$script_root/.gaia/scripts/classifier/classify-determinism.mjs"
   [ -f "$classifier" ] || die_input 'the determinism classifier is missing at .gaia/scripts/classifier/classify-determinism.mjs, so the tests in scope are unknown. Next step: merge the default branch in, or restore it'
   # The walk reads a missing extractor as a file with no tests, and reports a
-  # missing node only as a classifier that exits 127. The audit logs only the end
-  # of stderr, so each cause has its own short message.
+  # missing node only as a classifier that exits 127. An audit park shows only the
+  # last line of stderr and any `Next step:` line, so each cause has its own short
+  # message.
   command -v node >/dev/null 2>&1 || die_input 'node is not on PATH, so the tests in scope are unknown. Next step: put node on PATH and retry'
   test_signals_available || die_input "the test-signal extractor is missing, so the tests in scope are unknown. Next step: merge the default branch in, or restore $(test_signals_signal_script)"
 
@@ -162,13 +172,26 @@ cmd_route() {
   # shellcheck disable=SC2034
   WORTHINESS_SELECTION_CLASSIFIER="$classifier"
   records_file="$scratch_directory/records"
-  worthiness_selection_walk "$root" "$base" >"$records_file" || walk_status=$?
+  local unreadable_file="$scratch_directory/unreadable" routes_file="$scratch_directory/routes"
+  worthiness_selection_walk "$root" "$base" "$unreadable_file" >"$records_file" || walk_status=$?
   [ "$walk_status" -eq 0 ] || die_input "${WORTHINESS_SELECTION_ERROR:-the worthiness selection walk failed}"
   if [ ! -s "$records_file" ]; then
-    printf '[]\n'
+    printf '[]\n' >"$routes_file"
+  else
+    build_routes >"$routes_file"
+  fi
+  if [ ! -s "$unreadable_file" ]; then
+    cat "$routes_file"
     return 0
   fi
+  jq -s -c --slurpfile tests "$routes_file" '{tests: $tests[0], unreadable: .}' "$unreadable_file" ||
+    die_input 'cannot build the route list'
+  jq -r '"worthiness-step: cannot read the tests of \(.file): \(.reason)"' "$unreadable_file" >&2
+  exit 4
+}
 
+# The route array of the records cmd_route holds, read through its variables.
+build_routes() {
   authorship_json="$(gaia_authorship_for_head "$root")"
   state="$(printf '%s' "$authorship_json" | jq -r '.state')"
   resolve_ledger "$root"
@@ -336,7 +359,44 @@ EOF
   jq -R -s -c '{unread: (split("\n") | map(select(length > 0)))}' "$unread_file" || die_input 'cannot report the prune'
 }
 
-[ "$#" -ge 1 ] || die_usage 'usage: worthiness-step.sh route|record|settle|prune ...'
+# $1 is the file and $2 the extractor's own line.
+report_unreadable() { printf 'worthiness-step: cannot read the tests of %s: %s\n' "$1" "$2" >&2; }
+
+cmd_readable() {
+  local root='' file scope_ere packages_status=0 extractor_status refusal_file is_refused=no failure=''
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --root) require_value "$1" "$#"; root="$(absolute "$2")"; shift 2 ;;
+      *) break ;;
+    esac
+  done
+  [ -n "$root" ] && [ "$#" -ge 1 ] || die_usage 'readable needs --root and at least one file'
+  load_libraries
+  cd "$root" || die_input "cannot enter $root"
+  gaia_packages_load "$root" || packages_status=$?
+  [ "$packages_status" -eq 0 ] || die_input "$GAIA_PACKAGES_ERROR"
+  scope_ere="$(worthiness_selection_scope_ere)"
+  refusal_file="$scratch_directory/refusal"
+  for file in "$@"; do
+    [ -n "$scope_ere" ] && [[ "$file" =~ $scope_ere ]] && [ -f "$file" ] || continue
+    test_signals_available || die_input "the test-signal extractor cannot run, so $file was not checked"
+    extractor_status=0
+    test_signals_signals "$file" >/dev/null 2>"$refusal_file" || extractor_status=$?
+    case "$extractor_status" in
+      # 5 and 6: the file does not parse.
+      0 | 5 | 6) ;;
+      "$TEST_SIGNALS_UNRESOLVABLE_SHAPE_STATUS" | "$TEST_SIGNALS_OLD_FORMAT_STATUS")
+        report_unreadable "$file" "$(head -n 1 "$refusal_file")"
+        is_refused=yes
+        ;;
+      *) failure="the test-signal extractor exited $extractor_status on $file: $(head -n 1 "$refusal_file")" ;;
+    esac
+  done
+  [ "$is_refused" = no ] || exit 4
+  [ -z "$failure" ] || die_input "$failure"
+}
+
+[ "$#" -ge 1 ] || die_usage 'usage: worthiness-step.sh route|record|settle|prune|readable ...'
 subcommand="$1"
 shift
 case "$subcommand" in
@@ -344,5 +404,6 @@ case "$subcommand" in
   record) cmd_record "$@" ;;
   settle) cmd_settle "$@" ;;
   prune) cmd_prune "$@" ;;
+  readable) cmd_readable "$@" ;;
   *) die_usage "unknown subcommand $subcommand" ;;
 esac

@@ -1,6 +1,7 @@
 /**
  * The default audit: one review against the brief with the test judge beside it,
- * one fix round on what the review raised, then the final gate with at most one
+ * one fix round on what the review raised, the weak tests that judge found beside
+ * it (`weak-tests.ts`), then the final gate with at most one
  * repair. The last worthiness pass, one review of what the audit itself
  * committed and the CI wait then run side by side, and what the last two find is
  * fixed as `settleHead` says. No PR review.
@@ -29,6 +30,7 @@ import {
   parkOnUncommittedCiFix,
   parkOnUnfixableCi,
 } from './default-flow-ci.js';
+import {describedReview} from './description-review.js';
 import {checkDirection} from './direction-check.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
 import {isProtectedPath} from './fix-commit.js';
@@ -63,6 +65,7 @@ import {logEvent} from './state.js';
 import {gitText} from './step-helpers.js';
 import {isEvaluatorTreeChange, reviewWithTestJudge} from './test-judge.js';
 import {snapshotTree} from './tree-check.js';
+import {unreadTestFindings} from './unread-tests.js';
 import {runWorthiness} from './worthiness-pass.js';
 
 /** The steps the default flow orders; vitest swaps in fakes. */
@@ -317,11 +320,22 @@ export const runDefaultFlow = async (
   const answer = await reviewWithTestJudge(context, async (reading) =>
     steps.runReview(
       reading,
-      {label: 'Review', scope, step: 'first-review'},
+      {
+        ...describedReview(context),
+        label: 'Review',
+        scope,
+        step: 'first-review',
+      },
       range
     )
   );
-  const findings = [...new Set([...answer, ...openFixBreaks(context)])];
+  const findings = [
+    ...new Set([
+      ...answer,
+      ...unreadTestFindings(context),
+      ...openFixBreaks(context),
+    ]),
+  ];
 
   context.state.reviewedHead = context.preAuditHead;
   // The fix runs before the challenger here, so an accepted conflict is

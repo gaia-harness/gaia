@@ -43,7 +43,7 @@
 ### What you can do
 
 - **Fix it**, push, and run the audit again.
-- **Disagree with it?** Say why in the pull request description. The next audit reads it, though a model still decides whether your reasoning covers this finding.
+- **Disagree with it?** Say why to Claude, in a session on this branch. The next audit reads your prompt, though a model still decides whether your reasoning covers this finding.
 - **Accept it as by design:** in a Claude Code session on this branch, send this line as its own message, with nothing else in it:
 
   ```

@@ -24,6 +24,12 @@ A later run on the same pull request reviews only what changed since an earlier 
 The kinds of protected path that do not are `narrowableKinds` in `.gaia/cli/src/audit/tier-paths.ts`. Score a new kind on the [[Audit Reliability Floor]] before you add it.
 <!-- gaia:maintainer-only:end -->
 
+## What counts as a requirement
+
+The run holds the change to the requirements the user stated in prompts and answers, in decisions other sessions relayed, and in the linked issues whose authors can write to the repository. A session often writes the pull request description, so it states requirements only when none of those states any, and its `## Design choices` section never does.
+
+The first review of the whole branch still reads the whole description, and reports code that does not do what it says. It grades that by what a user of the change would meet. When only the sentence is wrong and it is no security matter, the finding is a Minor about the `PR body`, which the run lists and never fixes.
+
 ## What the run trusts
 
 The run uses the merge base's prompts, checklists, scripts, conventions and `.gaia/audit/path-classes.json`, so a branch's own edits to them take effect only after it merges. These come from the audited branch instead:
@@ -74,7 +80,7 @@ An audit reviews while CI runs, but waits for every required check before its fi
 
 ## The checks after a fix
 
-A fix passes the Quality Gate's fix tier ([[Quality Gate#The audit's tiers]]), and a fix that changes code also passes `.gaia/scripts/push-knip.sh` before it is committed.
+A fix passes the Quality Gate's fix tier ([[Quality Gate#The audit's tiers]]), and a fix that changes code also passes `.gaia/scripts/push-knip.sh` before it is committed. A fix that changes a story file must also leave its tests readable to the merge gate.
 
 Commit every file the branch needs before the audit. The checks read a file that was untracked when the fix started, or that the clone excludes locally, but the commit leaves it out, so a fix that imports one passes.
 
@@ -93,7 +99,7 @@ A Minor that the audit's own fix broke is only listed when it is rare and harmle
 
 A review can show that no user would notice a Minor and that it breaks no stated requirement. The audit then lists it in the residuals, tagged `No user would notice`: it never fixes it and never parks on it. `.gaia/audit/prompts/record-only.md` says what the review must show, who counts as a user, and which Minors it may never list this way. When the review leaves any of that open, the Minor is handled as [[#Routes]] says.
 
-- **Weak tests**: one that the test judge finds is listed the same way. When a stated requirement asks for a case that no test really proves, the review reports that, and the audit fixes it.
+- **Weak tests**: a weak test is one the pull request wrote and the test judge gives a `fix` verdict. The first fix round a run makes for any other reason also tightens the weak tests found by then. A weak test never starts a round and never parks a run: with no round to join, or when its fix fails or does not satisfy the test judge, it is listed in the residuals. The next run offers a listed one to its own first round again. A fix may only tighten the test, never delete, merge or skip it. When a stated requirement asks for a case that no test really proves, the review reports that, and the audit fixes it as any other finding.
 - **A later run** keeps a listed Minor listed, unless a later review raises its severity, marks it as security or says that it breaks a stated requirement.
 - **Known limit**: a later review of the whole branch can report the same defect in other words. It is then judged as a new finding, and may be fixed.
 
@@ -132,6 +138,7 @@ A run writes `record-<head>.json` in `.gaia/local/protected/audit/` in the main 
   - The count the end of the run prints can be too low, and its line can be missing: open the file. When a `security-<pr>.<time>.json` exists too, open each.
   - A Critical or Major one normally parks the run. It does not when a check script proves that the merge base already has the behavior. The proofs are the `security-preexisting-<pr>-*.json` files beside the record.
   - The script runs only in the operating system's sandbox, with no network and no credentials: Seatbelt on macOS, bubblewrap (`bwrap`) on Linux and WSL2. It also needs git 2.41 or newer. Without them nothing is checked and the run parks. That includes a Linux machine that does not allow unprivileged user namespaces, which Ubuntu 24.04 and later restrict by default.
+- **A story file the merge gate cannot read** ([[Stories as Tests#Where the format is enforced]]) is a Major finding, so a fix round rewrites it. A run that would end clean checks again and parks, with the file and the reason, while one is left. It also parks when the changed tests cannot be listed at all.
 - **Past runs**: `gaia audit runs --pr <n>` prints a table of the pull request's runs, their total cost and an estimate of the next one, from `runs.jsonl` beside the record. It counts only runs on this machine. When a run does not start and exits 5: [[PR Merge Workflow#Run it]], **The stop**.
 - **The detail of a driver error**, or of a failed command behind a park, is in `events.jsonl` in the run's audit folder (`audit_folder` in the record).
 
@@ -147,6 +154,6 @@ For a fix that makes a file too long, see [[Claude Integration Fitness]], `### T
 
 A person types `audit-accept <pr> <n>: <reason>` as the whole prompt, in a session on the audited branch. The numbers are in `stopping-<pr>.json` beside the record. `<n>` is one number, or several findings that share the reason: a list (`1,3,5`), a range (`1-8`) or a mix (`1-3,7`), with no spaces. One line records all its findings or none.
 
-- To clear the park, accept every finding it lists, then run again on the same head. The rerun still runs a full test suite a fix owes, and parks when it does not pass: no accept waives it. After a new commit, a moved merge base, or only some accepts, each accept is just a ruling the next audit weighs. An accept of a security finding is not even that: the next audit's reviewers never see it, so they can raise the finding again.
+- To clear the park, accept every finding it lists, then run again on the same head. The rerun still runs a full test suite a fix owes, and parks when it does not pass: no accept waives it, nor a story file the merge gate cannot read. After a new commit, a moved merge base, or only some accepts, each accept is just a ruling the next audit weighs. An accept of a security finding is not even that: the next audit's reviewers never see it, so they can raise the finding again.
 - A park on a requirement conflict lists only the conflicts: accepting them settles those, and the next run audits again and fixes or parks on the rest.
 - No accept counts when the pull request changes `.claude/settings.json`, `apps/web/.claude/settings.json`, `.claude/hooks/audit-loop-grant.sh`, `.claude/hooks/block-scheduled-audit-line.sh`, or a library either hook loads.

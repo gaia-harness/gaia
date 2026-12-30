@@ -27,7 +27,7 @@ import {uncheckedPriors} from './record-tier-fields.js';
 import type {RecordFinding} from './record.js';
 import {isSettledByWordsAlone} from './security-record.js';
 import type {Finding} from './state.js';
-import {isCriticalOrMajor, PR_BODY_FILE, SUITE_SOURCE} from './state.js';
+import {isCriticalOrMajor, isSettledByCheck, PR_BODY_FILE} from './state.js';
 
 // The outcomes a clean run settles into residuals
 // (`leftover-settle.ts`); on any other verdict they are listed as unfixed.
@@ -126,12 +126,12 @@ const blockingTag = ({outcome}: Finding): string | undefined => {
 };
 
 /**
- * A stopped run's unfixed findings: the ones it stopped on, and a failing test
- * suite, under `Blocking the merge`, then the rest and any a narrow run carried
+ * A stopped run's unfixed findings: the ones it stopped on, and those only a
+ * check settles (`isSettledByCheck`), under `Blocking the merge`, then the rest and any a narrow run carried
  * under `Also unfixed`, less any already listed as a residual and any with a
  * row under the open requirement questions. An unattended park with several
- * numbers each blocking row but the suite's, since an `audit-accept` line takes
- * the number and none can clear a failing suite. With those lines in the
+ * numbers each blocking row but those a check settles, since an `audit-accept`
+ * line takes the number and none can clear one. With those lines in the
  * summary (`isWithSteps`), each security finding one names gets a row of its
  * number, severity and any not-double-checked note, never its detail; otherwise
  * the park comment says it.
@@ -150,10 +150,10 @@ export const unfixedSections = (
       !isListedResidual(summary, finding)
   );
 
-  // The run stops on a failing suite with no finding named, since no person's
+  // The run can stop on one of these with no finding named, since no person's
   // accept can clear it.
-  const isBlockingRow = ({id, source}: Finding): boolean =>
-    stopping.has(id) || source === SUITE_SOURCE;
+  const isBlockingRow = (finding: Finding): boolean =>
+    stopping.has(finding.id) || isSettledByCheck(finding);
 
   const row = (finding: Finding): string[] => {
     const question = unsettledQuestion(finding);

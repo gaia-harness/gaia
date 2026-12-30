@@ -76,7 +76,7 @@ The [[Determinism Classifier]] picks which judgment arm and evidence a test gets
 
 ### Verdict routing
 
-`gaia audit run` judges the changed tests beside its first review, and only records what it finds: every `fix` and every `delete` is a row for a person ([[Audit Driver#Minors the audit only lists]]). A test that a fix changed is judged again at the end. A test left without a verdict makes the merge refuse: `.claude/skills/gaia/references/worthiness-step.md`.
+`gaia audit run` judges the changed tests beside its first review. When a `fix` verdict leads to a repair, and when it is only listed: [[Audit Driver#Minors the audit only lists]]. Every `delete` is a row for a person. A test that a fix changed or was meant to tighten is judged again at the end. A test left without a verdict makes the merge refuse: `.claude/skills/gaia/references/worthiness-step.md`.
 
 ## Audit ledger
 

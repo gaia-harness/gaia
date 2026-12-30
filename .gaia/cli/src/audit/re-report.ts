@@ -8,6 +8,7 @@ import {carriedNotes, RE_REPORTED_NOTE} from './finding-notes.js';
 import {carriedFindings} from './finding-numbers.js';
 import {addFixFiles} from './fix-files.js';
 import {deferralCriterionText, isFixableMinor} from './minor-rubric.js';
+import {namedSeverity} from './named-severity.js';
 import type {RecordFinding} from './record.js';
 import {repoRelative, trackedPath} from './repo-relative.js';
 import type {TrackedIndex} from './repo-relative.js';
@@ -18,17 +19,15 @@ import {
   isFlagged,
   reopenDeferredSecurity,
 } from './run-security.js';
-import type {Finding, FlowContext, Severity} from './state.js';
-import {isCriticalOrMajor, PR_BODY_FILE, severities} from './state.js';
+import type {Finding, FlowContext} from './state.js';
+import {
+  isCriticalOrMajor,
+  isWeakTest,
+  PR_BODY_FILE,
+  severities,
+} from './state.js';
 import {isSecurityCategory, stringOrEmpty} from './step-helpers.js';
 import {isUnnoticed, reopenUnnoticed, retakeNote} from './unnoticed-minor.js';
-
-/** The severity `value` names, in any case; undefined when it names none. */
-export const namedSeverity = (value: unknown): Severity | undefined =>
-  severities.find(
-    (tier) =>
-      typeof value === 'string' && tier.toLowerCase() === value.toLowerCase()
-  );
 
 // The finding names the file a re-report cited, and the tracked file it matched.
 const takeFile = (
@@ -354,7 +353,8 @@ export const absorbReReport = (
     context.state.findings.find((finding) => finding.id === entry.id) ??
     adoptCarried(context, entry, tracked);
 
-  if (original === undefined) return undefined;
+  // What `isWeakTestReport` lets past is another defect than the weak test.
+  if (original === undefined || isWeakTest(original)) return undefined;
 
   const file = repoRelative(context, stringOrEmpty(entry.file));
   const trackedFile = trackedPath(file, tracked);

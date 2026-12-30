@@ -142,7 +142,7 @@ gaia_record_park_accept() {
   # echoes it. A review raising it again in other words may carry neither.
   accept_fileless="$(jq -r '[.[] | select(.finding.file == "") | .number] | join(", ")' <<<"$accept_findings" 2>/dev/null)" || accept_fileless=""
   if [ -n "$accept_fileless" ]; then
-    recorded_message="$recorded_message An accepted finding names no file: $accept_fileless. A review that raises such a finding again in other words can park on it again; to end that, fix it or give the reason in the pull request description."
+    recorded_message="$recorded_message An accepted finding names no file: $accept_fileless. A review that raises such a finding again in other words can park on it again; to end that, fix it, or tell Claude the reason in a session on this branch."
   fi
   _gl_say "$recorded_message" "$recorded_message Claude: the human typed this line. Do not edit the accept or the stopping file."
   return 0

@@ -67,13 +67,12 @@ describe('buildBrief: the quote check', () => {
     expect(brief.sources.quoteDropped).toEqual([]);
   });
 
-  test('a requirement quoting its prompt, PR description, writer issue or file is kept and shows its quote in the brief the judge and reviewer read', async () => {
+  test('a requirement quoting its prompt, writer issue or file is kept and shows its quote in the brief the judge and reviewer read', async () => {
     const effects = world({
-      description: 'Keep the  description\nwording.',
       issues: {
         7: {body: 'Keep the writer wording.', isWriter: true, title: 'T'},
       },
-      prompts: ['Keep the capture wording.'],
+      prompts: ['Keep the  capture\nwording.'],
       tracked: {
         '../outside.md': 'Keep the outside wording.',
         'docs/brief.md': 'Keep the file wording.',
@@ -86,12 +85,6 @@ describe('buildBrief: the quote check', () => {
         quote: 'Keep the capture wording.',
         source: 'prompt',
         text: 'a',
-      },
-      {
-        id: 'Q2',
-        quote: 'Keep the description wording.',
-        source: 'PR description',
-        text: 'b',
       },
       {
         id: 'Q3',
@@ -127,13 +120,12 @@ describe('buildBrief: the quote check', () => {
 
     expect(brief.requirements.map(({id}) => id)).toEqual([
       'Q1',
-      'Q2',
       'Q3',
       'Q4',
       'Q5',
     ]);
     expect(effects.files.get(brief.briefFile)).toContain(
-      '- Q2 (PR description): b\n  Quote: "Keep the description wording."\n'
+      '- Q1 (prompt): a\n  Quote: "Keep the capture wording."\n'
     );
   });
 

@@ -143,6 +143,33 @@ PLAY_SOURCE_NAMES=(
   done
 }
 
+# Reuses a story's input play in two files: one whose source sets a play, one
+# whose source sets none, so the reusing story runs its own meta's play. A
+# composed play stays unread, because it also runs what the meta composes in.
+@test "a story reusing another story's input play is read: it carries that play, or the meta's when the source sets none, and rotates when the play it runs is edited" {
+  local source="$BATS_TEST_TMPDIR/input-play.stories.tsx" path="apps/web/app/utils/tests/input-play.stories.tsx"
+  local meta_play before after
+  local -a head=("import preview from '#.storybook/preview';" "const meta = preview.meta({title: 'Internal/Input Play', play: async () => { console.log('meta play'); }});")
+  local -a tail=("export const Reuses = meta.story({args: {}, play: Source.input.play});" "export const Sibling = meta.story({play: async () => {}});")
+
+  printf '%s\n' "${head[@]}" "export const Source = meta.story({play: async () => { console.log('source play'); }});" "${tail[@]}" >"$source"
+  before=$(signals_of_source "$path" "$source")
+  [ "$(jq -r '.fullName' <<<"$before")" = "$(printf '%s\n' Source Reuses Sibling)" ]
+  [ "$(jq -c 'select(.fullName == "Reuses") | .ranges' <<<"$before")" = '[[4,4],[3,3],[2,2]]' ]
+  sed -i.bak "s/source play/edited play/" "$source"
+  after=$(signals_of_source "$path" "$source")
+  [ "$(signal_for "$before" Reuses)" != "$(signal_for "$after" Reuses)" ]
+  [ "$(signal_for "$before" Sibling)" = "$(signal_for "$after" Sibling)" ]
+
+  printf '%s\n' "${head[@]}" "export const Source = meta.story({});" "${tail[@]}" >"$source"
+  meta_play=$(signals_of_source "$path" "$source" | jq -c 'select(.fullName == "Reuses") | .ranges')
+  [ "$meta_play" = '[[4,4],[2,2],[2,2]]' ]
+
+  printf '%s\n' "${head[@]}" "export const Source = meta.story({});" "export const Reuses = meta.story({play: Source.composed.play});" >"$source"
+  run_extractor_on_source "$path" "$source"
+  [ "$status" -eq 7 ]
+}
+
 # Row columns: label, repo path the source is judged under, source file,
 # expected exit, a marker the committed fixture must still contain ("-" for a
 # scratch source), and the expected text. Exit 8 expects exactly the one

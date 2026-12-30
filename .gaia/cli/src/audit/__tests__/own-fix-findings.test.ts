@@ -1,6 +1,7 @@
 import {describe, expect, test} from 'vitest';
 import {readFileSync, rmSync} from 'node:fs';
 import path from 'node:path';
+import {TEST_VALUE_SOURCE} from '../state.js';
 import {PROTECTED_CODE} from './fix-review-world.js';
 import {write} from './gate-manifest-repo.js';
 import {
@@ -77,6 +78,110 @@ describe("the default audit's review of its own fix", () => {
       'a new test that proves nothing': "Written by the audit's fix",
       'an old defect': "Older than the audit's fix",
       'a rare flicker': 'Rare and harmless',
+    });
+  });
+
+  describe('of a weak test', () => {
+    const weak = {
+      id: 'test-value#1',
+      severity: 'Minor' as const,
+      source: TEST_VALUE_SOURCE,
+      summary: 'Weak test: saves a row',
+    };
+
+    test('is told of the fix, and leaves a report that it did not hold to the test judge', async () => {
+      const run = ownFixRun({
+        findings: [{severity: 'Minor'}, weak],
+        reviews: [[reported({id: weak.id, worked_before: false})]],
+      });
+
+      await run.run();
+
+      const handed = readFileSync(
+        path.join(
+          run.context.auditFolder,
+          'own-fix-review-1-prior-findings.json'
+        ),
+        'utf8'
+      );
+
+      expect(handed).toContain(weak.summary);
+      expect(fixesOf(run)).toHaveLength(1);
+      expect(run.context.state.findings).toHaveLength(2);
+      expect(byText(run, weak.summary)?.outcome).toBe('fixed');
+    });
+
+    test('keeps a report that a required case is still unproven', async () => {
+      const run = ownFixRun({
+        findings: [{severity: 'Minor'}, weak],
+        reviews: [
+          [
+            reported({
+              id: weak.id,
+              requirement: {id: 'Q1', text: 'A refused save is shown.'},
+              worked_before: false,
+            }),
+          ],
+        ],
+      });
+
+      await run.run();
+
+      expect(byText(run, 'the last row is gone')).toBeDefined();
+    });
+
+    test('keeps a report whose severity names no tier', async () => {
+      const run = ownFixRun({
+        findings: [{severity: 'Minor'}, weak],
+        reviews: [
+          [
+            {
+              ...reported({id: weak.id, worked_before: false}),
+              severity: 'important',
+            },
+          ],
+          [],
+        ],
+      });
+
+      await run.run();
+
+      expect(byText(run, 'the last row is gone')).toBeDefined();
+    });
+
+    test('keeps a report marked as security by its category alone', async () => {
+      const run = ownFixRun({
+        findings: [{severity: 'Minor'}, weak],
+        reviews: [
+          [
+            reported({
+              category: ' Security',
+              id: weak.id,
+              worked_before: false,
+            }),
+          ],
+        ],
+      });
+
+      await run.run();
+
+      expect(byText(run, 'the last row is gone')).toBeDefined();
+    });
+
+    test('repairs what it broke, as a finding of its own', async () => {
+      const run = ownFixRun({
+        findings: [{severity: 'Minor'}, weak],
+        reviews: [[broken({id: weak.id})], []],
+      });
+
+      await run.run();
+
+      expect(fixesOf(run)).toHaveLength(2);
+      expect(byText(run, weak.summary)?.outcome).toBe('fixed');
+      expect(byText(run, 'the last row is gone')).toMatchObject({
+        admittedAs: 'fix-break',
+        outcome: 'fixed',
+      });
     });
   });
 

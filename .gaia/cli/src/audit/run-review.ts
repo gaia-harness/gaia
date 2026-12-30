@@ -1,6 +1,7 @@
 /** One review call over a range, apart from recording what it found, so two reviews can run at once. */
 import {unfinishedPark} from './audit-stop.js';
 import {rerunStep} from './call-retry.js';
+import {cappedClaims} from './description-review.js';
 import {isCarried} from './re-report.js';
 import type {ReviewScope} from './review-scope.js';
 import {addFindings, lastJsonArray, reviewPrompt} from './review.js';
@@ -17,6 +18,8 @@ export type ReviewAnswer = {
 
 /** One review call: its label, step and scope. */
 export type ReviewCall = {
+  /** The PR description, for the first review (`description-review.ts`). */
+  descriptionFile?: string;
   /** The commits of the fix under review, when a review `isOwnFix` marks reads more than those. */
   fixRange?: string;
   /** It asks what an audit's fix broke (`fix-breaks.ts`). */
@@ -40,10 +43,11 @@ export const reviewCallSteps = (step: string): [string, string, string] => [
  */
 export const readReview = async (
   context: FlowContext,
-  {fixRange, isOwnFix, label, scope, step}: ReviewCall,
+  {descriptionFile, fixRange, isOwnFix, label, scope, step}: ReviewCall,
   range: string
 ): Promise<ReviewAnswer> => {
   const prompt = reviewPrompt(context, {
+    descriptionFile,
     fixRange,
     isOwnFix,
     range,
@@ -70,7 +74,13 @@ export const readReview = async (
 
     const raw = result.isOk ? lastJsonArray(result.result) : undefined;
 
-    if (raw !== undefined) return {range, raw, step};
+    if (raw !== undefined) {
+      return {
+        range,
+        raw: descriptionFile === undefined ? raw : cappedClaims(raw),
+        step,
+      };
+    }
 
     logEvent(context, {kind: 'review-unreadable', step: attempt.step});
 

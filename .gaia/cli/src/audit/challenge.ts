@@ -1,4 +1,4 @@
-/** Challengers try to refute each Critical or Major finding against the code and the brief. */
+/** Challengers try to refute Critical and Major findings against the code and the brief. */
 import {AuditStop} from './audit-stop.js';
 import {findVerdict, verdictDetail} from './challenge-verdict.js';
 import {callChallenger} from './challenger-call.js';
@@ -16,7 +16,12 @@ import {
 import {threatModelFile} from './machinery.js';
 import {readPrompt} from './model.js';
 import type {Finding, FlowContext, Severity} from './state.js';
-import {isCriticalOrMajor, logEvent, severities} from './state.js';
+import {
+  isCriticalOrMajor,
+  isSettledByCheck,
+  logEvent,
+  severities,
+} from './state.js';
 import {snapshotTree} from './tree-check.js';
 
 // Bounds the burst of children against the per-minute rate limit; a
@@ -243,17 +248,19 @@ export const settleEach = async (
 };
 
 /**
- * Challenges every open Critical or Major in `findings`, a bounded number at
- * once, then settles the requirement conflicts they raised. A failure stops
- * new calls, and every running call settles before the audit stops, so no
- * child outlives the stop.
+ * Challenges every open Critical or Major in `findings` that no script settles
+ * (`isSettledByCheck`), a bounded number at once, then settles the requirement
+ * conflicts they raised. A failure stops new calls, and every running call
+ * settles before the audit stops, so no child outlives the stop.
  */
 export const challengeFindings = async (
   context: FlowContext,
   findings: readonly Finding[],
   options: ChallengeOptions
 ): Promise<void> => {
-  const queue = confirmedFindings(findings);
+  const queue = confirmedFindings(findings).filter(
+    (finding) => !isSettledByCheck(finding)
+  );
   // One for all: a challenger can start while a file another one left is there.
   const treeBefore = snapshotTree(context.effects, context.root);
   const failures = await settleEach(queue, async (finding) =>

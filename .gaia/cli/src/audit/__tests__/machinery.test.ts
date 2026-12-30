@@ -832,6 +832,7 @@ describe('a write-shaped child that edits what the driver alone writes', () => {
   test.each([
     'approved.md',
     'brief.md',
+    'description.md',
     'design-choices.md',
     'distiller-input.md',
     'dropped-fix-1-1.patch',

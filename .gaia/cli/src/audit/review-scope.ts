@@ -4,7 +4,7 @@ import {isFixerNote, unsettledQuestion} from './finding-notes.js';
 import {ownFixRecordFields} from './record.js';
 import type {RecordFinding} from './record.js';
 import type {Finding, FlowContext} from './state.js';
-import {logEvent, SUITE_SOURCE} from './state.js';
+import {isSettledByCheck, isWeakTest, logEvent} from './state.js';
 import {git} from './step-helpers.js';
 
 export type ReviewScope = FullFilesScope | WrittenScope;
@@ -352,10 +352,9 @@ const toRecordFinding = (held: Finding): RecordFinding => {
  */
 export type PriorFinding = RecordFinding;
 
-// Leaves out a security finding, and a failing test suite, which no review can
-// settle.
+// Leaves out a security finding, and one no review can settle.
 const isHandedOn = (finding: Finding): boolean =>
-  !finding.isSecurity && finding.source !== SUITE_SOURCE;
+  !finding.isSecurity && !isSettledByCheck(finding);
 
 // Open findings, and fixed ones: a `fixed` outcome is only the fixer's claim,
 // which a review is there to test.
@@ -374,12 +373,12 @@ export const LEFT_STANDING: readonly Finding['outcome'][] = [
   'scope-exceeded',
 ];
 
-/** The findings a later run's review re-checks. */
+/** The findings a later run's review re-checks: no weak test, whose verdict the ledger keeps. */
 export const recheckFindings = (
   findings: readonly Finding[]
 ): RecordFinding[] =>
   findings
-    .filter(isHandedOn)
+    .filter((finding) => isHandedOn(finding) && !isWeakTest(finding))
     .filter(
       (finding) =>
         isRecheckable(finding) ||

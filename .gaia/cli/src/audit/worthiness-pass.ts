@@ -3,15 +3,19 @@
  * fix. The
  * test judge beside the first review (`test-judge.ts`) has judged most tests by
  * then, so this one asks only about those with no verdict at their current
- * content, and about those asked again with no new verdict recorded.
+ * content, those asked again with no new verdict recorded, and the weak tests a
+ * fix round says it fixed (`weak-tests.ts`).
  * Its verdicts are recorded only: a `fix` or `delete` becomes a leftover for
  * `/gaia-residue`, never an edit, and the merge-time presence check stays the
  * independent second gate.
  */
 import {freshStep} from './finding-names.js';
-import type {FlowContext} from './state.js';
-import {logEvent} from './state.js';
+import type {Finding, FlowContext} from './state.js';
+import {isWeakTest, logEvent} from './state.js';
 import {git} from './step-helpers.js';
+import {dropWeakTests} from './weak-tests.js';
+import {testOf} from './worthiness-route.js';
+import type {RouteElement} from './worthiness-route.js';
 import {
   evaluate,
   keepJudgedTests,
@@ -20,23 +24,36 @@ import {
   routeFirst,
   routeOnce,
   runWorthinessStep,
-  testOf,
 } from './worthiness.js';
-import type {RouteElement} from './worthiness.js';
 
 // Routes the pass has nothing more to do with: a verdict that keeps the test,
 // a test already settled, and one still waiting for the evaluator.
 const QUIET_ROUTES = new Set(['evaluate', 'keep', 'settled']);
 
-// What the judge beside the review, or the pass before this one, got no new
-// verdict on.
-const askUnanswered = (
+// A fixed weak test's finding, whose fix this pass judges.
+const isFixedWeakTest = (
+  finding: Finding,
+  {file, fullName}: RouteElement
+): boolean =>
+  isWeakTest(finding) &&
+  finding.outcome === 'fixed' &&
+  file === finding.file &&
+  fullName === finding.testName;
+
+// Asks again about a test the judge beside the review, or the pass before this
+// one, got no new verdict on, and about a weak test whose fix left it as it was,
+// as by adding a second test: its stored verdict still matches but predates the fix.
+const askAgain = (
   {state}: FlowContext,
   element: RouteElement
 ): RouteElement => {
-  const complaint = state.judgedTests?.find(
-    (judged) => testOf(judged) === testOf(element)
-  )?.complaint;
+  const complaint =
+    state.judgedTests?.find((judged) => testOf(judged) === testOf(element))
+      ?.complaint ??
+    (element.verdict === 'fix' ?
+      state.findings.find((finding) => isFixedWeakTest(finding, element))
+        ?.failureScenario
+    : undefined);
 
   return complaint === undefined ? element : (
       {...element, complaint, route: 'evaluate'}
@@ -147,7 +164,7 @@ const judgeTests = async (
 
   const answer = await askEvaluator(
     context,
-    routed.map((element) => askUnanswered(context, element)),
+    routed.map((element) => askAgain(context, element)),
     // Its own files, so no verdict of a pass before it is read as new.
     isAfterLaterFix ? freshStep(context, 'worthiness-after-fix') : 'worthiness'
   );
@@ -171,6 +188,16 @@ const judgeTests = async (
   const notJudgedAgain = weak.length - pending.length;
   // Still `evaluate` after the evaluator ran: no verdict was recorded for these.
   const unjudged = elements.filter(({route}) => route === 'evaluate').length;
+
+  // The row lists it, so a finding that says it is fixed would be false.
+  dropWeakTests(context, (finding) =>
+    elements.some(
+      (element) =>
+        (element.verdict === 'fix' || element.verdict === 'delete') &&
+        !outdated.has(testOf(element)) &&
+        isFixedWeakTest(finding, element)
+    )
+  );
 
   const head = git(context, 'rev-parse', 'HEAD');
   const raisedAt = head.exitCode === 0 ? head.stdout.trim() : undefined;
