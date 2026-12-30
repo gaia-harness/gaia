@@ -35,8 +35,6 @@ This creates the project, installs it, and opens Claude Code to finish the setup
 - **git** 2.40 or later, and **[jq](https://jqlang.org/)** 1.6 or later
 - **macOS or Linux.** On Windows, run inside [WSL2](https://learn.microsoft.com/en-us/windows/wsl/install). Native Windows is not tested.
 
-**Upgrading from 1.6.1?** Follow the first line of the [v2.0.0 release](https://github.com/gaia-harness/gaia/releases/tag/v2.0.0).
-
 ## What GAIA Does
 
 - **[Checks every commit](https://docs.gaiaharness.com/workflow/git-conventions/#native-git-hooks)** with type checks, over 1,200 lint rules, and the affected tests.

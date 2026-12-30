@@ -157,6 +157,8 @@
 .gaia/scripts/bats-selector-reach-lib.sh
 # The helper-following library bats-suites-for-change.sh sources beside the reach classifier. Its one consumer is withheld above, so an adopter clone would carry a library nothing sources.
 .gaia/scripts/bats-selector-helper-lib.sh
+# Holds GAIA's own root README, which is release-excluded, to its word limits. Its runner (shell-lint.sh) and sibling bats suite are release-excluded too, so an adopter clone would carry a check nothing invokes.
+.gaia/scripts/check-readme-shape.sh
 
 # --- 2. Maintainer-only wiki content ---
 # Internal vault administration files and team-specific knowledge that

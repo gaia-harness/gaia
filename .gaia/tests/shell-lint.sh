@@ -691,4 +691,11 @@ if ! run_guard check-protected-tests; then
   status=1
 fi
 
+# Fold in the README word limits here because shell-lint.yml runs this gate on a
+# pull request that changes only Markdown.
+echo "--> check-readme-shape (a root README block over its word limit)"
+if ! run_guard check-readme-shape; then
+  status=1
+fi
+
 report_verdict
