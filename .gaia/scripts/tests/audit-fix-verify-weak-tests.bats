@@ -11,8 +11,8 @@ setup() {
   setup_verifier_fixture
 }
 
-# seed_weak_test [<file>]: a test-value entry for the seeded test file, in a
-# fixture that holds the extractor the check runs.
+# seed_weak_test [<file> <title>]: a test-value entry for that test, by default one
+# of the seeded test file, in a fixture that holds the extractor the check runs.
 seed_weak_test() {
   mkdir -p "$REPO/.gaia/scripts/test-signals"
   cp "$BATS_TEST_DIRNAME"/../test-signals/*.mjs "$REPO/.gaia/scripts/test-signals/"
@@ -20,8 +20,8 @@ seed_weak_test() {
   printf 'node_modules\n' >>"$REPO/.gitignore"
   mkdir -p "$REPO/suite"
   printf '@test "a" {\n  true\n}\n@test "b" {\n  true\n}\n' >"$REPO/suite/a.bats"
-  seed_test_file "$(default_entries | jq -c --arg path "${1:-$TEST_FILE}" \
-    '.[0].path = $path | .[0].reason = "test-value" | .[0].title = "Weak test: names the owner"')"
+  seed_test_file "$(default_entries | jq -c --arg path "${1:-$TEST_FILE}" --arg title "${2:-names the owner}" \
+    '.[0].path = $path | .[0].reason = "test-value" | .[0].title = "Weak test: " + $title')"
 }
 
 # check_weak_test [<file>]: the fixer says it fixed the weak test.
@@ -85,19 +85,19 @@ check_weak_test() {
   # rows: a bats test that returns early, alone on its line or after a check
   for line in 'return' 'false || return 0'; do
     reset_case
-    seed_weak_test suite/a.bats
+    seed_weak_test suite/a.bats b
     printf '@test "a" {\n  true\n}\n@test "b" {\n  %s\n  true\n}\n' "$line" >"$REPO/suite/a.bats"
     check_weak_test suite/a.bats
     assert_fail_kind weak-test-lost "suite/a.bats: " || return 1
   done
   # rows: a bats test skipped, and one deleted
   reset_case
-  seed_weak_test suite/a.bats
+  seed_weak_test suite/a.bats b
   printf '@test "a" {\n  true\n}\n@test "b" {\n  skip\n  true\n}\n' >"$REPO/suite/a.bats"
   check_weak_test suite/a.bats
   assert_fail_kind weak-test-lost "suite/a.bats: skip" || return 1
   reset_case
-  seed_weak_test suite/a.bats
+  seed_weak_test suite/a.bats b
   printf '@test "a" {\n  true\n}\n' >"$REPO/suite/a.bats"
   check_weak_test suite/a.bats
   assert_fail_kind weak-test-lost "suite/a.bats: the test 'b' is gone"
@@ -163,6 +163,12 @@ rewrite_test() {
     check_weak_test
     assert_fail_kind weak-test-lost "$TEST_FILE: the test '\$name'${row##*|}" || return 1
   done
+  # row: the weak test is not in the file, so nothing shows what its fix may change
+  reset_case
+  seed_weak_test "$TEST_FILE" 'names nobody'
+  edit_test "s/toBe\('ada'\)/toEqual({name: 'ada'})/"
+  check_weak_test
+  assert_fail_kind weak-test-lost "$TEST_FILE: the weak test 'names nobody' is not in it" || return 1
   # row: another entry names the file, so its repair may change the neighbor
   reset_case
   seed_weak_test
@@ -177,21 +183,21 @@ rewrite_test() {
 # bats test_tags=protected
 @test "lost tests: a weak test's finding licenses no change to another test it names" {
   local other=app/other.test.ts action
-  for action in delete strip; do
+  for action in delete strip literal; do
     reset_case
     seed_weak_test
     printf '%s\n' "it('repeats it', () => {" "  expect(owner).toBe('ada');" '});' >"$REPO/$other"
     git -C "$REPO" add -A
     git -C "$REPO" commit -q --allow-empty -m other
     write_dispositions "$(default_entries | jq -c --arg path "$TEST_FILE" --arg text "repeats $other, fold the two" \
-      '.[0] += {path: $path, reason: "test-value", title: $text, failure_mode: $text, suggested_fix: $text}')"
+      '.[0] += {path: $path, reason: "test-value", title: "Weak test: names the owner", failure_mode: $text, suggested_fix: $text}')"
     take_baseline
     take_digests
-    if [ "$action" = delete ]; then
-      rm "$REPO/$other"
-    else
-      printf '%s\n' "it('repeats it', () => {" '});' >"$REPO/$other"
-    fi
+    case "$action" in
+      delete) rm "$REPO/$other" ;;
+      strip) printf '%s\n' "it('repeats it', () => {" '});' >"$REPO/$other" ;;
+      literal) printf '%s\n' "it('repeats it', () => {" "  expect(owner).toBe('');" '});' >"$REPO/$other" ;;
+    esac
     edit b.txt
     edit_test "s/toBe\('ada'\)/toEqual({name: 'ada'})/"
     default_result | jq --arg path "$TEST_FILE" --arg other "$other" '.results[0].path = $path
@@ -200,6 +206,25 @@ rewrite_test() {
     case "$action" in
       delete) assert_fail_kind test-deleted "$other" || return 1 ;;
       strip) assert_fail_kind assertion-removed "$other" || return 1 ;;
+      literal) assert_fail_kind weak-test-lost "$other: the test 'repeats it', which no entry names, was changed" || return 1 ;;
     esac
+  done
+  # rows: another entry's repair changed the file too, or that entry names it
+  local owner_of_change
+  for owner_of_change in result entry; do
+    reset_case
+    seed_weak_test
+    [ "$owner_of_change" = result ] ||
+      write_dispositions "$(jq -c --arg other "$other" '.entries | .[1].title = "the rows in " + $other + " are wrong"' "$DISPOSITIONS_FILE")"
+    take_baseline
+    take_digests
+    printf '%s\n' "it('repeats her', () => {" "  expect(owner).toBe('');" '});' >"$REPO/$other"
+    edit b.txt
+    edit_test "s/toBe\('ada'\)/toEqual({name: 'ada'})/"
+    default_result | jq --arg path "$TEST_FILE" --arg other "$other" --arg owner "$owner_of_change" '.results[0].path = $path
+      | .changed_paths = ["b.txt", $path, $other] | .results[0].changed_paths = [$path, $other]
+      | if $owner == "result" then .results[1].changed_paths += [$other] else . end' >"$RESULT_FILE"
+    do_check
+    assert_passes || return 1
   done
 }

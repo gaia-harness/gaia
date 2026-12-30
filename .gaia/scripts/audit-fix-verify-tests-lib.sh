@@ -2,8 +2,8 @@
 #
 # The lost-test checks of audit-fix-verify.sh: refuse a delta that deletes a
 # test file, removes an assertion or test declaration line, or adds a marker that
-# stops tests running, and one that loses a test of a weak test's own file or
-# changes one there that no entry names.
+# stops tests running, and one whose fix for a weak test loses a test, or changes
+# one that no entry names, in that test's own file or another.
 # Sourced only by audit-fix-verify.sh from its own directory, so a pinned copy
 # sources the pinned library. That script's header states what the check judges,
 # what it exempts and what it misses.
@@ -271,10 +271,11 @@ list_tests() {
     <"$TEMPORARY_DIRECTORY/listed-test" 2>/dev/null) >"$3"
 }
 
-# list_test_losses <path> <named-text-file>: prints what the tests in tests-after
-# lack of those in tests-before: each one gone by its full name, each one
-# whose signal changed though no entry names it, and one line when fewer tests
-# with no literal title are left. A weak test's entry names it by
+# list_test_losses <path> <named-text-file>: prints each weak test of the file
+# that tests-before lacks, and what the tests in tests-after lack of those in
+# tests-before: each one gone by its full name, each one whose signal changed
+# though no entry names it, and one line when fewer tests with no literal title
+# are left. A weak test's entry names it by
 # the title weak-tests.ts gives; any other entry names every test of a file it
 # licenses.
 list_test_losses() {
@@ -288,27 +289,53 @@ list_test_losses() {
     def count($signals; $signal): [$signals[] | select(. == $signal)] | length;
     [$dispositions[0].entries[] | select(.disposition == "fix" and .reason == "test-value" and .path == $path)
       | .title | ltrimstr("Weak test: ")] as $weak
-    | ([$before[] | .fullName // empty] | unique[]) as $name
+    | ($weak[] | select(. as $name | held($before; $name) == []) | "the weak test \u0027\(.)\u0027 is not in it"),
+    (([$before[] | .fullName // empty] | unique[]) as $name
     | held($before; $name) as $old
     | held($after; $name) as $new
     | if ($new | length) < ($old | length) then "the test \u0027\($name)\u0027 is gone"
       elif $is_licensed or any($weak[]; . == $name) then empty
       elif any($old[]; . as $signal | count($new; $signal) < count($old; $signal)) then
         "the test \u0027\($name)\u0027, which no entry names, was changed"
-      else empty end' || return 1
+      else empty end)' || return 1
   jq -rn --slurpfile before "$TEMPORARY_DIRECTORY/tests-before" --slurpfile after "$TEMPORARY_DIRECTORY/tests-after" '
     def untitled($tests): [$tests[] | select(.unmatchable)] | length;
     if untitled($after) < untitled($before) then "a test with no literal title is gone" else empty end'
 }
 
-# refuse_lost_weak_tests <from> <to> <named-text-file>: a weak-test-lost error for
-# each file of a test-value entry that is gone, lost a test, changed one no entry
-# names, cannot be read or gained a line of its disable pattern. Such an entry
-# names its own test file, which refuse_lost_tests reads as a license to remove
-# the test, and only a person may allow that. The named text is that of the
-# other entries.
+# add_test_losses <from> <to> <path> <named-text-file>: a weak-test-lost error for
+# each test the file lost, or changed though no entry names it, and for a file
+# whose tests cannot be listed, which returns 1.
+add_test_losses() {
+  if ! list_tests "$1" "$3" "$TEMPORARY_DIRECTORY/tests-before" ||
+    ! list_tests "$2" "$3" "$TEMPORARY_DIRECTORY/tests-after" ||
+    ! list_test_losses "$3" "$4" >"$TEMPORARY_DIRECTORY/tests-lost"; then
+    add_error weak-test-lost "$3: its tests cannot be listed"
+    return 1
+  fi
+  add_line_errors weak-test-lost "$3" "$TEMPORARY_DIRECTORY/tests-lost"
+}
+
+# refuse_lost_weak_tests <from> <to> <named-text-file> <exempt-paths-file>: a
+# weak-test-lost error for each file of a test-value entry that is gone, lost a
+# test, changed one no entry names, cannot be read or gained a line of its
+# disable pattern. Such an entry names its own test file, which
+# refuse_lost_tests reads as a license to remove the test, and only a person may
+# allow that. Each other test file in weak-fix-files, which command_check writes,
+# gets the same comparison of its tests. The named text is that of the other entries.
 refuse_lost_weak_tests() {
-  local from="$1" to="$2" named_file="$3" file_path disable_pattern
+  local from="$1" to="$2" named_file="$3" exempt_file="$4" file_path disable_pattern
+  while IFS= read -r file_path; do
+    grep -Eq -- "$TEST_PATH_PATTERN" <<<"$file_path" || continue
+    # The extractor reads no other language, such as a shell helper or a snapshot.
+    grep -Eq -- '\.([cm]?[jt]sx?|bats)$' <<<"$file_path" || continue
+    grep -Fxq -- "$file_path" "$exempt_file" && continue
+    names_test_file "$file_path" "$named_file" && continue
+    # A new file changes no test, and refuse_lost_tests reports a deleted one.
+    _git cat-file -e "$from:$file_path" 2>/dev/null || continue
+    _git cat-file -e "$to:$file_path" 2>/dev/null || continue
+    add_test_losses "$from" "$to" "$file_path" "$named_file"
+  done <"$TEMPORARY_DIRECTORY/weak-fix-files"
   while IFS= read -r file_path; do
     [ -n "$file_path" ] || continue
     _git diff --quiet "$from" "$to" -- ":(literal)$file_path" && continue
@@ -316,13 +343,7 @@ refuse_lost_weak_tests() {
       add_error weak-test-lost "$file_path: the file was deleted"
       continue
     fi
-    if ! list_tests "$from" "$file_path" "$TEMPORARY_DIRECTORY/tests-before" ||
-      ! list_tests "$to" "$file_path" "$TEMPORARY_DIRECTORY/tests-after" ||
-      ! list_test_losses "$file_path" "$named_file" >"$TEMPORARY_DIRECTORY/tests-lost"; then
-      add_error weak-test-lost "$file_path: its tests cannot be listed"
-      continue
-    fi
-    add_line_errors weak-test-lost "$file_path" "$TEMPORARY_DIRECTORY/tests-lost"
+    add_test_losses "$from" "$to" "$file_path" "$named_file" || continue
     write_changed_lines "$from" "$to" "$file_path" || {
       add_error weak-test-lost "$file_path: its change cannot be read"
       continue
@@ -356,7 +377,7 @@ check_test_deletions() {
     return 0
   }
   refuse_lost_tests HEAD "$working_tree" "$TEMPORARY_DIRECTORY/named" "$TEMPORARY_DIRECTORY/extra"
-  refuse_lost_weak_tests HEAD "$working_tree" "$TEMPORARY_DIRECTORY/named-by-others"
+  refuse_lost_weak_tests HEAD "$working_tree" "$TEMPORARY_DIRECTORY/named-by-others" "$TEMPORARY_DIRECTORY/extra"
 }
 
 # `check --writer-snapshot <tree>` and its sibling form: judges only what

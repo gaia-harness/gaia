@@ -2,6 +2,7 @@
 import {namedSeverity} from './named-severity.js';
 import {isGradedNote} from './note-finding.js';
 import {TEST_VALUE_SOURCE} from './state.js';
+import {isSecurityCategory} from './step-helpers.js';
 
 /**
  * Whether a fix review's `entry` only says that a weak test's fix did not hold.
@@ -16,5 +17,6 @@ export const isWeakTestReport = (entry: Record<string, unknown>): boolean =>
   entry.id.startsWith(`${TEST_VALUE_SOURCE}#`) &&
   entry.worked_before !== true &&
   entry.security !== true &&
+  !isSecurityCategory(entry) &&
   (entry.requirement === undefined || entry.requirement === null) &&
   (isGradedNote(entry) || namedSeverity(entry.severity) === 'Minor');

@@ -149,6 +149,25 @@ describe("the default audit's review of its own fix", () => {
       expect(byText(run, 'the last row is gone')).toBeDefined();
     });
 
+    test('keeps a report marked as security by its category alone', async () => {
+      const run = ownFixRun({
+        findings: [{severity: 'Minor'}, weak],
+        reviews: [
+          [
+            reported({
+              category: ' Security',
+              id: weak.id,
+              worked_before: false,
+            }),
+          ],
+        ],
+      });
+
+      await run.run();
+
+      expect(byText(run, 'the last row is gone')).toBeDefined();
+    });
+
     test('repairs what it broke, as a finding of its own', async () => {
       const run = ownFixRun({
         findings: [{severity: 'Minor'}, weak],

@@ -13,6 +13,7 @@ import type {LengthFailure} from './fix-length.js';
 import {readLengthFailure} from './fix-length.js';
 import {repairWriterFile} from './fix-security.js';
 import type {FixSession} from './fix-session.js';
+import {changedPaths} from './fix-session.js';
 import {changedSinceSplit, undoSplits} from './fix-split-undo.js';
 import {answerLength} from './fix-split.js';
 import {standingFixes} from './fix-undo.js';
@@ -219,14 +220,23 @@ export const gateWithRepairs = async (
     noteClaimedStories(session, targets);
 
     // With no suite state the gate runs the unit suite itself. Only a weak
-    // test's fix that still stands asks for that: the fixer can decline one,
-    // and a repair can undo one.
-    const weakClasses = new Set(targets.filter(isWeakTest).map(findingClass));
-    const isWeakFixStanding = standingFixes(session).some((entry) =>
-      weakClasses.has(entry.findingClass)
+    // test's fix in the tree asks for that: the fixer can decline one, or edit
+    // its file and still call it polish, and a repair can undo one.
+    const dropped = new Set(session.dropped?.findings.map(findingClass));
+    const weak = targets.filter(
+      (target) => isWeakTest(target) && !dropped.has(findingClass(target))
     );
+    const weakClasses = new Set(weak.map(findingClass));
+    const changed = weak.length > 0 ? changedPaths(session.context) : [];
+    const isWeakFixInTree =
+      weak.some(({file, trackedFile}) =>
+        changed.includes(trackedFile ?? file)
+      ) ||
+      standingFixes(session).some((entry) =>
+        weakClasses.has(entry.findingClass)
+      );
     const gated =
-      isWeakFixStanding ?
+      isWeakFixInTree ?
         {...session.context, suite: undefined}
       : session.context;
 

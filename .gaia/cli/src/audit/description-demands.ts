@@ -22,6 +22,11 @@ const isDescriptionLabel = (label: string): boolean =>
 // source: then the label is the distiller's mistake.
 const PERSON_LABEL_PATTERN = /^(?:prompt|answer|message|issues?)\b/i;
 
+// A description label can also name a relayed message, as in `the PR description
+// and a message`. A person may then have stated the requirement, so the quote
+// check looks for its words in every source.
+const MESSAGE_PATTERN = /\bmessages?\b/i;
+
 const labelsOf = ({source}: QuotedRequirement): string[] =>
   source
     .trim()
@@ -29,7 +34,9 @@ const labelsOf = ({source}: QuotedRequirement): string[] =>
     .map((label) => label.trim());
 
 const isDescriptionOnly = (requirement: QuotedRequirement): boolean =>
-  labelsOf(requirement).every(isDescriptionLabel);
+  labelsOf(requirement).every(
+    (label) => isDescriptionLabel(label) && !MESSAGE_PATTERN.test(label)
+  );
 
 const keepElsewhere = (
   requirements: readonly QuotedRequirement[],

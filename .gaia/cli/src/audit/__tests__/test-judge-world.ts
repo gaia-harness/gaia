@@ -67,6 +67,8 @@ type Run = {
   isClean?: boolean;
   /** The first judgment commits, moving HEAD. */
   isCommitting?: boolean;
+  /** The fixer reports the weak test `disputed` as polish, having edited its file anyway. */
+  isEditedAsPolish?: boolean;
   /** The judge's verdicts cannot be recorded. */
   isRecordFailing?: boolean;
   judgment?: Partial<CallResult>;
@@ -74,7 +76,21 @@ type Run = {
   lastCommitAt?: string;
   /** What the route step answers, per call. */
   routes: World['worthinessRoutes'];
+  /** The files the undo of a weak test's fix changes. */
+  undoneFiles?: string[];
 };
+
+// Only a weak test is ever answered anything but `fixed`.
+const isEditing = (answer: string, isPolishEdit: boolean): boolean =>
+  answer === 'fixed' || isPolishEdit;
+
+const isHandedTo =
+  (isLeftOut: boolean) =>
+  ({source}: {source: string}): boolean =>
+    !isLeftOut || source !== TEST_VALUE_SOURCE;
+
+const reasonOf = (isPolishEdit: boolean): string =>
+  isPolishEdit ? 'polish: a clearer assertion' : 'gate: it breaks a check';
 
 /** One audit whose first review raises a Minor in src/d.ts, the only file that holds the pull request's own lines. */
 export const audit = async ({
@@ -85,10 +101,12 @@ export const audit = async ({
   isBaseUnguarded = false,
   isClean = false,
   isCommitting = false,
+  isEditedAsPolish = false,
   isRecordFailing = false,
   judgment = {},
   lastCommitAt,
   routes,
+  undoneFiles = [],
 }: Run): Promise<{
   asked: string[];
   commitCount: number;
@@ -97,7 +115,11 @@ export const audit = async ({
 }> => {
   const {context, steps} =
     flow === 'default' ? defaultHarness({}) : specialistHarness({route: flow});
-  const {effects, world} = treeWorld({gate, worthinessRoutes: routes});
+  const {effects, world} = treeWorld({
+    gate,
+    worthinessRoutes: routes,
+    writerDelta: undoneFiles,
+  });
   const {files, run} = effects;
   const asked: string[] = [];
 
@@ -152,31 +174,40 @@ export const audit = async ({
         }
 
         // The fixer undoes a weak test's fix when a check it broke continues it.
-        const weakAnswer =
-          spec.resume === undefined ? disposition : 'cannot_fix';
-        const isLeftOut = isContinued && spec.resume === undefined;
+        const isFirstAnswer = spec.resume === undefined;
+        const [weakAnswer, isPolishEdit] =
+          isFirstAnswer ?
+            [disposition, isEditedAsPolish]
+          : ['cannot_fix', false];
+        const isLeftOut = isContinued && isFirstAnswer;
 
-        isContinued ||= spec.resume !== undefined;
+        isContinued ||= !isFirstAnswer;
 
         const targets = context.state.findings
-          .filter(({source}) => !isLeftOut || source !== TEST_VALUE_SOURCE)
+          .filter(isHandedTo(isLeftOut))
           .map(({file, id, source}) => {
-            const answer = source === TEST_VALUE_SOURCE ? weakAnswer : 'fixed';
+            const isWeak = source === TEST_VALUE_SOURCE;
+            const answer = isWeak ? weakAnswer : 'fixed';
 
-            return {answer, file, id};
+            return {
+              answer,
+              file,
+              id,
+              isEdited: isEditing(answer, isPolishEdit),
+            };
           });
         const changed = targets
-          .filter(({answer}) => answer === 'fixed')
+          .filter(({isEdited}) => isEdited)
           .map(({file}) => file);
 
         world.changed = [];
         fixer(world, effects, {
           changes: [...new Set(['src/d.ts', ...changed])],
-          entries: targets.map(({answer, file, id}) => ({
-            changed_paths: answer === 'fixed' ? [file] : [],
+          entries: targets.map(({answer, file, id, isEdited}) => ({
+            changed_paths: isEdited ? [file] : [],
             disposition: answer,
             finding_class: `defect/${id}`,
-            ...(answer === 'fixed' ? {} : {reason: 'gate: it breaks a check'}),
+            ...(answer === 'fixed' ? {} : {reason: reasonOf(isPolishEdit)}),
           })),
         })(spec);
 

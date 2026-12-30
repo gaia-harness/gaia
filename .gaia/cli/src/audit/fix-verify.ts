@@ -27,11 +27,8 @@ const lostTestNotes = {
     'it lost, stopped or changed a test it may not, or left the file unreadable',
 } satisfies Record<(typeof lostTestKinds)[number], string>;
 
-const otherLostKinds = [
-  'assertion-removed',
-  'test-deleted',
-  'test-disabled',
-] as const;
+// What the verifier reports of a file that is not the weak test's own.
+const otherLostKinds = [...lostTestKinds, 'test-disabled'] as const;
 
 const VERIFIER_TIMEOUT_SECONDS = 600;
 

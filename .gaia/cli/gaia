@@ -35643,6 +35643,10 @@ var dropUnrequired = (finding, keyword) => {
   delete finding.requirement;
 };
 var settleDispute = async (context, finding, reason) => {
+  if (isWeakTest(finding)) {
+    finding.outcome = "recorded";
+    return;
+  }
   const reply2 = await askBrief(context, finding, {
     label: "Dispute",
     why: `the fixer declined to repair it: ${reason}`
@@ -37151,7 +37155,7 @@ var scopePrompt = (context, scope) => {
 };
 
 // src/audit/weak-test-report.ts
-var isWeakTestReport = (entry) => typeof entry.id === "string" && entry.id.startsWith(`${TEST_VALUE_SOURCE}#`) && entry.worked_before !== true && entry.security !== true && (entry.requirement === void 0 || entry.requirement === null) && (isGradedNote(entry) || namedSeverity(entry.severity) === "Minor");
+var isWeakTestReport = (entry) => typeof entry.id === "string" && entry.id.startsWith(`${TEST_VALUE_SOURCE}#`) && entry.worked_before !== true && entry.security !== true && !isSecurityCategory(entry) && (entry.requirement === void 0 || entry.requirement === null) && (isGradedNote(entry) || namedSeverity(entry.severity) === "Minor");
 
 // src/audit/review.ts
 var CHECKLIST_DIRECTORY = ".gaia/audit/checklists";
@@ -41190,11 +41194,7 @@ var lostTestNotes = {
   "test-deleted": "it deleted a test",
   "weak-test-lost": "it lost, stopped or changed a test it may not, or left the file unreadable"
 };
-var otherLostKinds = [
-  "assertion-removed",
-  "test-deleted",
-  "test-disabled"
-];
+var otherLostKinds = [...lostTestKinds, "test-disabled"];
 var VERIFIER_TIMEOUT_SECONDS = 600;
 var verify = async (session, alsoDeclared) => {
   const raw = readJson(session, session.resultFile);
@@ -43132,11 +43132,18 @@ var gateWithRepairs = async (session, targets, pass = "") => {
   const stem = `fix-${session.round}${pass}`;
   const fixGate = async (run84) => {
     noteClaimedStories(session, targets);
-    const weakClasses = new Set(targets.filter(isWeakTest).map(findingClass));
-    const isWeakFixStanding = standingFixes(session).some(
+    const dropped = new Set(session.dropped?.findings.map(findingClass));
+    const weak = targets.filter(
+      (target) => isWeakTest(target) && !dropped.has(findingClass(target))
+    );
+    const weakClasses = new Set(weak.map(findingClass));
+    const changed2 = weak.length > 0 ? changedPaths(session.context) : [];
+    const isWeakFixInTree = weak.some(
+      ({ file: file2, trackedFile }) => changed2.includes(trackedFile ?? file2)
+    ) || standingFixes(session).some(
       (entry) => weakClasses.has(entry.findingClass)
     );
-    const gated = isWeakFixStanding ? { ...session.context, suite: void 0 } : session.context;
+    const gated = isWeakFixInTree ? { ...session.context, suite: void 0 } : session.context;
     return runFixGate(gated, `${stem}-${run84}`, {
       manifestStep: () => releaseManifestStep(session),
       newFiles: stageablePaths(session)
@@ -46736,8 +46743,11 @@ var OTHER_LABEL_PATTERN = /^(?:prompt|answer|message|file|issues?)\b/i;
 var DESCRIPTION_LABEL_PATTERN = /\b(?:pr|pull request)\b.+\b(?:body|description)\b/i;
 var isDescriptionLabel = (label) => !OTHER_LABEL_PATTERN.test(label) && DESCRIPTION_LABEL_PATTERN.test(label);
 var PERSON_LABEL_PATTERN = /^(?:prompt|answer|message|issues?)\b/i;
+var MESSAGE_PATTERN = /\bmessages?\b/i;
 var labelsOf = ({ source }) => source.trim().split(SOURCE_SEPARATOR_PATTERN).map((label) => label.trim());
-var isDescriptionOnly = (requirement) => labelsOf(requirement).every(isDescriptionLabel);
+var isDescriptionOnly = (requirement) => labelsOf(requirement).every(
+  (label) => isDescriptionLabel(label) && !MESSAGE_PATTERN.test(label)
+);
 var keepElsewhere = (requirements, elsewhere, isStatedElsewhere = elsewhere.length > 0) => {
   const kept = isStatedElsewhere ? elsewhere : requirements;
   return { dropped: requirements.length - kept.length, kept: [...kept] };

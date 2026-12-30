@@ -113,9 +113,12 @@
 #     suggested_fix, direction or repair_paths; one whose reason is test-value
 #     licenses only the file in its path. weak-test-lost names that file: it was
 #     deleted, its tests cannot be listed, it lost or changed a test that
-#     audit-fix-verify-tests-lib.sh's list_test_losses reports (at most three),
-#     or it gained a line that library's pattern for a weak test's file matches
-#     (at most three). Lines are compared with
+#     audit-fix-verify-tests-lib.sh's list_test_losses reports, or lacked the
+#     weak test before the fix (at most three), or it gained a line that
+#     library's pattern for a weak test's file matches (at most three). It also
+#     names another JavaScript, TypeScript or bats test file that only results
+#     for such entries list as changed and no other entry names, when that
+#     file's tests cannot be listed or it lost or changed one. Lines are compared with
 #     literals masked, so a changed expected value keeps its assertion. check
 #     --writer-snapshot <tree> runs the lost-test check alone, on what changed
 #     between <tree> (a tree id of working content) and the working content
@@ -137,8 +140,11 @@
 # early return, each on a line of its own), as does a marker in a new file or one
 # that only moved within its file; a weak test's own file is searched for more
 # forms, a closed list (WEAK_TEST_DISABLE_PATTERN, WEAK_BATS_DISABLE_PATTERN), and
-# one outside it can pass too, as do a change to a test there with no literal
-# title and a row taken out of the weak test's own table; and a path in an
+# one outside it can pass in the weak test itself, as does a row taken out of
+# its own table; a weak test's fix can also change what another test does
+# without changing that test's own call (a hook, a named callback, a table or a
+# value it shares), or change a test with neither a literal title nor an inline
+# callback; and a path in an
 # --extra-declared file is not judged, so a fixer repair edit to a test the
 # security writer or the gate's autofix also changed goes unchecked, except in a
 # weak test's own file and in a line-limit split, which the driver checks with

@@ -13,7 +13,7 @@ import {
 import {repliedFixFiles, setFixFiles} from './fix-files.js';
 import {readPrompt} from './model.js';
 import type {Finding, FlowContext} from './state.js';
-import {isCriticalOrMajor, logEvent} from './state.js';
+import {isCriticalOrMajor, isWeakTest, logEvent} from './state.js';
 
 const NOTE_TEXT_LIMIT = 300;
 
@@ -78,6 +78,14 @@ export const settleDispute = async (
   finding: Finding,
   reason: string
 ): Promise<void> => {
+  // The end of the round takes a disputed weak test out whatever the brief
+  // says, so the question would buy nothing.
+  if (isWeakTest(finding)) {
+    finding.outcome = 'recorded';
+
+    return;
+  }
+
   const reply = await askBrief(context, finding, {
     label: 'Dispute',
     why: `the fixer declined to repair it: ${reason}`,

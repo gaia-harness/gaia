@@ -303,14 +303,25 @@ describe(
     });
 
     test.each([
-      ['a weak test', 'weak-test-lost', `${BROKEN}: the file was deleted`],
-      ['another test', 'test-deleted', BROKEN],
+      [
+        'deletes a weak test',
+        'weak-test-lost',
+        `${BROKEN}: the file was deleted`,
+        BROKEN,
+      ],
+      ['deletes another test', 'test-deleted', BROKEN, 'app/weak.test.ts'],
+      [
+        'changes a test in another file',
+        'weak-test-lost',
+        `${BROKEN}: the test 'saves', which no entry names, was changed`,
+        'app/weak.test.ts',
+      ],
     ])(
-      'for a weak test that deletes %s loses only that finding',
-      async (_name, kind, detail) => {
+      'for a weak test that %s loses only that finding',
+      async (_name, kind, detail, file) => {
         const weak = broken({
           admittedAs: 'weak-test',
-          ...(kind === 'test-deleted' ? {file: 'app/weak.test.ts'} : {}),
+          file,
           severity: 'Minor',
           source: TEST_VALUE_SOURCE,
         });

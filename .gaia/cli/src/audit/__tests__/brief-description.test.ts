@@ -32,8 +32,31 @@ const fromDescription = {
   text: 'A saved draft keeps its title.',
 };
 
+const fromPrompt = {
+  id: 'Q2',
+  quote: 'Let people delete a draft.',
+  source: 'prompt',
+  text: 'A draft can be deleted.',
+};
+
 const idsOf = (brief: Awaited<ReturnType<typeof distill>>): string[] =>
   brief.requirements.map(({id}) => id);
+
+// The described pull request, with one prompt and one relayed message.
+const withMessage = (text: string): ReturnType<typeof world> => {
+  const effects = world({
+    description: DESCRIPTION,
+    prompts: ['Let people delete a draft.'],
+  });
+  const captures = '/main/.gaia/local/captures/s-1.jsonl';
+
+  effects.files.set(
+    captures,
+    `${effects.files.get(captures)}\n${row('message', '2026-12-01T00:02:00Z', {text})}`
+  );
+
+  return effects;
+};
 
 describe('buildBrief: what the pull request description may state', () => {
   test.each([
@@ -124,29 +147,30 @@ describe('buildBrief: what the pull request description may state', () => {
   });
 
   test('a status message that repeats the description does not make it bind', async () => {
-    const effects = world({
-      description: DESCRIPTION,
-      prompts: ['Let people delete a draft.'],
-    });
-    const captures = '/main/.gaia/local/captures/s-1.jsonl';
-
-    effects.files.set(
-      captures,
-      `${effects.files.get(captures)}\n${row('message', '2026-12-01T00:02:00Z', {text: fromDescription.quote})}`
-    );
-
-    const brief = await distill(effects, [
+    const brief = await distill(withMessage(fromDescription.quote), [
       fromDescription,
-      {
-        id: 'Q2',
-        quote: 'Let people delete a draft.',
-        source: 'prompt',
-        text: 'A draft can be deleted.',
-      },
+      fromPrompt,
     ]);
 
     expect(idsOf(brief)).toEqual(['Q2']);
   });
+
+  test.each([
+    ['the PR description and a message', 'Cap the retry queue at fifty.'],
+    ['the relayed message on the PR body', 'Cap the retry queue at fifty.'],
+    ['the PR description and a message', fromDescription.quote],
+  ])(
+    'a requirement labelled "%s" binds only when a message holds its quote: %s',
+    async (source, quote) => {
+      const stated = 'Cap the retry queue at fifty.';
+      const brief = await distill(withMessage(stated), [
+        {id: 'Q1', quote, source, text: 'A stated behavior.'},
+        fromPrompt,
+      ]);
+
+      expect(idsOf(brief)).toEqual(quote === stated ? ['Q1', 'Q2'] : ['Q2']);
+    }
+  );
 
   test('a description quote under a person label does not count as stated', async () => {
     const brief = await distill(
@@ -328,6 +352,7 @@ describe('buildBrief: what the pull request description may state', () => {
   test.each([
     ['PR description', ['Q2']],
     ['the pull request body', ['Q2']],
+    ['the PR description and a message', ['Q1', 'Q2']],
     ['issue #7, PR description', ['Q1', 'Q2']],
     ['prompt (on the PR description)', ['Q1', 'Q2']],
   ])(

@@ -93,13 +93,15 @@ describe.each(['default', 'specialist'] as const)('in the %s audit', (flow) => {
   test.each(['cannot_fix', 'disputed'])(
     'a weak test the fixer answers %s is one listed row, and never parks',
     async (disposition) => {
-      const {context, stop} = await audit({
+      const {asked, context, stop} = await audit({
         disposition,
         flow,
         routes: [[WEAK], [WEAK]],
       });
 
       expect(stop).toBeUndefined();
+      // No refuter is asked about a weak test: every answer lists it.
+      expect(asked.filter((step) => step.startsWith('dispute'))).toEqual([]);
       expect(outcomes(context)).toEqual(['src/d.ts fixed']);
       expect(rows(context)).toEqual([LISTED]);
     }
@@ -219,14 +221,33 @@ describe.each(['default', 'specialist'] as const)('in the %s audit', (flow) => {
 });
 
 test('a specialist rerun that left the weak test out runs no unit suite in its fix gate', async () => {
-  const {commitCount, context, stop} = await audit({
+  const {asked, commitCount, context, stop} = await audit({
     flow: 'specialist',
     // Another finding's fix breaks the suite for as long as the gate runs it.
     gate: {unit: [1, 1, 1, 1, 1, 1]},
     routes: [[WEAK], [WEAK]],
+    // The undo touches the kept fix's file, so the round has to run again.
+    undoneFiles: ['src/d.ts'],
   });
 
   expect(stop).toBeUndefined();
+  expect(asked.filter(isFix)).toHaveLength(2);
+  expect(outcomes(context)).toEqual(['src/d.ts fixed']);
+  expect(commitCount).toBe(1);
+  expect(rows(context)).toEqual([LISTED]);
+});
+
+test('a specialist round runs the unit suite on a weak test the fixer edited but called polish', async () => {
+  const {asked, commitCount, context, stop} = await audit({
+    disposition: 'disputed',
+    flow: 'specialist',
+    gate: {unit: [1]},
+    isEditedAsPolish: true,
+    routes: [[WEAK], [WEAK]],
+  });
+
+  expect(stop).toBeUndefined();
+  expect(asked).toContain('continued');
   expect(outcomes(context)).toEqual(['src/d.ts fixed']);
   expect(commitCount).toBe(1);
   expect(rows(context)).toEqual([LISTED]);
