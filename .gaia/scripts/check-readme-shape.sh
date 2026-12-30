@@ -5,11 +5,15 @@
 #
 # Usage: check-readme-shape.sh [--root <dir>]   (default: this script's repository)
 #
-# Exit 0 clean; 1 on a finding, a raw HTML table or list, or a README.md that is
-# missing or holds no words; 2 on a usage error. A host without node fails.
+# Exit 0 clean; 1 on a finding, or a README.md that is missing or holds no
+# words; 2 on a usage error. A host without node fails.
 #
-# Headings, images, link targets, HTML tags, HTML comments and fenced code are
-# not counted.
+# It counts plain Markdown and refuses, outside code and HTML comments, the
+# forms it does not measure: a tab, a raw HTML tag other than an <img> alone on
+# its line, an indented line, a link or image that wraps, and a table row with
+# no leading pipe. Misreading any other form is a known limit.
+#
+# Headings, images, link targets, HTML comments and fenced code are not counted.
 #
 # Maintainer-only, folded into .gaia/tests/shell-lint.sh.
 set -euo pipefail
@@ -27,9 +31,12 @@ node - "$root/README.md" <<'JS'
 const {readFileSync} = require('node:fs');
 
 const LIMITS = {paragraph: 60, 'list item': 45, 'table cell': 35, section: 250};
-const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+/;
-// The `---|---` row under a table's header, with or without outer pipes.
-const DELIMITER_ROW = /^\s*(?=.*\|)\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
+const HEADING = /^#{1,6} /;
+const LIST_ITEM = /^(?:[-*+]|\d+[.)])\s+/;
+const DELIMITER_ROW = /^(?=.*\|)(?=.*-)[\s|:-]+$/;
+// A fence, a comment or inline code, whichever opens first. A line of three
+// backticks that holds another backtick is inline code.
+const HIDDEN = /^(`{3,}(?![^\n]*`)|~{3,})[^\n]*\n[\s\S]*?^ {0,3}\1[`~]*[ \t]*$|^<!--[\s\S]*?--> *|<!--[\s\S]*?-->|(`+)[^`\n]+\2/gm;
 
 const fail = (lines) => {
   console.error(lines.join('\n'));
@@ -45,37 +52,32 @@ try {
 }
 
 // Newlines stay, so line numbers stay true.
-const blank = (text) => text.replace(/[^\n]/g, '');
-// For what is hidden inside a block: a line left empty would end the block, so
-// each one keeps a mark that counts as no word.
-const mask = (text) => blank(text).replace(/^/gm, '.');
-const outsideCode = source
-  .replace(/\r\n?/g, '\n')
-  // A backtick fence's opening line holds no other backtick; one that does is a
-  // code span.
-  .replace(/^([ \t]*)(`{3,}(?![^\n]*`)|~{3,})[^\n]*\n[\s\S]*?^[ \t]*\2[`~]*[ \t]*$/gm, blank)
-  .replace(/<!--[\s\S]*?-->/g, blank);
+const hide = (inlineCode) =>
+  source
+    .replace(/\r\n?/g, '\n')
+    .replace(HIDDEN, (match, fence, ticks) => (ticks ? inlineCode(match) : match.replace(/[^\n]/g, '')))
+    .split('\n')
+    .map((text) => text.replace(/^(?:> ?)+/, ''));
 
 const findings = [];
-const withoutInlineCode = outsideCode.replace(/(`+)[^`\n]+\1/g, blank);
-withoutInlineCode.split('\n').forEach((text, index) => {
-  if (/<\/?(?:table|thead|tbody|tr|td|th)\b/i.test(text)) {
-    findings.push(`README.md:${index + 1}: raw HTML table: use a Markdown table, whose cells are counted`);
-  }
-  if (/<\/?(?:ul|ol|li)\b/i.test(text)) {
-    findings.push(`README.md:${index + 1}: raw HTML list: use a Markdown list, whose items are counted`);
+const refuse = (index, message) => findings.push(`README.md:${index + 1}: ${message}`);
+
+const plain = hide(() => '`');
+plain.forEach((text, index) => {
+  const previous = plain[index - 1] ?? '';
+  const followsRow = previous.startsWith('|') && !HEADING.test(text) && !LIST_ITEM.test(text);
+  if (text.includes('\t')) refuse(index, 'tab: use spaces');
+  if (/^\s+\S/.test(text)) refuse(index, 'indented line: start it at the margin, with no nested list, paragraph or fence');
+  if (/\[[^\]]*$|\]\([^)]*$/.test(text)) refuse(index, 'wrapped link or image: keep it on one line');
+  if (text.trim() !== '' && !text.startsWith('|') && (followsRow || [text, plain[index + 1] ?? ''].some((row) => DELIMITER_ROW.test(row)))) {
+    refuse(index, 'table row with no leading pipe: start it with `|`, or leave a blank line after the table');
   }
 });
-
-const prose = outsideCode
-  // A tag, unless it sits in inline code, where `<n>` is a placeholder. The
-  // space keeps the words on each side of a `<br>` apart.
-  .replace(/(`+)[^`\n]+\1|<\/?[A-Za-z][^>]*>/g, (match) => {
-    if (match.startsWith('`')) return match;
-    return ` ${match.includes('\n') ? mask(match) : ''}`;
-  })
-  .replace(/!\[[^\]]*\]\([^)]*\)/g, mask)
-  .replace(/\]\([^)]*\)/g, (match) => `]${mask(match)}`);
+const page = plain.join('\n');
+for (const {0: tag, index} of page.matchAll(/<\/?[A-Za-z][\w-]*(?:\s[^>]*)?\/?>/g)) {
+  const line = page.slice(0, index).split('\n').length - 1;
+  if (!/^<img\s/i.test(tag) || plain[line].trim() !== tag) refuse(line, 'raw HTML tag: use plain Markdown');
+}
 
 const countWords = (text) => text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
 
@@ -94,48 +96,21 @@ const add = (kind, line, text) => {
   else open = {kind, line, words};
 };
 
-const unquote = (text) => text.replace(/^(?:\s*>)+ ?/, '');
-const lines = prose.split('\n').map(unquote);
-// Indentation is read before tags turn into spaces.
-const sourceLines = outsideCode.split('\n').map(unquote);
-
-// A delimiter row makes the line above it the header, and every line below it a
-// row until a blank line, a heading or a list item.
-const tableRows = new Set();
-lines.forEach((text, index) => {
-  if (!DELIMITER_ROW.test(text) || !lines[index - 1]?.trim()) return;
-  tableRows.add(index - 1).add(index);
-  for (let row = index + 1; row < lines.length; row += 1) {
-    if (!lines[row].trim() || /^#{1,6} /.test(lines[row]) || LIST_ITEM.test(lines[row])) break;
-    tableRows.add(row);
-  }
-});
-
-const columns = (text) => text.replace(/\t/g, '    ').length;
-
-// A blank line ends a list item only when the next text is indented less than
-// the item's own text.
-let afterBlank = false;
-lines.forEach((text, index) => {
+hide((code) => code).forEach((shown, index) => {
   const line = index + 1;
-  if (text.trim() === '') {
-    if (open?.kind === 'list item') afterBlank = true;
-    else close();
-    return;
-  }
-  if (afterBlank && columns(sourceLines[index].match(/^\s*/)[0]) < open.indent) close();
-  afterBlank = false;
-  if (/^#{1,6} /.test(text)) {
+  // The dot counts as no word and keeps the line from ending its paragraph.
+  const text = shown.replace(/^<img\s.*>\s*$|!\[[^\]]*\]\([^)]*\)/gi, '.').replace(/\]\([^)]*\)/g, ']');
+  if (text.trim() === '') close();
+  else if (HEADING.test(text)) {
     close();
     blocks.push(section);
     section = {kind: 'section', line, words: 0};
-  } else if (tableRows.has(index) || text.trimStart().startsWith('|')) {
+  } else if (text.startsWith('|')) {
     close();
     for (const cell of text.split(/(?<!\\)\|/)) add('table cell', line, cell);
   } else if (LIST_ITEM.test(text)) {
     close();
     add('list item', line, text.replace(LIST_ITEM, ''));
-    open.indent = columns(sourceLines[index].match(LIST_ITEM)?.[0] ?? '');
   } else add('paragraph', line, text);
 });
 close();

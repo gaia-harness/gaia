@@ -44,15 +44,45 @@ write_block() {
   done
 }
 
-@test "a raw HTML table fails, and one shown in code does not" {
-  printf 'Text\n\n<table><tr><td>cell</td></tr></table>\n' > "$ROOT/README.md"
+@test "each form the check does not measure is refused, naming the line" {
+  local name body
+  while IFS='~' read -r name body; do
+    printf 'Text\n\n%b\n' "$body" > "$ROOT/README.md"
+    run bash "$CHECK" --root "$ROOT"
+    [ "$status" -eq 1 ] || { echo "$name passed: $body"; return 1; }
+    grep -qF -- "README.md:3: $name: " <<<"$output" || { echo "wanted $name for $body, got: $output"; return 1; }
+  done <<'ROWS'
+tab~-\ttext
+raw HTML tag~<table>
+raw HTML tag~one<br>two
+raw HTML tag~<span\nid="a">text</span>
+raw HTML tag~text <img src="a.png">
+indented line~  - nested
+indented line~  ```bash\n  ls\n  ```
+wrapped link or image~[two\nlines](a.md)
+wrapped link or image~[text](\na.md)
+wrapped link or image~![two\nlines](a.png)
+table row with no leading pipe~A | B\n--- | ---\nfoo | bar
+table row with no leading pipe~A | B\n| --- | --- |
+ROWS
+
+  printf '| A | B |\n| --- | --- |\nfoo | bar\n' > "$ROOT/README.md"
   run bash "$CHECK" --root "$ROOT"
   [ "$status" -eq 1 ]
-  grep -qF -- 'README.md:3: raw HTML table' <<<"$output"
+  grep -qF -- 'README.md:3: table row with no leading pipe: ' <<<"$output"
+}
 
-  printf 'Text with `<table>`\n\n```html\n<table>\n```\n' > "$ROOT/README.md"
+@test "a refused form inside code or a comment passes, and so does an image tag alone on its line" {
+  printf 'Text `<n>`\n\n```html\n\t<table>\n```\n\n<!--\n  <br>\n-->\n\n<img src="a.png">\n' > "$ROOT/README.md"
   run bash "$CHECK" --root "$ROOT"
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
+@test "text after a one-line triple-backtick span is still counted" {
+  printf '```npx foo```\n\n%s\n\n```bash\nls\n```\n' "$(words 61)" > "$ROOT/README.md"
+  run bash "$CHECK" --root "$ROOT"
+  [ "$status" -eq 1 ]
+  grep -qxF -- 'README.md:3: paragraph of 61 words, limit 60' <<<"$output"
 }
 
 @test "a missing README and one with no words fail" {
@@ -69,67 +99,4 @@ write_block() {
   run bash "$CHECK" --root "$ROOT"
   [ "$status" -eq 1 ]
   grep -qF -- 'holds no words' <<<"$output"
-}
-
-# expect_finding <finding>: the README at $ROOT fails with exactly that line.
-expect_finding() {
-  run bash "$CHECK" --root "$ROOT"
-  [ "$status" -eq 1 ] || { echo "status $status, wanted: $1"; return 1; }
-  grep -qxF -- "$1" <<<"$output" || { echo "wanted: $1, got: $output"; return 1; }
-}
-
-@test "text after a one-line triple-backtick span is still counted" {
-  printf '```npx foo```\n\n%s\n\n```bash\nls\n```\n' "$(words 61)" > "$ROOT/README.md"
-  expect_finding 'README.md:3: paragraph of 61 words, limit 60'
-}
-
-@test "a list item's indented paragraphs count toward the item" {
-  printf -- '- %s\n\n  %s\n' "$(words 23)" "$(words 23)" > "$ROOT/README.md"
-  expect_finding 'README.md:1: list item of 46 words, limit 45'
-
-  printf -- '- %s\n\n<b>%s</b>\n' "$(words 23)" "$(words 23)" > "$ROOT/README.md"
-  run bash "$CHECK" --root "$ROOT"
-  [ "$status" -eq 0 ]
-}
-
-@test "a paragraph after a nested list is not counted toward the nested item" {
-  printf -- '- %s\n  - %s\n\n  %s\n' "$(words 5)" "$(words 30)" "$(words 30)" > "$ROOT/README.md"
-  run bash "$CHECK" --root "$ROOT"
-  [ "$status" -eq 0 ]
-}
-
-@test "a wrapped link, image or tag does not split its paragraph" {
-  local hidden
-  for hidden in '[docs](\nhttps://example.com/)' 'docs\n![two\nlines](a.png)' 'docs <span\nid="a"\n>'; do
-    printf "%s $hidden\n%s\n" "$(words 35)" "$(words 30)" > "$ROOT/README.md"
-    expect_finding 'README.md:1: paragraph of 66 words, limit 60'
-  done
-}
-
-@test "a table without leading pipes is held to the cell limit" {
-  printf 'Command | What it does\n--- | ---\nfoo | %s\n' "$(words 36)" > "$ROOT/README.md"
-  expect_finding 'README.md:3: table cell of 36 words, limit 35'
-
-  printf 'A | B\n--- | ---\n%s | %s\n%s | %s\n' \
-    "$(words 20)" "$(words 20)" "$(words 20)" "$(words 20)" > "$ROOT/README.md"
-  run bash "$CHECK" --root "$ROOT"
-  [ "$status" -eq 0 ]
-}
-
-@test "words on each side of a tag are counted apart" {
-  printf '| %s one<br>two | b |\n| --- | --- |\n' "$(words 34)" > "$ROOT/README.md"
-  expect_finding 'README.md:1: table cell of 36 words, limit 35'
-}
-
-@test "a raw HTML list fails" {
-  local tag
-  for tag in ul ol li; do
-    printf 'Text\n\n<%s>\n' "$tag" > "$ROOT/README.md"
-    expect_finding 'README.md:3: raw HTML list: use a Markdown list, whose items are counted'
-  done
-}
-
-@test "a wrapped image or link target keeps later line numbers true" {
-  printf '![two\nlines](a.png)\n\n[text](\nb.md)\n\n%s\n' "$(words 61)" > "$ROOT/README.md"
-  expect_finding 'README.md:7: paragraph of 61 words, limit 60'
 }
