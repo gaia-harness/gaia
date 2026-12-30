@@ -96,6 +96,7 @@ describe('a review handed the pull request description', () => {
           claim,
           {...claim, file: 'src/draft.ts'},
           {...claim, security: true, severity: 'Critical'},
+          {...claim, category: 'security', summary: 'Tokens expire.'},
         ],
       }
     );
@@ -110,6 +111,7 @@ describe('a review handed the pull request description', () => {
       {file: 'PR body', requirement: undefined, severity: 'Minor'},
       {file: 'src/draft.ts', requirement: 'Q1', severity: 'Major'},
       {file: 'PR body', requirement: undefined, severity: 'Critical'},
+      {file: 'PR body', requirement: undefined, severity: 'Major'},
     ]);
   });
 });

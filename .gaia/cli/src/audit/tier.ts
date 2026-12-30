@@ -11,6 +11,7 @@
  */
 import {z} from 'zod';
 import path from 'node:path';
+import {isDescriptionChanged} from './description-review.js';
 import {readPathClasses} from './path-classes.js';
 import type {PathClassesResult} from './path-classes.js';
 import {
@@ -42,6 +43,8 @@ export {isTestFile} from './tier-prose.js';
 export type NarrowPlan = {
   /** The head the seed's review read, or the merge base for the whole branch: the delta starts here. */
   ancestor: string;
+  /** The seed holds a Minor on the PR description, which has changed since the seed's run. */
+  isDescriptionChanged?: true;
   /** The seed's run took the specialist route. */
   isSpecialistSeed: boolean;
   /** Planned from the merge base; only `leftovers` comes from an earlier record. */
@@ -368,6 +371,9 @@ const planFromRecord = (
 
   const scope = {
     ancestor,
+    ...(isDescriptionChanged(context, seed) ?
+      {isDescriptionChanged: true as const}
+    : {}),
     isSpecialistSeed: seed.route === 'specialist',
     ...(seed.leftovers === undefined ? {} : {leftovers: seed.leftovers}),
     paths,

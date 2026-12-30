@@ -1,17 +1,14 @@
 /** Changed story files whose tests the merge gate could not read: fixed in the run, and never the end of a clean one. */
 import {describe, expect, test, vi} from 'vitest';
 import {auditFlow} from '../audit-flow.js';
-import {runFix} from '../fix.js';
+import {parkOnLeftovers} from '../leftover-settle.js';
 import {emptyAuditState} from '../state.js';
 import type {AuditState} from '../state.js';
 import {rerun, STANDING} from './accepted-park-world.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
 import type {FakeEffects} from './fake-effects.js';
 import {
-  AUDIT,
-  commits,
   finding,
-  fixer,
   flowContext,
   newWorld,
   scriptedCalls,
@@ -28,7 +25,12 @@ import {
 import {FOLDER, HEAD, isGh} from './publish-world.js';
 import {audit, outcomes, routed} from './test-judge-world.js';
 import {runAudit} from './test-rows-world.js';
-import {planSinceCleanRecord, REASON, STORY} from './unread-tests-world.js';
+import {
+  planSinceCleanRecord,
+  REASON,
+  STORY,
+  unreadFinding,
+} from './unread-tests-world.js';
 
 vi.mock(import('../default-flow.js'), async (importOriginal) => {
   const original = await importOriginal();
@@ -71,87 +73,47 @@ describe.each(['default', 'light', 'specialist'] as const)(
   }
 );
 
-test('a fix that leaves a story it changed unreadable is repaired before it commits', async () => {
-  const world = newWorld({changed: [STORY]});
-  const effects = worldEffects(world);
-  const {files, runAsync} = effects;
-  const answers = [
-    fail(`worthiness-step: cannot read the tests of ${STORY}: ${REASON}`, 4),
+describe.each(['default', 'light', 'specialist'] as const)(
+  'a story the %s audit fixed that is refused again',
+  (flow) => {
+    test('parks and is reported with the reason it is refused for now', async () => {
+      const now = `${STORY}: its play function is a spread`;
+      const {context, stop} = await audit({
+        flow,
+        routes: [
+          {tests: [], unreadable: [unreadable()]},
+          ...Array.from({length: 4}, () => ({
+            tests: [],
+            unreadable: [{file: STORY, isOldFormat: false, reason: now}],
+          })),
+        ],
+      });
+      const story = context.state.findings.find(
+        ({source}) => source === 'unread-test'
+      );
+
+      expect(stop).toMatchObject({
+        message: expect.stringContaining(now) as string,
+        verdict: 'parked',
+      });
+      expect(story?.failureScenario).toContain(now);
+      expect(story?.failureScenario).not.toContain(REASON);
+    });
+  }
+);
+
+test('a story whose fix needed more than its budget parks with the reason it is refused for', () => {
+  const {call} = scriptedCalls([]);
+  const context = flowContext(worldEffects(newWorld()), call);
+
+  context.state.findings = [
+    finding({file: STORY, outcome: 'scope-exceeded', source: 'unread-test'}),
+  ];
+  context.state.unreadTests = [
+    {file: STORY, isOldFormat: false, reason: REASON},
   ];
 
-  effects.runAsync = async (command, args, options) =>
-    args.includes('readable') && args.includes(STORY) ?
-      (answers.shift() ?? ok())
-    : runAsync(command, args, options);
-
-  const {call, specs} = scriptedCalls([
-    fixer(world, effects, {changes: [STORY]}),
-    fixer(world, effects, {changes: [STORY]}),
-  ]);
-
-  await runFix(flowContext(effects, call), 'round-1', [finding({file: STORY})]);
-
-  expect(specs[1]?.prompt).toContain('failed at its readable-stories step');
-  expect(files.get(`${AUDIT}/gate-fix-1-1.log`)).toContain(REASON);
-  expect(commits(world)).toHaveLength(1);
-});
-
-const unreadFinding = finding({
-  file: STORY,
-  id: 'unread-test#1',
-  source: 'unread-test',
-});
-
-test('a story the fixer reports fixed by changing only an import is checked by the gate', async () => {
-  const world = newWorld({changed: []});
-  const effects = worldEffects(world);
-  const {files, runAsync} = effects;
-  const answers = [
-    fail(`worthiness-step: cannot read the tests of ${STORY}: ${REASON}`, 4),
-  ];
-
-  effects.runAsync = async (command, args, options) =>
-    args.includes('readable') && args.includes(STORY) ?
-      (answers.shift() ?? ok())
-    : runAsync(command, args, options);
-
-  const repair = fixer(world, effects, {
-    changes: ['src/e.shared.ts'],
-    entries: [
-      {
-        changed_paths: ['src/e.shared.ts'],
-        disposition: 'fixed',
-        finding_class: 'defect/unread-test#1',
-      },
-    ],
-  });
-  const {call, specs} = scriptedCalls([repair, repair]);
-
-  await runFix(flowContext(effects, call), 'round-1', [
-    {...unreadFinding, fixFiles: ['src/e.shared.ts']},
-  ]);
-
-  expect(specs[1]?.prompt).toContain('failed at its readable-stories step');
-  expect(files.get(`${AUDIT}/gate-fix-1-1.log`)).toContain(REASON);
-});
-
-test('a readable check that could not run is logged as skipped, not passed', async () => {
-  const world = newWorld({changed: [STORY]});
-  const effects = worldEffects(world);
-  const {files, runAsync} = effects;
-
-  effects.runAsync = async (command, args, options) =>
-    args.includes('readable') ?
-      fail('worthiness-step: package error', 3)
-    : runAsync(command, args, options);
-
-  const {call} = scriptedCalls([fixer(world, effects, {changes: [STORY]})]);
-
-  await runFix(flowContext(effects, call), 'round-1', [finding({file: STORY})]);
-
-  expect(files.get(`${AUDIT}/events.jsonl`)).toMatch(
-    /"skipped":"[^"]*readable-stories/
-  );
+  expect(() => parkOnLeftovers(context)).toThrow(REASON);
 });
 
 /** A whole audit whose flow finds nothing; `routes` holds each route step's result. */
@@ -217,6 +179,34 @@ test('a run that cannot list the changed tests parks before the brief, saying wh
   });
   expect(effects.files.get(`${FOLDER}/events.jsonl`)).not.toContain(
     'brief-sources'
+  );
+});
+
+test('a changed-tests listing that fails in a run with a security finding names no file', async () => {
+  const state = {
+    ...emptyAuditState(),
+    findings: [
+      finding({
+        file: 'src/login.test.ts',
+        isFlaggedSecurity: true,
+        isSecurity: true,
+      }),
+    ],
+  };
+  const {effects, stop} = await wholeAudit(
+    [
+      ok('[]'),
+      fail('Failed: test-signal extractor, exit 1, src/login.test.ts: boom', 3),
+    ],
+    state
+  );
+
+  expect(stop).toMatchObject({
+    message: `the merge gate would refuse this pull request: the changed tests could not be listed. The step's output is in ${FOLDER}/events.jsonl.`,
+    verdict: 'parked',
+  });
+  expect(effects.files.get(`${FOLDER}/events.jsonl`)).toContain(
+    'src/login.test.ts: boom'
   );
 });
 

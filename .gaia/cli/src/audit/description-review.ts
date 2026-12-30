@@ -4,10 +4,12 @@
  * branch gets it: one that reads part of the branch would call the claims about
  * the rest false.
  */
+import path from 'node:path';
+import type {AuditRecord, RecordFinding} from './record.js';
 import type {ReviewCall} from './run-review.js';
 import type {FlowContext} from './state.js';
 import {PR_BODY_FILE} from './state.js';
-import {stringOrEmpty} from './step-helpers.js';
+import {isRecord, isSecurityCategory, stringOrEmpty} from './step-helpers.js';
 
 /** What the first review's call adds; read after `firstReviewRange`, which can widen the plan. */
 export const describedReview = ({
@@ -31,14 +33,37 @@ const isPrBody = (file: unknown): boolean =>
  */
 export const cappedClaims = (raw: readonly unknown[]): unknown[] =>
   raw.map((entry) => {
-    if (entry === null || typeof entry !== 'object' || !('file' in entry)) {
-      return entry;
-    }
-    if (!isPrBody(entry.file)) return entry;
+    if (!isRecord(entry) || !isPrBody(entry.file)) return entry;
 
     const claim = {...entry, file: PR_BODY_FILE, requirement: undefined};
 
-    return 'security' in entry && entry.security === true ?
+    return entry.security === true || isSecurityCategory(entry) ?
         claim
       : {...claim, severity: 'Minor'};
   });
+
+/** A Minor on the description, which a run that reads only new changes does not check again. */
+export const isDescriptionMinor = ({file, severity}: RecordFinding): boolean =>
+  file === PR_BODY_FILE && severity === 'Minor';
+
+/**
+ * Whether `seed` holds a Minor on a description other than this run's. An
+ * audit folder that is gone, or holds no description, proves nothing.
+ */
+export const isDescriptionChanged = (
+  {descriptionFile, effects}: Pick<FlowContext, 'descriptionFile' | 'effects'>,
+  seed: AuditRecord
+): boolean => {
+  if (
+    descriptionFile === undefined ||
+    !(seed.findings ?? []).some(isDescriptionMinor)
+  ) {
+    return false;
+  }
+
+  const earlier = effects.readFile(
+    path.join(seed.audit_folder, path.basename(descriptionFile))
+  );
+
+  return earlier !== undefined && earlier !== effects.readFile(descriptionFile);
+};

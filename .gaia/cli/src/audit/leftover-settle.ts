@@ -20,6 +20,7 @@ import {
 import type {RunSecuritySet} from './run-security.js';
 import type {AuditState, Finding, FlowContext, Leftover} from './state.js';
 import {isCriticalOrMajor, isSettledByCheck, PR_BODY_FILE} from './state.js';
+import {withUnreadReason} from './unread-reason.js';
 
 /** A confirmed Critical whose only fix edits a protected path. */
 export const isProtectedCritical = (finding: Finding): boolean =>
@@ -40,11 +41,18 @@ export const parkProtectedCritical = (findings: readonly Finding[]): void => {
 
 /**
  * Parks on the Critical and Major findings in `findings` whose fix needs more
- * than its scope budget, when there are any; `reason` replaces the default.
+ * than its scope budget, when there are any; `reason` replaces the default, and
+ * `state` adds why an unread story cannot be read.
  */
 export const parkOnScopeExceeded = (
   findings: readonly Finding[],
-  reason?: string
+  {
+    reason,
+    state,
+  }: {
+    reason?: string;
+    state?: Pick<AuditState, 'findings' | 'unreadTests'>;
+  } = {}
 ): void => {
   const exceeded = findings.filter(
     (finding) =>
@@ -54,9 +62,12 @@ export const parkOnScopeExceeded = (
 
   if (first === undefined) return;
 
+  const shown =
+    reason ?? `a fix needs more than its scope budget: ${publicName(first)}`;
+
   throw new AuditStop(
     'parked',
-    reason ?? `a fix needs more than its scope budget: ${publicName(first)}`,
+    state === undefined ? shown : withUnreadReason(state, exceeded, shown),
     exceeded
   );
 };
@@ -200,7 +211,8 @@ export const parkOnStanding = (context: FlowContext): void => {
   parkOnScopeExceeded(
     context.state.findings.filter(
       (finding) => !isAcceptedFinding(accepts, finding)
-    )
+    ),
+    {state: context.state}
   );
 
   const set = runSecuritySet(context.state.findings);
@@ -218,7 +230,11 @@ export const parkOnStanding = (context: FlowContext): void => {
   if (first !== undefined) {
     throw new AuditStop(
       'parked',
-      `a confirmed ${first.severity} was left open: ${publicName(first)}${unchallenged}`,
+      withUnreadReason(
+        context.state,
+        leftOpen,
+        `a confirmed ${first.severity} was left open: ${publicName(first)}${unchallenged}`
+      ),
       leftOpen
     );
   }

@@ -161,7 +161,7 @@ const parkPastBudget = async (
 
   parkOnScopeExceeded(
     parked,
-    parked.length === exceeded.length ? shownReason : undefined
+    parked.length === exceeded.length ? {reason: shownReason} : {}
   );
 };
 

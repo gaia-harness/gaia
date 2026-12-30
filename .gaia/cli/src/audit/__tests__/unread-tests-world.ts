@@ -5,11 +5,17 @@ import {emptyAuditState} from '../state.js';
 import {planTier} from '../tier.js';
 import type {TierPlan} from '../tier.js';
 import {fakeEffects, ok, protectionAnswer} from './fake-effects.js';
-import {flowContext} from './fix-world.js';
+import {finding, flowContext} from './fix-world.js';
 
 export const STORY = 'src/e.stories.tsx';
 
 export const REASON = `unsupported story shape in ${STORY}: Reuses: play is bound to the imported identifier shared`;
+
+export const unreadFinding = finding({
+  file: STORY,
+  id: 'unread-test#1',
+  source: 'unread-test',
+});
 
 /** The plan of a rerun whose branch changed only prose since a clean record. */
 export const planSinceCleanRecord = (unreadCount: number): TierPlan => {

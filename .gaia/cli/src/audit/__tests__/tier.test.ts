@@ -14,12 +14,14 @@ import {realEffects, withTemporaryRoot} from '../effects.js';
 import {protectedPathStatus} from '../fix-commit.js';
 import {replacedFindings, replacedPark} from '../parked-minors.js';
 import type {PathClassesResult} from '../path-classes.js';
+import {carriedFindings} from '../record-tier-fields.js';
 import type {AuditRecord} from '../record.js';
 import type {FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
 import {fullAuditNeeds, instructionProseFor} from '../tier-paths.js';
 import {planTier} from '../tier.js';
 import type {TierPlan} from '../tier.js';
+import {summary} from './comment-fixtures.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
 import {fail, fakeEffects, ok, protectionAnswer} from './fake-effects.js';
 
@@ -192,9 +194,11 @@ const answer =
 const plan = (
   world: World = {},
   {
+    descriptionFile,
     effects = fakeEffects({onRun: answer(world)}),
     isSpecialist = false,
   }: {
+    descriptionFile?: string;
     effects?: FakeEffects;
     isSpecialist?: boolean;
   } = {}
@@ -248,6 +252,7 @@ const plan = (
     base: BASE,
     branch: 'feat/x',
     briefFile: '/f/brief.md',
+    ...(descriptionFile === undefined ? {} : {descriptionFile}),
     call: async () => {
       throw new Error('no model call');
     },
@@ -1264,3 +1269,45 @@ describe('a rerun over a branch reviewed in full, with a protected file changed'
     ).toEqual([]);
   });
 });
+
+test.each([
+  ['is the one it was raised on', ['Drafts expire.\n'], ['Minor', 'Major']],
+  ['was corrected since', ['Drafts never expire.\n'], ['Major']],
+  ['of the earlier run was not kept', [], ['Minor', 'Major']],
+])(
+  'a run that reads only new changes carries a Minor on the description when it %s',
+  (_name, raisedOn, carried) => {
+    const effects = fakeEffects({
+      onRun: answer({changed: ['src/a.ts']}),
+    });
+
+    effects.files.set('/f/description.md', 'Drafts expire.\n');
+
+    for (const text of raisedOn) {
+      effects.files.set('/seed/description.md', text);
+    }
+
+    const tier = plan(
+      {
+        changed: ['src/a.ts'],
+        records: [
+          {
+            audit_folder: '/seed',
+            findings: (['Minor', 'Major'] as const).map((severity, index) => ({
+              file: 'PR body',
+              id: `review#${index + 1}`,
+              severity,
+              summary: `sentence ${index + 1} is wrong`,
+            })),
+          },
+        ],
+      },
+      {descriptionFile: '/f/description.md', effects}
+    );
+
+    expect(tier.tier).toBe('delta');
+    expect(
+      carriedFindings(summary({tier})).map(({severity}) => severity)
+    ).toEqual(carried);
+  }
+);

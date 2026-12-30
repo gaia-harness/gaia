@@ -18,8 +18,8 @@ const isDescriptionLabel = (label: string): boolean =>
   !OTHER_LABEL_PATTERN.test(label) && DESCRIPTION_LABEL_PATTERN.test(label);
 
 // A requirement of one of these was stated by a person even when it fails the
-// quote check, unless its quote stands in the description: then the label is
-// the distiller's mistake.
+// quote check, unless its quote stands in the description and not in its own
+// source: then the label is the distiller's mistake.
 const PERSON_LABEL_PATTERN = /^(?:prompt|answer|message|issues?)\b/i;
 
 const labelsOf = ({source}: QuotedRequirement): string[] =>
@@ -94,20 +94,27 @@ export const withStatedSources = (
   });
 };
 
-// Whether any of `unquoted` carries a person's label and a quote the
-// description does not hold.
+// Whether any of `unquoted` carries a person's label and a quote that the
+// description does not hold, or that its own source holds but for its length.
 const hasPersonRequirement = (
   unquoted: readonly QuotedRequirement[],
   sources: QuoteSources
 ): boolean => {
-  const relabelled = unquoted
-    .filter((requirement) =>
-      labelsOf(requirement).some((label) => PERSON_LABEL_PATTERN.test(label))
-    )
-    .map((requirement) => ({...requirement, source: 'PR description'}));
+  const labelled = unquoted.filter((requirement) =>
+    labelsOf(requirement).some((label) => PERSON_LABEL_PATTERN.test(label))
+  );
+  const relabelled = labelled.map((requirement) => ({
+    ...requirement,
+    source: 'PR description',
+  }));
 
-  return withQuotedSources(relabelled, sources).dropped.some(
-    ({reason}) => reason !== 'quote too short'
+  return (
+    withQuotedSources(relabelled, sources).dropped.some(
+      ({reason}) => reason !== 'quote too short'
+    ) ||
+    withQuotedSources(labelled, withoutDescription(sources)).dropped.some(
+      ({reason}) => reason === 'quote too short'
+    )
   );
 };
 

@@ -9,6 +9,7 @@ import type {FlowContext} from './state.js';
 import {logEvent, UNREAD_TEST_SOURCE} from './state.js';
 import {git, parseJson} from './step-helpers.js';
 import {snapshotTree} from './tree-check.js';
+import {unreadScenario} from './unread-reason.js';
 import {
   failureText,
   parseRoutes,
@@ -112,19 +113,26 @@ export type RouteContext = Pick<
 >;
 
 // The route decides, whatever the fixer said: a file it reads settles its
-// finding, and one it still refuses reopens a finding called fixed.
+// finding, and one it still refuses reopens a finding called fixed. A finding
+// left states why its file is refused now.
 const keepUnreadTests = (
   {state}: RouteContext,
   unread: readonly UnreadTest[]
 ): void => {
-  const files = new Set(unread.map(({file}) => file));
+  const refused = new Map(unread.map((entry) => [entry.file, entry]));
 
   state.unreadTests = unread;
 
   for (const finding of state.findings) {
     if (finding.source === UNREAD_TEST_SOURCE) {
-      if (!files.has(finding.file)) finding.outcome = 'fixed';
-      else if (finding.outcome === 'fixed') finding.outcome = 'open';
+      const still = refused.get(finding.file);
+
+      if (still === undefined) finding.outcome = 'fixed';
+      else {
+        finding.failureScenario = unreadScenario(still);
+
+        if (finding.outcome === 'fixed') finding.outcome = 'open';
+      }
     }
   }
 };

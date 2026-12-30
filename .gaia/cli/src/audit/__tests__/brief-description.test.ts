@@ -102,6 +102,27 @@ describe('buildBrief: what the pull request description may state', () => {
     expect(brief.sources.descriptionDropped).toBe(1);
   });
 
+  test('a short span of a prompt, which the description also holds, still counts as stated', async () => {
+    const brief = await distill(
+      world({
+        description: `${DESCRIPTION}\nPeople can delete drafts now.`,
+        prompts: ['go on and delete drafts'],
+      }),
+      [
+        fromDescription,
+        {
+          id: 'Q2',
+          quote: 'delete drafts',
+          source: 'prompt',
+          text: 'A draft can be deleted.',
+        },
+      ]
+    );
+
+    expect(idsOf(brief)).toEqual([]);
+    expect(brief.sources.descriptionDropped).toBe(1);
+  });
+
   test('a status message that repeats the description does not make it bind', async () => {
     const effects = world({
       description: DESCRIPTION,

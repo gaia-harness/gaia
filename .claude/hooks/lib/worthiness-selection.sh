@@ -84,8 +84,9 @@ _worthiness_selection_error_line() {
 }
 
 # The refusal for a tool that cannot run: <tool name> <path> <status>
-# <stderr file> <tool script> <tree root>. It ends with a summary under 200
-# characters, because the audit's run log keeps only that much of the end.
+# <stderr file> <tool script> <tree root>. It ends with a one-line
+# summary under 200 characters, because an audit park shows at most the last
+# line of stderr and any `Next step:` line.
 _worthiness_selection_cannot_run_reason() {
   local next_step='fix the cause above and retry.'
   local cause short_cause='' tool_folder summary

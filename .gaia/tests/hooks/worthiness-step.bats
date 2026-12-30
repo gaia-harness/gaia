@@ -381,25 +381,25 @@ ${tool##*/}: stub cause $status_code
   done
 }
 
-# The audit's run log keeps only the last 200 characters of stderr.
-@test "route stops on a missing classifier, node or signal extractor, naming it in the last 200 characters of stderr" {
+# An audit park shows at most the last line of stderr and any `Next step:` line.
+@test "route stops on a missing classifier, node or signal extractor, naming it in the last line of stderr" {
   commit_widget_edits
   local bin
   bin="$(path_allowlist bash sh cat dirname git jq mktemp mv rm sed sort head tr grep awk uname)"
   PATH="$bin" run --separate-stderr "$bin/bash" "$STEP" route --root "$REPO" --run-folder "$RUN_FOLDER"
   [ "$status" -eq 3 ] || { echo "row no node: status $status $stderr" >&2; return 1; }
-  tail -c 200 <<<"$stderr" | grep -qF -- "node is not on PATH" || { echo "row no node: $stderr" >&2; return 1; }
+  tail -n 1 <<<"$stderr" | grep -qF -- "node is not on PATH" || { echo "row no node: $stderr" >&2; return 1; }
 
   rm -f "$REPO/.gaia/scripts/classifier"
   run_route
   [ "$status" -eq 3 ] || { echo "row missing-classifier: status $status" >&2; return 1; }
-  tail -c 200 <<<"$stderr" | grep -qF -- "determinism classifier is missing" || { echo "row missing-classifier: $stderr" >&2; return 1; }
+  tail -n 1 <<<"$stderr" | grep -qF -- "determinism classifier is missing" || { echo "row missing-classifier: $stderr" >&2; return 1; }
   ln -sfn "$HOME_ROOT/.gaia/scripts/classifier" "$REPO/.gaia/scripts/classifier"
 
   rm -f "$REPO/.gaia/scripts/test-signals"
   run_route
   [ "$status" -eq 3 ] || { echo "row missing-extractor: status $status $output" >&2; return 1; }
-  tail -c 200 <<<"$stderr" | grep -qF -- "test-signal extractor is missing" &&
+  tail -n 1 <<<"$stderr" | grep -qF -- "test-signal extractor is missing" &&
     grep -qF -- "signal helper missing at .gaia/scripts/test-signals/extract-test-signals.mjs" <<<"$stderr" &&
     grep -qF -- "Next step: merge the default branch in" <<<"$stderr" || { echo "row missing-extractor: $stderr" >&2; return 1; }
   [ "$output" != "[]" ] || { echo "row missing-extractor: printed an empty list" >&2; return 1; }
