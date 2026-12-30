@@ -272,8 +272,9 @@ list_tests() {
 }
 
 # list_test_losses <path> <named-text-file>: prints what the tests in tests-after
-# lack of those in tests-before: each one gone by its full name, and each one
-# whose signal changed though no entry names it. A weak test's entry names it by
+# lack of those in tests-before: each one gone by its full name, each one
+# whose signal changed though no entry names it, and one line when fewer tests
+# with no literal title are left. A weak test's entry names it by
 # the title weak-tests.ts gives; any other entry names every test of a file it
 # licenses.
 list_test_losses() {

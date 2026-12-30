@@ -210,7 +210,7 @@ export const verifyWithRetry = async (
   throw findingIds.length > 0 ?
       new FixAbandoned(
         message,
-        'a fix for a weak test deleted or stopped a test, removed an assertion or left the file unreadable',
+        'a fix for a weak test lost, stopped or changed a test it may not, removed an assertion or left the file unreadable',
         {findingIds, kind: 'undone-fix'}
       )
     : new FixAbandoned(message, 'the fix verifier refused it');

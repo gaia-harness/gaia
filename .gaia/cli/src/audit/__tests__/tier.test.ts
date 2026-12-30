@@ -1271,11 +1271,23 @@ describe('a rerun over a branch reviewed in full, with a protected file changed'
 });
 
 test.each([
-  ['is the one it was raised on', ['Drafts expire.\n'], ['Minor', 'Major']],
-  ['was corrected since', ['Drafts never expire.\n'], ['Major']],
-  ['of the earlier run was not kept', [], ['Minor', 'Major']],
+  [
+    'is carried while the description is unchanged',
+    ['Drafts expire.\n'],
+    ['Minor', 'Major'],
+  ],
+  [
+    'is dropped once the description changed',
+    ['Drafts never expire.\n'],
+    ['Major'],
+  ],
+  [
+    'is carried when the earlier description was not kept',
+    [],
+    ['Minor', 'Major'],
+  ],
 ])(
-  'a run that reads only new changes carries a Minor on the description when it %s',
+  'on a run that reads only new changes, a Minor on the description %s',
   (_name, raisedOn, carried) => {
     const effects = fakeEffects({
       onRun: answer({changed: ['src/a.ts']}),
