@@ -321,8 +321,9 @@ add_test_losses() {
 # test, changed one no entry names, cannot be read or gained a line of its
 # disable pattern. Such an entry names its own test file, which
 # refuse_lost_tests reads as a license to remove the test, and only a person may
-# allow that. Each other test file in weak-fix-files, which command_check writes,
-# gets the same comparison of its tests. The named text is that of the other entries.
+# allow that. The named text is that of the other entries. A test file in
+# weak-fix-files, which command_check writes, gets the same comparison of its
+# tests when neither the named text nor the exempt paths hold it.
 refuse_lost_weak_tests() {
   local from="$1" to="$2" named_file="$3" exempt_file="$4" file_path disable_pattern
   while IFS= read -r file_path; do

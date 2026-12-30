@@ -204,9 +204,9 @@ const answerFailure = async (
  * that count too. After a split, a failure that needs any repair but the
  * manifest's undoes the split, and so does a failed tree check. Once the
  * repairs are spent the fixer gets one more turn, which may only undo the fix
- * that breaks the step (`canAskUndo`). `targets` are the findings the fixer was
- * asked to fix, one it declined or a repair undid included. `pass` keeps the
- * rerun's logs apart from the first gate's.
+ * that breaks the step (`canAskUndo`). `targets` are the findings of the fix
+ * that no drop has taken out, one the fixer declined or a repair undid
+ * included. `pass` keeps the rerun's logs apart from the first gate's.
  */
 export const gateWithRepairs = async (
   session: FixSession,
@@ -222,10 +222,7 @@ export const gateWithRepairs = async (
     // With no suite state the gate runs the unit suite itself. Only a weak
     // test's fix in the tree asks for that: the fixer can decline one, or edit
     // its file and still call it polish, and a repair can undo one.
-    const dropped = new Set(session.dropped?.findings.map(findingClass));
-    const weak = targets.filter(
-      (target) => isWeakTest(target) && !dropped.has(findingClass(target))
-    );
+    const weak = targets.filter(isWeakTest);
     const weakClasses = new Set(weak.map(findingClass));
     const changed = weak.length > 0 ? changedPaths(session.context) : [];
     const isWeakFixInTree =

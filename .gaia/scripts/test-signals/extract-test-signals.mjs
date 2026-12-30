@@ -15,8 +15,8 @@
 //   ... --report-unmatchable   (also emit
 //       {"unmatchable":true,"firstLine":N,"fullName":"...","signal":"sha256:..."}
 //       for a test whose own or an enclosing describe title is not a literal, or
-//       whose `.each`/`.for` title has no literal text to match rows by; fullName
-//       is the titles as written)
+//       whose `.each`/`.for` title has no literal text to match rows by; its own
+//       title stands in fullName as the source spells it)
 //
 // Output (stdout): one JSON object per discovered test(...)/it(...) call,
 // newline-delimited:

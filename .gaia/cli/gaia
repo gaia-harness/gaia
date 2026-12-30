@@ -43132,10 +43132,7 @@ var gateWithRepairs = async (session, targets, pass = "") => {
   const stem = `fix-${session.round}${pass}`;
   const fixGate = async (run84) => {
     noteClaimedStories(session, targets);
-    const dropped = new Set(session.dropped?.findings.map(findingClass));
-    const weak = targets.filter(
-      (target) => isWeakTest(target) && !dropped.has(findingClass(target))
-    );
+    const weak = targets.filter(isWeakTest);
     const weakClasses = new Set(weak.map(findingClass));
     const changed2 = weak.length > 0 ? changedPaths(session.context) : [];
     const isWeakFixInTree = weak.some(
