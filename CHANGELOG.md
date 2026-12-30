@@ -10,6 +10,8 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+## [2.4.7] - 2026-12-30
+
 ### Changed
 
 - **The Quality Gate no longer repeats what the commit hook and the audit run:** when an audit will read a commit, it leaves out the type check, lint and tests that the commit hook runs on that commit, and the full browser suite, dev smoke test and build that `gaia audit run` runs. Claude still runs each browser test the work added or changed, and a commit with no audit after it keeps the full gate (#4706).
@@ -1280,7 +1282,8 @@ GAIA v1.0.0 is the inaugural public release of the GAIA React workflow, a Claude
 - **Quality gate.** Mandatory pre-commit pipeline: simplify, localization check, typecheck, lint, unit tests, E2E tests, dev smoke test, build. Zero warnings tolerated.
 - **Release tooling.** Tag-triggered `release.yml` builds a scrubbed tarball; `create-gaia` bootstrapper consumes it via `npx create-gaia@latest my-app`.
 
-[Unreleased]: https://github.com/gaia-harness/gaia/compare/v2.4.6...HEAD
+[Unreleased]: https://github.com/gaia-harness/gaia/compare/v2.4.7...HEAD
+[2.4.7]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.7
 [2.4.6]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.6
 [2.4.5]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.5
 [2.4.4]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.4
