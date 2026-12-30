@@ -14,6 +14,8 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+## [2.4.6] - 2026-12-30
+
 ### Changed
 
 - **The audit stops a pull request that keeps failing it:** when three audit runs in a row park on findings to fix, `gaia audit run` does not start a fourth until a person says so, so it spends nothing more on its own. It prints a table with what each run found, fixed, left and cost, which `gaia audit runs --pr <n>` now shows too, and Claude asks whether to stop there or run again with `--after-stop`; an unattended run parks the pull request with that question. A clean verdict starts the count again, and red CI, a conflict or a question for you does not count (#4213).
@@ -1269,7 +1271,8 @@ GAIA v1.0.0 is the inaugural public release of the GAIA React workflow, a Claude
 - **Quality gate.** Mandatory pre-commit pipeline: simplify, localization check, typecheck, lint, unit tests, E2E tests, dev smoke test, build. Zero warnings tolerated.
 - **Release tooling.** Tag-triggered `release.yml` builds a scrubbed tarball; `create-gaia` bootstrapper consumes it via `npx create-gaia@latest my-app`.
 
-[Unreleased]: https://github.com/gaia-harness/gaia/compare/v2.4.5...HEAD
+[Unreleased]: https://github.com/gaia-harness/gaia/compare/v2.4.6...HEAD
+[2.4.6]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.6
 [2.4.5]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.5
 [2.4.4]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.4
 [2.4.3]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.3
