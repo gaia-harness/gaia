@@ -17,7 +17,9 @@ const DESCRIPTION_LABEL_PATTERN =
 const isDescriptionLabel = (label: string): boolean =>
   !OTHER_LABEL_PATTERN.test(label) && DESCRIPTION_LABEL_PATTERN.test(label);
 
-// A requirement of one of these was stated by a person, whatever its quote.
+// A requirement of one of these was stated by a person even when it fails the
+// quote check, unless its quote stands in the description: then the label is
+// the distiller's mistake.
 const PERSON_LABEL_PATTERN = /^(?:prompt|answer|message|issues?)\b/i;
 
 const labelsOf = ({source}: QuotedRequirement): string[] =>
@@ -45,9 +47,11 @@ const withoutDescription = (sources: QuoteSources): QuoteSources => ({
 });
 
 /**
- * Gives a requirement labelled with the description alone the label of a row or
- * writer issue that also holds its quote. The description often repeats what a
- * person said, and the distiller can name the wrong one of the two.
+ * Gives a requirement labelled with the description alone the label of a prompt,
+ * answer or writer issue that also holds its quote. The description often
+ * repeats what a person said, and the distiller can name the wrong one of the
+ * two. A message is left out: it can be another session's status report, which
+ * only the distiller can tell from a relayed ruling.
  */
 export const withStatedSources = (
   requirements: readonly QuotedRequirement[],
@@ -57,21 +61,54 @@ export const withStatedSources = (
   const labels = [
     'prompt',
     'answer',
-    'message',
     ...sources.context.issues.map(({number}) => `issue #${number}`),
   ];
+  const stated = new Map<QuotedRequirement, string>();
+  let pending = requirements.filter(isDescriptionOnly);
+
+  // One call for each label, which folds that label's texts once.
+  for (const source of labels) {
+    if (pending.length === 0) break;
+
+    const relabelled = pending.map((requirement) => ({
+      ...requirement,
+      source,
+    }));
+    const held = new Set(withQuotedSources(relabelled, others).kept);
+
+    for (const [index, requirement] of pending.entries()) {
+      const copy = relabelled[index];
+
+      if (copy !== undefined && held.has(copy)) {
+        stated.set(requirement, source);
+      }
+    }
+
+    pending = pending.filter((requirement) => !stated.has(requirement));
+  }
 
   return requirements.map((requirement) => {
-    if (!isDescriptionOnly(requirement)) return requirement;
-
-    const source = labels.find(
-      (label) =>
-        withQuotedSources([{...requirement, source: label}], others).kept
-          .length > 0
-    );
+    const source = stated.get(requirement);
 
     return source === undefined ? requirement : {...requirement, source};
   });
+};
+
+// Whether any of `unquoted` carries a person's label and a quote the
+// description does not hold.
+const hasPersonRequirement = (
+  unquoted: readonly QuotedRequirement[],
+  sources: QuoteSources
+): boolean => {
+  const relabelled = unquoted
+    .filter((requirement) =>
+      labelsOf(requirement).some((label) => PERSON_LABEL_PATTERN.test(label))
+    )
+    .map((requirement) => ({...requirement, source: 'PR description'}));
+
+  return withQuotedSources(relabelled, sources).dropped.some(
+    ({reason}) => reason !== 'quote too short'
+  );
 };
 
 /**
@@ -92,10 +129,7 @@ export const withoutDescriptionQuotes = (
   return keepElsewhere(
     requirements,
     elsewhere,
-    elsewhere.length > 0 ||
-      unquoted.some((requirement) =>
-        labelsOf(requirement).some((label) => PERSON_LABEL_PATTERN.test(label))
-      )
+    elsewhere.length > 0 || hasPersonRequirement(unquoted, sources)
   );
 };
 

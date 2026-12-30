@@ -28,6 +28,7 @@ import {
 import {FOLDER, HEAD, isGh} from './publish-world.js';
 import {audit, outcomes, routed} from './test-judge-world.js';
 import {runAudit} from './test-rows-world.js';
+import {planSinceCleanRecord, REASON, STORY} from './unread-tests-world.js';
 
 vi.mock(import('../default-flow.js'), async (importOriginal) => {
   const original = await importOriginal();
@@ -40,10 +41,6 @@ vi.mock(import('../default-flow.js'), async (importOriginal) => {
     },
   };
 });
-
-const STORY = 'src/e.stories.tsx';
-
-const REASON = `unsupported story shape in ${STORY}: Reuses: play is bound to the imported identifier shared`;
 
 const unreadable = (file = STORY): object => ({
   file,
@@ -97,6 +94,64 @@ test('a fix that leaves a story it changed unreadable is repaired before it comm
   expect(specs[1]?.prompt).toContain('failed at its readable-stories step');
   expect(files.get(`${AUDIT}/gate-fix-1-1.log`)).toContain(REASON);
   expect(commits(world)).toHaveLength(1);
+});
+
+const unreadFinding = finding({
+  file: STORY,
+  id: 'unread-test#1',
+  source: 'unread-test',
+});
+
+test('a story the fixer reports fixed by changing only an import is checked by the gate', async () => {
+  const world = newWorld({changed: []});
+  const effects = worldEffects(world);
+  const {files, runAsync} = effects;
+  const answers = [
+    fail(`worthiness-step: cannot read the tests of ${STORY}: ${REASON}`, 4),
+  ];
+
+  effects.runAsync = async (command, args, options) =>
+    args.includes('readable') && args.includes(STORY) ?
+      (answers.shift() ?? ok())
+    : runAsync(command, args, options);
+
+  const repair = fixer(world, effects, {
+    changes: ['src/e.shared.ts'],
+    entries: [
+      {
+        changed_paths: ['src/e.shared.ts'],
+        disposition: 'fixed',
+        finding_class: 'defect/unread-test#1',
+      },
+    ],
+  });
+  const {call, specs} = scriptedCalls([repair, repair]);
+
+  await runFix(flowContext(effects, call), 'round-1', [
+    {...unreadFinding, fixFiles: ['src/e.shared.ts']},
+  ]);
+
+  expect(specs[1]?.prompt).toContain('failed at its readable-stories step');
+  expect(files.get(`${AUDIT}/gate-fix-1-1.log`)).toContain(REASON);
+});
+
+test('a readable check that could not run is logged as skipped, not passed', async () => {
+  const world = newWorld({changed: [STORY]});
+  const effects = worldEffects(world);
+  const {files, runAsync} = effects;
+
+  effects.runAsync = async (command, args, options) =>
+    args.includes('readable') ?
+      fail('worthiness-step: package error', 3)
+    : runAsync(command, args, options);
+
+  const {call} = scriptedCalls([fixer(world, effects, {changes: [STORY]})]);
+
+  await runFix(flowContext(effects, call), 'round-1', [finding({file: STORY})]);
+
+  expect(files.get(`${AUDIT}/events.jsonl`)).toMatch(
+    /"skipped":"[^"]*readable-stories/
+  );
 });
 
 /** A whole audit whose flow finds nothing; `routes` holds each route step's result. */
@@ -183,6 +238,27 @@ test('a run whose flow ended clean parks on a story still unread, and only count
     verdict: 'parked',
   });
 });
+
+test('a finding called fixed reopens when its story still cannot be read', async () => {
+  const state = {
+    ...emptyAuditState(),
+    findings: [{...unreadFinding, outcome: 'fixed' as const}],
+  };
+
+  await wholeAudit([unread(STORY), unread(STORY)], state);
+
+  expect(state.findings[0]?.outcome).toBe('open');
+});
+
+test.each([
+  [0, 'prose'],
+  [1, 'delta'],
+])(
+  'a prose-only rerun with %i unread stories takes the %s tier',
+  (unreadCount, tier) => {
+    expect(planSinceCleanRecord(unreadCount).tier).toBe(tier);
+  }
+);
 
 test('a run whose stories all read ends clean', async () => {
   const {stop} = await wholeAudit([unread(STORY), ok('[]')]);

@@ -32663,6 +32663,13 @@ var isRouteElement = (value) => {
   const element2 = value;
   return typeof element2.file === "string" && typeof element2.fullName === "string" && typeof element2.route === "string";
 };
+var STORY_FILE = /\.stories\.[jt]sx?$/;
+var storiesToCheck = (paths, claimed) => [
+  .../* @__PURE__ */ new Set([
+    ...(paths ?? []).filter((file2) => STORY_FILE.test(file2)),
+    ...claimed ?? []
+  ])
+];
 var UNREADABLE_EXIT = 4;
 var routedSchema2 = external_exports.object({
   tests: external_exports.array(external_exports.unknown()),
@@ -32814,9 +32821,8 @@ var finalTierSteps = [
   },
   { args: ["build"], command: "pnpm", name: "build", timeoutSeconds: 900 }
 ];
-var STORY_FILE = /\.stories\.[jt]sx?$/;
-var readableStoriesSteps = ({ machineryRoot }, paths) => {
-  const stories = (paths ?? []).filter((file2) => STORY_FILE.test(file2));
+var readableStoriesSteps = ({ machineryRoot, state }, paths) => {
+  const stories = storiesToCheck(paths, state.storiesClaimedFixed);
   return stories.length === 0 ? [] : [
     {
       args: [
@@ -32827,6 +32833,7 @@ var readableStoriesSteps = ({ machineryRoot }, paths) => {
         ...stories
       ],
       command: "bash",
+      isSkipped: ({ exitCode }) => exitCode !== 0 && exitCode !== UNREADABLE_EXIT,
       judge: ({ exitCode }) => ({
         isFailing: exitCode === UNREADABLE_EXIT,
         log: exitCode === UNREADABLE_EXIT ? "The merge gate refuses a story file whose tests it cannot read. Rewrite each named story in a supported shape: `wiki/decisions/Stories as Tests.md`.\n" : ""
@@ -37066,7 +37073,7 @@ var planFromRecord = (context, { classes, driver, records, route }) => {
     recordedAt: seed.written_at,
     ...seed.pr_reviewed_head === void 0 ? {} : { prReviewedHead: seed.pr_reviewed_head }
   };
-  if (needs.length === 0 && route === "default" && seed.verdict === "clean" && whyNotProseTier(context, { ancestor, classes, paths }) === void 0) {
+  if (needs.length === 0 && (context.state.unreadTests ?? []).length === 0 && route === "default" && seed.verdict === "clean" && whyNotProseTier(context, { ancestor, classes, paths }) === void 0) {
     return { ...scope, reason: `prose only since ${since}`, tier: "prose" };
   }
   return { ...scope, reason: `changes since ${since}`, tier: "delta" };
@@ -40010,7 +40017,7 @@ var recordPreexisting = async (context, findings, runner = sandboxRunner) => {
 };
 
 // src/audit/prose-check.ts
-import path83 from "node:path";
+import path84 from "node:path";
 
 // src/audit/fix-budget.ts
 import path65 from "node:path";
@@ -43289,10 +43296,241 @@ var fixerNeighbours = async (context, round) => {
   return listed.kind === "listed" ? listed.file : "";
 };
 
-// src/audit/weak-tests.ts
+// src/audit/worthiness.ts
 import path82 from "node:path";
+var runWorthinessStep = ({ effects, machineryRoot }, verb, args) => effects.run("bash", [
+  path82.join(machineryRoot, ".gaia/scripts/worthiness-step.sh"),
+  verb,
+  ...args
+]);
+var recordedFile = (runFolder) => path82.join(runFolder, "recorded-residuals.jsonl");
+var pruneReportSchema = external_exports.object({ unread: external_exports.array(external_exports.string()) });
+var unreadFiles = (stdout) => pruneReportSchema.safeParse(parseJson(stdout.trim())).data?.unread;
+var pruneRecordedTests = (context) => {
+  const { effects, root, runFolder } = context;
+  const file2 = recordedFile(runFolder);
+  const held = effects.readFile(file2);
+  if (isHeadMoved(context) || git(context, "diff", "--quiet", "HEAD").exitCode !== 0) {
+    logEvent(context, { kind: "worthiness-prune-skipped" });
+    return { text: held, unread: void 0 };
+  }
+  const { exitCode, stdout } = runWorthinessStep(context, "prune", [
+    "--root",
+    root,
+    "--run-folder",
+    runFolder
+  ]);
+  const unread2 = exitCode === 0 ? unreadFiles(stdout) : void 0;
+  if (unread2 !== void 0) return { text: effects.readFile(file2), unread: unread2 };
+  logEvent(context, {
+    exitCode,
+    kind: "worthiness-prune-failed"
+  });
+  if (held === void 0) return { text: effects.readFile(file2), unread: unread2 };
+  try {
+    if (effects.readFile(file2) !== held) effects.writeFile(file2, held);
+  } catch (error62) {
+    logEvent(context, {
+      detail: String(error62),
+      kind: "worthiness-restore-failed"
+    });
+  }
+  return { text: held, unread: unread2 };
+};
+var keepUnreadTests = ({ state }, unread2) => {
+  const files = new Set(unread2.map(({ file: file2 }) => file2));
+  state.unreadTests = unread2;
+  for (const finding of state.findings) {
+    if (finding.source === UNREAD_TEST_SOURCE) {
+      if (!files.has(finding.file)) finding.outcome = "fixed";
+      else if (finding.outcome === "fixed") finding.outcome = "open";
+    }
+  }
+};
+var routeOnce = (context) => {
+  const routed = runWorthinessStep(context, "route", [
+    "--root",
+    context.root,
+    "--run-folder",
+    context.runFolder
+  ]);
+  const parsed2 = parseRoutes(routed);
+  if (parsed2 === void 0) {
+    logEvent(context, {
+      exitCode: routed.exitCode,
+      kind: "worthiness-route-failed",
+      stderr: routed.stderr.trim()
+    });
+    const isAnswered = routed.exitCode === 0 || routed.exitCode === UNREADABLE_EXIT;
+    const failure2 = isAnswered ? "its route step's output did not parse" : `its route step exited ${routed.exitCode}`;
+    context.state.testValue = { failure: failure2 };
+    context.state.routeFailure = (isAnswered ? "" : failureText(routed.stderr)) || `The test value check failed: ${failure2}.`;
+    return void 0;
+  }
+  context.state.routeFailure = void 0;
+  keepUnreadTests(context, parsed2.unread);
+  if (parsed2.unread.length > 0) {
+    logEvent(context, {
+      files: parsed2.unread,
+      kind: "worthiness-tests-unread"
+    });
+  }
+  return parsed2.elements;
+};
+var STORED_COMPLAINTS = /* @__PURE__ */ new Set(["delete", "file", "fix"]);
+var isFileCommittedSince = (context, file2, judgedAt) => {
+  const { exitCode, stdout } = git(
+    context,
+    "--literal-pathspecs",
+    "log",
+    "-1",
+    "--first-parent",
+    "--format=%ct",
+    "HEAD",
+    "--",
+    file2
+  );
+  return exitCode !== 0 || Number(stdout) * 1e3 > Date.parse(judgedAt);
+};
+var routeFirst = (context) => routeOnce(context)?.map((element2) => {
+  const { artifact, file: file2, judgedAt, route } = element2;
+  return STORED_COMPLAINTS.has(route) && !!judgedAt && isFileCommittedSince(context, file2, judgedAt) ? { ...element2, complaint: artifact ?? "", route: "evaluate" } : element2;
+});
+var evaluatorFiles = (auditFolder, step) => ({
+  routeFile: path82.join(auditFolder, step, "route.json"),
+  verdictFile: path82.join(auditFolder, step, "verdicts.json")
+});
+var EVALUATOR_CHANGED_TREE = "the worthiness evaluator changed the tree";
+var testLines = ({ complaint, file: file2, fullName }) => [
+  `Test: ${file2} \u203A ${fullName}`,
+  ...complaint === void 0 ? [] : [`Earlier complaint: ${complaint.replaceAll(/\s+/g, " ").trim()}`]
+].join("\n");
+var evaluate = async (context, elements, step) => {
+  const toEvaluate = elements.filter(({ route }) => route === "evaluate");
+  const { routeFile, verdictFile } = evaluatorFiles(context.auditFolder, step);
+  context.effects.mkdir(path82.dirname(routeFile));
+  context.effects.writeFile(routeFile, JSON.stringify(elements));
+  const before = snapshotTree(context.effects, context.root, "no");
+  const prompt = readPrompt(context, "worthiness", {
+    TESTS: toEvaluate.map(testLines).join("\n"),
+    VERDICT_FILE: verdictFile
+  });
+  const result = await context.call({
+    agent: "worthiness-evaluator",
+    kind: "worthiness",
+    label: "Test value check",
+    // The verdict file is all it writes, and one the first try left would be
+    // recorded as the second's.
+    prepareRetry: () => {
+      context.effects.run("rm", ["-f", "--", verdictFile]);
+      return prompt;
+    },
+    prompt,
+    shape: "agentWrite",
+    step
+  });
+  if (snapshotTree(context.effects, context.root, "no") !== before) {
+    throw unfinishedPark(EVALUATOR_CHANGED_TREE);
+  }
+  return { evaluated: toEvaluate.length, isOk: result.isOk, step };
+};
+var recordVerdicts2 = (context, { evaluated: evaluated2, isOk, step }) => {
+  const { routeFile, verdictFile } = evaluatorFiles(context.auditFolder, step);
+  const { exitCode } = runWorthinessStep(context, "record", [
+    "--root",
+    context.root,
+    "--verdicts",
+    verdictFile,
+    "--expect",
+    routeFile
+  ]);
+  logEvent(context, {
+    evaluated: evaluated2,
+    isEvaluatorOk: isOk,
+    kind: "worthiness-evaluated",
+    recordExit: exitCode,
+    step
+  });
+  return exitCode;
+};
+var keepJudgedTests = ({ state }, elements, asked) => {
+  const earlier = new Set(
+    (state.judgedTests ?? []).filter(({ isNewVerdict }) => isNewVerdict).map((judged) => testOf(judged))
+  );
+  state.judgedTests = elements.map((element2) => ({
+    ...element2,
+    isNewVerdict: asked.has(testOf(element2)) || earlier.has(testOf(element2))
+  }));
+};
+
+// src/audit/unread-tests.ts
+var REWRITE = "Rewrite the story in a shape the extractor reads: `wiki/decisions/Stories as Tests.md`, and the refusal list in the header of `.gaia/scripts/test-signals/extract-story-signals.mjs`.";
+var CONVERT = "Convert this one file by hand to the CSF Next format (`preview.meta({...})`, `meta.story({...})`): `wiki/decisions/Stories as Tests.md`. Do not run `gaia migrate-csf4`, which converts every story in the project.";
+var raise = (context, { file: file2, isOldFormat, reason }) => {
+  const added = addFindings(context, UNREAD_TEST_SOURCE, [
+    {
+      failure_scenario: `${reason}. The merge gate cannot check this file's tests, so it refuses the merge. ${isOldFormat ? CONVERT : REWRITE} Keep what the story shows and what its tests assert.`,
+      file: file2,
+      severity: "Major",
+      summary: "the tests in this story file cannot be read"
+    }
+  ]);
+  for (const finding of added) {
+    finding.challenger = "stands";
+    finding.challengerText = "a story file the merge gate cannot read is not challenged";
+  }
+  return added;
+};
+var unreadTestFindings = (context) => (context.state.unreadTests ?? []).flatMap((unread2) => {
+  const raised = context.state.findings.find(
+    ({ file: file2, source }) => source === UNREAD_TEST_SOURCE && file2 === unread2.file
+  );
+  return raised === void 0 ? raise(context, unread2) : [raised];
+}).filter(({ outcome }) => outcome === "open");
+var noteClaimedStories = (session, targets) => {
+  const claimed = new Set(
+    (readResult(session)?.entries ?? []).filter((entry) => entry.disposition === "fixed").map((entry) => entry.findingClass)
+  );
+  session.context.state.storiesClaimedFixed = targets.filter(
+    (finding) => finding.source === UNREAD_TEST_SOURCE && claimed.has(findingClass(finding))
+  ).map((finding) => finding.file);
+};
+var REFUSED = "the merge gate would refuse this pull request";
+var parkOnFailedRoute = ({ state }) => {
+  throw new AuditStop(
+    "parked",
+    `${REFUSED}: the changed tests could not be listed. ${state.routeFailure ?? ""}`.trim()
+  );
+};
+var routeBeforeCalls = (context) => {
+  context.state.firstRoute = routeFirst(context);
+  if (context.state.firstRoute === void 0) parkOnFailedRoute(context);
+};
+var requireReadTests = (context) => {
+  if (routeOnce(context) === void 0) parkOnFailedRoute(context);
+  const { findings, unreadTests = [] } = context.state;
+  if (unreadTests.length === 0) return;
+  const security = runSecuritySet(findings);
+  const shown2 = unreadTests.filter(
+    ({ file: file2 }) => !security.isEveryFile && !security.files.has(comparableFile(file2))
+  );
+  const hidden = unreadTests.length - shown2.length;
+  throw new AuditStop(
+    "parked",
+    [
+      `${REFUSED}: it cannot read the tests of ${unreadTests.length} changed story file${unreadTests.length === 1 ? "" : "s"}`,
+      ...shown2.map(
+        ({ file: file2, reason }) => reason.includes(file2) ? reason : `${file2}: ${reason}`
+      ),
+      ...hidden > 0 ? [`${hidden} recorded locally`] : []
+    ].join("; ")
+  );
+};
+
+// src/audit/weak-tests.ts
+import path83 from "node:path";
 var canGuardWeakTests = ({ effects, machineryRoot }) => effects.readFile(
-  path82.join(machineryRoot, ".gaia/scripts/audit-fix-verify-tests-lib.sh")
+  path83.join(machineryRoot, ".gaia/scripts/audit-fix-verify-tests-lib.sh")
 )?.includes("weak-test-lost") === true;
 var isWeak = ({ authored, complaint, verdict }) => authored === true && verdict === "fix" && complaint === void 0;
 var dropWeakTests = ({ state }, isGone) => {
@@ -43376,10 +43614,12 @@ ${readPrompt(session.context, "fixer-protected-path", {})}` : "";
     session,
     readResult(session)?.securityBehaviors ?? []
   );
+  noteClaimedStories(session, kept);
   await gateWithRepairs(session);
   refuseRemadeDrops(session);
   const committing = dropOverBudget(session, kept, { isAboutToCommit: true });
   if (committing.length < kept.length) {
+    noteClaimedStories(session, committing);
     await gateWithRepairs(session, "-kept");
     refuseRemadeDrops(session);
     checkFixBudget(session, committing, { isAboutToCommit: true });
@@ -43717,7 +43957,7 @@ var writeNeighbours = async (context, range, step) => {
   return listed.file;
 };
 var readProse = async (context, { range, step }) => {
-  const prompt = path83.join(
+  const prompt = path84.join(
     context.machineryRoot,
     ".gaia/audit/prompts/prose-check.md"
   );
@@ -44102,7 +44342,7 @@ var fulfilledOrThrow = (context, settled) => {
 };
 
 // src/audit/suite.ts
-import path84 from "node:path";
+import path85 from "node:path";
 var suiteFailureReasons = {
   changedTree: "the test suite failed and changed the tree it ran in",
   owed: "the full test suite fails",
@@ -44144,7 +44384,7 @@ var treeChangePark = (paths, { isPassing, timeout }) => {
 };
 var runSuite = async (context, name) => {
   const { auditFolder, effects, root } = context;
-  const logFile = path84.join(auditFolder, `gate-suite-${name}.log`);
+  const logFile = path85.join(auditFolder, `gate-suite-${name}.log`);
   const before = snapshotTree(effects, root);
   const head = git(context, "rev-parse", "HEAD").stdout.trim();
   let timeout;
@@ -44811,172 +45051,6 @@ var recordReview = (context, { range, raw, step }) => {
 };
 var runReview = async (context, call, range) => recordReview(context, await readReview(context, call, range));
 
-// src/audit/worthiness.ts
-import path85 from "node:path";
-var runWorthinessStep = ({ effects, machineryRoot }, verb, args) => effects.run("bash", [
-  path85.join(machineryRoot, ".gaia/scripts/worthiness-step.sh"),
-  verb,
-  ...args
-]);
-var recordedFile = (runFolder) => path85.join(runFolder, "recorded-residuals.jsonl");
-var pruneReportSchema = external_exports.object({ unread: external_exports.array(external_exports.string()) });
-var unreadFiles = (stdout) => pruneReportSchema.safeParse(parseJson(stdout.trim())).data?.unread;
-var pruneRecordedTests = (context) => {
-  const { effects, root, runFolder } = context;
-  const file2 = recordedFile(runFolder);
-  const held = effects.readFile(file2);
-  if (isHeadMoved(context) || git(context, "diff", "--quiet", "HEAD").exitCode !== 0) {
-    logEvent(context, { kind: "worthiness-prune-skipped" });
-    return { text: held, unread: void 0 };
-  }
-  const { exitCode, stdout } = runWorthinessStep(context, "prune", [
-    "--root",
-    root,
-    "--run-folder",
-    runFolder
-  ]);
-  const unread2 = exitCode === 0 ? unreadFiles(stdout) : void 0;
-  if (unread2 !== void 0) return { text: effects.readFile(file2), unread: unread2 };
-  logEvent(context, {
-    exitCode,
-    kind: "worthiness-prune-failed"
-  });
-  if (held === void 0) return { text: effects.readFile(file2), unread: unread2 };
-  try {
-    if (effects.readFile(file2) !== held) effects.writeFile(file2, held);
-  } catch (error62) {
-    logEvent(context, {
-      detail: String(error62),
-      kind: "worthiness-restore-failed"
-    });
-  }
-  return { text: held, unread: unread2 };
-};
-var keepUnreadTests = ({ state }, unread2) => {
-  const files = new Set(unread2.map(({ file: file2 }) => file2));
-  state.unreadTests = unread2;
-  for (const finding of state.findings) {
-    if (finding.source === UNREAD_TEST_SOURCE && !files.has(finding.file)) {
-      finding.outcome = "fixed";
-    }
-  }
-};
-var routeOnce = (context) => {
-  const routed = runWorthinessStep(context, "route", [
-    "--root",
-    context.root,
-    "--run-folder",
-    context.runFolder
-  ]);
-  const parsed2 = parseRoutes(routed);
-  if (parsed2 === void 0) {
-    logEvent(context, {
-      exitCode: routed.exitCode,
-      kind: "worthiness-route-failed",
-      stderr: routed.stderr.trim()
-    });
-    const isAnswered = routed.exitCode === 0 || routed.exitCode === UNREADABLE_EXIT;
-    const failure2 = isAnswered ? "its route step's output did not parse" : `its route step exited ${routed.exitCode}`;
-    context.state.testValue = { failure: failure2 };
-    context.state.routeFailure = (isAnswered ? "" : failureText(routed.stderr)) || `The test value check failed: ${failure2}.`;
-    return void 0;
-  }
-  context.state.routeFailure = void 0;
-  keepUnreadTests(context, parsed2.unread);
-  if (parsed2.unread.length > 0) {
-    logEvent(context, {
-      files: parsed2.unread,
-      kind: "worthiness-tests-unread"
-    });
-  }
-  return parsed2.elements;
-};
-var STORED_COMPLAINTS = /* @__PURE__ */ new Set(["delete", "file", "fix"]);
-var isFileCommittedSince = (context, file2, judgedAt) => {
-  const { exitCode, stdout } = git(
-    context,
-    "--literal-pathspecs",
-    "log",
-    "-1",
-    "--first-parent",
-    "--format=%ct",
-    "HEAD",
-    "--",
-    file2
-  );
-  return exitCode !== 0 || Number(stdout) * 1e3 > Date.parse(judgedAt);
-};
-var routeFirst = (context) => routeOnce(context)?.map((element2) => {
-  const { artifact, file: file2, judgedAt, route } = element2;
-  return STORED_COMPLAINTS.has(route) && !!judgedAt && isFileCommittedSince(context, file2, judgedAt) ? { ...element2, complaint: artifact ?? "", route: "evaluate" } : element2;
-});
-var evaluatorFiles = (auditFolder, step) => ({
-  routeFile: path85.join(auditFolder, step, "route.json"),
-  verdictFile: path85.join(auditFolder, step, "verdicts.json")
-});
-var EVALUATOR_CHANGED_TREE = "the worthiness evaluator changed the tree";
-var testLines = ({ complaint, file: file2, fullName }) => [
-  `Test: ${file2} \u203A ${fullName}`,
-  ...complaint === void 0 ? [] : [`Earlier complaint: ${complaint.replaceAll(/\s+/g, " ").trim()}`]
-].join("\n");
-var evaluate = async (context, elements, step) => {
-  const toEvaluate = elements.filter(({ route }) => route === "evaluate");
-  const { routeFile, verdictFile } = evaluatorFiles(context.auditFolder, step);
-  context.effects.mkdir(path85.dirname(routeFile));
-  context.effects.writeFile(routeFile, JSON.stringify(elements));
-  const before = snapshotTree(context.effects, context.root, "no");
-  const prompt = readPrompt(context, "worthiness", {
-    TESTS: toEvaluate.map(testLines).join("\n"),
-    VERDICT_FILE: verdictFile
-  });
-  const result = await context.call({
-    agent: "worthiness-evaluator",
-    kind: "worthiness",
-    label: "Test value check",
-    // The verdict file is all it writes, and one the first try left would be
-    // recorded as the second's.
-    prepareRetry: () => {
-      context.effects.run("rm", ["-f", "--", verdictFile]);
-      return prompt;
-    },
-    prompt,
-    shape: "agentWrite",
-    step
-  });
-  if (snapshotTree(context.effects, context.root, "no") !== before) {
-    throw unfinishedPark(EVALUATOR_CHANGED_TREE);
-  }
-  return { evaluated: toEvaluate.length, isOk: result.isOk, step };
-};
-var recordVerdicts2 = (context, { evaluated: evaluated2, isOk, step }) => {
-  const { routeFile, verdictFile } = evaluatorFiles(context.auditFolder, step);
-  const { exitCode } = runWorthinessStep(context, "record", [
-    "--root",
-    context.root,
-    "--verdicts",
-    verdictFile,
-    "--expect",
-    routeFile
-  ]);
-  logEvent(context, {
-    evaluated: evaluated2,
-    isEvaluatorOk: isOk,
-    kind: "worthiness-evaluated",
-    recordExit: exitCode,
-    step
-  });
-  return exitCode;
-};
-var keepJudgedTests = ({ state }, elements, asked) => {
-  const earlier = new Set(
-    (state.judgedTests ?? []).filter(({ isNewVerdict }) => isNewVerdict).map((judged) => testOf(judged))
-  );
-  state.judgedTests = elements.map((element2) => ({
-    ...element2,
-    isNewVerdict: asked.has(testOf(element2)) || earlier.has(testOf(element2))
-  }));
-};
-
 // src/audit/test-judge.ts
 var STEP = "test-judge";
 var isEvaluatorTreeChange = (failure2) => failure2 instanceof AuditStop && failure2.message === EVALUATOR_CHANGED_TREE;
@@ -45032,62 +45106,6 @@ var reviewWithTestJudge = async (context, review) => {
   }
   const [, answer] = fulfilledOrThrow(context, settled);
   return answer;
-};
-
-// src/audit/unread-tests.ts
-var REWRITE = "Rewrite the story in a shape the extractor reads: `wiki/decisions/Stories as Tests.md`, and the refusal list in the header of `.gaia/scripts/test-signals/extract-story-signals.mjs`.";
-var CONVERT = "Convert this one file by hand to the CSF Next format (`preview.meta({...})`, `meta.story({...})`): `wiki/decisions/Stories as Tests.md`. Do not run `gaia migrate-csf4`, which converts every story in the project.";
-var raise = (context, { file: file2, isOldFormat, reason }) => {
-  const added = addFindings(context, UNREAD_TEST_SOURCE, [
-    {
-      failure_scenario: `${reason}. The merge gate cannot check this file's tests, so it refuses the merge. ${isOldFormat ? CONVERT : REWRITE} Keep what the story shows and what its tests assert.`,
-      file: file2,
-      severity: "Major",
-      summary: "the tests in this story file cannot be read"
-    }
-  ]);
-  for (const finding of added) {
-    finding.challenger = "stands";
-    finding.challengerText = "a story file the merge gate cannot read is not challenged";
-  }
-  return added;
-};
-var unreadTestFindings = (context) => (context.state.unreadTests ?? []).flatMap((unread2) => {
-  const raised = context.state.findings.find(
-    ({ file: file2, source }) => source === UNREAD_TEST_SOURCE && file2 === unread2.file
-  );
-  return raised === void 0 ? raise(context, unread2) : [raised];
-}).filter(({ outcome }) => outcome === "open");
-var REFUSED = "the merge gate would refuse this pull request";
-var parkOnFailedRoute = ({ state }) => {
-  throw new AuditStop(
-    "parked",
-    `${REFUSED}: the changed tests could not be listed. ${state.routeFailure ?? ""}`.trim()
-  );
-};
-var routeBeforeCalls = (context) => {
-  context.state.firstRoute = routeFirst(context);
-  if (context.state.firstRoute === void 0) parkOnFailedRoute(context);
-};
-var requireReadTests = (context) => {
-  if (routeOnce(context) === void 0) parkOnFailedRoute(context);
-  const { findings, unreadTests = [] } = context.state;
-  if (unreadTests.length === 0) return;
-  const security = runSecuritySet(findings);
-  const shown2 = unreadTests.filter(
-    ({ file: file2 }) => !security.isEveryFile && !security.files.has(comparableFile(file2))
-  );
-  const hidden = unreadTests.length - shown2.length;
-  throw new AuditStop(
-    "parked",
-    [
-      `${REFUSED}: it cannot read the tests of ${unreadTests.length} changed story file${unreadTests.length === 1 ? "" : "s"}`,
-      ...shown2.map(
-        ({ file: file2, reason }) => reason.includes(file2) ? reason : `${file2}: ${reason}`
-      ),
-      ...hidden > 0 ? [`${hidden} recorded locally`] : []
-    ].join("; ")
-  );
 };
 
 // src/audit/bounded-rounds.ts
@@ -46683,16 +46701,37 @@ var withStatedSources = (requirements, sources) => {
   const labels = [
     "prompt",
     "answer",
-    "message",
     ...sources.context.issues.map(({ number: number4 }) => `issue #${number4}`)
   ];
+  const stated = /* @__PURE__ */ new Map();
+  let pending = requirements.filter(isDescriptionOnly);
+  for (const source of labels) {
+    if (pending.length === 0) break;
+    const relabelled = pending.map((requirement) => ({
+      ...requirement,
+      source
+    }));
+    const held = new Set(withQuotedSources(relabelled, others).kept);
+    for (const [index, requirement] of pending.entries()) {
+      const copy = relabelled[index];
+      if (copy !== void 0 && held.has(copy)) {
+        stated.set(requirement, source);
+      }
+    }
+    pending = pending.filter((requirement) => !stated.has(requirement));
+  }
   return requirements.map((requirement) => {
-    if (!isDescriptionOnly(requirement)) return requirement;
-    const source = labels.find(
-      (label) => withQuotedSources([{ ...requirement, source: label }], others).kept.length > 0
-    );
+    const source = stated.get(requirement);
     return source === void 0 ? requirement : { ...requirement, source };
   });
+};
+var hasPersonRequirement = (unquoted, sources) => {
+  const relabelled = unquoted.filter(
+    (requirement) => labelsOf(requirement).some((label) => PERSON_LABEL_PATTERN.test(label))
+  ).map((requirement) => ({ ...requirement, source: "PR description" }));
+  return withQuotedSources(relabelled, sources).dropped.some(
+    ({ reason }) => reason !== "quote too short"
+  );
 };
 var withoutDescriptionQuotes = (requirements, sources, unquoted) => {
   const elsewhere = withQuotedSources(
@@ -46702,9 +46741,7 @@ var withoutDescriptionQuotes = (requirements, sources, unquoted) => {
   return keepElsewhere(
     requirements,
     elsewhere,
-    elsewhere.length > 0 || unquoted.some(
-      (requirement) => labelsOf(requirement).some((label) => PERSON_LABEL_PATTERN.test(label))
-    )
+    elsewhere.length > 0 || hasPersonRequirement(unquoted, sources)
   );
 };
 var withoutDescriptionLabels = (requirements) => keepElsewhere(

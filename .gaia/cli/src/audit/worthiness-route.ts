@@ -39,6 +39,19 @@ const isRouteElement = (value: unknown): value is RouteElement => {
   );
 };
 
+const STORY_FILE = /\.stories\.[jt]sx?$/;
+
+/** The stories the fix gate reads: those the fix changed (`paths`), and those it reports fixed. */
+export const storiesToCheck = (
+  paths: readonly string[] | undefined,
+  claimed: readonly string[] | undefined
+): string[] => [
+  ...new Set([
+    ...(paths ?? []).filter((file) => STORY_FILE.test(file)),
+    ...(claimed ?? []),
+  ]),
+];
+
 /** The step's exit when it could not read some story files: it then prints an object that lists them beside the tests it could read. */
 export const UNREADABLE_EXIT = 4;
 

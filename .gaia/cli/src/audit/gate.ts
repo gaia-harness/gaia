@@ -31,7 +31,7 @@ import {oracleOutcome} from './oracle-notice.js';
 import type {FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
 import {git} from './step-helpers.js';
-import {UNREADABLE_EXIT} from './worthiness-route.js';
+import {storiesToCheck, UNREADABLE_EXIT} from './worthiness-route.js';
 
 export {runBounded} from './bounded-run.js';
 
@@ -186,16 +186,15 @@ export const finalTierSteps: readonly GateStep[] = [
   {args: ['build'], command: 'pnpm', name: 'build', timeoutSeconds: 900},
 ];
 
-const STORY_FILE = /\.stories\.[jt]sx?$/;
-
-// Only files this fix changed: an unreadable story it left alone would fail
-// every fix. A step from before the `readable` verb exits 2, and the check at
-// the run's end then still stands.
+// Only files this fix changed or reports fixed: any other unreadable story would
+// fail every fix. A step that could not check, such as one from before the
+// `readable` verb (exit 2), is logged as skipped, and the check at the run's end
+// then still stands.
 const readableStoriesSteps = (
-  {machineryRoot}: FlowContext,
+  {machineryRoot, state}: FlowContext,
   paths: readonly string[] | undefined
 ): readonly GateStep[] => {
-  const stories = (paths ?? []).filter((file) => STORY_FILE.test(file));
+  const stories = storiesToCheck(paths, state.storiesClaimedFixed);
 
   return stories.length === 0 ?
       []
@@ -209,6 +208,8 @@ const readableStoriesSteps = (
             ...stories,
           ],
           command: 'bash',
+          isSkipped: ({exitCode}) =>
+            exitCode !== 0 && exitCode !== UNREADABLE_EXIT,
           judge: ({exitCode}) => ({
             isFailing: exitCode === UNREADABLE_EXIT,
             log:

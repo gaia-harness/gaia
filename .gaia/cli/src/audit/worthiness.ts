@@ -111,7 +111,8 @@ export type RouteContext = Pick<
   'auditFolder' | 'effects' | 'machineryRoot' | 'root' | 'runFolder' | 'state'
 >;
 
-// A file the route now reads settles its finding, whatever the fixer said of it.
+// The route decides, whatever the fixer said: a file it reads settles its
+// finding, and one it still refuses reopens a finding called fixed.
 const keepUnreadTests = (
   {state}: RouteContext,
   unread: readonly UnreadTest[]
@@ -121,8 +122,9 @@ const keepUnreadTests = (
   state.unreadTests = unread;
 
   for (const finding of state.findings) {
-    if (finding.source === UNREAD_TEST_SOURCE && !files.has(finding.file)) {
-      finding.outcome = 'fixed';
+    if (finding.source === UNREAD_TEST_SOURCE) {
+      if (!files.has(finding.file)) finding.outcome = 'fixed';
+      else if (finding.outcome === 'fixed') finding.outcome = 'open';
     }
   }
 };

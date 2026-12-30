@@ -7,6 +7,7 @@ import {
   FOLDER,
   input,
   inputOf,
+  row,
   world,
 } from './brief-fixtures.js';
 
@@ -99,6 +100,48 @@ describe('buildBrief: what the pull request description may state', () => {
 
     expect(idsOf(brief)).toEqual([]);
     expect(brief.sources.descriptionDropped).toBe(1);
+  });
+
+  test('a status message that repeats the description does not make it bind', async () => {
+    const effects = world({
+      description: DESCRIPTION,
+      prompts: ['Let people delete a draft.'],
+    });
+    const captures = '/main/.gaia/local/captures/s-1.jsonl';
+
+    effects.files.set(
+      captures,
+      `${effects.files.get(captures)}\n${row('message', '2026-12-01T00:02:00Z', {text: fromDescription.quote})}`
+    );
+
+    const brief = await distill(effects, [
+      fromDescription,
+      {
+        id: 'Q2',
+        quote: 'Let people delete a draft.',
+        source: 'prompt',
+        text: 'A draft can be deleted.',
+      },
+    ]);
+
+    expect(idsOf(brief)).toEqual(['Q2']);
+  });
+
+  test('a description quote under a person label does not count as stated', async () => {
+    const brief = await distill(
+      world({description: DESCRIPTION, prompts: ['go on']}),
+      [
+        fromDescription,
+        {
+          id: 'Q2',
+          quote: 'Open a draft twice.',
+          source: 'prompt',
+          text: 'A draft opens twice.',
+        },
+      ]
+    );
+
+    expect(idsOf(brief)).toEqual(['Q1']);
   });
 
   test('a prompt sentence the description repeats is kept under the prompt, whatever its label', async () => {

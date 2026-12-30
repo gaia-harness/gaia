@@ -372,10 +372,12 @@ const planFromRecord = (
     : {prReviewedHead: seed.pr_reviewed_head}),
   };
 
-  // The prose tier runs no PR review, which a specialist request asks for, and no
-  // review of the change itself, which a protected file needs.
+  // The prose tier runs no PR review, which a specialist request asks for, no
+  // review of the change itself, which a protected file needs, and no fix round,
+  // which an unreadable story needs.
   if (
     needs.length === 0 &&
+    (context.state.unreadTests ?? []).length === 0 &&
     route === 'default' &&
     seed.verdict === 'clean' &&
     whyNotProseTier(context, {ancestor, classes, paths}) === undefined

@@ -381,6 +381,11 @@ export type AuditState = {
   sources: BriefSources | undefined;
   /** Set by the default flow: whether the specialist audit is offered, and why. */
   specialistAuditSignal: SpecialistAuditSignal | undefined;
+  /**
+   * The unreadable story files the fix in progress reports fixed, which its
+   * gate checks even when the fix left them unchanged.
+   */
+  storiesClaimedFixed?: readonly string[];
   /** The last head this run's full test suite passed on. */
   suitePassedHead?: string;
   /** Notes on tests the audit could not write or keep, one line each. */

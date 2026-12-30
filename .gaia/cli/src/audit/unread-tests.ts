@@ -5,6 +5,9 @@
  * makes a file readable.
  */
 import {AuditStop} from './audit-stop.js';
+import {findingClass} from './fix-entry.js';
+import {readResult} from './fix-session.js';
+import type {FixSession} from './fix-session.js';
 import {addFindings} from './review.js';
 import {comparableFile, runSecuritySet} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
@@ -59,6 +62,30 @@ export const unreadTestFindings = (context: FlowContext): Finding[] =>
       return raised === undefined ? raise(context, unread) : [raised];
     })
     .filter(({outcome}) => outcome === 'open');
+
+/**
+ * Keeps the stories the fixer reports fixed for the fix gate, which checks each
+ * even when the fix changed only a file it imports. One reported otherwise is
+ * not checked: it would fail the gate for every other finding's fix.
+ */
+export const noteClaimedStories = (
+  session: FixSession,
+  targets: readonly Finding[]
+): void => {
+  const claimed = new Set(
+    (readResult(session)?.entries ?? [])
+      .filter((entry) => entry.disposition === 'fixed')
+      .map((entry) => entry.findingClass)
+  );
+
+  session.context.state.storiesClaimedFixed = targets
+    .filter(
+      (finding) =>
+        finding.source === UNREAD_TEST_SOURCE &&
+        claimed.has(findingClass(finding))
+    )
+    .map((finding) => finding.file);
+};
 
 const REFUSED = 'the merge gate would refuse this pull request';
 

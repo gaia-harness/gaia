@@ -42,6 +42,7 @@ import {wordingRepair} from './prompt-parts.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
 import {logEvent, PR_BODY_FILE} from './state.js';
 import {gitText} from './step-helpers.js';
+import {noteClaimedStories} from './unread-tests.js';
 import {dropUnfixedWeakTests, weakTestTargets} from './weak-tests.js';
 
 export type FixOutcome = {
@@ -130,6 +131,7 @@ const fixAndCommit = async (
     session,
     readResult(session)?.securityBehaviors ?? []
   );
+  noteClaimedStories(session, kept);
   await gateWithRepairs(session);
   refuseRemadeDrops(session);
 
@@ -139,6 +141,7 @@ const fixAndCommit = async (
   // The gate passed with the dropped fix in the tree: the kept ones must pass
   // without it. Past this gate, any overrun abandons the whole round.
   if (committing.length < kept.length) {
+    noteClaimedStories(session, committing);
     await gateWithRepairs(session, '-kept');
     refuseRemadeDrops(session);
     checkFixBudget(session, committing, {isAboutToCommit: true});
