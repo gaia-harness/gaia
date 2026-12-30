@@ -215,17 +215,26 @@ describe('buildBrief: what the pull request description may state', () => {
       'holds only some words of the sentence',
       'Fix the retry logic in the client by caching three attempts in local storage.',
       'Fix the retry logic in the client',
+      'PR description',
+      ['Q2'],
+    ],
+    [
+      'holds only some words of the sentence, under a loose label',
+      'Fix the retry logic in the client by caching three attempts in local storage.',
+      'Fix the retry logic in the client',
+      'the PR description',
       ['Q2'],
     ],
     [
       'is a quote too short under the description',
       'Fix the cost table so it is sorted by date.',
       'cost table',
+      'PR description',
       [],
     ],
   ])(
     'a description requirement is not relabelled when the prompt %s',
-    async (_name, description, quote, kept) => {
+    async (_name, description, quote, source, kept) => {
       const prompted =
         kept.length === 0 ?
           []
@@ -234,7 +243,7 @@ describe('buildBrief: what the pull request description may state', () => {
         {
           id: 'Q1',
           quote,
-          source: 'PR description',
+          source,
           text: 'The client caches retry attempts.',
         },
         ...prompted,
@@ -243,6 +252,24 @@ describe('buildBrief: what the pull request description may state', () => {
       expect(idsOf(brief)).toEqual(kept);
     }
   );
+
+  test('a two-word prompt the distiller labels as the description keeps its full stop and binds', async () => {
+    const brief = await distill(
+      world({description: DESCRIPTION, prompts: ['Ship both.']}),
+      [
+        {
+          id: 'Q1',
+          quote: 'Ship both.',
+          source: 'PR description',
+          text: 'Both parts ship.',
+        },
+      ]
+    );
+
+    expect(brief.requirements.map(({id, source}) => [id, source])).toEqual([
+      ['Q1', 'prompt'],
+    ]);
+  });
 
   test('a source naming it beside another counts only when the other one holds the quote', async () => {
     const source = 'prompt, PR description';

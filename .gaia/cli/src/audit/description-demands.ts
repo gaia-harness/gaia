@@ -168,7 +168,19 @@ export const withStatedSources = (
   return requirements.map((requirement) => {
     const source = stated.get(requirement);
 
-    if (source === undefined) return requirement;
+    if (source === undefined) {
+      // The quote check reads only the exact label as the description alone,
+      // and any looser spelling as every source.
+      return isDescriptionOnly(requirement) ?
+          {...requirement, source: 'PR description'}
+        : requirement;
+    }
+
+    const asWritten = {...requirement, source};
+
+    if (withQuotedSources([asWritten], others).kept.length > 0) {
+      return asWritten;
+    }
 
     // The new source may end the sentence without its punctuation, and the
     // quote check reads this quote against that source.
@@ -176,7 +188,7 @@ export const withStatedSources = (
       ?.trim()
       .replace(CLOSING_PUNCTUATION_PATTERN, '');
 
-    return {...requirement, quote, source};
+    return {...asWritten, quote};
   });
 };
 

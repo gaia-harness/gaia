@@ -232,6 +232,22 @@ test('a specialist rerun that left the weak test out runs no unit suite in its f
   expect(rows(context)).toEqual([LISTED]);
 });
 
+test('a specialist round whose fixer declined the weak test asks for no gate repair', async () => {
+  const {asked, commitCount, context, stop} = await audit({
+    disposition: 'cannot_fix',
+    flow: 'specialist',
+    // The other finding's fix would break the unit suite if the gate ran it.
+    gate: {unit: [1, 1, 1, 1, 1, 1]},
+    routes: [[WEAK], [WEAK]],
+  });
+
+  expect(stop).toBeUndefined();
+  expect(asked).not.toContain('continued');
+  expect(outcomes(context)).toEqual(['src/d.ts fixed']);
+  expect(commitCount).toBe(1);
+  expect(rows(context)).toEqual([LISTED]);
+});
+
 test('only the first round of a run takes a weak test: a later one may have no repair left', async () => {
   const UNJUDGED = [routed('evaluate')];
   const {context} = await audit({

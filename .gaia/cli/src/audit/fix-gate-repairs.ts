@@ -5,6 +5,7 @@
 import {FixAbandoned} from './fix-abandoned.js';
 import {changelogScopeCheck} from './fix-companions.js';
 import {stageablePaths} from './fix-declared.js';
+import {findingClass} from './fix-entry.js';
 import {removeLintExemptions, removeStaleMarkers} from './fix-exempt.js';
 import {canAskUndo, repairByFixer} from './fix-gate-fixer.js';
 import {fixTreeChecks} from './fix-guards.js';
@@ -14,6 +15,7 @@ import {repairWriterFile} from './fix-security.js';
 import type {FixSession} from './fix-session.js';
 import {changedSinceSplit, undoSplits} from './fix-split-undo.js';
 import {answerLength} from './fix-split.js';
+import {standingFixes} from './fix-undo.js';
 import {MANIFEST_STEP_NAME, releaseManifestStep} from './gate-manifest.js';
 import {UNDECLARED_FILES_STEP_NAME} from './gate-new-files.js';
 import type {GateResult} from './gate-steps.js';
@@ -201,8 +203,9 @@ const answerFailure = async (
  * that count too. After a split, a failure that needs any repair but the
  * manifest's undoes the split, and so does a failed tree check. Once the
  * repairs are spent the fixer gets one more turn, which may only undo the fix
- * that breaks the step (`canAskUndo`). `targets` are the findings whose fixes
- * are in the tree. `pass` keeps the rerun's logs apart from the first gate's.
+ * that breaks the step (`canAskUndo`). `targets` are the findings the fixer was
+ * asked to fix, one it declined or a repair undid included. `pass` keeps the
+ * rerun's logs apart from the first gate's.
  */
 export const gateWithRepairs = async (
   session: FixSession,
@@ -215,9 +218,15 @@ export const gateWithRepairs = async (
     // Before each run: a repair can give up a story the fixer had reported fixed.
     noteClaimedStories(session, targets);
 
-    // With no suite state the gate runs the unit suite itself.
+    // With no suite state the gate runs the unit suite itself. Only a weak
+    // test's fix that still stands asks for that: the fixer can decline one,
+    // and a repair can undo one.
+    const weakClasses = new Set(targets.filter(isWeakTest).map(findingClass));
+    const isWeakFixStanding = standingFixes(session).some((entry) =>
+      weakClasses.has(entry.findingClass)
+    );
     const gated =
-      targets.some(isWeakTest) ?
+      isWeakFixStanding ?
         {...session.context, suite: undefined}
       : session.context;
 

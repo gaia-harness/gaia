@@ -43132,7 +43132,11 @@ var gateWithRepairs = async (session, targets, pass = "") => {
   const stem = `fix-${session.round}${pass}`;
   const fixGate = async (run84) => {
     noteClaimedStories(session, targets);
-    const gated = targets.some(isWeakTest) ? { ...session.context, suite: void 0 } : session.context;
+    const weakClasses = new Set(targets.filter(isWeakTest).map(findingClass));
+    const isWeakFixStanding = standingFixes(session).some(
+      (entry) => weakClasses.has(entry.findingClass)
+    );
+    const gated = isWeakFixStanding ? { ...session.context, suite: void 0 } : session.context;
     return runFixGate(gated, `${stem}-${run84}`, {
       manifestStep: () => releaseManifestStep(session),
       newFiles: stageablePaths(session)
@@ -46808,9 +46812,15 @@ var withStatedSources = (requirements, sources) => {
   }
   return requirements.map((requirement) => {
     const source = stated.get(requirement);
-    if (source === void 0) return requirement;
+    if (source === void 0) {
+      return isDescriptionOnly(requirement) ? { ...requirement, source: "PR description" } : requirement;
+    }
+    const asWritten = { ...requirement, source };
+    if (withQuotedSources([asWritten], others).kept.length > 0) {
+      return asWritten;
+    }
     const quote = requirement.quote?.trim().replace(CLOSING_PUNCTUATION_PATTERN, "");
-    return { ...requirement, quote, source };
+    return { ...asWritten, quote };
   });
 };
 var hasPersonRequirement = (unquoted, sources) => {
