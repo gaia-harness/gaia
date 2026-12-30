@@ -11,7 +11,7 @@ status: developing
 
 ## #11: Wiki drift check
 
-✓ Wiki in sync with HEAD (7cdbfb6).
+✓ Wiki in sync with HEAD (597ccc2).
 
 ## #12: Dead repo-relative paths
 
@@ -36,3 +36,7 @@ status: developing
 ## #17: Broken wikilinks
 
 ✓ No broken wikilinks.
+
+## Summary
+
+Drift severity none, 0 commits behind HEAD. No findings in any check.
