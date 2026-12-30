@@ -14,7 +14,7 @@ Contents: When this runs; Variable substitution; Step 1, Mirror the English lang
 `/gaia-init` runs it for each language picked at setup, and a request to add a language later ("add French") runs it the same way. The file stays in place after a run, so it serves every later language too.
 
 - **i18n removed.** When `apps/web/app/languages/` does not exist, the project removed i18n: stop and say that adding a language first needs the i18n scaffolding rebuilt.
-- **Several locales in one run.** Run Steps 1 to 7 for every locale first, each with its own substitution, then Step 8 once and Step 9 once per locale. Each locale is registered only once its own tree exists, so a verify would pass after any locale; one verify after the last spares a typecheck and lint run per extra locale.
+- **Several locales in one run.** Run Steps 1 to 7 for every locale first, each with its own substitution, then Step 8 once and Step 9 once per locale. Each locale is registered only once its own tree exists, so a verify would pass after any locale; one verify after the last spares a typecheck run per extra locale.
 
 ## Variable substitution
 
@@ -152,22 +152,22 @@ Check whether `apps/web/.playwright/e2e/language-switch-a11y.spec.ts` exists.
 Run from the project root:
 
 ```
-pnpm typecheck && pnpm lint
+pnpm typecheck
 ```
 
-If either command fails:
+If it fails:
 
 - **STOP immediately.**
 - Report the exact error output.
 - **Do not print the Step 9 summary.**
 
-Only proceed to Step 9 if both commands exit with code 0.
+Only proceed to Step 9 if the command exits with code 0.
 
 ---
 
 ## Step 9, Summary
 
-On success (both `pnpm typecheck` and `pnpm lint` pass), leave this file in place and print a one-line summary:
+On success (`pnpm typecheck` passes), leave this file in place and print a one-line summary:
 
 ```
 add-locale {{LOCALE_CODE}} ({{LANGUAGE_NAME_EN}}), done

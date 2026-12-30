@@ -14,6 +14,9 @@
 #     for, since the hook skips a missing one in silence
 #   - it is a .ts, .tsx or .css file, the kinds lint-staged lints. A .css file
 #     outside app/, which lint-staged skips, still counts as covered.
+#   - it is not a .css file under its package's app/styles/. The Tailwind lint
+#     rules read those, so a change there can turn an untouched file red, and
+#     lint-staged lints only the staged files.
 # The hook runs only the tests a change affects; CI runs the full suite.
 #
 # Exit: 0 with an answer, where no output means the hook covers every path; 1
@@ -72,11 +75,14 @@ is_covered() {
     apps/*) ;;
     *) return 1 ;;
   esac
+  case "$path" in
+    "$directory"/app/styles/*.css) return 1 ;;
+  esac
   has_hook_checks "$root/$directory"
 }
 
 while IFS= read -r path; do
   [ -n "$path" ] || continue
   is_covered "$path" || printf '%s\n' "$path"
-done <<<"$paths"
+done <<<"$paths" || exit 1
 exit 0

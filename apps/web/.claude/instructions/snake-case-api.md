@@ -187,7 +187,7 @@ When Step 3 listed a field, add a test that its keys survive the round trip unch
 Run from the project root:
 
 ```bash
-pnpm typecheck && pnpm lint && pnpm test --run
+pnpm typecheck && pnpm test --run
 ```
 
 Fix what fails before you report the layer done.

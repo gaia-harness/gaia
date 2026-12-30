@@ -39,6 +39,7 @@ gaps() {
     "apps/web/app/a.ts|" \
     "apps/web/app/a.tsx|" \
     "apps/web/app/a.css|" \
+    "apps/web/app/styles/tailwind.css|gap" \
     "apps/web/app/a.js|gap" \
     "apps/web/vite.config.ts|gap" \
     "apps/web/package.json|gap" \
