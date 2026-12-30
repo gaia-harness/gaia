@@ -37115,7 +37115,7 @@ var scopePrompt = (context, scope) => {
 };
 
 // src/audit/weak-test-report.ts
-var isWeakTestReport = (entry) => typeof entry.id === "string" && entry.id.startsWith(`${TEST_VALUE_SOURCE}#`) && entry.worked_before !== true && entry.security !== true && (namedSeverity(entry.severity) ?? "Minor") === "Minor";
+var isWeakTestReport = (entry) => typeof entry.id === "string" && entry.id.startsWith(`${TEST_VALUE_SOURCE}#`) && entry.worked_before !== true && entry.security !== true && (entry.requirement === void 0 || entry.requirement === null) && (namedSeverity(entry.severity) ?? "Minor") === "Minor";
 
 // src/audit/review.ts
 var CHECKLIST_DIRECTORY = ".gaia/audit/checklists";
@@ -45246,7 +45246,9 @@ var prReviewPath = async (flow, carried = []) => {
     ])
   ]);
   recordUnfixedPrReview(context, found);
-  const major = confirmedFindings(found);
+  const major = [
+    .../* @__PURE__ */ new Set([...confirmedFindings(found), ...unreadTestFindings(context)])
+  ];
   if (major.length > 0 || minors.length > 0) {
     await boundedFix(flow, [...major, ...minors], { label: "pr-review" });
   }
@@ -46665,22 +46667,49 @@ var readPullRequest = (effects, root, pr) => {
 var OTHER_LABEL_PATTERN = /^(?:prompt|answer|message|file|issues?)\b/i;
 var DESCRIPTION_LABEL_PATTERN = /\b(?:pr|pull request)\b.+\b(?:body|description)\b/i;
 var isDescriptionLabel = (label) => !OTHER_LABEL_PATTERN.test(label) && DESCRIPTION_LABEL_PATTERN.test(label);
-var keepElsewhere = (requirements, elsewhere) => {
-  const kept = elsewhere.length === 0 ? requirements : elsewhere;
+var PERSON_LABEL_PATTERN = /^(?:prompt|answer|message|issues?)\b/i;
+var labelsOf = ({ source }) => source.trim().split(SOURCE_SEPARATOR_PATTERN).map((label) => label.trim());
+var isDescriptionOnly = (requirement) => labelsOf(requirement).every(isDescriptionLabel);
+var keepElsewhere = (requirements, elsewhere, isStatedElsewhere = elsewhere.length > 0) => {
+  const kept = isStatedElsewhere ? elsewhere : requirements;
   return { dropped: requirements.length - kept.length, kept: [...kept] };
 };
-var withoutDescriptionQuotes = (requirements, sources) => keepElsewhere(
-  requirements,
-  withQuotedSources(requirements, {
-    ...sources,
-    context: { ...sources.context, description: "" }
-  }).kept
-);
+var withoutDescription = (sources) => ({
+  ...sources,
+  context: { ...sources.context, description: "" }
+});
+var withStatedSources = (requirements, sources) => {
+  const others = withoutDescription(sources);
+  const labels = [
+    "prompt",
+    "answer",
+    "message",
+    ...sources.context.issues.map(({ number: number4 }) => `issue #${number4}`)
+  ];
+  return requirements.map((requirement) => {
+    if (!isDescriptionOnly(requirement)) return requirement;
+    const source = labels.find(
+      (label) => withQuotedSources([{ ...requirement, source: label }], others).kept.length > 0
+    );
+    return source === void 0 ? requirement : { ...requirement, source };
+  });
+};
+var withoutDescriptionQuotes = (requirements, sources, unquoted) => {
+  const elsewhere = withQuotedSources(
+    requirements,
+    withoutDescription(sources)
+  ).kept;
+  return keepElsewhere(
+    requirements,
+    elsewhere,
+    elsewhere.length > 0 || unquoted.some(
+      (requirement) => labelsOf(requirement).some((label) => PERSON_LABEL_PATTERN.test(label))
+    )
+  );
+};
 var withoutDescriptionLabels = (requirements) => keepElsewhere(
   requirements,
-  requirements.filter(
-    ({ source }) => !source.trim().split(SOURCE_SEPARATOR_PATTERN).every((label) => isDescriptionLabel(label.trim()))
-  )
+  requirements.filter((requirement) => !isDescriptionOnly(requirement))
 );
 
 // src/audit/redact-secrets.ts
@@ -46896,8 +46925,13 @@ var buildBrief = async (input2, call) => {
         readRepositoryFile: trackedFileReader(effects, root),
         rows: kept
       };
-      const checked = withQuotedSources(trusted, quoteSources);
-      demands = withoutDescriptionQuotes(checked.kept, quoteSources);
+      const labelled = withStatedSources(trusted, quoteSources);
+      const checked = withQuotedSources(labelled, quoteSources);
+      demands = withoutDescriptionQuotes(
+        checked.kept,
+        quoteSources,
+        labelled.filter((requirement) => !checked.kept.includes(requirement))
+      );
       sources.quoteDropped = checked.dropped;
     }
     sources.descriptionDropped = demands.dropped;

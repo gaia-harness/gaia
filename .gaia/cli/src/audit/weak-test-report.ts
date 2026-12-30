@@ -7,11 +7,13 @@ import {TEST_VALUE_SOURCE} from './state.js';
  * The review is handed those fixes to know they were asked for; the test judge
  * reads the test again, so its answer counts, and a repair round for this one
  * would be a round a weak test started. An entry that names a break, a security
- * defect or anything above a Minor is a finding of its own.
+ * defect, a broken requirement or anything above a Minor is a finding of its
+ * own.
  */
 export const isWeakTestReport = (entry: Record<string, unknown>): boolean =>
   typeof entry.id === 'string' &&
   entry.id.startsWith(`${TEST_VALUE_SOURCE}#`) &&
   entry.worked_before !== true &&
   entry.security !== true &&
+  (entry.requirement === undefined || entry.requirement === null) &&
   (namedSeverity(entry.severity) ?? 'Minor') === 'Minor';

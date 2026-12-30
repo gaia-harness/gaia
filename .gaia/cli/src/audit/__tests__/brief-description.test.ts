@@ -80,6 +80,53 @@ describe('buildBrief: what the pull request description may state', () => {
     expect(brief.sources.descriptionDropped).toBe(0);
   });
 
+  test('it adds no requirement when a prompt requirement is dropped for its quote', async () => {
+    const brief = await distill(
+      world({
+        description: DESCRIPTION,
+        prompts: ['Let people delete a draft.'],
+      }),
+      [
+        fromDescription,
+        {
+          id: 'Q2',
+          quote: 'Let people remove a draft.',
+          source: 'prompt',
+          text: 'A draft can be deleted.',
+        },
+      ]
+    );
+
+    expect(idsOf(brief)).toEqual([]);
+    expect(brief.sources.descriptionDropped).toBe(1);
+  });
+
+  test('a prompt sentence the description repeats is kept under the prompt, whatever its label', async () => {
+    const sentence = 'Let people delete a draft.';
+    const brief = await distill(
+      world({description: sentence, prompts: [sentence, 'Keep its title.']}),
+      [
+        {
+          id: 'Q1',
+          quote: sentence,
+          source: 'PR description',
+          text: 'A draft can be deleted.',
+        },
+        {
+          id: 'Q2',
+          quote: 'Keep its title.',
+          source: 'prompt',
+          text: 'A draft keeps its title.',
+        },
+      ]
+    );
+
+    expect(brief.requirements.map(({id, source}) => [id, source])).toEqual([
+      ['Q1', 'prompt'],
+      ['Q2', 'prompt'],
+    ]);
+  });
+
   test('a source naming it beside another counts only when the other one holds the quote', async () => {
     const source = 'prompt, PR description';
     const brief = await distill(

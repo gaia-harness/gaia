@@ -4,6 +4,7 @@ import {auditFlow} from '../audit-flow.js';
 import {runFix} from '../fix.js';
 import {emptyAuditState} from '../state.js';
 import type {AuditState} from '../state.js';
+import {rerun, STANDING} from './accepted-park-world.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
 import type {FakeEffects} from './fake-effects.js';
 import {
@@ -18,6 +19,7 @@ import {
 } from './fix-world.js';
 import {
   acceptStopping,
+  github,
   parked,
   published,
   rerunAcceptedPark,
@@ -25,6 +27,7 @@ import {
 } from './park-accept-world.js';
 import {FOLDER, HEAD, isGh} from './publish-world.js';
 import {audit, outcomes, routed} from './test-judge-world.js';
+import {runAudit} from './test-rows-world.js';
 
 vi.mock(import('../default-flow.js'), async (importOriginal) => {
   const original = await importOriginal();
@@ -186,6 +189,86 @@ test('a run whose stories all read ends clean', async () => {
 
   expect(stop).toBeUndefined();
 });
+
+test('the rerun after a cut-short park hands the story it cannot read to a fix', async () => {
+  const {context, fixed} = await rerun([STANDING], {
+    runPrReview: async ({state}) => {
+      state.unreadTests = [{file: STORY, isOldFormat: false, reason: REASON}];
+
+      return [];
+    },
+  });
+
+  expect(fixed).toContain('unread-test#1');
+  expect(outcomes(context)).toContain(`${STORY} fixed`);
+});
+
+/** One whole run, publish included, whose route steps answer `routes`. */
+const publishedRun = async (
+  routes: ReturnType<typeof ok>[]
+): Promise<{effects: FakeEffects; exitCode: number}> => {
+  const effects = fakeEffects({
+    onRun: (call) => {
+      if (call.args[1] === 'route') return routes.shift();
+
+      if (call.args.join(' ').includes('print_child_settings')) {
+        return ok('{"permissions":{}}\n');
+      }
+
+      // A HEAD git cannot read parks the run for another reason.
+      if (call.command === 'git' && call.args.at(-1) === 'HEAD') {
+        return ok(`${HEAD}\n`);
+      }
+
+      if (call.args.includes('--show-current')) return ok('feat/x\n');
+
+      return (
+          isGh(call, 'pr', 'view') &&
+            call.args.some((argument) => argument.includes('closingIssues'))
+        ) ?
+          ok(JSON.stringify({body: '', closingIssuesReferences: []}))
+        : github(call);
+    },
+  });
+
+  effects.files.set(
+    '/machinery/.gaia/audit/prompts/review-brief.md',
+    'Brief the review.'
+  );
+  effects.files.set('/machinery/.claude/settings.json', '{}');
+
+  return {effects, exitCode: await runAudit(effects, auditFlow)};
+};
+
+// `--undo` is the run putting the pull request back in draft.
+const readyCalls = ({runs}: FakeEffects): number =>
+  runs.filter(
+    (call) => isGh(call, 'pr', 'ready') && !call.args.includes('--undo')
+  ).length;
+
+test.each([
+  {
+    isReady: 0,
+    reason: REASON,
+    routes: [unread(STORY), unread(STORY)],
+    verdict: 'parked',
+  },
+  {isReady: 1, reason: '', routes: [ok('[]'), ok('[]')], verdict: 'clean'},
+])(
+  'a run that ends $verdict marks the pull request ready $isReady times',
+  async ({isReady, reason, routes, verdict}) => {
+    const {effects} = await publishedRun(routes);
+
+    expect(readyCalls(effects)).toBe(isReady);
+
+    const record = effects.files.get(
+      `/main/.gaia/local/protected/audit/record-${HEAD}.json`
+    );
+
+    expect(record).toContain(`"verdict": "${verdict}"`);
+    expect(record).toContain(reason);
+  }
+);
 
 test('a run that a person’s accepts end parks on a story it cannot read', async () => {
   const effects = published(parked);

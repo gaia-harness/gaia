@@ -111,6 +111,25 @@ describe("the default audit's review of its own fix", () => {
       expect(byText(run, weak.summary)?.outcome).toBe('fixed');
     });
 
+    test('keeps a report that a required case is still unproven', async () => {
+      const run = ownFixRun({
+        findings: [{severity: 'Minor'}, weak],
+        reviews: [
+          [
+            reported({
+              id: weak.id,
+              requirement: {id: 'Q1', text: 'A refused save is shown.'},
+              worked_before: false,
+            }),
+          ],
+        ],
+      });
+
+      await run.run();
+
+      expect(byText(run, 'the last row is gone')).toBeDefined();
+    });
+
     test('repairs what it broke, as a finding of its own', async () => {
       const run = ownFixRun({
         findings: [{severity: 'Minor'}, weak],

@@ -291,7 +291,8 @@ const recordUnfixedPrReview = (
  * polish, PR-body findings and the Minors no fix takes (`isFixableMinor`) are
  * recorded, never fixed. Its authored Minors are fixed too, with any an earlier
  * fix left open (`authoredOpenMinors`) and the `carried` ones a parked run at
- * this head left unfixed.
+ * this head left unfixed. The same fix takes the story files the run's route
+ * could not read, since no first review ran to hand them to one.
  */
 export const prReviewPath = async (
   flow: Flow,
@@ -323,7 +324,9 @@ export const prReviewPath = async (
 
   recordUnfixedPrReview(context, found);
 
-  const major = confirmedFindings(found);
+  const major = [
+    ...new Set([...confirmedFindings(found), ...unreadTestFindings(context)]),
+  ];
 
   if (major.length > 0 || minors.length > 0) {
     await boundedFix(flow, [...major, ...minors], {label: 'pr-review'});

@@ -23,6 +23,7 @@ import {withoutContextOnlySources} from './context-only-requirements.js';
 import {
   withoutDescriptionLabels,
   withoutDescriptionQuotes,
+  withStatedSources,
 } from './description-demands.js';
 import {fitDistillerInput, renderDistillerInput} from './distiller-input.js';
 import type {Effects} from './effects.js';
@@ -334,9 +335,14 @@ export const buildBrief = async (
         readRepositoryFile: trackedFileReader(effects, root),
         rows: kept,
       };
-      const checked = withQuotedSources(trusted, quoteSources);
+      const labelled = withStatedSources(trusted, quoteSources);
+      const checked = withQuotedSources(labelled, quoteSources);
 
-      demands = withoutDescriptionQuotes(checked.kept, quoteSources);
+      demands = withoutDescriptionQuotes(
+        checked.kept,
+        quoteSources,
+        labelled.filter((requirement) => !checked.kept.includes(requirement))
+      );
       sources.quoteDropped = checked.dropped;
     }
 
