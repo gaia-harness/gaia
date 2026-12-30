@@ -119,13 +119,14 @@ paths:
 Before any `git commit` that stages a file under `{PKG}/`, run these in order. Fix every error and warning before reporting.
 
 1. `pnpm -C {PKG} typecheck`
-2. `pnpm -C {PKG} test`
-3. The package's build or smoke command.
+2. `pnpm -C {PKG} lint`
+3. `pnpm -C {PKG} test`
+4. The package's build or smoke command.
 
 This gate adds to `.claude/rules/quality-gate.md`. Run its stop-and-report step (`wiki/decisions/Quality Gate.md`) once for the whole commit, not once per gate.
 ```
 
-Step 1 is the member script the root gate's `typecheck` already runs, and its `test:ci` runs the member's suites ([[Package Descriptor#Adding an app or package]]). Cross-link: [[Quality Gate]].
+Step 1 is the member script the root gate's `typecheck` already runs, and its `test:ci` runs the member's suites ([[Package Descriptor#Adding an app or package]]). Step 2 is for a member whose files the shared gate's Quick check does not match; a JavaScript or TypeScript member leaves it out, because the root gate lints it. Cross-link: [[Quality Gate]].
 
 ## 8. API service layer swap
 
