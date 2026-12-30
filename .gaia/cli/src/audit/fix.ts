@@ -42,6 +42,7 @@ import {wordingRepair} from './prompt-parts.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
 import {logEvent, PR_BODY_FILE} from './state.js';
 import {gitText} from './step-helpers.js';
+import {dropUnfixedWeakTests, weakTestTargets} from './weak-tests.js';
 
 export type FixOutcome = {
   /** Why the fix was abandoned and reset, when it was. */
@@ -129,7 +130,7 @@ const fixAndCommit = async (
     session,
     readResult(session)?.securityBehaviors ?? []
   );
-  await gateWithRepairs(session);
+  await gateWithRepairs(session, kept);
   refuseRemadeDrops(session);
 
   // Again after the writers and the gate's repairs, which edit the same tree.
@@ -138,7 +139,7 @@ const fixAndCommit = async (
   // The gate passed with the dropped fix in the tree: the kept ones must pass
   // without it. Past this gate, any overrun abandons the whole round.
   if (committing.length < kept.length) {
-    await gateWithRepairs(session, '-kept');
+    await gateWithRepairs(session, committing, '-kept');
     refuseRemadeDrops(session);
     checkFixBudget(session, committing, {isAboutToCommit: true});
   }
@@ -281,13 +282,15 @@ type FixHooks = {
  * that finding's fix alone when it separates cleanly (`dropOverBudget`), which leaves it
  * `scope-exceeded`: a Critical or Major then parks at the leftover park. One
  * that does not separate abandons the round, and the round runs again without
- * that finding, as an abandoned round also runs again without an undone fix or
- * without its Minors (`nextRerun`). When no rerun is left, it parks when a Critical or Major is
+ * that finding, as an abandoned round can also run again without other
+ * findings (`nextRerun`). When no rerun is left, it parks when a Critical or Major is
  * past its budget. Neither parks on a security finding the merge base is
  * proven to have already (`recordPreexisting`). `beforeFixer` sees the findings a fixer will get, before
  * any is paid for; what it throws stops the fix with nothing started. The first
  * fix of a reviewed head waits for its required checks and takes the ones that
- * failed too (`collectCi`).
+ * failed too (`collectCi`). The run's first round also takes the weak tests of
+ * the test judge (`weakTestTargets`), which count as Minors and never reach
+ * `beforeFixer`, since what it throws can park.
  * `earlierPathsOf` gives the files a repair by the round's earlier fixes may be claimed on.
  */
 const fixFindings = async (
@@ -365,7 +368,12 @@ const fixFindings = async (
     };
   };
 
-  return attempt(targets);
+  try {
+    return await attempt([...targets, ...weakTestTargets(context)]);
+  } finally {
+    // On a throw too: a park may not name one.
+    dropUnfixedWeakTests(context);
+  }
 };
 
 /** `fixFindings`, with the findings' review threads brought up to date before and after it. */

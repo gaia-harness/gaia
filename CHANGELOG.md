@@ -14,6 +14,15 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+### Changed
+
+- **The audit tightens weak tests again, at no extra round:** since 2.4.6 `gaia audit run` only listed a test your pull request wrote that would still pass with the code broken. When the audit has something else to fix, it now tightens those tests in the same round, and never deletes or skips one to do it. A weak test alone still starts no fix round and never stops the merge: it is listed under Residuals (#4704).
+- **The audit no longer treats a pull request description as your requirements:** Claude often writes the description, so `gaia audit run` could hold your code to a design choice you never asked for. The description now states requirements only when your prompts, your answers and the linked issues state none, its `## Design choices` section never does, and code that does not do what it says is still reported, graded by what a user would meet. To disagree with a finding, tell Claude why in a session on the branch instead of writing it in the description (#4705).
+
+### Fixed
+
+- **The audit no longer passes on stories the merge check cannot read:** when a changed story file was written in a way GAIA cannot read, `gaia audit run` could end clean and the merge was then refused. The audit now rewrites the file in its fix round, checks again at the end, and parks with the file and the reason when it still cannot be read. A story that reuses another story's play with `OtherStory.input.play` is now read (#4703).
+
 ## [2.4.6] - 2026-12-30
 
 ### Changed

@@ -17,7 +17,7 @@ import {confirmedForRepair, fixAndHold, park, reviewFix} from './run-repair.js';
 import type {Flow} from './run-repair.js';
 import {isRecordedPreexisting} from './security-record.js';
 import type {Finding, FlowContext} from './state.js';
-import {SUITE_SOURCE} from './state.js';
+import {isSettledByCheck} from './state.js';
 
 // The findings that each stand for a failing security test: held out, or
 // discarded with an abandoned fix.
@@ -196,9 +196,8 @@ export const judgeStanding = async (flow: Flow, why: string): Promise<void> => {
     )
   );
 
-  // No ruling settles a failing test suite: only a passing one does.
   const standing = confirmedForRepair(context, candidates).filter(
-    (finding) => finding.source !== SUITE_SOURCE
+    (finding) => !isSettledByCheck(finding)
   );
 
   for (const finding of standing) {

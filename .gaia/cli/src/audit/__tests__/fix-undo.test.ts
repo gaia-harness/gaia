@@ -3,7 +3,7 @@ import {afterEach, beforeEach, describe, expect, test} from 'vitest';
 import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {PROSE_SOURCE} from '../state.js';
+import {PROSE_SOURCE, TEST_VALUE_SOURCE} from '../state.js';
 import type {Finding} from '../state.js';
 import {ok} from './fake-effects.js';
 import {committedFiles, fixRound, writeResult} from './fix-round-repo.js';
@@ -301,5 +301,69 @@ describe(
       expect(committedFiles(root, before)).toEqual([KEPT]);
       expect(target.outcome).toBe('fixed');
     });
+
+    test.each([
+      [
+        'deletes a weak test',
+        'weak-test-lost',
+        `${BROKEN}: the file was deleted`,
+        BROKEN,
+      ],
+      ['deletes another test', 'test-deleted', BROKEN, 'app/weak.test.ts'],
+      [
+        'changes a test in another file',
+        'weak-test-lost',
+        `${BROKEN}: the test 'saves', which no entry names, was changed`,
+        'app/weak.test.ts',
+      ],
+    ])(
+      'for a weak test that %s loses only that finding',
+      async (_name, kind, detail, file) => {
+        const weak = broken({
+          admittedAs: 'weak-test',
+          file,
+          severity: 'Minor',
+          source: TEST_VALUE_SOURCE,
+        });
+        const {before, outcome, root, state, target} = await fixRound(
+          scratch,
+          KEPT,
+          {
+            isAuthoredMinorTaken: true,
+            others: [weak],
+            steps: (repositoryRoot) => {
+              const deleting = edits(repositoryRoot, both);
+
+              return [
+                deleting,
+                deleting,
+                edits(repositoryRoot, {
+                  entries: [fixedEntry('review#1', KEPT)],
+                  files: {[KEPT]: FIXED},
+                }),
+              ];
+            },
+            verifierErrors: (repositoryRoot) =>
+              failsWhileBroken(repositoryRoot).exitCode === 0 ?
+                []
+              : [{detail, kind}],
+          }
+        );
+
+        expect(outcome.isCommitted).toBe(true);
+        expect(outcome.dropped).toEqual([weak]);
+        expect(committedFiles(root, before)).toEqual([KEPT]);
+        expect(target.outcome).toBe('fixed');
+        expect(state.findings).not.toContain(weak);
+        expect(state.tests.join('\n')).toContain(
+          'the round ran again without the fix that failed a check'
+        );
+        expect(state.tests.join('\n')).toContain(
+          kind === 'test-deleted' ? 'it deleted a test' : (
+            'it lost, stopped or changed a test it may not'
+          )
+        );
+      }
+    );
   }
 );

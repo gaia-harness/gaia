@@ -34,6 +34,13 @@
 # file that does not parse (classifier or extractor exit 5 or 6) is skipped. A
 # missing extractor script reads as no records: a caller that must refuse then
 # asks test_signals_available first.
+#
+# With a third argument, a file path, an extractor refusal does not end the walk:
+# each refused file is appended there as one JSON line {file, reason,
+# isOldFormat}, `reason` being the extractor's own line, and the walk goes on to
+# the next file and returns 0. The merge hook passes none, so it stops at the
+# first refusal. It is an argument and not a variable so that nothing in the
+# environment can turn a refusal into a complete walk.
 
 # shellcheck disable=SC2034 # read by the sourcing caller
 WORTHINESS_SELECTION_ERROR=''
@@ -77,8 +84,9 @@ _worthiness_selection_error_line() {
 }
 
 # The refusal for a tool that cannot run: <tool name> <path> <status>
-# <stderr file> <tool script> <tree root>. It ends with a summary under 200
-# characters, because the audit's run log keeps only that much of the end.
+# <stderr file> <tool script> <tree root>. It ends with a one-line
+# summary under 200 characters, because an audit park shows at most the last
+# line of stderr and any `Next step:` line.
 _worthiness_selection_cannot_run_reason() {
   local next_step='fix the cause above and retry.'
   local cause short_cause='' tool_folder summary
@@ -140,9 +148,9 @@ _worthiness_selection_classify() {
 # <base>: every test of an in-scope test file that changed, the exact renames,
 # deletions, parse failures and files with no emitted tests skipped.
 worthiness_selection_walk() {
-  local tree_root="$1" base="$2"
+  local tree_root="$1" base="$2" unreadable_file="${3:-}"
   local changed='' diff_status diff_path diff_new_path
-  local path relative_path extractor_error_file extractor_status extractor_error_line refusal_status current_ndjson line
+  local path relative_path extractor_error_file extractor_status extractor_error_line refusal_status current_ndjson line is_old_format
 
   WORTHINESS_SELECTION_ERROR=''
   if [ -z "${WORTHINESS_SELECTION_ERE+set}" ] || [ -z "${WORTHINESS_SELECTION_CLASSIFIER+set}" ]; then
@@ -205,6 +213,13 @@ worthiness_selection_walk() {
     refusal_status=0
     if [ "$extractor_status" = "$TEST_SIGNALS_UNRESOLVABLE_SHAPE_STATUS" ] || [ "$extractor_status" = "$TEST_SIGNALS_OLD_FORMAT_STATUS" ]; then
       extractor_error_line=$(head -n 1 "$extractor_error_file" 2>/dev/null || true)
+      is_old_format=false
+      [ "$extractor_status" != "$TEST_SIGNALS_OLD_FORMAT_STATUS" ] || is_old_format=true
+      if [ -n "$unreadable_file" ] && jq -n -c --arg file "$relative_path" --arg reason "$extractor_error_line" \
+        --argjson isOldFormat "$is_old_format" '{file: $file, reason: $reason, isOldFormat: $isOldFormat}' >>"$unreadable_file"; then
+        [ "$extractor_error_file" = /dev/null ] || rm -f "$extractor_error_file"
+        continue
+      fi
       WORTHINESS_SELECTION_ERROR=$(test_signals_refusal_reason "$extractor_status" "$relative_path" "$extractor_error_line")
       refusal_status="$extractor_status"
     elif [ "$extractor_status" -ne 0 ] && ! _worthiness_selection_file_does_not_parse "$extractor_status"; then

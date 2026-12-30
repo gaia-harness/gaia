@@ -75,6 +75,6 @@ grep -vE '^\.gaia/(cli|tests|scripts)/'
 
 ## The audit's tiers
 
-`gaia audit run` runs these steps itself: a fix tier after each of its fixes and a final tier once before its worthiness pass, both without step 2. A fix proven to change only comments skips steps 3 and 5, and makes no final tier that already passed run again. Where a specialist audit that does not take the lighter route ([[Audit Driver#Routes]]) reviews each fix, step 5 runs after the fix's commit, beside its review, and the run cannot end clean until it passes.
+`gaia audit run` runs these steps itself: a fix tier after each of its fixes and a final tier once before its worthiness pass, both without step 2. A fix proven to change only comments skips steps 3 and 5, and makes no final tier that already passed run again. Where a specialist audit that does not take the lighter route ([[Audit Driver#Routes]]) reviews each fix, step 5 runs after every fix's commit, beside its review, and also before the commit of a fix that tightens a weak test; the run cannot end clean until the run beside the review passes.
 
 See [[Pre-commit Hooks]], [[Stories as Tests]], [[PR Merge Workflow]].

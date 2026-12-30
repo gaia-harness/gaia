@@ -5,20 +5,30 @@
 import path from 'node:path';
 import {FixAbandoned} from './fix-abandoned.js';
 import {undeclaredUntracked} from './fix-declared.js';
+import {findingClass} from './fix-entry.js';
 import {continueFixer} from './fix-fixer.js';
 import type {FixSession} from './fix-session.js';
-import {readJson} from './fix-session.js';
+import {readJson, readResult} from './fix-session.js';
 import {runBoundedAsync} from './gate.js';
-import {logEvent, timeStage} from './state.js';
+import {isWeakTest, logEvent, timeStage} from './state.js';
 import {isRecord, stringOrEmpty} from './step-helpers.js';
 
 /** The verifier's kinds that mean a test or an assertion was lost. */
-const lostTestKinds = ['assertion-removed', 'test-deleted'] as const;
+const lostTestKinds = [
+  'assertion-removed',
+  'test-deleted',
+  'weak-test-lost',
+] as const;
 
 const lostTestNotes = {
   'assertion-removed': 'it removed a test assertion',
   'test-deleted': 'it deleted a test',
+  'weak-test-lost':
+    'it lost, stopped or changed a test it may not, or left the file unreadable',
 } satisfies Record<(typeof lostTestKinds)[number], string>;
+
+// What the verifier reports of a file that is not the weak test's own.
+const otherLostKinds = [...lostTestKinds, 'test-disabled'] as const;
 
 const VERIFIER_TIMEOUT_SECONDS = 600;
 
@@ -134,10 +144,42 @@ const verify = async (
   return {errors, isPassing: check.exitCode === 0};
 };
 
+const errorNames = (error: string, kind: string, file: string): boolean =>
+  error === `${kind}: ${file}` || error.startsWith(`${kind}: ${file}: `);
+
+// The weak-test findings whose fix lost a test: in the weak test's own file, or
+// in another file the fixer says that fix changed.
+const lostWeakTests = (
+  session: FixSession,
+  errors: readonly string[]
+): string[] => {
+  const entries = readResult(session)?.entries ?? [];
+
+  return session.targets
+    .filter((target) => {
+      const changed =
+        entries.find((entry) => entry.findingClass === findingClass(target))
+          ?.changedPaths ?? [];
+
+      return (
+        isWeakTest(target) &&
+        errors.some(
+          (error) =>
+            errorNames(error, 'weak-test-lost', target.file) ||
+            otherLostKinds.some((kind) =>
+              changed.some((file) => errorNames(error, kind, file))
+            )
+        )
+      );
+    })
+    .map(({id}) => id);
+};
+
 /**
  * Verifies, giving the fixer its one verifier continuation per fix on a
  * refusal, with `dropped` naming any fixes a drop reverted; a refusal past it
- * abandons the fix.
+ * abandons the fix. When a weak test's fix lost a test, it names that finding,
+ * so the round can run again without it.
  */
 export const verifyWithRetry = async (
   session: FixSession,
@@ -159,8 +201,14 @@ export const verifyWithRetry = async (
     if (verdict.isPassing) return;
   }
 
-  throw new FixAbandoned(
-    `verifier: ${verdict.errors.slice(0, 3).join('; ')}`,
-    'the fix verifier refused it'
-  );
+  const message = `verifier: ${verdict.errors.slice(0, 3).join('; ')}`;
+  const findingIds = lostWeakTests(session, verdict.errors);
+
+  throw findingIds.length > 0 ?
+      new FixAbandoned(
+        message,
+        'a fix for a weak test lost, stopped or changed a test it may not, removed an assertion or left the file unreadable',
+        {findingIds, kind: 'undone-fix'}
+      )
+    : new FixAbandoned(message, 'the fix verifier refused it');
 };

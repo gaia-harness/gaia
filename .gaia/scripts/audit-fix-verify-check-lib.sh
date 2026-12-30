@@ -242,6 +242,16 @@ EOF
   jq -r '(.changed_paths // [])[], (.results[] | (.changed_paths // [])[])' "$RESULT" |
     cat - "$TEMPORARY_DIRECTORY/extra" | LC_ALL=C sort -u >"$TEMPORARY_DIRECTORY/declared"
   jq -r '(.reverted_paths // [])[]' "$RESULT" | LC_ALL=C sort -u >"$TEMPORARY_DIRECTORY/reverted"
+  # The files a result for a test-value entry lists as changed and no result for
+  # another entry does, less every weak test's own file.
+  jq -r --slurpfile dispositions "$DISPOSITIONS_FILE" '
+    def key: [.member, .finding_class, .path, .line];
+    [$dispositions[0].entries[] | select(.disposition == "fix" and .reason == "test-value")] as $weak
+    | ($weak | map(key)) as $keys
+    | [.results[] | . as $result | {is_weak: any($keys[]; . == ($result | key)), file: ($result.changed_paths // [])[]}] as $changes
+    | [$changes[] | select(.is_weak) | .file] - [$changes[] | select(.is_weak | not) | .file] - [$weak[].path]
+    | unique[]' "$RESULT" >"$TEMPORARY_DIRECTORY/weak-fix-files" ||
+    add_error bad-input "cannot read which files the fix of a weak test changed: $RESULT"
 
   cat "$TEMPORARY_DIRECTORY/cur/d_mod" "$TEMPORARY_DIRECTORY/cur/d_unt" | LC_ALL=C sort -u >"$TEMPORARY_DIRECTORY/d_au"
   LC_ALL=C comm -23 "$TEMPORARY_DIRECTORY/d_au" "$TEMPORARY_DIRECTORY/declared" >"$TEMPORARY_DIRECTORY/undeclared"

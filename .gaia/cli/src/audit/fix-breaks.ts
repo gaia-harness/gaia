@@ -20,7 +20,7 @@ import {
   statedProblem,
 } from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
-import {isCriticalOrMajor, PR_BODY_FILE} from './state.js';
+import {isCriticalOrMajor, isWeakTest, PR_BODY_FILE} from './state.js';
 import {isSecurityCategory} from './step-helpers.js';
 import {isUnnoticed, reopenUnnoticed} from './unnoticed-minor.js';
 
@@ -143,7 +143,11 @@ export const unnamedRepairs = (
   const {findings} = context.state;
   const isSecurityRun = holdsSecurity(findings);
   const fixed =
-    isSecurityRun ? findings.filter(({outcome}) => outcome === 'fixed') : [];
+    isSecurityRun ?
+      findings.filter(
+        (finding) => finding.outcome === 'fixed' && !isWeakTest(finding)
+      )
+    : [];
   const repairedBreaks = fixed.filter(isBreakRepair);
   const repairedFiles = new Set(
     fixed.filter((finding) => !isBreakRepair(finding)).map(findingFile)

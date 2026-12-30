@@ -3,9 +3,9 @@
  * only, neither instruction prose (`instructionProseFor`) nor a page whose
  * steps Claude executes, or the whole branch is a wiki wording change, so no
  * code review runs. The final gate, the prose check over the changes (its fixes
- * take a fix review, as any fix does), then the CI wait. On a whole branch, a
- * sentence the pull request wrote that is false, or that contradicts another,
- * parks the run when no fix settled it.
+ * take a fix review, as any fix does), a worthiness pass when a fix moved HEAD,
+ * then the CI wait. On a whole branch, a sentence the pull request wrote that is
+ * false, or that contradicts another, parks the run when no fix settled it.
  */
 import {recordedAccepts, settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
@@ -23,6 +23,7 @@ import {markRunSecurity, runSecuritySet} from './run-security.js';
 import {ciPath, proseCheck} from './run.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
+import {gitText} from './step-helpers.js';
 import {carryLeftovers} from './worthiness-recorded.js';
 
 // No code review ran, so what the earlier run left in the code still stands
@@ -87,6 +88,13 @@ export const runProseTier = async (
   );
 
   context.state.reviewedHead = context.preAuditHead;
+
+  // A fix above may have tightened a weak test, and the merge gate refuses a
+  // changed test that has no verdict.
+  if (gitText(context, 'rev-parse', 'HEAD') !== context.preAuditHead) {
+    await steps.runWorthiness(context);
+  }
+
   // The CI wait's own fix can write prose, which its check reads.
   await checkingWording(context, async () => ciPath(flow));
 

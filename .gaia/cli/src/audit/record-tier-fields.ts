@@ -1,5 +1,6 @@
 /** The record fields the next run plans its tier from. */
 import type {AuditSummary} from './comment.js';
+import {isDescriptionMinor} from './description-review.js';
 import type {AuditRecord} from './record.js';
 import {recheckFindings} from './review-scope.js';
 import {holdsSecurity} from './run-security.js';
@@ -14,9 +15,12 @@ export const uncheckedPriors = (
   // The prose tier runs no code review, so what the seed left still stands. A
   // delta's code review is not handed PR-body findings, so without a PR review
   // of its own they still stand too. One a review re-reported is this run's own
-  // finding now.
+  // finding now. A Minor on a description that has changed since is dropped:
+  // nothing here reads the new one, and the old one may be what was wrong.
   const unreported = (narrow?.priorFindings ?? []).filter(
-    ({id}) => !published.findings.some((finding) => finding.id === id)
+    (prior) =>
+      !published.findings.some((finding) => finding.id === prior.id) &&
+      !(narrow?.isDescriptionChanged === true && isDescriptionMinor(prior))
   );
 
   if (narrow === undefined) return [];

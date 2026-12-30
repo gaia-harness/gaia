@@ -11,6 +11,7 @@
  */
 import {z} from 'zod';
 import path from 'node:path';
+import {isDescriptionChanged} from './description-review.js';
 import {readPathClasses} from './path-classes.js';
 import type {PathClassesResult} from './path-classes.js';
 import {
@@ -42,6 +43,8 @@ export {isTestFile} from './tier-prose.js';
 export type NarrowPlan = {
   /** The head the seed's review read, or the merge base for the whole branch: the delta starts here. */
   ancestor: string;
+  /** The seed holds a Minor on the PR description, which has changed since the seed's run. */
+  isDescriptionChanged?: true;
   /** The seed's run took the specialist route. */
   isSpecialistSeed: boolean;
   /** Planned from the merge base; only `leftovers` comes from an earlier record. */
@@ -321,6 +324,17 @@ const readPlanInputs = (context: FlowContext): PlanInputsResult => {
   return {inputs: {classes, records}, ok: true};
 };
 
+// `planReplayRun` (audit-floor/tape.ts) plans with no state.
+const hasUnreadStories = ({
+  state,
+}: Partial<Pick<FlowContext, 'state'>>): boolean =>
+  (state?.unreadTests ?? []).length > 0;
+
+// A plan with no state has no audit, so no description to compare: a replay
+// tape holds no answer for that read.
+const hasState = ({state}: Partial<Pick<FlowContext, 'state'>>): boolean =>
+  state !== undefined;
+
 /** The plan from an earlier reviewed record on this pull request. */
 const planFromRecord = (
   context: FlowContext,
@@ -362,6 +376,9 @@ const planFromRecord = (
 
   const scope = {
     ancestor,
+    ...(hasState(context) && isDescriptionChanged(context, seed) ?
+      {isDescriptionChanged: true as const}
+    : {}),
     isSpecialistSeed: seed.route === 'specialist',
     ...(seed.leftovers === undefined ? {} : {leftovers: seed.leftovers}),
     paths,
@@ -372,10 +389,12 @@ const planFromRecord = (
     : {prReviewedHead: seed.pr_reviewed_head}),
   };
 
-  // The prose tier runs no PR review, which a specialist request asks for, and no
-  // review of the change itself, which a protected file needs.
+  // The prose tier runs no PR review, which a specialist request asks for, no
+  // review of the change itself, which a protected file needs, and no fix round
+  // that takes an unreadable story.
   if (
     needs.length === 0 &&
+    !hasUnreadStories(context) &&
     route === 'default' &&
     seed.verdict === 'clean' &&
     whyNotProseTier(context, {ancestor, classes, paths}) === undefined

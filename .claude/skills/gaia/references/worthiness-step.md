@@ -10,7 +10,7 @@ In the commands, `<RESOLVED_ROOT>` is the working root and `<RUN_FOLDER>` is the
 bash .gaia/scripts/worthiness-step.sh route --root <RESOLVED_ROOT> --run-folder <RUN_FOLDER> > <route file>
 ```
 
-On exit 3, stop and show the reason from stderr. The tests to judge are the elements with `route: "evaluate"`.
+On exit 3 or 4, stop and show the reason from stderr: exit 4 names each story file whose tests cannot be read, and the merge stays refused until that file is rewritten or migrated. The tests to judge are the elements with `route: "evaluate"`.
 
 ## 2. Evaluate
 

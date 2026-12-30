@@ -88,6 +88,25 @@ export const notePart = (context: PartContext): string[] => {
 export const recordOnlyPart = (context: PartContext): string[] =>
   promptPart(context, 'record-only', {});
 
+/**
+ * What every review is told after its severity request; `descriptionFile` is
+ * the PR description, for the first review (`description-review.ts`).
+ */
+export const reviewParts = (
+  context: FlowContext,
+  descriptionFile?: string
+): string[] => [
+  ...minorLimits(context),
+  ...notePart(context),
+  ...recordOnlyPart(context),
+  ...wordingRepair(context),
+  ...(descriptionFile === undefined ?
+    []
+  : promptPart(context, 'review-description', {
+      DESCRIPTION_FILE: descriptionFile,
+    })),
+];
+
 /** `prompt` with the wording rule after it. */
 export const withWordingRepair = (
   context: PartContext,

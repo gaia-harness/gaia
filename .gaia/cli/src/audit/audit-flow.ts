@@ -40,6 +40,7 @@ import {requireOwedSuite} from './suite.js';
 import {wholeBranchPlan} from './tier-wiki.js';
 import {planTier} from './tier.js';
 import type {TierPlan} from './tier.js';
+import {requireReadTests, routeBeforeCalls} from './unread-tests.js';
 import type {AuditFlow} from './index.js';
 
 /**
@@ -88,7 +89,8 @@ export const auditFlow: AuditFlow = async (session) => {
     ...headAccepts,
   ];
 
-  // For every way this run can end clean, the accepted park's below included.
+  // These two are for every way this run can end clean, the accepted park's
+  // below included.
   const suiteContext = {
     auditFolder: preflight.auditFolder,
     effects,
@@ -96,6 +98,15 @@ export const auditFlow: AuditFlow = async (session) => {
     pr: options.pr,
     root: options.root,
     stage,
+    state,
+  };
+
+  const routeContext = {
+    auditFolder: preflight.auditFolder,
+    effects,
+    machineryRoot: preflight.machineryRoot,
+    root: options.root,
+    runFolder: preflight.runFolder,
     state,
   };
 
@@ -181,6 +192,7 @@ export const auditFlow: AuditFlow = async (session) => {
       // this run's summary replaces the parked run's as the newest, so they come
       // from its record.
       state.leftovers.push(...parkedLeftovers(parked));
+      requireReadTests(routeContext);
       await requireOwedSuite(suiteContext);
 
       return;
@@ -215,6 +227,8 @@ export const auditFlow: AuditFlow = async (session) => {
 
   const rulings = acceptRulings(state.everyAccept ?? []);
 
+  routeBeforeCalls(routeContext);
+
   // The distiller's own stop is a failed distillation; a rate limit is an
   // interruption, a tree change parks for its own reason, and a plain error is
   // a driver fault.
@@ -248,6 +262,9 @@ export const auditFlow: AuditFlow = async (session) => {
     branch: preflight.branch,
     briefFile: brief.briefFile,
     call,
+    ...(brief.descriptionFile === undefined ?
+      {}
+    : {descriptionFile: brief.descriptionFile}),
     designChoicesFile: brief.designChoicesFile,
     hasRequirements: brief.requirements.length > 0 || rulings.length > 0,
     isMaintainerRepo: isMaintainerRepository(roots),
@@ -304,6 +321,7 @@ export const auditFlow: AuditFlow = async (session) => {
 
   try {
     await flow(context);
+    requireReadTests(routeContext);
     await requireOwedSuite(suiteContext);
   } finally {
     releaseExcluded(context);

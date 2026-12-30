@@ -44,6 +44,7 @@ describe.each(['default', 'specialist'] as const)('in the %s audit', (flow) => {
   test('is recorded with the new reason when it is not met', async () => {
     const {context} = await audit({
       answers: {'saves a row': routed('fix', {artifact: 'still hollow'})},
+      disposition: 'cannot_fix',
       flow,
       lastCommitAt: AFTER,
       routes: [
@@ -78,6 +79,7 @@ describe.each(['default', 'specialist'] as const)('in the %s audit', (flow) => {
 
   test('is recorded with no call when no commit has changed its file since', async () => {
     const {asked, context} = await audit({
+      disposition: 'cannot_fix',
       flow,
       lastCommitAt: '2026-01-01T23:55:00Z',
       routes: [[JUDGED_EARLIER], [JUDGED_EARLIER]],
