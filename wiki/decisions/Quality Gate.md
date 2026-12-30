@@ -89,7 +89,7 @@ When an audit will read it:
 
 - **Steps 6 to 8** go to the audit's final tier. In their place, run each Playwright spec the work added or changed: `pnpm pw <spec files>`, by step 6's notes on `apps/web/.env`. Run step 7 too when the work adds or changes a variable in `apps/web/app/env.server.ts`: the audit cannot ask the user for its value.
 - **In the table**, write `commit hook` or `audit` for a step left out.
-- **After the commit**, read the hook's whole output, so never cut it with `tail`. It has to show the type check, lint-staged and the tests running: run each one it does not show now. Fix each console warning the work added, in a new commit. A test of a failure can log an error on purpose.
+- **After a commit whose steps 3 to 5 went to the hook**, read the hook's whole output, so never cut it with `tail`. It has to show the type check, lint-staged and the tests running: run each one it does not show now. Fix each console warning the work added, in a new commit. A test of a failure can log an error on purpose.
 
 ## The audit's tiers
 
