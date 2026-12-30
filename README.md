@@ -16,22 +16,13 @@ A disciplined harness for Claude Code. It keeps the code Claude ships production
 - **Claude can't merge** a source change until an audit clears it.
 - **The React frontend is ready.** You build the rest of your app on top, with any backend.
 
-**[Quick Start](#quick-start) · [What Breaks Claude](#what-breaks-claude-on-real-projects) · [Trust](#how-gaia-makes-claude-trustworthy) · [Token Economics](#how-gaia-keeps-claude-token-efficient) · [Tech Debt](#how-gaia-keeps-tech-debt-from-compounding) · [Tech Stack](#tech-stack) · [Claude Workflow](#claude-workflow) · [Feedback](#feedback) · [Docs](https://docs.gaiaharness.com/)**
-
-## Who It's For
-
-- Engineering teams whose AI output is outpacing their review process
-- Engineering leads standardizing how Claude works across the org
-- Teams that want production-grade defaults from the first commit
-- Individuals building apps with Claude
-
 ## Quick Start
 
 ```bash
 npx create-gaia@latest my-app
 ```
 
-This creates the project, installs it, and opens Claude Code to finish the setup with you. Claude asks a few questions, such as your app's title and languages, then offers to connect the project to GitHub. The [setup walkthrough](https://docs.gaiaharness.com/getting-started/gaia-init/) covers each step.
+This creates the project, installs it, and opens Claude Code to finish the setup with you. The [setup walkthrough](https://docs.gaiaharness.com/getting-started/gaia-init/) covers each step.
 
 > [!NOTE]
 > Don't clone or fork this repository to start a project. A clone keeps GAIA's own branding and release tooling, pointed at the wrong repo.
@@ -44,115 +35,33 @@ This creates the project, installs it, and opens Claude Code to finish the setup
 - **git** 2.40 or later, and **[jq](https://jqlang.org/)** 1.6 or later
 - **macOS or Linux.** On Windows, run inside [WSL2](https://learn.microsoft.com/en-us/windows/wsl/install). Native Windows is not tested.
 
-### Upgrading from 1.6.1
+**Upgrading from 1.6.1?** Follow the first line of the [v2.0.0 release](https://github.com/gaia-harness/gaia/releases/tag/v2.0.0).
 
-Open Claude Code in the 1.6.1 project. Ask it to fetch, verify, and follow the bundled 2.0.0 migration note, as the first line of the [v2.0.0 release](https://github.com/gaia-harness/gaia/releases/tag/v2.0.0) describes.
+## What GAIA Does
 
-## What Breaks Claude on Real Projects
+- **[Checks every commit](https://docs.gaiaharness.com/workflow/git-conventions/#native-git-hooks)** with type checks, over 1,200 lint rules, and the affected tests.
+- **[Audits code before it merges](https://docs.gaiaharness.com/workflow/code-audit-team/)**, comparing the change with what you asked for and fixing the serious problems it finds.
+- **[Stops risky actions](https://docs.gaiaharness.com/reference/hooks/)**, such as reading secrets, force-pushing `main`, or deleting your home folder.
+- **[Keeps a project wiki](https://docs.gaiaharness.com/maintenance/wiki/)**, so Claude looks up how your project works instead of working it out again.
+- **[Tracks tech debt](https://docs.gaiaharness.com/workflow/tech-debt/)** as GitHub issues when Claude finds a problem outside the change at hand.
+- **[Keeps the project current](https://docs.gaiaharness.com/maintenance/)**, with commands for dependencies, security advisories, and GAIA itself.
 
-Most setups treat Claude as a tool you hold. They add a `CLAUDE.md` and hope the model works out the rest. GAIA treats Claude as an engineer you _manage_, which means solving three problems.
+## Working With It
 
-- **Trust.** Without enforced conventions, any model drifts toward the average of its training data instead of your standards.
-- **Token economics.** Instructions pile up, repeat, and contradict each other, and every session pays for them.
-- **Compounding tech debt.** Dependencies age, dead code collects, and documentation drifts from the code while you ship features.
+Describe what you want, such as _"Add a zip-code field to the address form with validation."_ GAIA takes it from the first edit to a merged pull request.
 
-## How GAIA Makes Claude Trustworthy
-
-Rules and skills show Claude how your project does things. Hooks and gates enforce what must always hold, whatever Claude decides.
-
-### Checks on every commit
-
-Git hooks run type checks, lint, and the affected tests before a commit lands. Over 1,200 lint rules cover style, correctness, complexity, and accessibility. Commit messages follow Conventional Commits.
-
-Before a code change merges, the full [Quality Gate](https://docs.gaiaharness.com/workflow/code-audit-team/#quality-gate) also covers end-to-end tests, a dev-server check, and the production build.
-
-### Audit before every merge
-
-GAIA reviews each pull request before Claude can merge it. [The audit](https://docs.gaiaharness.com/workflow/code-audit-team/):
-
-- **Checks the change against what you asked for**, not only for bugs.
-- **Fixes the serious problems it finds**, then reviews its own fixes.
-- **Stops and asks you** when a serious problem is still open.
-
-It runs on your machine. A pull request with no code to audit, such as a dependency bump, gets a lighter review.
-
-### Guardrails
-
-[Hooks](https://docs.gaiaharness.com/reference/hooks/) stop Claude from risky actions, and Claude takes the safe route instead. They cover:
-
-- Reading `.env` files, keys, and credentials, or writing secrets into the repo
-- Committing to `main` or force-pushing it
-- Destructive deletes, such as `rm -rf` on your home folder or `.git`
-- Changing the lint config or Claude's settings without your approval
-
-## How GAIA Keeps Claude Token-Efficient
-
-- **Rules load when they apply.** Most rules stay out of the session until Claude works on a file they cover.
-- **A wiki remembers the project.** Architecture, decisions, and patterns live in `wiki/`, committed and shared with your team. Claude opens the one page it needs instead of working it out again.
-- **Scripts do the counting and checking.** Only the short result reaches Claude.
-
-See [how many tokens GAIA uses](https://docs.gaiaharness.com/models-and-context/token-efficiency/).
-
-## How GAIA Keeps Tech Debt From Compounding
-
-- **Problems found along the way are kept.** When Claude finds a real problem outside the change at hand, GAIA tracks it as a [GitHub issue](https://docs.gaiaharness.com/workflow/tech-debt/).
-- **Dead code stops at the push.** [Knip](https://knip.dev/) catches unused files, exports, and dependencies in the web app.
-- **The statusline says what is due**, such as outdated packages, security advisories, or a wiki that trails the code. Each has a [command](#commands).
+The commands you will meet first are `/gaia-debt`, which fixes tracked tech debt, and `/update-deps`, which updates your packages. The docs show [when to use each command](https://docs.gaiaharness.com/workflow/#when-to-reach-for-a-command).
 
 ## Tech Stack
 
-GAIA [configures all of it](https://docs.gaiaharness.com/getting-started/project-layout/#the-frontend-stack) for you.
+React Router 8, TypeScript, Tailwind, and shadcn/ui, tested with Storybook, Vitest, and Playwright. See [the full stack](https://docs.gaiaharness.com/getting-started/project-layout/#the-frontend-stack).
 
-| Area         | What you get                                                                                                                                                                          |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| App          | [React Router 8](https://reactrouter.com/) with server rendering, and [TypeScript](https://www.typescriptlang.org/) in strict mode                                                    |
-| UI           | [Tailwind](https://tailwindcss.com/), [shadcn/ui](https://ui.shadcn.com/) on [Base UI](https://base-ui.com/), [lucide-react](https://lucide.dev/) icons, dark mode, and toasts        |
-| Forms        | [Conform](https://conform.guide/) and [Zod](https://zod.dev/)                                                                                                                         |
-| Languages    | [remix-i18next](https://github.com/sergiodxa/remix-i18next), with working examples                                                                                                    |
-| Tests        | [Storybook](https://storybook.js.org/) stories run by [Vitest](https://vitest.dev/) in a real browser with accessibility checks, and [Playwright](https://playwright.dev/) end to end |
-| Visual tests | [Chromatic](https://www.chromatic.com/), in light and dark mode                                                                                                                       |
-| API mocks    | [MSW](https://mswjs.io/), shared by tests and Storybook                                                                                                                               |
-| Code quality | [ESLint](https://eslint.org/), [Stylelint](https://stylelint.io/), [Prettier](https://prettier.io/), and [commitlint](https://commitlint.js.org/)                                     |
+## Learn More
 
-GAIA doesn't pick a host or a backend. Ask Claude to [set up deployment](https://docs.gaiaharness.com/getting-started/deployment/) for yours.
-
-### Repository layout
-
-- **The root** holds the harness, in `.claude/`, `.gaia/`, `.githooks/`, `.github/`, and `wiki/`. Start Claude here for audits, merges, and GAIA's commands.
-- **`apps/web/`** holds the React app. You can also start Claude here for frontend work.
-
-## Claude Workflow
-
-You describe what you want, and GAIA carries it from the first edit to a merged pull request. Try:
-
-- _"Add a new route for settings."_
-- _"Add German as a supported language."_
-- _"Add a zip-code field to the address form with validation."_
-- _"How does dark mode work here?"_
-
-The [workflow overview](https://docs.gaiaharness.com/workflow/) shows each step.
-
-### Commands
-
-You don't need these day to day. The statusline suggests most of them when they have work to do.
-
-| Command                                                                          | What it does                                                                                   |
-| -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| [`/gaia-debt`](https://docs.gaiaharness.com/workflow/debt/)                      | Fixes the tech-debt backlog, most severe first                                                 |
-| [`/gaia-next`](https://docs.gaiaharness.com/workflow/autonomy/#run-it-in-a-loop) | Runs the next open job. A bare `/loop` repeats it until none are left                          |
-| [`/update-deps`](https://docs.gaiaharness.com/maintenance/update-deps/)          | Resolves security advisories and updates packages, with the code changes a major version needs |
-| [`/update-gaia`](https://docs.gaiaharness.com/maintenance/update-gaia/)          | Brings in the latest GAIA release and keeps your customizations                                |
-| [`/gaia-wiki`](https://docs.gaiaharness.com/maintenance/wiki/)                   | Brings the wiki up to date with the code and cleans it up                                      |
-| [`/gaia-cleanse`](https://docs.gaiaharness.com/maintenance/cleanse/)             | Removes stale, repeated, or contradictory text from Claude's memory and rules                  |
-| [`/gaia-codify`](https://docs.gaiaharness.com/maintenance/codify/)               | Turns a recurring audit finding into a check, a skill, or a rule                               |
-| [`/gaia-residue`](https://docs.gaiaharness.com/maintenance/residue/)             | Sorts the findings audits left unfixed                                                         |
-| [`/gaia-fitness`](https://docs.gaiaharness.com/maintenance/fitness/)             | Grades your Claude setup from F to A+ and offers fixes                                         |
-| [`/gaia-react-perf`](https://docs.gaiaharness.com/skills/react-performance/)     | Finds why a component re-renders when it shouldn't                                             |
-| [`/gaia-forensics`](https://docs.gaiaharness.com/maintenance/forensics/)         | Turns a GAIA command or hook that went wrong into a bug report                                 |
-
-### Rules, Hooks, Skills
-
-Everything is plain files in `.claude/` and `apps/web/.claude/`. Ask Claude to explain, change, or add to any of them. The docs list every [rule](https://docs.gaiaharness.com/reference/rules/), [hook](https://docs.gaiaharness.com/reference/hooks/), and [skill](https://docs.gaiaharness.com/skills/).
+- [gaiaharness.com](https://gaiaharness.com/) explains why GAIA exists and what it solves.
+- [The docs](https://docs.gaiaharness.com/) cover everything in detail.
+- [Workflow overview](https://docs.gaiaharness.com/workflow/) follows a task from prompt to merge.
+- [Project layout](https://docs.gaiaharness.com/getting-started/project-layout/) shows what is where.
 
 ## Feedback
 
