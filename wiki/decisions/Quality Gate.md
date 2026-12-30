@@ -4,13 +4,13 @@ status: active
 priority: 1
 date: 2026-04-20
 created: 2026-04-20
-updated: 2026-12-29
+updated: 2026-12-30
 tags: [decision, ci, quality]
 ---
 
 # Decision: Mandatory Quality Gate
 
-Claude runs these steps before any `git commit`. The pre-commit hook runs only some of them. Fix what a step reports before going on: every error and every warning. After a fix, run again every step the fix could affect, not the whole gate.
+Claude runs these steps before any `git commit`, less the ones that [[#What the hook and the audit run]] lets it leave out. Fix what a step reports before going on: every error and every warning. After a fix, run again every step the fix could affect, not the whole gate.
 
 ## Steps
 
@@ -57,7 +57,7 @@ Stage the commit first: with nothing staged, this check always skips the gate.
 Quick check:
 
 ```bash
-(quick_check_list="$(mktemp)" && git diff --cached --name-only -z >"$quick_check_list" && "$(git rev-parse --show-toplevel)/.gaia/cli/gaia" audit gate-paths <"$quick_check_list"; quick_check_status=$?; rm -f "$quick_check_list"; exit "$quick_check_status")
+(quick_check_list="$(mktemp)" && git diff --cached --name-only --no-renames -z >"$quick_check_list" && "$(git rev-parse --show-toplevel)/.gaia/cli/gaia" audit gate-paths <"$quick_check_list"; quick_check_status=$?; rm -f "$quick_check_list"; exit "$quick_check_status")
 ```
 
 - **Exit 40**: nothing staged can change a result of steps 2 to 9. Go to step 10. The value-set step runs even then.
@@ -72,6 +72,24 @@ Frontend filter:
 grep -vE '^\.gaia/(cli|tests|scripts)/'
 ```
 <!-- gaia:maintainer-only:end -->
+
+## What the hook and the audit run
+
+When `gaia audit run` will read this commit, leave out what the commit hook or that audit runs anyway.
+
+**Will an audit read it?** Yes only when the commit is on a branch whose pull request you will take to the merge by [[PR Merge Workflow]], and that pull request is neither of the two kinds that run no audit ([[PR Merge Workflow#Run the audit]]). Otherwise run every step: a commit on the default branch, work that ends without a pull request, a dependency bump that takes a review instead, or any commit you cannot tell about.
+
+When an audit will read it:
+
+- **Steps 3 to 5**, all but step 5's `gate-member-warnings.sh`, go to the commit hook when this check exits 0 and prints nothing. On any path it prints, or another exit, run them here.
+
+  ```bash
+  <the Quick check> | bash .gaia/scripts/gate-hook-gaps.sh
+  ```
+
+- **Steps 6 to 8** go to the audit's final tier. In their place, make sure `apps/web/.env` exists, by step 6's notes, and run each Playwright spec the work added or changed: `pnpm pw <spec files>`. Run step 7 too when the work, or a merge of the default branch into its branch, adds or changes a variable in `apps/web/app/env.server.ts`: the audit cannot ask the user for its value.
+- **In the table**, write `commit hook` or `audit` for a step left out.
+- **After a commit whose steps 3 to 5 went to the hook**, read the hook's whole output, so never cut it with `tail`. It has to show the type check, lint-staged and the tests running: run each one it does not show now. Fix each console warning the work added, in a new commit. A test of a failure can log an error on purpose.
 
 ## The audit's tiers
 

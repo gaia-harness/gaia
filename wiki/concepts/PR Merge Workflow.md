@@ -57,7 +57,7 @@ git merge --no-edit "origin/$default_branch"
 <!-- gaia:maintainer-only:start -->
 - **Start the truth check** as soon as the code is finished and committed: follow `.claude/skills/gaia-truth/SKILL.md` (`## Check a branch`). Go on with the next steps while it runs.
 <!-- gaia:maintainer-only:end -->
-- **Run the checks that cover the change**: its tests and linters, the [[Quality Gate]] when it applies, and any suite that consumes what changed. Rerun them after the last edit, prose included.
+- **Run each suite that covers the change and that the [[Quality Gate]] does not name.** Rerun one only after an edit that could affect it, prose included. Do not repeat a check that a commit ran or that the gate leaves to the audit.
 <!-- gaia:maintainer-only:start -->
 - **Check the commits made since the truth check started**, beside the verify below: follow step 4 of `.claude/skills/gaia-truth/SKILL.md` (`## Check a branch`).
 - **Run `bash .gaia/tests/verify-harness.sh branch`** once per pull request, after the last planned edit, with the resume point written first (`#### Run it`, **Checkpoint before the wait**). After it passes, run no local verify before a later audit.

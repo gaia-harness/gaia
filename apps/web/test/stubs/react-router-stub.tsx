@@ -42,6 +42,10 @@ type RouteBinding = {
 // route with a param or a client function. The stub only forwards them.
 type RouteDataFunction = (args: never) => unknown;
 
+// The server resolves a `loader` before the first paint. The stub runs it in the
+// browser, where React Router warns about a route with no fallback.
+const renderNothing = () => null;
+
 const bindRoute = (
   route: RouteBinding,
   topLevel: Pick<ReactRouterDecoratorOptions, 'action' | 'loader'>
@@ -66,7 +70,10 @@ const bindRoute = (
 
   return {
     action: (route.action ?? route.clientAction) as RouteObject['action'],
-    HydrateFallback: route.HydrateFallback,
+    // A route with a `clientLoader` needs its own fallback, so one without it
+    // keeps React Router's warning.
+    HydrateFallback:
+      route.HydrateFallback ?? (route.clientLoader ? undefined : renderNothing),
     loader: (route.loader ?? route.clientLoader) as RouteObject['loader'],
   };
 };
@@ -99,6 +106,7 @@ const decorator =
       {
         action,
         Component: () => <Story />,
+        HydrateFallback: renderNothing,
         ...rest,
         ...routeBinding,
         // A plain `id` key, present as undefined when unset, fails

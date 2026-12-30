@@ -126,7 +126,7 @@ Before any `git commit` that stages a file under `{PKG}/`, run these in order. F
 This gate adds to `.claude/rules/quality-gate.md`. Run its stop-and-report step (`wiki/decisions/Quality Gate.md`) once for the whole commit, not once per gate.
 ```
 
-Steps 1 and 2 are the member scripts the root gate's `typecheck` and `lint` already run, and its `test:ci` runs the member's suites ([[Package Descriptor#Adding an app or package]]). Cross-link: [[Quality Gate]].
+Step 1 is the member script the root gate's `typecheck` already runs, and its `test:ci` runs the member's suites ([[Package Descriptor#Adding an app or package]]). Step 2 is for a member whose files the shared gate's Quick check does not match; a JavaScript or TypeScript member leaves it out, because the root gate lints it. Cross-link: [[Quality Gate]].
 
 ## 8. API service layer swap
 

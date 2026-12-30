@@ -21,8 +21,8 @@
 # at all (that keeps the verdict advisory).
 #
 # This gate does NOT re-check static test-honesty lint. That invariant is owned,
-# once, by its own gate: the Quality Gate at commit (eslint --max-warnings=0) and
-# CI lint at PR. A file carrying a honesty-lint error cannot be committed or
+# once, by its own gate: lint at commit (eslint --max-warnings=0) and CI lint at
+# PR. A file carrying a honesty-lint error cannot be committed or
 # merged, so re-checking it here would double-gate an invariant another system
 # already enforces ruthlessly. The worthiness gate owns presence; lint owns
 # honesty.

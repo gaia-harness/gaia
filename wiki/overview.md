@@ -59,7 +59,7 @@ Route files are flat, dot-delimited, and grouped by name prefix. See [[Routing]]
 
 ## Quality Gate
 
-Every change passes through [[Quality Gate]]: value sets → typecheck → lint → unit test → E2E → dev smoke → build. Pre-commit hooks enforce a subset on every commit; Claude runs the full pipeline before any source-touching commit (`gaia audit run` groups the steps into its own tiers, see [[Quality Gate#The audit's tiers]]). Zero tolerance for warnings.
+Every change passes through [[Quality Gate]]: value sets → typecheck → lint → unit test → E2E → dev smoke → build. On a pull request that will be audited, the commit hook and `gaia audit run` run most of these steps; Claude runs all of them before any other source-touching commit. Zero tolerance for warnings.
 
 ## Knowledge Hygiene
 

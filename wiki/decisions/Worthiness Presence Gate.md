@@ -46,7 +46,7 @@ gating the merge on a judgement call.
 The gate reads no verdict and re-runs no lint. What makes a test hollow is
 `.claude/doctrine/testing.md` (`## What to test`, **Hollow test.**), and a
 fresh-context reader judges it: the worthiness evaluator. Two
-mechanical patterns also fail lint, at the [[Quality Gate]] and in CI: a
+mechanical patterns also fail lint, at commit and in CI: a
 call-through-only assertion (`vitest/prefer-called-with`) and a server or
 internals import (`no-restricted-imports`). No lint enforces the same-module-mock
 or literal-tautology patterns; only the reader's judgment covers them. GAIA gates
