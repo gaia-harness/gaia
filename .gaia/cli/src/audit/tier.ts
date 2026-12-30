@@ -330,6 +330,11 @@ const hasUnreadStories = ({
 }: Partial<Pick<FlowContext, 'state'>>): boolean =>
   (state?.unreadTests ?? []).length > 0;
 
+// A plan with no state has no audit, so no description to compare: a replay
+// tape holds no answer for that read.
+const hasState = ({state}: Partial<Pick<FlowContext, 'state'>>): boolean =>
+  state !== undefined;
+
 /** The plan from an earlier reviewed record on this pull request. */
 const planFromRecord = (
   context: FlowContext,
@@ -371,7 +376,7 @@ const planFromRecord = (
 
   const scope = {
     ancestor,
-    ...(isDescriptionChanged(context, seed) ?
+    ...(hasState(context) && isDescriptionChanged(context, seed) ?
       {isDescriptionChanged: true as const}
     : {}),
     isSpecialistSeed: seed.route === 'specialist',

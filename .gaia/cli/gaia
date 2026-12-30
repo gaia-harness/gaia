@@ -37071,6 +37071,7 @@ var readPlanInputs = (context) => {
 var hasUnreadStories = ({
   state
 }) => (state?.unreadTests ?? []).length > 0;
+var hasState = ({ state }) => state !== void 0;
 var planFromRecord = (context, { classes, driver, records, route }) => {
   const seed = findSeed(context, { driver, records });
   if (seed?.reviewed_head === void 0 || seed.findings === void 0) {
@@ -37097,7 +37098,7 @@ var planFromRecord = (context, { classes, driver, records, route }) => {
   if (reason !== void 0) return full(reason);
   const scope = {
     ancestor,
-    ...isDescriptionChanged(context, seed) ? { isDescriptionChanged: true } : {},
+    ...hasState(context) && isDescriptionChanged(context, seed) ? { isDescriptionChanged: true } : {},
     isSpecialistSeed: seed.route === "specialist",
     ...seed.leftovers === void 0 ? {} : { leftovers: seed.leftovers },
     paths,
@@ -47441,6 +47442,9 @@ var runProseTier = async (context, steps = flowSteps) => {
     async () => proseCheck(flow, "prose", plan.ancestor)
   );
   context.state.reviewedHead = context.preAuditHead;
+  if (gitText(context, "rev-parse", "HEAD") !== context.preAuditHead) {
+    await steps.runWorthiness(context);
+  }
   await checkingWording(context, async () => ciPath(flow));
   await steps.recordPreexisting(context, context.state.findings);
   settleLeftovers(context);

@@ -7,10 +7,14 @@ import {runFlow} from '../run.js';
 import type {FlowContext} from '../state.js';
 import {PR_BODY_FILE} from '../state.js';
 import type {NarrowPlan} from '../tier.js';
+import {weakTestTargets} from '../weak-tests.js';
+import {runWorthiness} from '../worthiness-pass.js';
+import type {RouteElement} from '../worthiness-route.js';
 import {summary} from './comment-fixtures.js';
 import {fakeEffects} from './fake-effects.js';
 import {flowContext, proveNothing} from './fix-world.js';
 import {sideBySideSteps} from './side-by-side-steps.js';
+import {element, setup} from './worthiness-flow-world.js';
 
 const ANCESTOR = 'c'.repeat(40);
 
@@ -95,6 +99,49 @@ describe('the prose tier', () => {
 
     expect(log).toEqual(['final gate', `prose ${ANCESTOR}`, 'ci']);
     expect(context.state.reviewedHead).toBe(context.preAuditHead);
+  });
+
+  test('a weak test a fix tightened is judged before the CI wait', async () => {
+    const weak = element('settled', {
+      artifact: 'passes with the code broken',
+      authored: true,
+      verdict: 'fix',
+    });
+    const judge = setup({routes: [[weak], [element('keep')]]});
+    const {steps} = harness();
+    const context: FlowContext = {
+      ...judge.context,
+      isUnacceptedAuthored: () => true,
+      preAuditHead: ANCESTOR,
+    };
+    let callsAtCi = 0;
+
+    judge.effects.files.set(
+      '/machinery/.gaia/scripts/audit-fix-verify-tests-lib.sh',
+      'weak-test-lost'
+    );
+    context.state.firstRoute = [weak as RouteElement];
+    context.state.tier = plan();
+    await runProseTier(context, {
+      ...steps,
+      runProseCheck: async () => {
+        for (const found of weakTestTargets(context)) found.outcome = 'fixed';
+
+        return undefined;
+      },
+      runWorthiness,
+      waitForCi: async () => {
+        callsAtCi = judge.calls.length;
+
+        return {kind: 'green'};
+      },
+    });
+
+    expect(callsAtCi).toBe(1);
+    expect(judge.calls[0]?.prompt).toContain('does a thing');
+    expect(context.state.findings).toMatchObject([
+      {outcome: 'fixed', testName: 'does a thing'},
+    ]);
   });
 
   test('a prose fix takes a fix review, as any fix does', async () => {
