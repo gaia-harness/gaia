@@ -14,6 +14,16 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+### Changed
+
+- **Each check runs once before the first audit:** when an audit will read a commit, the Quality Gate no longer runs the type check, lint and tests that the commit hook runs on that commit, nor the full browser suite, dev smoke test and build that `gaia audit run` runs. Claude still runs each browser test the work added or changed, and a commit with no audit after it keeps the full gate (#4706).
+- **Claude lints once,** when the code and its tests are written, instead of after each edit (#4706).
+
+### Fixed
+
+- **Claude now sees console warnings from passing tests:** Vitest hid them whenever Claude ran the suite, so the Quality Gate's check for them found nothing. Claude now reads them in the commit's output and fixes each one your change adds (#4706).
+- **Browser test runs no longer rebuild a cache under each other:** the test servers that hold seeded data shared one dependency cache with the normal dev server, and each rebuilt it for itself on every run, which could reload a page in the middle of a test. They now keep their own (#4706).
+
 ## [2.4.6] - 2026-12-30
 
 ### Changed

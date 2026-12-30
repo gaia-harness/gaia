@@ -306,7 +306,7 @@ Keep for the summary:
 
 ## Quality gate
 
-Run `wiki/decisions/Quality Gate.md` in the acting tree, with its auto-fixes, and stop before its step 10: `## Review point` asks the one commit question.
+Run every step of `wiki/decisions/Quality Gate.md` in the acting tree, with its auto-fixes, leaving none to the commit hook or the audit: the review point shows the results. Stop before its step 10: `## Review point` asks the one commit question.
 
 Red: ask with `AskUserQuestion` (header `Gate red`), the failing output in the question, `Fix it now (Recommended)` or `Stop here`. Fix it, then run again what the page says to after a fix, twice at most. Still red after that: show the failing output and stop. The update stays uncommitted in the worktree.
 

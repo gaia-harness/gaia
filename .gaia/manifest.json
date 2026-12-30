@@ -360,6 +360,7 @@
     ".gaia/scripts/gaia-next-handoff-lib.sh": "owned",
     ".gaia/scripts/gaia-next-usage-lib.sh": "owned",
     ".gaia/scripts/gaia-next.sh": "owned",
+    ".gaia/scripts/gate-hook-gaps.sh": "owned",
     ".gaia/scripts/gate-member-warnings.sh": "owned",
     ".gaia/scripts/gh-artifact-lib.sh": "owned",
     ".gaia/scripts/gh-repository-lib.sh": "owned",
