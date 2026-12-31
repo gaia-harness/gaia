@@ -48,7 +48,7 @@ const send = async (
   {method = 'GET', origin = 'http://localhost'} = {}
 ) => {
   const response = await handleRequest(
-    new Request(`${origin}${target}`, {method})
+    new Request(`${origin}${target}`, {headers: {Origin: origin}, method})
   );
   await response.body?.cancel();
 

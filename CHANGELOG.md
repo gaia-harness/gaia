@@ -13,6 +13,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 ### Changed
 
 - **Pull request CI runs Vitest and Playwright at the same time:** the `Vitest and Playwright` check waits for the slower of the two instead of both in turn. It keeps its name and needs both to pass, at the cost of slightly more GitHub Actions minutes, because each part sets up its own job (#4726).
+- **Posts to a route without a component are accepted only from your app's own origin:** a new middleware on the root route covers every route that has an action but neither a component nor an error boundary, including ones you add later, and answers 403 to a direct post from any other origin, another subdomain, or a sender that names no origin. Your app's own forms and fetchers work as before. **Action required:** in each such route that takes posts from other sites or programs, such as a webhook, add `export const handle = {allowCrossOriginPosts: true};` and keep verifying the sender in its action. A test that posts to one of the other routes now has to send your app's address as its `Origin` header.
 
 ### Fixed
 

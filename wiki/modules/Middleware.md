@@ -5,7 +5,7 @@ status: active
 language: typescript
 purpose: React Router middleware
 created: 2026-04-20
-updated: 2026-12-28
+updated: 2026-12-31
 tags: [module, middleware]
 ---
 
@@ -17,10 +17,11 @@ tags: [module, middleware]
 
 Middleware is the right home for per-request setup that loaders shouldn't have to repeat; i18n is the canonical example. Add new middleware here when a concern needs to run on every request before any loader executes. A request that matches no route runs no middleware.
 
-`root.tsx` registers two on the server, in this order:
+`root.tsx` registers three on the server, in this order:
 
-1. `trailingSlashMiddleware` redirects a GET or HEAD for `/about/` to `/about` with a 301, keeping the query string, resource routes included. A path `resolveLocalRedirect` refuses, such as `//example.com/`, gets no redirect.
-2. `i18nextMiddleware` (`i18next.ts`) attaches the i18next instance and language to `context`. Loaders read them with `getLanguage(context)` and `getInstance(context)`; see [[i18n]].
+1. `sameOriginMiddleware` refuses a direct post from another origin to a route with no component: `apps/web/.claude/rules/routes.md` (`## Posts to a route with no component`).
+2. `trailingSlashMiddleware` redirects a GET or HEAD for `/about/` to `/about` with a 301, keeping the query string, resource routes included. A path `resolveLocalRedirect` refuses, such as `//example.com/`, gets no redirect.
+3. `i18nextMiddleware` (`i18next.ts`) attaches the i18next instance and language to `context`. Loaders read them with `getLanguage(context)` and `getInstance(context)`; see [[i18n]].
 
 The app does not redirect `www.`: configure the canonical host at the host or CDN.
 

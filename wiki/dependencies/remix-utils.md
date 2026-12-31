@@ -4,7 +4,7 @@ status: active
 package: remix-utils
 role: utility-belt
 created: 2026-06-25
-updated: 2026-12-22
+updated: 2026-12-31
 tags: [dependency, claude, decision-map]
 ---
 
@@ -20,7 +20,7 @@ Risk-sorted, footguns first. Each row pairs a trap to hand-roll with the resolva
 |---|---|---|---|
 | Hand-rolled client-only / hydration guard (`useState` + `useEffect` flag) | `remix-utils/use-hydrated` (component-wrapper sibling: `remix-utils/client-only`) | `useSyncExternalStore`-based, no provider, avoids hydration mismatch; in-repo usage: `apps/web/app/components/document/meta-hydrated/index.tsx` | `### useHydrated` (and `### ClientOnly`) |
 | Hand-rolled SSE hook / `EventSource` wiring | `remix-utils/sse/react` (server emitter: `remix-utils/sse/server`) | Manages the connection lifecycle and cleanup; a hand-rolled hook leaks connections | `### Server-Sent Events` |
-| Hand-rolled CSRF check or token | First see `## CSRF` below. Origin check: `remix-utils/middleware/csrf`. Token: `remix-utils/middleware/csrf-token` (classic split `remix-utils/csrf/server` + `remix-utils/csrf/react` for non-middleware routes) | Battle-tested origin check, token generation and verification; rolling your own is a security footgun | `#### CSRF Middleware`, `#### CSRF Token Middleware` (classic: `### CSRF`) |
+| Hand-rolled CSRF check or token | First see `## CSRF` below: the app already checks the origin. Token: `remix-utils/middleware/csrf-token` (classic split `remix-utils/csrf/server` + `remix-utils/csrf/react` for non-middleware routes) | Battle-tested token generation and verification; rolling your own is a security footgun | `#### CSRF Token Middleware` (classic: `### CSRF`) |
 | Hand-rolled bot/spam honeypot field | `remix-utils/middleware/honeypot` (classic split `remix-utils/honeypot/server` + `remix-utils/honeypot/react` for non-middleware routes) | Rejects a filled hidden field, and a valid-from value that is missing, invalid or in the future. It does not reject a fast submission, and it skips a post with both honeypot fields absent unless `strict: true` is set | `#### Honeypot Middleware` (classic: `### Form Honeypot`) |
 | Hand-rolled safe-redirect check | `remix-utils/safe-redirect` | Blocks `//` and `/\` protocol-relative escapes; naive checks miss them. In this app's code, see the redirect divergence below: use `resolveLocalRedirect` | `### Safe Redirects` |
 
@@ -35,8 +35,8 @@ Risk-sorted, footguns first. Each row pairs a trap to hand-roll with the resolva
 
 Use the first of these that covers the route:
 
-1. **React Router's own check, nothing to add.** It rejects a mutation whose `Origin` header does not match the request's origin, for document requests and single-fetch data requests; `allowedActionOrigins` in `react-router.config.ts` lists other hosts to accept, without a scheme (`www.example.com`). A request with no `Origin` header passes. A direct post to a resource route (no default export or `ErrorBoundary`) is never checked.
-2. **`remix-utils/middleware/csrf`, for direct posts to resource routes.** By default it allows a mutation only when `Sec-Fetch-Site` is `same-origin` or `same-site` (a sibling subdomain), and answers 403 otherwise, a missing header included; its `origin` option accepts listed cross-site origins, scheme included (`https://www.example.com`), matched on `Origin`, then `Referer`. It needs no token and no peer. On the root route it covers every route, so put it on a layout route that leaves out routes meant to take cross-site posts, such as webhooks.
+1. **React Router's own check, nothing to add.** It rejects a mutation whose `Origin` header does not match the request's origin, for document requests and single-fetch data requests; `allowedActionOrigins` in `react-router.config.ts` lists other hosts to accept, without a scheme (`www.example.com`). A request with no `Origin` header passes. It leaves direct posts to a resource route (no default export or `ErrorBoundary`) to the next check.
+2. **The app's `sameOriginMiddleware`, for direct posts to resource routes, nothing to add.** What it covers and how a webhook opts out: `apps/web/.claude/rules/routes.md` (`## Posts to a route with no component`). Do not swap in `remix-utils/middleware/csrf`: it accepts posts from sibling subdomains, and it refuses the app's own posts over plain HTTP, where browsers send no `Sec-Fetch-Site`.
 3. **`remix-utils/middleware/csrf-token`, when an origin check is not enough.** It checks form bodies only (`multipart/form-data`, `application/x-www-form-urlencoded`): any other mutation, JSON included, passes without a token, so keep the origin check on routes that accept one.
 
 ## Considered but excluded
