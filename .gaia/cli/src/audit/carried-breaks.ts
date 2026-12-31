@@ -1,6 +1,7 @@
 /**
- * What an audit's own fix broke and an earlier run left unrepaired. No run ends
- * clean while one stands, so the next run reads them from the records again.
+ * What an audit's own fix broke and an earlier run left unrepaired. A run
+ * parks on a serious one (`blockingBreaks`) and lists any other, and its record
+ * names both, so the next run reads them from the records again.
  */
 import {z} from 'zod';
 import path from 'node:path';

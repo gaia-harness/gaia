@@ -3,6 +3,7 @@ import path from 'node:path';
 import {isFixerNote, unsettledQuestion} from './finding-notes.js';
 import {ownFixRecordFields} from './record.js';
 import type {RecordFinding} from './record.js';
+import {isAdmittedClaim} from './requirement-claim.js';
 import type {Finding, FlowContext} from './state.js';
 import {isSettledByCheck, isWeakTest, logEvent} from './state.js';
 import {git} from './step-helpers.js';
@@ -277,7 +278,6 @@ export const writeWholeRangeScope = (
 
 const toRecordFinding = (held: Finding): RecordFinding => {
   const {
-    admittedAs,
     category,
     challenger,
     deferral,
@@ -334,7 +334,7 @@ const toRecordFinding = (held: Finding): RecordFinding => {
       {}
     : {
         requirement: {
-          ...(admittedAs === 'requirement' ? {admitted: true} : {}),
+          ...(isAdmittedClaim(held) ? {admitted: true} : {}),
           ...requirement,
         },
       }),

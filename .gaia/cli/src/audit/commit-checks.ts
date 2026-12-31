@@ -1,6 +1,6 @@
 /**
  * The proof that lets the commit hook skip a check the audit just passed. The
- * gate notes the tree its typecheck and test suite passed on. Before a fix is
+ * gate notes the tree its typecheck and tests passed on. Before a fix is
  * committed, the driver writes a record named for the tree about to be
  * committed, in the protected audit folder, which Claude's own tools cannot
  * write. `.gaia/scripts/audited-commit-check.sh` reads it in the hook.
@@ -15,11 +15,20 @@ import {recordDirectory} from './record.js';
 import type {FlowContext} from './state.js';
 import {git, isRecord, showAt} from './step-helpers.js';
 
+/** The gate step that runs the hook's own test script in every workspace member. */
+export const RELATED_TESTS_STEP = 'related-tests';
+
 // By the gate step's name: the root script that step runs, and the package
-// script the hook runs.
+// script the hook runs. The related tests need no root script: their step runs
+// the hook's script itself.
 const COVERED_CHECKS = [
   {hookScript: 'typecheck', rootScript: 'typecheck', step: 'typecheck'},
   {hookScript: 'test:lint-staged', rootScript: 'test:ci', step: 'unit'},
+  {
+    hookScript: 'test:lint-staged',
+    rootScript: undefined,
+    step: RELATED_TESTS_STEP,
+  },
 ] as const;
 
 type CoveredCheck = (typeof COVERED_CHECKS)[number];
@@ -39,7 +48,7 @@ const workingTree = (context: FlowContext): string | undefined => {
   return 'error' in written ? undefined : written.tree;
 };
 
-/** Notes the tree the gate's typecheck and suite are about to read. Call it after every step that writes files. */
+/** Notes the tree the gate's typecheck and tests are about to read. Call it after every step that writes files. */
 export const startCheckedTree = (context: FlowContext): void => {
   const tree = workingTree(context);
 
@@ -66,6 +75,16 @@ export const settleCheckedTree = (
   }
 
   checkedTrees.set(context.state, trees);
+};
+
+/** Whether the gate's full test suite passed on the tree the real index holds. */
+export const didSuitePassOnIndex = (context: FlowContext): boolean => {
+  const checked = checkedTrees.get(context.state)?.get('unit');
+
+  return (
+    checked !== undefined &&
+    git(context, 'write-tree').stdout.trim() === checked
+  );
 };
 
 const parsed = (
@@ -115,9 +134,11 @@ const runsInEveryMember = (script: unknown, name: string): boolean =>
 const VITEST_RUN =
   /^vitest(?=.* --run(?: |$))(?: --run| --passWithNoTests| --coverage| --changed| --bail \d+)+$/;
 
-// The hook's tests are a subset of the suite only when the two commands differ
-// in nothing but which tests they select and when they stop.
-const isSubsetOfSuite = (scripts: Record<string, unknown>): boolean => {
+/**
+ * Whether the hook's tests are a subset of the suite: only when the two commands
+ * differ in nothing but which tests they select and when they stop.
+ */
+export const isSubsetOfSuite = (scripts: Record<string, unknown>): boolean => {
   const suite = scripts['test:ci'];
   const changed = scripts['test:lint-staged'];
 
@@ -130,7 +151,7 @@ const isSubsetOfSuite = (scripts: Record<string, unknown>): boolean => {
   );
 };
 
-/** The packages, by path, whose hook check the root script covers in `tree`. */
+/** The packages, by path, whose hook check the gate step covers in `tree`. */
 const coveredPackages = (
   context: FlowContext,
   tree: string,
@@ -152,7 +173,8 @@ const coveredPackages = (
 
   if (
     !Array.isArray(packages) ||
-    !runsInEveryMember(rootScripts[rootScript], rootScript)
+    (rootScript !== undefined &&
+      !runsInEveryMember(rootScripts[rootScript], rootScript))
   ) {
     return [];
   }
@@ -165,6 +187,7 @@ const coveredPackages = (
         folder !== '.' &&
         isWorkspaceMember(patterns, folder) &&
         (hookScript === 'typecheck' ||
+          rootScript === undefined ||
           isSubsetOfSuite(scriptsAt(context, tree, `${folder}/package.json`)))
     );
 };

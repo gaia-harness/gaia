@@ -18,6 +18,7 @@ import {buildBrief} from './brief.js';
 import {carryFixBreaks} from './carried-breaks.js';
 import {runDefaultFlow} from './default-flow.js';
 import {releaseExcluded} from './fix-exclude.js';
+import {runKeepingPlaywrightOwed} from './fix-final-gate.js';
 import {settleCarriedLeftovers} from './leftover-settle.js';
 import {unacceptedAuthored} from './minor-rubric.js';
 import {
@@ -320,7 +321,7 @@ export const auditFlow: AuditFlow = async (session) => {
   });
 
   try {
-    await flow(context);
+    await runKeepingPlaywrightOwed(context, flow);
     requireReadTests(routeContext);
     await requireOwedSuite(suiteContext);
   } finally {

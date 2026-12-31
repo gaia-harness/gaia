@@ -88,18 +88,18 @@ Commit every file the branch needs before the audit. The checks read a file that
 
 A default audit reviews what it committed, unless that changed only comments and docs. The lighter specialist route does the same for its first fix. The reviewer is a new read-only session that never sees what the fixer said. `.gaia/audit/prompts/review-own-fix.md` says what it reports.
 
-A run makes at most two of these reviews, with one repair between them. A fix of a red required check is reviewed past that bound. A break found when no repair is left parks the run, unless it is a Minor the audit only lists.
+A run makes at most two of these reviews, with one repair between them. A fix of a red required check is reviewed past that bound. A break found when no repair is left parks the run when it is a Critical, a Major or a security finding. A Minor is listed.
 
-A Minor that the audit's own fix broke is only listed when it is rare and harmless or no user would notice it. Any other is repaired while the run has a repair left, and parks the run when it has none. For a Minor not held as a security finding, the full specialist audit follows the same rule in every review of a fix.
+A Minor that the audit's own fix broke is listed without a repair when it is rare and harmless or no user would notice it. Any other is repaired while the run has a repair left, and listed when it has none: tagged with the stated requirement it breaks, when it breaks one. For a Minor not held as a security finding, the full specialist audit follows the same rule in every review of a fix.
 
-- **The next run** takes up a break that was still there when the run parked. No other parked finding is held this way, nor is a break held as a security finding: when the next run audits in full, such a finding counts again only when the new review raises it.
+- **The next run** takes up a break that was still there when the run ended, parked or clean. No other parked finding is held this way, nor is a break held as a security finding: when the next run audits in full, such a finding counts again only when the new review raises it.
 - **An earlier record that cannot be read**: when the reason names one, every run keeps parking until a person moves or deletes that file.
 
 ## Minors the audit only lists
 
 A review can show that no user would notice a Minor and that it breaks no stated requirement. The audit then lists it in the residuals, tagged `No user would notice`: it never fixes it and never parks on it. `.gaia/audit/prompts/record-only.md` says what the review must show, who counts as a user, and which Minors it may never list this way. When the review leaves any of that open, the Minor is handled as [[#Routes]] says.
 
-- **Weak tests**: a weak test is one the pull request wrote and the test judge gives a `fix` verdict. The first fix round a run makes for any other reason also tightens the weak tests found by then. A weak test never starts a round and never parks a run: with no round to join, or when its fix fails or does not satisfy the test judge, it is listed in the residuals. The next run offers a listed one to its own first round again. A fix may only tighten the test, never delete, merge or skip it. When a stated requirement asks for a case that no test really proves, the review reports that, and the audit fixes it as any other finding.
+- **Weak tests**: a weak test is one the pull request wrote and the test judge gives a `fix` verdict. The first fix round a run makes for any other reason also tightens the weak tests found by then. A weak test never starts a round and never parks a run: with no round to join, or when its fix fails, leaves the test as it was, or did not hold by the review of that fix, it is listed in the residuals. The next run offers a listed one to its own first round again. The run does not ask the test judge about a weak test it changed: the summary counts it as not judged, and the next run's test judge reads it. A fix may only tighten the test, never delete, merge or skip it. When a stated requirement asks for a case that no test really proves, the review reports that, and the audit fixes it as any other finding.
 - **A later run** keeps a listed Minor listed, unless a later review raises its severity, marks it as security or says that it breaks a stated requirement.
 - **Known limit**: a later review of the whole branch can report the same defect in other words. It is then judged as a new finding, and may be fixed.
 

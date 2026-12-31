@@ -96,8 +96,7 @@ const parkOnFailedRoute = ({
 
 /**
  * The run's first route, before any model call is paid for: it parks when the
- * changed tests cannot be listed at all. `reviewWithTestJudge` reads what it
- * keeps.
+ * changed tests cannot be listed at all.
  */
 export const routeBeforeCalls = (context: RouteContext): void => {
   context.state.firstRoute = routeFirst(context);

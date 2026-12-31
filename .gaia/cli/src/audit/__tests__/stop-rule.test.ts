@@ -13,6 +13,8 @@ import {judgeStanding} from '../judge-standing.js';
 import {recordDirectory} from '../record.js';
 import type {RunEntry} from '../run-record.js';
 import {readRunEntries} from '../run-record.js';
+import type {Finding} from '../state.js';
+import {PR_BODY_FILE} from '../state.js';
 import {stopReason} from '../stop-rule.js';
 import {finding} from './comment-fixtures.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
@@ -355,28 +357,44 @@ describe('the counts a run records for the runs table', () => {
     });
   });
 
-  test('does not count the parked run’s findings as raised by the rerun on their accepts', async () => {
-    const effects = passingEffects(withMergeBase);
-    const minor = finding({
-      id: 'review#4',
-      outcome: 'recorded',
-      severity: 'Minor',
-      summary: 'a helper has a vague name',
-    });
+  test.each<[string, Partial<Finding>]>([
+    ['a recorded Minor', {outcome: 'recorded'}],
+    [
+      'a deferred Minor',
+      {
+        deferral: {by: 'judge', criterion: 2, reason: 'a person decides'},
+        outcome: 'deferred',
+      },
+    ],
+    [
+      'a finding on the description',
+      {file: PR_BODY_FILE, line: undefined, outcome: 'recorded'},
+    ],
+  ])(
+    'does not count %s of the parked run as raised by the rerun on its accepts',
+    async (_title, fields) => {
+      const effects = passingEffects(withMergeBase);
+      const minor = finding({
+        id: 'review#4',
+        severity: 'Minor',
+        summary: 'a helper has a vague name',
+        ...fields,
+      });
 
-    await runOnce(effects, async (session) => {
-      session.state.findings.push({...minor});
-      await onFindings(session);
-    });
-    acceptLastPark(effects, {isEveryStageRun: true});
+      await runOnce(effects, async (session) => {
+        session.state.findings.push({...minor});
+        await onFindings(session);
+      });
+      acceptLastPark(effects, {isEveryStageRun: true});
 
-    await expect(runOnce(effects, auditFlow)).resolves.toBe(0);
-    expect(entriesOf(effects).at(-1)?.findings).toStrictEqual({
-      fixed: 0,
-      left: 1,
-      raised: 0,
-    });
-  });
+      await expect(runOnce(effects, auditFlow)).resolves.toBe(0);
+      expect(entriesOf(effects).at(-1)?.findings).toStrictEqual({
+        fixed: 0,
+        left: 1,
+        raised: 0,
+      });
+    }
+  );
 });
 
 describe('a park that is not on findings to fix does not count', () => {

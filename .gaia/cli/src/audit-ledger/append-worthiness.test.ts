@@ -49,7 +49,7 @@ type LedgerLine = {
   fullName: string;
   schema: number;
   signal: string;
-  verdict: 'delete' | 'fix' | 'keep';
+  verdict: 'delete' | 'fix' | 'keep' | 'unjudged';
 };
 
 // A small test file whose single test has a known fullName.
@@ -181,6 +181,11 @@ describe('append-worthiness', () => {
         args: [TEST_FILE_REL, 'renders formatted price', 'delete'],
         error: /artifact/i,
         name: 'rejects a non-keep verdict with no artifact',
+      },
+      {
+        args: [TEST_FILE_REL, 'renders formatted price', 'unjudged'],
+        error: /artifact/i,
+        name: 'rejects an unjudged test with no reason',
       },
       {
         args: [TEST_FILE_REL, 'no such test', 'keep'],

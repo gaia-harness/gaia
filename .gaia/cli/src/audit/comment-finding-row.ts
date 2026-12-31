@@ -19,6 +19,7 @@ export const findingRow = (
     | 'failureScenario'
     | 'file'
     | 'id'
+    | 'isRequirementUnchecked'
     | 'line'
     | 'raisedAt'
     | 'requirement'
@@ -38,7 +39,11 @@ export const findingRow = (
       ...(label === undefined ? {} : {label}),
       lines: [finding.line ?? 0],
       ...(finding.raisedAt === undefined ? {} : {raisedAt: finding.raisedAt}),
-      ...(finding.requirement === undefined ?
+      // A claim no check answered on is for the record only.
+      ...((
+        finding.requirement === undefined ||
+        finding.isRequirementUnchecked === true
+      ) ?
         {}
       : {requirement: finding.requirement.text}),
       severity: finding.severity,

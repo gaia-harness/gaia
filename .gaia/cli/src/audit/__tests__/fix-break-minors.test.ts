@@ -1,8 +1,9 @@
 // gaia-line-limit: exempt until this file is split
-/** A Minor the audit's own fix broke follows one rule in both audits: listed, repaired while a repair is left, or parked on. */
+/** A Minor the audit's own fix broke follows one rule in both audits: repaired while a repair is left, and listed otherwise. */
 import {describe, expect, test} from 'vitest';
 import {renderComment} from '../comment.js';
 import {
+  minorBreaksToCheck,
   settleHeldBreaks,
   settleMinorBreaks,
   unnamedRepairs,
@@ -11,6 +12,7 @@ import {REASON_TAGS} from '../reason-tags.js';
 import {reviewFix} from '../run-repair.js';
 import {runReview} from '../run-review.js';
 import type {Finding} from '../state.js';
+import {callResult} from './challenge-fixtures.js';
 import {summary as auditSummary} from './comment-fixtures.js';
 import {
   auditWorld,
@@ -20,25 +22,10 @@ import {
 } from './fix-review-world.js';
 import {scriptedCalls} from './fix-world.js';
 import {write} from './gate-manifest-repo.js';
-import {
-  broken,
-  byText,
-  fixesOf,
-  ownFixRun,
-  parkedOn,
-  SOURCE,
-} from './own-fix-world.js';
-import {
-  byId,
-  harness,
-  MAJOR,
-  MINOR,
-  parksWith,
-  raise,
-  stopOf,
-} from './run-harness.js';
+import {broken, byText, fixesOf, ownFixRun, SOURCE} from './own-fix-world.js';
+import {byId, harness, MAJOR, MINOR, raise, stopOf} from './run-harness.js';
 
-const STILL_BROKEN = /still broken/;
+const LISTED_BREAK = {admittedAs: 'fix-break', outcome: 'recorded'};
 
 describe('the specialist audit', () => {
   const BREAK = {...MINOR, workedBefore: true} satisfies Partial<Finding>;
@@ -96,6 +83,48 @@ describe('the specialist audit', () => {
     expect(recorded?.requirement).toBeUndefined();
   });
 
+  test('keeps the requirement the review names once the brief confirms it', async () => {
+    const text = 'the list keeps every row';
+    const run = harness({
+      reviews: {
+        'fix-review-1': [{...BREAK, requirement: {id: 'R1', text}}],
+        review: [MAJOR],
+      },
+    });
+
+    run.context.state.requirements = [{id: 'R1', source: 'issue #1', text}];
+    run.context.call = async () =>
+      callResult({result: `BRIEF-REQUIRES: "${text}"`});
+
+    expect(await stopOf(run)).toBeUndefined();
+    expect(byId(run.context, 'fix-review-1#1')?.requirement).toEqual({
+      id: 'R1',
+      text,
+    });
+  });
+
+  test('has the claim of an earlier finding it broke checked, and marks it unchecked until then', () => {
+    const {context} = harness({});
+    const [earlier] = raise(context, 'review', [
+      {...BREAK, requirement: {id: 'R1', text: 'a stated text'}},
+    ]);
+    const answer = {
+      earlier: new Set(context.state.findings),
+      found: [],
+      isEachAnswered: true,
+      repairs: unnamedRepairs(context, 'HEAD'),
+    };
+
+    expect(minorBreaksToCheck(context, answer)).toEqual([earlier]);
+
+    settleMinorBreaks(context, answer);
+
+    expect(earlier).toMatchObject({
+      admittedAs: 'fix-break',
+      isRequirementUnchecked: true,
+    });
+  });
+
   test('neither repairs nor parks on one held as security', async () => {
     const run = harness({
       repairsFinalGate: true,
@@ -123,7 +152,7 @@ describe('the specialist audit', () => {
     expect(byId(run.context, 'fix-review-1#1')?.outcome).toBe('recorded');
   });
 
-  test('parks on a break once the judge refutes the security finding that held it', async () => {
+  test('lists a break once the judge refutes the security finding that held it', async () => {
     const run = harness({
       repairsFinalGate: true,
       reviews: {
@@ -134,8 +163,39 @@ describe('the specialist audit', () => {
       },
     });
 
-    await parksWith(run, STILL_BROKEN);
+    expect(await stopOf(run)).toBeUndefined();
     expect(run.log).toContain('judge final-gate-fix-review#1');
+    expect(byId(run.context, 'final-gate-fix-review#2')).toMatchObject(
+      LISTED_BREAK
+    );
+  });
+
+  test('keeps the requirement of a held break the brief confirms once the hold ends', async () => {
+    const text = 'the list keeps every row';
+    const run = harness({
+      repairsFinalGate: true,
+      reviews: {
+        'final-gate-fix-review': [
+          {...MAJOR, isSecurity: true},
+          {
+            ...BREAK,
+            isFlaggedSecurity: false,
+            isSecurity: true,
+            requirement: {id: 'R1', text},
+          },
+        ],
+      },
+    });
+
+    run.context.state.requirements = [{id: 'R1', source: 'issue #1', text}];
+    run.context.call = async () =>
+      callResult({result: `BRIEF-REQUIRES: "${text}"`});
+
+    expect(await stopOf(run)).toBeUndefined();
+    expect(byId(run.context, 'final-gate-fix-review#2')).toMatchObject({
+      ...LISTED_BREAK,
+      requirement: {id: 'R1', text},
+    });
   });
 
   test('lists one no user would notice once the security finding that held it is refuted', async () => {
@@ -303,17 +363,20 @@ describe('the specialist audit', () => {
     expect(run.log).toContain('fix fix-review-1');
   });
 
-  test('parks on one when no repair is left, without waiting for CI', async () => {
+  test('waits for CI and lists one when no repair is left', async () => {
     const run = harness({
       repairsFinalGate: true,
       reviews: {'final-gate-fix-review': [BREAK]},
     });
 
-    await parksWith(run, STILL_BROKEN);
-    expect(run.log).not.toContain('ci');
+    expect(await stopOf(run)).toBeUndefined();
+    expect(run.log).toContain('ci');
+    expect(byId(run.context, 'final-gate-fix-review#1')).toMatchObject(
+      LISTED_BREAK
+    );
   });
 
-  test('parks on one a CI fix made, naming the check, without a second CI fix', async () => {
+  test('lists one a CI fix made, and waits for CI on that fix', async () => {
     const run = harness({
       ci: [
         {
@@ -324,8 +387,9 @@ describe('the specialist audit', () => {
       reviews: {'ci-fix-review': [BREAK]},
     });
 
-    await parksWith(run, /still broken.*; CI red: Lint red$/);
-    expect(run.log.filter((line) => line === 'ci')).toHaveLength(1);
+    expect(await stopOf(run)).toBeUndefined();
+    expect(run.log.filter((line) => line === 'ci')).toHaveLength(2);
+    expect(byId(run.context, 'ci-fix-review#1')).toMatchObject(LISTED_BREAK);
   });
 
   test.each([
@@ -406,7 +470,7 @@ describe('the default audit', () => {
     });
   });
 
-  test('parks on the one a user would notice when no repair is left', async () => {
+  test('lists the one a user would notice when no repair is left', async () => {
     const run = ownFixRun({
       reviews: [
         [broken(NOTICED)],
@@ -415,6 +479,8 @@ describe('the default audit', () => {
       ],
     });
 
-    await expect(run.run()).rejects.toMatchObject(parkedOn(STILL_BROKEN));
+    await run.run();
+
+    expect(byText(run, 'the button is gone')).toMatchObject(LISTED_BREAK);
   });
 });

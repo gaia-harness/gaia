@@ -32,6 +32,7 @@ import {MAXIMUM_CI_FIXES} from './ci-verdict.js';
 import {describedReview} from './description-review.js';
 import {checkingWording} from './false-wording.js';
 import {excludeUntracked} from './fix-exclude.js';
+import {runOwedPlaywright} from './fix-final-gate.js';
 import {recordUnchangedSiblings} from './fix-siblings.js';
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
@@ -86,7 +87,7 @@ const lightFixes = async (
     targets: readonly Finding[]
   ): Promise<Finding[]> => {
     await fixAndHold(flow, label, openFindings(targets));
-    // Before the judge: a break left here parks the run whatever the ruling.
+    // Before the judge: a blocking break left here parks the run whatever the ruling.
     parkOnFixBreaks(context);
     await judgeStanding(
       {...flow, isSecurityTestsOnly: label === 'fix-review'},
@@ -249,7 +250,7 @@ export const ciPath = async (flow: Flow): Promise<void> => {
       await proseCheck(ciFlow, `${label}-prose`, fix.before);
     });
 
-    // The pass before the wait has not read a test that fix changed.
+    // The pass before the wait has not seen a test that fix changed.
     if (fix.isCommitted) {
       await steps.runWorthiness(context, {isAfterLaterFix: true});
     }
@@ -270,6 +271,8 @@ export const ciPath = async (flow: Flow): Promise<void> => {
   if (waited.kind === 'new-failures') {
     throw park(`CI red: ${waited.findings[0]?.summary ?? 'a required check'}`);
   }
+
+  await runOwedPlaywright(context);
 };
 
 /** The final gate, the prose check, the oracles, worthiness and CI. */

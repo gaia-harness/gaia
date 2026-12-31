@@ -23,6 +23,12 @@
 # {"unread": [<those files>]}; the audit driver takes a prune without that line
 # as proving nothing.
 #
+# record takes the verdict unjudged only without --expect: the audit driver writes
+# it for a test no evaluator has judged at its current content, and an evaluator,
+# whose verdicts are recorded with --expect, may not answer it. route sends such a
+# test to evaluate again. An unjudged entry's optional signal picks its test among
+# those in one file that share a name.
+#
 # route prints a JSON array, one element per test the selection library emits:
 # {file, fullName, signal, firstLine, authored, route, verdict, artifact, judgedAt}.
 # Exit 4 when the extractor refused a story file: stdout is then an object,
@@ -125,7 +131,7 @@ split("\n") | map(select(length > 0) | index("\t") as $tab | {path: .[:$tab], te
   | (if $stored.verdict == "keep" then "keep"
      elif is_settled($record.path; $test.fullName; $test.signal)
          and is_listed($record.path; $test.fullName; $test.signal) then "settled"
-     elif $stored == null then "evaluate"
+     elif $stored == null or $stored.verdict == "unjudged" then "evaluate"
      elif $stored.verdict == "delete" then "delete"
      elif $authored then "fix"
      else "file" end) as $route
@@ -206,7 +212,7 @@ build_routes() {
 }
 
 cmd_record() {
-  local root='' verdicts='' expect='' ledger_path missing count index file name verdict artifact
+  local root='' verdicts='' expect='' ledger_path missing count index file name verdict artifact signal
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --root) require_value "$1" "$#"; root="$(absolute "$2")"; shift 2 ;;
@@ -217,10 +223,10 @@ cmd_record() {
   done
   [ -n "$root" ] && [ -n "$verdicts" ] || die_usage 'record needs --root and --verdicts'
   load_libraries
-  jq -e 'type == "array" and all(.[]; type == "object" and (.file | type == "string") and (.fullName | type == "string")
-    and (.verdict | IN("keep", "fix", "delete"))
+  jq -e --arg expect "$expect" 'type == "array" and all(.[]; type == "object" and (.file | type == "string") and (.fullName | type == "string")
+    and (.verdict | IN("keep", "fix", "delete") or (. == "unjudged" and $expect == ""))
     and (if .verdict == "keep" then true else ((.artifact // "") | type == "string" and length > 0) end))' "$verdicts" >/dev/null 2>&1 ||
-    die_input "$verdicts is not a JSON array of {file, fullName, verdict, artifact?} with an artifact for every fix and delete"
+    die_input "$verdicts is not a JSON array of {file, fullName, verdict, artifact?} with an artifact for every verdict but keep, and unjudged only without --expect"
   if [ -n "$expect" ]; then
     missing="$(jq -r --slurpfile verdicts "$verdicts" '.[] | select(.route == "evaluate")
       | select(. as $entry | any($verdicts[0][]; .file == $entry.file and .fullName == $entry.fullName) | not)
@@ -240,8 +246,10 @@ cmd_record() {
     name="$(jq -r ".[$index].fullName" "$verdicts")"
     verdict="$(jq -r ".[$index].verdict" "$verdicts")"
     artifact="$(jq -r ".[$index].artifact // empty" "$verdicts")"
+    # Only an unjudged entry names a signal: an evaluator judges by name.
+    signal="$(jq -r ".[$index] | select(.verdict == \"unjudged\") | .signal // empty" "$verdicts")"
     if [ -n "$artifact" ]; then
-      node "$writer_script" "$file" "$name" "$verdict" "$artifact" || die_input "the ledger writer refused $file > $name"
+      node "$writer_script" "$file" "$name" "$verdict" "$artifact" ${signal:+"$signal"} || die_input "the ledger writer refused $file > $name"
     else
       node "$writer_script" "$file" "$name" "$verdict" || die_input "the ledger writer refused $file > $name"
     fi

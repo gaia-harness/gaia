@@ -1,7 +1,6 @@
 /**
- * The test-value rows: the tests a worthiness pass left unfixed, each kept in
- * the summary until its test is proven deleted, rewritten or judged
- * again.
+ * The test-value rows: the tests a run left unfixed, each kept in the summary
+ * until its test is proven deleted, rewritten or judged again.
  *
  * Two places hold them between runs: the run folder's
  * `recorded-residuals.jsonl`, which the worthiness step writes, and the newest
@@ -15,10 +14,18 @@ import {z} from 'zod';
 import {OUT_OF_SCOPE_FALLBACK_FINDING_CLASS} from '../schemas/finding-class.js';
 import {WORTHINESS_CLASS_PREFIX} from './record.js';
 import type {AuditState, FlowContext, Leftover} from './state.js';
+import {isWeakTest} from './state.js';
 import {lines, parseJson} from './step-helpers.js';
 import {newestRecord} from './tier.js';
+import {dropWeakTests, isWeak, isWeakTestOf} from './weak-tests.js';
+import {parseRoutes, testOf} from './worthiness-route.js';
 import type {JudgedTest} from './worthiness-route.js';
-import {pruneRecordedTests, recordedFile} from './worthiness.js';
+import {
+  isTreeAsLeft,
+  pruneRecordedTests,
+  recordedFile,
+  runWorthinessStep,
+} from './worthiness.js';
 import type {PruneContext} from './worthiness.js';
 
 // The class a recorded row takes when no run gave it a route for the reason it
@@ -195,6 +202,49 @@ const asLeftover = (row: RecordedRow, sources: RowSources): Leftover => {
   };
 };
 
+// A run that parked before its last pass has no row yet for a weak test it
+// found itself. One whose fix left the test's text as it was is still weak.
+const unchangedWeakRows = (context: PruneContext): TestRow[] => {
+  const {findings, firstRoute, judgedTests} = context.state;
+  const fixed = findings.filter(
+    (finding) => finding.outcome === 'fixed' && isWeakTest(finding)
+  );
+
+  // A tree the run did not leave may not hold the pushed rewrite.
+  if (fixed.length === 0 || !isTreeAsLeft(context)) return [];
+
+  const current =
+    parseRoutes(
+      runWorthinessStep(context, 'route', [
+        '--root',
+        context.root,
+        '--run-folder',
+        context.runFolder,
+      ])
+    )?.elements ?? [];
+  const signals = new Set(current.map((element) => testOf(element)));
+
+  return fixed.flatMap((finding): TestRow[] => {
+    // Only a standing weak verdict: a later pass keeps a rewritten test at its
+    // new signal with none.
+    const judged = (judgedTests ?? firstRoute ?? []).find(
+      (known: JudgedTest) => isWeak(known) && isWeakTestOf(finding, known)
+    );
+
+    if (judged === undefined || !signals.has(testOf(judged))) return [];
+
+    return [
+      {
+        class: `${WORTHINESS_CLASS_PREFIX}fix`,
+        line: Math.max(judged.firstLine ?? 1, 1),
+        path: judged.file,
+        summary: `${judged.fullName}: ${judged.artifact ?? 'fix'}`,
+        test: {fullName: judged.fullName, signal: judged.signal},
+      },
+    ];
+  });
+};
+
 /**
  * Brings the run's test-value rows up to the tree as it stands: called once,
  * as the run publishes, so a park and a late fix commit are covered too. A row
@@ -207,6 +257,15 @@ export const refreshTestRows = (context: PruneContext): void => {
   const text = effects.readFile(file);
   const before = lines(text ?? '');
   const earlier = state.earlierLeftovers ?? [];
+  const listedKeys = new Set(state.leftovers.filter(isTestRow).map(keyOf));
+
+  state.leftovers = [
+    ...state.leftovers,
+    ...unchangedWeakRows(context).filter(
+      (entry) => !listedKeys.has(keyOf(entry))
+    ),
+  ];
+
   const held = [...state.leftovers, ...earlier].filter(isTestRow);
 
   if (before.length === 0 && held.length === 0) return;
@@ -272,6 +331,21 @@ export const refreshTestRows = (context: PruneContext): void => {
     ...parseRows(current).map((row) => asLeftover(row, sources)),
   ];
   state.earlierLeftovers = earlier.filter((entry) => !isWorthinessRow(entry));
+
+  const listed = state.leftovers.filter(isTestRow);
+
+  // A run that parked before its last pass still holds the finding as fixed.
+  dropWeakTests(
+    {state},
+    (finding) =>
+      finding.outcome === 'fixed' &&
+      listed.some((entry) =>
+        isWeakTestOf(finding, {
+          file: entry.path,
+          fullName: entry.test.fullName,
+        })
+      )
+  );
 
   // Last, so a write that throws costs no listed row.
   if (current.length < recorded.length)

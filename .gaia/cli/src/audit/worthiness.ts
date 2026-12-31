@@ -60,19 +60,24 @@ const unreadFiles = (stdout: string): string[] | undefined =>
   pruneReportSchema.safeParse(parseJson(stdout.trim())).data?.unread;
 
 /**
- * Prunes the recorded file against the tree. An unproven prune, a tree that
- * holds an edit no commit does, or a HEAD the run did not leave keeps the rows
- * the file held before.
+ * Whether the tree can be read as what the run committed: HEAD where the run
+ * left it, and no edit that no commit holds.
+ */
+export const isTreeAsLeft = (context: PruneContext): boolean =>
+  !isHeadMoved(context) &&
+  git(context, 'diff', '--quiet', 'HEAD').exitCode === 0;
+
+/**
+ * Prunes the recorded file against the tree. An unproven prune, or a tree that
+ * is not as the run left it (`isTreeAsLeft`), keeps the rows the file held
+ * before.
  */
 export const pruneRecordedTests = (context: PruneContext): PruneResult => {
   const {effects, root, runFolder} = context;
   const file = recordedFile(runFolder);
   const held = effects.readFile(file);
 
-  if (
-    isHeadMoved(context) ||
-    git(context, 'diff', '--quiet', 'HEAD').exitCode !== 0
-  ) {
+  if (!isTreeAsLeft(context)) {
     logEvent(context, {kind: 'worthiness-prune-skipped'});
 
     return {text: held, unread: undefined};
@@ -266,8 +271,7 @@ export const evaluate = async (
   context.effects.writeFile(routeFile, JSON.stringify(elements));
 
   // The evaluator writes only its verdict file, outside the tree. An edit or
-  // commit it left after the final gate would publish unchecked, and one it left
-  // beside a review would be reviewed as the pull request's.
+  // commit it left beside the review would be reviewed as the pull request's.
   const before = snapshotTree(context.effects, context.root, 'no');
   const prompt = readPrompt(context, 'worthiness', {
     TESTS: toEvaluate.map(testLines).join('\n'),

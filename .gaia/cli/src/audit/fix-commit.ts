@@ -5,7 +5,7 @@
 import path from 'node:path';
 import {splitZStream} from '../util/git-z.js';
 import {settleDispute} from './brief-dispute.js';
-import {recordCommitChecks} from './commit-checks.js';
+import {didSuitePassOnIndex, recordCommitChecks} from './commit-checks.js';
 import {isPolishReason} from './finding-notes.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {commitPaths} from './fix-declared.js';
@@ -16,6 +16,7 @@ import {readResult} from './fix-session.js';
 import {runBoundedAsync} from './gate.js';
 import {refuseMovedHead} from './head-check.js';
 import {writeInstructions} from './isolation.js';
+import {isSuiteLeftToCi, isSuiteOwedAgain} from './left-to-ci.js';
 import {hunksBetween, shiftedLine} from './line-shift.js';
 import {changedPaths} from './path-classes.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
@@ -346,10 +347,15 @@ export const commitAndPush = async (
   }
 
   // Before the commit: a run stopped as it lands must leave the record.
+  // The run waits for CI's suite, so a commit whose suite CI runs owes none.
+  // A gate that ran the full suite on this very tree covers every fix left to CI.
+  const isOwedAgain =
+    isSuiteOwedAgain(session.context) && !didSuitePassOnIndex(session.context);
+  const isOwed =
+    isOwedAgain ||
+    (session.context.suite !== undefined && !isSuiteLeftToCi(session.context));
   const owed =
-    session.context.suite === undefined ?
-      undefined
-    : markSuiteOwed(session.context);
+    isOwed ? markSuiteOwed(session.context, {isOwedAgain}) : undefined;
   const removeCommitChecks = recordCommitChecks(session.context);
   const commit = await runBoundedAsync(
     session.context,
