@@ -141,18 +141,31 @@ add_worktree() {
 @test "a force push is refused for its target only when main or master is the whole ref name" {
   local command flag
   on_feature
-  for flag in --force --force-with-lease; do
+  for flag in --force --force-with-lease --force-with-lease=main --force-with-lease=main:abc123; do
     for command in 'origin main' 'origin master' 'origin HEAD:main' 'origin HEAD:master' \
       'origin +main' 'origin +master' 'origin refs/heads/main' 'origin refs/heads/master' \
       'origin feature:refs/heads/master' 'origin feature:heads/main'; do
-      echo "case: $flag $command"
-      run_hook "git push $flag $command"
-      assert_denied_by_json
-      grep -qF 'Force-push to main/master is forbidden' <<<"$output"
+      for arguments in "$flag $command" "$command $flag"; do
+        echo "case: $arguments"
+        run_hook "git push $arguments"
+        assert_denied_by_json
+        grep -qF 'Force-push to main/master is forbidden' <<<"$output"
+      done
     done
     for command in fix-domain maintenance webmaster feature/main feature:fix-domain; do
       echo "case: $flag $command"
       run_row "allow|feature|||git push $flag origin $command"
+    done
+  done
+
+  # With no refspec the push targets the checked-out branch.
+  for branch in main master; do
+    git -C "$REPO" checkout --quiet -B "$branch"
+    for flag in --force-with-lease "--force-with-lease=$branch" "--force-with-lease=$branch:abc123"; do
+      echo "case: on $branch, $flag"
+      run_hook "git push $flag"
+      assert_denied_by_json
+      grep -qF "Plain 'git push' from main/master is forbidden" <<<"$output"
     done
   done
 }
