@@ -42,7 +42,7 @@ export {isTestFile} from './tier-prose.js';
 
 /** What a narrow run covers, and what it re-checks. */
 export type NarrowPlan = {
-  /** The head the seed's review read, or the merge base for the whole branch: the delta starts here. */
+  /** Where the delta starts: the head the seed's review read, the head a clean run left for a follow-up check, or the merge base for the whole branch. */
   ancestor: string;
   /** The seed holds a Minor on the PR description, which has changed since the seed's run. */
   isDescriptionChanged?: true;

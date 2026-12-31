@@ -72,7 +72,7 @@ const isRepairedReason = (reason: string): boolean =>
  * Marks `finding` fixed when a model that neither raised it nor was asked to
  * repair it finds the scenario no longer possible at HEAD, and cites the line
  * that prevents it. Returns whether it did: any other answer, or none, leaves
- * the finding for `settleDispute`.
+ * the finding for `settleAgainstBrief`.
  */
 const isConfirmedRepaired = async (
   context: FlowContext,

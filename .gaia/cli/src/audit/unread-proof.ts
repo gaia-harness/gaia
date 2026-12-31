@@ -1,7 +1,7 @@
 /**
  * The proof that a change needs no review: every file is a script that differs
- * only in comments, docs no agent or tool reads, or a bump of the wiki's state
- * file. A wrong yes merges unread code, so a file with no proof is code: shell,
+ * only in comments (or class names, unless `isClassNameCode`), docs no agent or
+ * tool reads, or a bump of the wiki's state file. A wrong yes merges unread code, so a file with no proof is code: shell,
  * YAML, CSS and JSON have none, comments included, the wiki's state file aside.
  */
 import path from 'node:path';

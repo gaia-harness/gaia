@@ -22,7 +22,8 @@ const HARNESS_PATTERN =
 // match it.
 const DATA_EXTENSION = /\.(?:csv|jsonc?|toml|ya?ml)$/i;
 
-// The head each run's final tier last passed on.
+// The head each run's final tier last passed on, or the one an earlier run's did
+// (`startFromPassedHead`).
 const finalPassedHead = new WeakMap<FlowContext['state'], string>();
 
 /**
