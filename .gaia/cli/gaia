@@ -32601,7 +32601,7 @@ var withSecurityMark = (entry) => (isGradedNote(entry) || isHarmlessMinor(entry)
 var readNote = (entry, place) => {
   const rareCase = stringOrEmpty(entry.rare_case).trim();
   const worstOutcome = stringOrEmpty(entry.worst_outcome).trim();
-  if (!isGradedNote(entry) && !isHarmlessMinor(entry) || entry.security === true || isHarmlessMinor(entry) && typeof entry.requirement === "object" && entry.requirement !== null || rareCase === "" || worstOutcome === "") {
+  if (!isGradedNote(entry) && !isHarmlessMinor(entry) || entry.security === true || typeof entry.requirement === "object" && entry.requirement !== null || rareCase === "" || worstOutcome === "") {
     return void 0;
   }
   const line = citedLine(entry.line);
@@ -37567,10 +37567,7 @@ var markFixBreak = (finding) => {
 };
 var isBreak = ({ workedBefore }, isNew) => isNew ? workedBefore !== false : workedBefore === true;
 var isHarmless = (finding) => finding.isRareAndHarmless === true && !finding.isSecurity && !isCriticalOrMajor(finding);
-var mayBreakRequirement = ({
-  isRequirementUnchecked,
-  requirement
-}) => requirement !== void 0 && isRequirementUnchecked !== void 0;
+var mayBreakRequirement = (finding, { isNew }) => finding.requirement !== void 0 && (finding.isRequirementUnchecked !== void 0 || !isNew && isAdmittedClaim(finding));
 var isBreakRepair = ({ admittedAs }) => admittedAs === "fix-break";
 var gitFile = ({ file: file2, trackedFile }) => trackedFile ?? file2;
 var isSameProblem = (first, second) => statedProblem(first.summary) === statedProblem(second.summary);
@@ -37669,7 +37666,7 @@ var settleBreak = (context, finding, { isMissed, isNew }) => {
   const note = finding.unnoticedNote;
   if (note !== void 0 && !isMissed && !finding.isSecurity && !isSecurityCategory(finding) && finding.requirement === void 0) {
     recordReviewed(finding, { note, tag: REASON_TAGS.unnoticed });
-  } else if (isHarmless(finding) && !mayBreakRequirement(finding)) {
+  } else if (isHarmless(finding) && !mayBreakRequirement(finding, { isNew })) {
     recordHarmlessBreak(finding);
   } else markFixBreak(finding);
 };
@@ -45401,7 +45398,7 @@ var reviewOwnFixes = async ({
       if (isNew && finding.admittedAs !== "requirement" && finding.isRequirementUnchecked !== true) {
         delete finding.requirement;
       }
-      if (isBroken && isHarmless(finding) && !mayBreakRequirement(finding)) {
+      if (isBroken && isHarmless(finding) && !mayBreakRequirement(finding, { isNew })) {
         recordHarmlessBreak(finding);
       } else if (isBroken) {
         markFixBreak(finding);
@@ -46405,6 +46402,7 @@ var ownChangesSince = (context, head, { isChangelogKept = false } = {}) => {
   if (caughtUp === void 0) return void 0;
   const changed2 = changedPaths(context, `${caughtUp.tree}..HEAD`);
   return changed2 === void 0 ? void 0 : {
+    conflicted: caughtUp.conflicted,
     from: caughtUp.tree,
     paths: changed2.filter((file2) => isChangelogKept || file2 !== CHANGELOG2)
   };
@@ -46415,13 +46413,14 @@ var ownMergeDiffSince = (context, head, {
 }) => {
   const own2 = ownChangesSince(context, head, { isChangelogKept });
   if (own2 === void 0) return void 0;
-  if (own2.from === head) return { from: head, paths: [] };
+  if (own2.from === head) return { conflicted: [], from: head, paths: [] };
   const mergeChanged = changedPaths(context, `${head}..${own2.from}`);
   if (mergeChanged === void 0) return void 0;
   const shownTwice = new Set(
     shown2.filter((file2) => !mergeChanged.includes(file2))
   );
   return {
+    conflicted: own2.conflicted,
     from: own2.from,
     paths: own2.paths.filter((file2) => !shownTwice.has(file2))
   };
@@ -46535,8 +46534,11 @@ var narrowToDelta = (context, bundle) => {
     from: since,
     // In a file in both, the diff from `since` to HEAD would repeat the branch's
     // hunks, so what the base branch brought in is diffed up to git's own merge.
+    // A conflicted file is not: its conflict markers would show as added lines.
     incoming: {
-      paths: sincePaths.filter((file2) => also.paths.includes(file2)),
+      paths: sincePaths.filter(
+        (file2) => also.paths.includes(file2) && !also.conflicted.includes(file2)
+      ),
       to: also.from
     },
     label: "pr-review",
@@ -46566,7 +46568,7 @@ var narrowToDelta = (context, bundle) => {
   context.effects.appendFile(
     path94.join(bundle, "bundle.md"),
     `
-diff.patch and changed-files.txt start at ${head}, not at the merge base above.${also.paths.length === 0 ? "" : ` For these files diff.patch starts at git's own merge of ${head} and the base branch instead; for one that HEAD also changes from ${head}, it shows what that merge changed since ${head} too. It only names a generated one: ${also.paths.map((file2) => JSON.stringify(file2)).join(", ")}.`}
+diff.patch and changed-files.txt start at ${head}, not at the merge base above.${also.paths.length === 0 ? "" : ` For these files diff.patch starts at git's own merge of ${head} and the base branch instead; for one that git merged without a conflict and HEAD also changes from ${head}, it shows what that merge changed since ${head} too. It only names a generated one: ${also.paths.map((file2) => JSON.stringify(file2)).join(", ")}.`}
 `
   );
   context.effects.appendFile(

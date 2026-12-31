@@ -385,6 +385,43 @@ describe('a narrow run', () => {
     }
   });
 
+  test('shows no conflict marker as added after a changelog conflict', async () => {
+    const world = exemptWorld();
+
+    try {
+      world.put('CHANGELOG.md', '# Changelog\n\nOurs\n');
+
+      const reviewed = world.commit();
+
+      world.startOver();
+      world.put('CHANGELOG.md', '# Changelog\n\nTheirs\n');
+
+      const base = world.commit();
+
+      world.git('checkout', '-qf', '--detach', reviewed);
+      expect(() => world.git('merge', '-q', '--no-edit', base)).toThrow(
+        'Command failed'
+      );
+      world.put('CHANGELOG.md', '# Changelog\n\nOurs\n\nTheirs\n');
+      world.commit();
+
+      const {context, effects} = setup({
+        git: ({args, command}) => realGit.run(command, args),
+      });
+
+      Object.assign(context, {base, root: world.root});
+      context.state.tier = {...narrowPlan, prReviewedHead: reviewed};
+      await runPrReview(context);
+
+      const diff = effects.files.get(`${TEMP}/bundle/diff.patch`) ?? '';
+
+      expect(diff).toMatch(/^-<<<<<<</m);
+      expect(diff).not.toMatch(/^\+(<<<<<<<|=======|>>>>>>>)/m);
+    } finally {
+      world.remove();
+    }
+  });
+
   test('tells the bundle index its diff and file list start at the earlier review', async () => {
     const {context, effects} = setup({git});
 

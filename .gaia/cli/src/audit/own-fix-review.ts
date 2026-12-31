@@ -224,7 +224,11 @@ export const reviewOwnFixes = async (
         delete finding.requirement;
       }
 
-      if (isBroken && isHarmless(finding) && !mayBreakRequirement(finding)) {
+      if (
+        isBroken &&
+        isHarmless(finding) &&
+        !mayBreakRequirement(finding, {isNew})
+      ) {
         recordHarmlessBreak(finding);
       } else if (isBroken) {
         markFixBreak(finding);

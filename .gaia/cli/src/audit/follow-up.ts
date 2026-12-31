@@ -242,7 +242,7 @@ const ownChangesSince = (
   context: FlowContext,
   head: string,
   {isChangelogKept = false}: {isChangelogKept?: boolean} = {}
-): undefined | {from: string; paths: string[]} => {
+): undefined | {conflicted: string[]; from: string; paths: string[]} => {
   const caughtUp = catchUp(context, head);
 
   if (caughtUp === undefined) return undefined;
@@ -251,6 +251,7 @@ const ownChangesSince = (
 
   return changed === undefined ? undefined : (
       {
+        conflicted: caughtUp.conflicted,
         from: caughtUp.tree,
         paths: changed.filter((file) => isChangelogKept || file !== CHANGELOG),
       }
@@ -261,7 +262,7 @@ const ownChangesSince = (
  * What a review handed the diff of `shown` from `head` has to be shown as well:
  * `ownChangesSince`, less each file whose diff from git's own merge would repeat
  * the one from `head`. No paths when nothing came in; undefined when git cannot
- * say.
+ * say. `from` holds conflict markers in each `conflicted` file.
  */
 export const ownMergeDiffSince = (
   context: FlowContext,
@@ -270,11 +271,11 @@ export const ownMergeDiffSince = (
     isChangelogKept,
     shown,
   }: {isChangelogKept?: boolean; shown: readonly string[]}
-): undefined | {from: string; paths: string[]} => {
+): undefined | {conflicted: string[]; from: string; paths: string[]} => {
   const own = ownChangesSince(context, head, {isChangelogKept});
 
   if (own === undefined) return undefined;
-  if (own.from === head) return {from: head, paths: []};
+  if (own.from === head) return {conflicted: [], from: head, paths: []};
 
   const mergeChanged = changedPaths(context, `${head}..${own.from}`);
 
@@ -286,6 +287,7 @@ export const ownMergeDiffSince = (
   );
 
   return {
+    conflicted: own.conflicted,
     from: own.from,
     paths: own.paths.filter((file) => !shownTwice.has(file)),
   };

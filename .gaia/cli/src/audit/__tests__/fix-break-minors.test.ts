@@ -364,6 +364,28 @@ describe('the specialist audit', () => {
     }
   );
 
+  test('keeps the admitted requirement of an earlier rare and harmless break that has no mark', () => {
+    const {context} = harness({});
+    const requirement = {id: 'R1', text: 'a stated text'};
+    const found = raise(context, 'review', [
+      {
+        ...BREAK,
+        admittedAs: 'requirement',
+        isRareAndHarmless: true,
+        requirement,
+      },
+    ]);
+
+    settleMinorBreaks(context, {
+      earlier: new Set(found),
+      found,
+      isEachAnswered: true,
+      repairs: unnamedRepairs(context, 'c1'),
+    });
+
+    expect(found[0]).toMatchObject({admittedAs: 'fix-break', requirement});
+  });
+
   test('repairs a Minor no user would notice when it may be a security repair that did not hold', async () => {
     const run = harness({
       reviews: {

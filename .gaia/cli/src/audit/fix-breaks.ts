@@ -67,13 +67,17 @@ export const isHarmless = (finding: Finding): boolean =>
 /**
  * Whether a check of the brief was asked about the requirement `finding` still
  * claims, and agreed or has yet to answer: no `isHarmless` record settles such a
- * break. A rejected claim is deleted, and one never asked has no mark.
+ * break. A rejected claim is deleted. A finding raised again takes an admitted
+ * claim from the entry it replaces without that entry's mark, so one that is not
+ * new is also read by `isAdmittedClaim`.
  */
-export const mayBreakRequirement = ({
-  isRequirementUnchecked,
-  requirement,
-}: Finding): boolean =>
-  requirement !== undefined && isRequirementUnchecked !== undefined;
+export const mayBreakRequirement = (
+  finding: Finding,
+  {isNew}: {isNew: boolean}
+): boolean =>
+  finding.requirement !== undefined &&
+  (finding.isRequirementUnchecked !== undefined ||
+    (!isNew && isAdmittedClaim(finding)));
 
 const isBreakRepair = ({admittedAs}: Finding): boolean =>
   admittedAs === 'fix-break';
@@ -342,7 +346,7 @@ const settleBreak = (
     finding.requirement === undefined
   ) {
     recordReviewed(finding, {note, tag: REASON_TAGS.unnoticed});
-  } else if (isHarmless(finding) && !mayBreakRequirement(finding)) {
+  } else if (isHarmless(finding) && !mayBreakRequirement(finding, {isNew})) {
     recordHarmlessBreak(finding);
   } else markFixBreak(finding);
 };
