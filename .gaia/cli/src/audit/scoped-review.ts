@@ -82,6 +82,7 @@ export const firstReviewRange = (
 
   const from = plan.reviewFrom ?? plan.ancestor;
   const scope = writeReviewScope(context, {
+    also: plan.ownMergeDiff,
     from,
     label: 'review',
     paths: plan.paths,

@@ -164,6 +164,19 @@ describe("a commit that puts back the base branch's change", () => {
 const twoValues = (first: number, last: number): string =>
   `export const first = ${first};\n// a\n// b\n// c\n// d\nexport const last = ${last};\n`;
 
+test('the narrow rerun reads what the base branch changed in a file of the branch', () => {
+  const file = 'apps/web/app/values.ts';
+  const since: Since = {
+    incoming: writing(file, twoValues(0, 3)),
+    record: {verdict: 'parked'},
+    shared: writing(file, twoValues(0, 0)),
+    work: writing(file, twoValues(1, 0)),
+  };
+
+  expect(world.rerun(since).taken.tier).toBe('delta');
+  expect(world.shown(since, 'rerun')).toMatch(/^\+export const last = 3;/m);
+});
+
 const SPLIT = 'apps/web/app/split';
 const ROWS = 'export const rows = [1, 2, 3, 4, 5, 6, 7, 8];\n';
 const COLUMNS = "export const columns = ['a', 'b', 'c', 'd', 'e'];\n";
@@ -275,6 +288,23 @@ describe('the normal rerun after a catch-up that conflicted', () => {
 
     expect(planned).toMatchObject({tier: 'delta'});
     expect(taken.tier).toBe(tier);
+  });
+
+  test("after a park, a bundle conflict resolved to the branch's side stays narrow", () => {
+    const bundle = '.gaia/cli/gaia';
+    const {planned, taken} = world.rerun({
+      incoming: writing(bundle, 'theirs();\n'),
+      own,
+      record: {verdict: 'parked'},
+      resolve: writing(bundle, 'ours();\n'),
+      work: inOrder(
+        writing(CLI_BUNDLE_CHECK, 'exit 0\n'),
+        writing(bundle, 'ours();\n')
+      ),
+    });
+
+    expect(planned).toMatchObject({tier: 'delta'});
+    expect(taken.tier).toBe('delta');
   });
 
   test('leaves the wording check of a whole wiki branch as planned', () => {

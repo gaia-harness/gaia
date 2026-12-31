@@ -34075,6 +34075,7 @@ var writeScopeFiles = (context, {
   return { contextFile, priorFindingsFile };
 };
 var writeReviewScope = (context, {
+  also = { from: "", paths: [] },
   from,
   label,
   paths,
@@ -34083,24 +34084,26 @@ var writeReviewScope = (context, {
 }) => {
   const attributesFile = path35.join(context.auditFolder, "scope-attributes");
   context.effects.writeFile(attributesFile, SCOPE_ATTRIBUTES);
-  const generated = generatedPaths(context, context.base, paths);
+  const all = [.../* @__PURE__ */ new Set([...paths, ...also.paths])];
+  const generated = generatedPaths(context, context.base, all);
   if (generated === void 0) return void 0;
-  const shown2 = paths.filter((file2) => !generated.has(file2));
-  const diff = shown2.length === 0 ? void 0 : git(
-    context,
-    ...scopeDiffArguments({ attributesFile, from, paths: shown2, to })
-  );
-  if (diff !== void 0 && diff.exitCode !== 0) {
-    logOldGit(context, diff.exitCode);
+  const diffs = [{ from, paths }, also].flatMap((span) => {
+    const shown2 = span.paths.filter((file2) => !generated.has(file2));
+    const options = { ...span, attributesFile, paths: shown2, to };
+    return shown2.length === 0 ? [] : [git(context, ...scopeDiffArguments(options))];
+  });
+  const failed = diffs.find(({ exitCode }) => exitCode !== 0);
+  if (failed !== void 0) {
+    logOldGit(context, failed.exitCode);
     return void 0;
   }
-  if (diff !== void 0 && showsBinary(diff.stdout)) return void 0;
+  if (diffs.some(({ stdout }) => showsBinary(stdout))) return void 0;
   const generatedList = [...generated].map(
     (file2) => `# Generated files changed (content not shown): ${JSON.stringify(file2)}
 `
   ).join("");
   return writeScopeFiles(context, {
-    content: `${diff?.stdout ?? ""}${generatedList}`,
+    content: `${diffs.map(({ stdout }) => stdout).join("")}${generatedList}`,
     label,
     priorFindings
   });
@@ -44735,6 +44738,7 @@ var firstReviewRange = (context, { isSpecialist }) => {
   }
   const from = plan.reviewFrom ?? plan.ancestor;
   const scope = writeReviewScope(context, {
+    also: plan.ownMergeDiff,
     from,
     label: "review",
     paths: plan.paths,
@@ -48619,8 +48623,12 @@ var fromOwnMerge = (context, plan) => {
   }
   if (own2.from === plan.ancestor) return plan;
   const putBack = own2.paths.filter((file2) => !plan.paths.includes(file2));
-  const [need] = fullAuditNeeds(context, putBack);
-  return need === void 0 ? { ...plan, paths: [...plan.paths, ...putBack], reviewFrom: own2.from } : widenedPlan(need.reason);
+  const reason = whyRerunNeedsFullAudit(context, {
+    ancestor: own2.from,
+    hasFullReview: () => true,
+    needs: fullAuditNeeds(context, putBack)
+  });
+  return reason === void 0 ? { ...plan, ownMergeDiff: own2, paths: [...plan.paths, ...putBack] } : widenedPlan(reason);
 };
 var widenedRerun = (context, plan) => {
   if (plan.tier === "full") return plan;

@@ -52,7 +52,9 @@ export type NarrowPlan = {
   isWholeBranch?: true;
   /** The leftovers no finding raised, from the seed or, for the whole branch, the newest finished run; absent when the seed recorded none. */
   leftovers?: NonNullable<AuditRecord['leftovers']>;
-  /** The paths changed since `ancestor`, or since `reviewFrom` when set, that the branch's own diff holds; empty on the rerun after an accepted park. */
+  /** A second diff the review is shown: from git's own merge of `ancestor` and the base branch, over the branch's own changes since it, such as a base change a commit put back. */
+  ownMergeDiff?: {from: string; paths: string[]};
+  /** The paths changed since `ancestor` that the branch's own diff holds, with those of `ownMergeDiff`; for a follow-up check, the branch's own changes, a catch-up aside; empty on the rerun after an accepted park. */
   paths: string[];
   priorFindings: RecordFinding[];
   /** The head the seed's chain last ran a PR review on, when one did. */
@@ -60,7 +62,7 @@ export type NarrowPlan = {
   reason: string;
   /** When the seed's record was written; absent, no accept counts as given before it. */
   recordedAt?: string;
-  /** Git's own merge of `ancestor` and the base branch, which a narrow review diffs from after a catch-up. */
+  /** Git's own merge of `ancestor` and the base branch, which a follow-up review diffs from in place of `ancestor`. */
   reviewFrom?: string;
   tier: 'delta' | 'prose' | 'settled';
 };

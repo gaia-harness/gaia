@@ -27,7 +27,7 @@ import {specialistAuditSignal} from './signal.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, logEvent} from './state.js';
 import {gitText} from './step-helpers.js';
-import {fullAuditNeeds} from './tier-paths.js';
+import {fullAuditNeeds, whyRerunNeedsFullAudit} from './tier-paths.js';
 import {seedFields, widenedPlan} from './tier.js';
 import type {NarrowPlan, TierPlan} from './tier.js';
 import {runWorthiness} from './worthiness-pass.js';
@@ -228,8 +228,9 @@ export const settleByFollowUp = async (
   return false;
 };
 
-// `plan`, diffing from git's own merge after a catch-up, so a file a commit put
-// back is reviewed too.
+// `plan`, also diffing from git's own merge after a catch-up, so a file a commit
+// put back is reviewed too. The diff from the ancestor stays: only it shows what
+// the base branch brought into a file the branch changes.
 const fromOwnMerge = (context: FlowContext, plan: NarrowPlan): TierPlan => {
   const own = ownChangesSince(context, plan.ancestor);
 
@@ -241,11 +242,18 @@ const fromOwnMerge = (context: FlowContext, plan: NarrowPlan): TierPlan => {
 
   const putBack = own.paths.filter((file) => !plan.paths.includes(file));
 
-  const [need] = fullAuditNeeds(context, putBack);
+  // A rebuilt bundle equal to the ancestor's is among these after a conflict in
+  // it, so they are judged as any rerun's paths are. The plan's own review
+  // stands for the whole-branch one that check asks for.
+  const reason = whyRerunNeedsFullAudit(context, {
+    ancestor: own.from,
+    hasFullReview: () => true,
+    needs: fullAuditNeeds(context, putBack),
+  });
 
-  return need === undefined ?
-      {...plan, paths: [...plan.paths, ...putBack], reviewFrom: own.from}
-    : widenedPlan(need.reason);
+  return reason === undefined ?
+      {...plan, ownMergeDiff: own, paths: [...plan.paths, ...putBack]}
+    : widenedPlan(reason);
 };
 
 /**
@@ -272,6 +280,7 @@ export const widenedRerun = (
 
   if (unseen !== undefined) return widenedPlan(unseen);
 
-  // No `prose` plan follows a catch-up: its proof refuses a merge commit.
+  // A `prose` plan from a record has no merge in its range, and the whole-branch
+  // one already diffs from the merge base.
   return plan.tier === 'delta' ? fromOwnMerge(context, plan) : plan;
 };
