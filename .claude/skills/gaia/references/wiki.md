@@ -43,7 +43,7 @@ The stages commit nothing. Every commit, push and pull request goes through `gai
 
 8. **Wait for the merge and clean up.** Do not run the lifecycle's audit and do not merge: `chain finish` posted the audit status and queued the merge. Run `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --attempts 30` in the background, and act on its verdict when it ends:
 
-   - **`MERGED`**: clean up by `## 8. Cleanup` in `.claude/skills/gaia/references/work-lifecycle.md`: `### Worktree entered by name in this session` for a worktree, `### Feature branch` for a feature branch. Then run `.gaia/cli/gaia wiki chain refresh-nudge` from the main checkout, and give the pull request's URL.
+   - **`MERGED`**: clean up by `## 8. Cleanup` in `.claude/skills/gaia/references/work-lifecycle.md`: `### Worktree entered by name in this session` for a worktree, `### Feature branch` for a feature branch. Then run `.gaia/cli/gaia wiki chain refresh-nudge` from the main checkout, and give the pull request's URL. When the session keeps its worktree, do not run `refresh-nudge`: put `<main checkout path>/.gaia/cli/gaia wiki chain refresh-nudge` under the cleanup command in the closing message.
    - **Anything else**: the wiki has not landed, so never say it has. Give the URL and the verdict, do what `wiki/concepts/PR Merge Workflow.md` `## Post-merge verification before cleanup` says for it, and keep the branch. For a feature branch, tell the user to check out the base branch when they are done with the pull request; the next session start then removes the wiki branch. For a worktree, give its path and branch, and say that `## 8. Cleanup` removes it once the pull request has merged.
 
 ## Sync

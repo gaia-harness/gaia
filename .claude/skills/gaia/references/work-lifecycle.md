@@ -108,7 +108,7 @@ It finds the branch and its worktree, removes both, prunes the branch's local st
 - On a non-zero exit, stop and show its whole output. When it kept a worktree, name that worktree in the run's final report.
 - After `ExitWorktree`, a hook the merged branch added can refuse every call, this script included, because the main checkout is not pulled yet. When it does, stop and tell the user what the refusal says to do. Give them the script's command too, and every cleanup step after it, which all still have to run.
 - Never force a pull, and never stash. Never delete by hand what the script refused to delete, unless the user decides it.
-- A main checkout older than the script lacks it. On its default branch, pull it first with `git pull --ff-only origin <default branch>`; the script then runs the install that pull needs. On any other branch, delete nothing and report that the cleanup is still to do.
+- A main checkout older than the script lacks it. On its default branch, pull it first with `git fetch origin +refs/heads/<default branch>:refs/remotes/origin/<default branch>`, then `git merge --ff-only refs/remotes/origin/<default branch>`; the script then runs the install that pull needs. On any other branch, delete nothing and report that the cleanup is still to do.
 
 ### Worktree entered by name in this session
 
@@ -118,11 +118,25 @@ For a tree this session created with `EnterWorktree({name})`. From inside it, wi
 bash .gaia/scripts/merge-cleanup.sh --pr <N> --check <worktree path>
 ```
 
-On exit 127 the branch is older than the script: run the main checkout's copy instead, by its absolute path. Only once it exits 0, call `ExitWorktree({action: "remove", discard_changes: true})`, which returns the session to the main checkout. Run the script there: the call leaves the renamed branch behind.
+On exit 127 the branch is older than the script: run the main checkout's copy instead, by its absolute path. Only once it exits 0, call `ExitWorktree({action: "remove", discard_changes: true})`, which returns the session to the main checkout. Run the script there: the call leaves the renamed branch behind. When the call answers `No-op` instead, this session did not create the tree: go on with the next section.
 
 ### Worktree entered by path or in an earlier session
 
-`ExitWorktree` cannot remove these. When the session is inside the tree, leave it with `ExitWorktree({action: "keep"})`, then run the script.
+`ExitWorktree` cannot remove these. When the session is not inside the tree, run the script. When it is, call `ExitWorktree({action: "keep"})` and go by what it answers:
+
+- **It returned the session to the main checkout.** Run the script.
+- **`No-op: there is no active EnterWorktree session to exit`**, or the session is still in the tree. The session started there and cannot leave, and removing its folder makes every later command fail. Keep the worktree: do not run the script, by any path or with a `cd` in front, and do not remove the tree another way. Then:
+  1. Do every other step the run still owes, its cost record included. A step that needs the main checkout pulled cannot run yet: it goes into the message below.
+  2. End the report with this message in a bare fence, filled in, after the Cost line, even where a skill says that line comes last. Below the cleanup command, add each step that waits for the pull: its command with absolute paths, or the line its own section gives for it:
+
+```
+PR #<N> is merged. Its worktree is still at <ABSOLUTE-PATH-TO-WORKTREE>, because this session runs in it.
+Close this session, then run this from <ABSOLUTE-PATH-TO-MAIN-CHECKOUT>:
+
+    bash .gaia/scripts/merge-cleanup.sh --pr <N>
+```
+
+When the main checkout has no `merge-cleanup.sh`, the message follows the bullet in `## 8. Cleanup` for a main checkout older than the script: put its pull commands, with `git -C <ABSOLUTE-PATH-TO-MAIN-CHECKOUT>`, above the cleanup command, or on another branch say in place of that command that the cleanup is still to do.
 
 ### Feature branch
 
@@ -168,7 +182,7 @@ bash <main checkout path>/.gaia/scripts/update-gaia-drift.sh --features <main ch
 
 Handle its `APPLY` and `ASK` lines by `.claude/skills/update-gaia/SKILL.md` `## Step 9c: Carry new setup features`, with each reference read from the main checkout. That step waits for this checkout, so each feature records it only after it ran here. Skip a reference step that repeats this leftover-file cleanup. Report each `SETUP` id as "run /setup-gaia", and the reason after `DRIFT_FAILED`.
 
-When the pull was skipped or failed, run none of this and add to the printed next steps: `ask Claude to run the leftover-file cleanup once the main checkout is pulled`. A sub-agent adds two lines to its continuation prompt instead: the listing command with the note `review the list, then re-run it with --apply to delete the leftover files`, and `run /setup-gaia from the main checkout to carry the machine-scope setup features this update deferred`.
+When the pull was skipped or failed, or this session keeps its worktree, run none of this and add to the next steps you give the user: `ask Claude to run the leftover-file cleanup once the main checkout is pulled`. A sub-agent adds two lines to its continuation prompt instead: the listing command with the note `review the list, then re-run it with --apply to delete the leftover files`, and `run /setup-gaia from the main checkout to carry the machine-scope setup features this update deferred`.
 
 ## Releasing the claim on an unmerged ending
 

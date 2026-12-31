@@ -217,7 +217,7 @@ export const readSettledRows = (
 };
 
 // The notice title the required jobs of tests.yml and cli-tests.yml write when
-// their Node legs were cancelled and none failed. Such a job has to fail then, so
+// their legs were cancelled and none failed. Such a job has to fail then, so
 // its conclusion alone reads as a red check. audit-ci-tests.yml writes no such
 // notice, so its cancelled shards still read as red.
 const CANCELLED_LEGS_TITLE = 'Cancelled legs';
