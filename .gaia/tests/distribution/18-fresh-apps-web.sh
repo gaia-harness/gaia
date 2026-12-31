@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 18-fresh-apps-web.sh
 # distribution-runner: exclusive
-# distribution-runner: paths .gaia/cli/src/util/** .gaia/cli/src/setup/** pnpm-workspace.yaml pnpm-lock.yaml apps/web/package.json apps/web/vite.config.ts apps/web/vitest.config.ts apps/web/server.ts .gaia/release-exclude .gaia/tests/distribution/lib/** .gaia/tests/distribution/fixtures/production-server/**
+# distribution-runner: paths .gaia/cli/src/util/** .gaia/cli/src/setup/** pnpm-workspace.yaml pnpm-lock.yaml apps/web/package.json apps/web/vite.config.ts apps/web/vitest.config.ts apps/web/server.ts apps/web/app/middleware/same-origin.server.ts .gaia/release-exclude .gaia/tests/distribution/lib/** .gaia/tests/distribution/fixtures/production-server/**
 #
 # A fresh project from the staged bundle, as an adopter's first run sees it:
 # the maintainer-only CLI member stripped and packages/ holding only .gitkeep.

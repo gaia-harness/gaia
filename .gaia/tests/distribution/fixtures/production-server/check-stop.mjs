@@ -68,6 +68,9 @@ socket.write(
     'theme',
   ].join('\r\n')
 );
+// A connection that sends nothing, as a browser's preconnect does.
+const silentSocket = await connect();
+silentSocket.on('error', () => {});
 await sleep(500);
 
 const stoppedAt = Date.now();
@@ -83,6 +86,11 @@ const [code, signal] = await Promise.race([
     throw new Error('the server did not exit in time');
   }),
 ]);
+// Under the server's own stop limit, so an exit forced by its timer fails.
+assert.ok(
+  Date.now() - stoppedAt < 4000,
+  'an idle connection held the server until its stop limit'
+);
 assert.match(response, /^HTTP\/1\.1 200 /, 'the request in progress was cut off');
 assert.match(
   response,

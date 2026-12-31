@@ -4,6 +4,7 @@ import type {RequestHandler} from 'express';
 import express from 'express';
 import morgan from 'morgan';
 import type {ServerResponse} from 'node:http';
+import type {Socket} from 'node:net';
 import path from 'node:path';
 import packageJson from './package.json' with {type: 'json'};
 
@@ -108,8 +109,21 @@ const server =
     app.listen(port, process.env.HOST, handleListen)
   : app.listen(port, handleListen);
 
+const connections = new Set<Socket>();
+
+server.on('connection', (socket) => {
+  connections.add(socket);
+  socket.once('close', () => connections.delete(socket));
+});
+
 const closeConnections = () => {
   isStopping = true;
+
+  // On Node 24, `server.close` waits for a connection that has sent nothing,
+  // such as a browser's preconnect.
+  for (const socket of connections) {
+    if (socket.bytesRead === 0) socket.destroy();
+  }
 
   for (const response of responsesInProgress) {
     closeAfterResponse(response);
