@@ -16,7 +16,7 @@ GAIA owns dependency updates. Dependabot alerts are the data source for security
 
 ## Why
 
-`/update-deps` is the one owner of what moves and when: companion groups move as one unit, `gaia.updateDepsHold` caps a version, a snooze defers a group, a major bump carries its codebase migration, and every change passes the local quality gate before it merges. Dependabot reads none of that, so its pull requests would duplicate or fight the work `/update-deps` does. A second updater is not compatible with one owner, whatever Dependabot supports.
+`/update-deps` is the one owner of what moves and when: companion groups move as one unit, `gaia.updateDepsHold` caps a version, a snooze defers a group, an update carries the code changes it needs, and every change passes the local quality gate before it merges. Dependabot reads none of that, so its pull requests would duplicate or fight the work `/update-deps` does. A second updater is not compatible with one owner, whatever Dependabot supports.
 
 The same holds for security fixes. An advisory needs one of three resolutions, and each needs a decision a security-update pull request cannot make:
 
