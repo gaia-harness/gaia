@@ -10,10 +10,21 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+### Changed
+
+- **Pull request CI runs Vitest and Playwright at the same time:** the `Vitest and Playwright` check waits for the slower of the two instead of both in turn. It keeps its name and needs both to pass, at the cost of slightly more GitHub Actions minutes, because each part sets up its own job (#4726).
+
 ### Fixed
 
+- **The cleanup after a merge no longer deletes the folder Claude is working in:** when you started Claude inside an existing worktree, the cleanup removed that worktree under it, and its next commands failed. Claude now keeps the worktree, finishes the rest of the run, and gives you the cleanup command to run from the main checkout after you close the session (#4713).
 - **The audit's replies no longer leave empty review boxes:** when `gaia audit run` answered its finding threads, the pull request showed an empty comment box under your name. The box now says how many findings it replied to and what became of them (#4719).
-- **Fitness no longer warns about questions whose recommendation depends on the case:** `gaia fitness check` reported GAIA's own merge page as recommending nothing. It now accepts a question that says in words which option to recommend when (#4718).
+- **Fitness no longer warns about questions whose recommendation depends on the case:** `gaia fitness check` reported GAIA's own merge page as recommending nothing. It now accepts a question that writes its recommendation as, for example, "Recommend `Hold` when a leftover waits" (#4718).
+- **Updating your main checkout no longer fails when two sessions fetch at once:** the cleanup after a merge could stop with `Cannot fast-forward to multiple branches`, and `/update-gaia` could read the wrong commit when it brings a checkout up to date. Both now go to the default branch on `origin`, whatever another session fetches (#4688).
+- **The statusline is right again after an update that keeps the version number:** after you synced a local GAIA build of the version you already had, or moved from one to its release, the statusline could show old values for up to 6 hours. It now refreshes once the update is in your main checkout (#4708).
+
+### Added
+
+- **`/update-deps` tries to fix your code before it gives up minor and patch updates:** one update that broke the Quality Gate used to drop every other minor and patch update of the run, security fixes included. Claude now finds the package that caused it, makes one round of code fixes, and, when that is not enough, puts back that package with the ones that move with it and keeps the rest; it still drops them all when the failure cannot be narrowed to one such group. A pull request whose code changed gets the full audit (#4623).
 
 ## [2.4.7] - 2026-12-30
 

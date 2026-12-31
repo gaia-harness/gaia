@@ -26,12 +26,13 @@ GAIA's expensive required checks are **job-level**: the required context equals
 the job `name:`. A job that runs but gates its expensive steps off still
 completes and posts a green check under that name, so a required-check rule
 stays satisfied with no external check stamping. The suite itself runs in a
-job matrix, and the job that carries the required name only reads its result:
-anything but success from every leg fails it. The leg named `pinned` runs on the
-Node `.node-version` pins.
+job matrix, one leg for Vitest and one for Playwright, so the two run at the same
+time, and the job that carries the required name only reads its result: anything
+but success from every leg fails it. A leg named `pinned` runs on the Node
+`.node-version` pins.
 <!-- gaia:maintainer-only:start -->
-In GAIA's own repository a second leg covers the other end of the supported Node
-range; the release scrub removes it from the shipped workflow.
+In GAIA's own repository a further Vitest leg covers the other end of the
+supported Node range; the release scrub removes it from the shipped workflow.
 <!-- gaia:maintainer-only:end -->
 
 Incremental skipping applies to the expensive check, `Vitest and Playwright`

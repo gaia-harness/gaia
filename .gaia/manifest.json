@@ -208,6 +208,7 @@
     ".claude/skills/update-deps/references/publish.md": "owned",
     ".claude/skills/update-deps/references/security.md": "owned",
     ".claude/skills/update-deps/references/transitive-refresh.md": "owned",
+    ".claude/skills/update-deps/references/wave-a-fix.md": "owned",
     ".claude/skills/update-deps/references/wave-a.md": "owned",
     ".claude/skills/update-deps/references/wave-b-group.md": "owned",
     ".claude/skills/update-deps/references/worktree.md": "owned",
