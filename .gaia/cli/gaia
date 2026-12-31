@@ -48330,19 +48330,35 @@ var cleanSeed = (context, { driver, records, route }) => {
   return why === void 0 ? { seed } : { why };
 };
 var isAncestorOf = (context, ancestor, head) => git(context, "merge-base", "--is-ancestor", ancestor, head).exitCode === 0;
+var conflictMessagePaths = (fields) => {
+  const paths = [];
+  let start = 0;
+  while (start < fields.length - 1) {
+    const typeAt = start + 1 + Number(fields[start]);
+    if (fields[typeAt]?.startsWith("CONFLICT") === true) {
+      paths.push(...fields.slice(start + 1, typeAt));
+    }
+    start = typeAt + 2;
+  }
+  return paths;
+};
 var mergeAlone = (context, ours, theirs) => {
   const merged = git(
     context,
     "merge-tree",
     "--write-tree",
     "--name-only",
-    "--no-messages",
     "-z",
     ours,
     theirs
   );
-  const [tree = "", ...conflicted] = splitZStream(merged.stdout);
+  const [tree = "", ...fields] = merged.stdout.split("\0");
+  const listEnd = fields.indexOf("");
   if (merged.exitCode > 1 || !/^[0-9a-f]{40,64}$/.test(tree)) return void 0;
+  const conflicted = [
+    ...fields.slice(0, listEnd),
+    ...conflictMessagePaths(fields.slice(listEnd + 1))
+  ];
   return {
     conflicted: merged.exitCode === 1 && conflicted.length === 0 ? [""] : conflicted,
     tree
@@ -48622,13 +48638,24 @@ var fromOwnMerge = (context, plan) => {
     return widenedPlan("the catch-up merge could not be read");
   }
   if (own2.from === plan.ancestor) return plan;
+  const mergeChanged = changedPaths(context, `${plan.ancestor}..${own2.from}`);
+  if (mergeChanged === void 0) {
+    return widenedPlan("the catch-up merge could not be read");
+  }
   const putBack = own2.paths.filter((file2) => !plan.paths.includes(file2));
   const reason = whyRerunNeedsFullAudit(context, {
     ancestor: own2.from,
     hasFullReview: () => true,
     needs: fullAuditNeeds(context, putBack)
   });
-  return reason === void 0 ? { ...plan, ownMergeDiff: own2, paths: [...plan.paths, ...putBack] } : widenedPlan(reason);
+  const shownTwice = new Set(
+    plan.paths.filter((file2) => !mergeChanged.includes(file2))
+  );
+  const ownMergeDiff = {
+    from: own2.from,
+    paths: own2.paths.filter((file2) => !shownTwice.has(file2))
+  };
+  return reason === void 0 ? { ...plan, ownMergeDiff, paths: [...plan.paths, ...putBack] } : widenedPlan(reason);
 };
 var widenedRerun = (context, plan) => {
   if (plan.tier === "full") return plan;

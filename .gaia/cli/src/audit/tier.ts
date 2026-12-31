@@ -52,7 +52,7 @@ export type NarrowPlan = {
   isWholeBranch?: true;
   /** The leftovers no finding raised, from the seed or, for the whole branch, the newest finished run; absent when the seed recorded none. */
   leftovers?: NonNullable<AuditRecord['leftovers']>;
-  /** A second diff the review is shown: from git's own merge of `ancestor` and the base branch, over the branch's own changes since it, such as a base change a commit put back. */
+  /** A second diff the review is shown: from git's own merge of `ancestor` and the base branch, over the branch's own changes since it that the diff from `ancestor` does not already show the same way, such as a base change a commit put back. */
   ownMergeDiff?: {from: string; paths: string[]};
   /** The paths changed since `ancestor` that the branch's own diff holds, with those of `ownMergeDiff`; for a follow-up check, the branch's own changes, a catch-up aside; empty on the rerun after an accepted park. */
   paths: string[];

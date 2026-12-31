@@ -18,6 +18,7 @@ import {
 } from './gate-changes.js';
 import {runGate} from './gate.js';
 import {settleLeftovers} from './leftover-settle.js';
+import {changedPaths as changedInRange} from './path-classes.js';
 import {settleStandingPriors} from './prose-tier.js';
 import {admitRequirementBreaks} from './requirement-admit.js';
 import {runReview} from './run-review.js';
@@ -240,6 +241,12 @@ const fromOwnMerge = (context: FlowContext, plan: NarrowPlan): TierPlan => {
 
   if (own.from === plan.ancestor) return plan;
 
+  const mergeChanged = changedInRange(context, `${plan.ancestor}..${own.from}`);
+
+  if (mergeChanged === undefined) {
+    return widenedPlan('the catch-up merge could not be read');
+  }
+
   const putBack = own.paths.filter((file) => !plan.paths.includes(file));
 
   // A rebuilt bundle equal to the ancestor's is among these after a conflict in
@@ -251,8 +258,18 @@ const fromOwnMerge = (context: FlowContext, plan: NarrowPlan): TierPlan => {
     needs: fullAuditNeeds(context, putBack),
   });
 
+  // Where git's own merge holds what the ancestor does, the second diff would
+  // repeat the first one's.
+  const shownTwice = new Set(
+    plan.paths.filter((file) => !mergeChanged.includes(file))
+  );
+  const ownMergeDiff = {
+    from: own.from,
+    paths: own.paths.filter((file) => !shownTwice.has(file)),
+  };
+
   return reason === undefined ?
-      {...plan, ownMergeDiff: own, paths: [...plan.paths, ...putBack]}
+      {...plan, ownMergeDiff, paths: [...plan.paths, ...putBack]}
     : widenedPlan(reason);
 };
 

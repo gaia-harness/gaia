@@ -177,6 +177,19 @@ test('the narrow rerun reads what the base branch changed in a file of the branc
   expect(world.shown(since, 'rerun')).toMatch(/^\+export const last = 3;/m);
 });
 
+test('the narrow rerun reads a new change to a file the base branch left alone once', () => {
+  const since: Since = {
+    incoming: writing(APP, PAGE.replace('Hi', 'Bye')),
+    own: CODE,
+    record: {verdict: 'parked'},
+  };
+
+  expect(world.rerun(since).taken.tier).toBe('delta');
+  expect(
+    world.shown(since, 'rerun').match(/^\+export const feature = 2;/gm)
+  ).toHaveLength(1);
+});
+
 const SPLIT = 'apps/web/app/split';
 const ROWS = 'export const rows = [1, 2, 3, 4, 5, 6, 7, 8];\n';
 const COLUMNS = "export const columns = ['a', 'b', 'c', 'd', 'e'];\n";
@@ -186,6 +199,22 @@ const remove =
   (tree) => {
     rmSync(path.join(tree.root, file));
   };
+
+/** The branch moves one folder's files to two, while the base branch adds one to it. */
+const renameSplit = {
+  incoming: writing(`${SPLIT}/added.ts`, 'export const added = 1;\n'),
+  resolve: remove(`${SPLIT}/added.ts`),
+  shared: inOrder(
+    writing(`${SPLIT}/rows.ts`, ROWS),
+    writing(`${SPLIT}/columns.ts`, COLUMNS)
+  ),
+  work: inOrder(
+    remove(`${SPLIT}/rows.ts`),
+    remove(`${SPLIT}/columns.ts`),
+    writing('apps/web/app/rows/rows.ts', ROWS),
+    writing('apps/web/app/columns/columns.ts', COLUMNS)
+  ),
+};
 
 describe('the normal rerun after a catch-up that conflicted', () => {
   // A change elsewhere, so the plan has something to narrow to.
@@ -224,20 +253,22 @@ describe('the normal rerun after a catch-up that conflicted', () => {
       },
       'Waves',
     ],
+    ['a directory rename split, which lists no path', renameSplit, 'added'],
     [
-      'a directory rename split, which lists no path',
+      'a directory rename split beside a changelog conflict',
       {
-        incoming: writing(`${SPLIT}/added.ts`, 'export const added = 1;\n'),
-        resolve: remove(`${SPLIT}/added.ts`),
-        shared: inOrder(
-          writing(`${SPLIT}/rows.ts`, ROWS),
-          writing(`${SPLIT}/columns.ts`, COLUMNS)
+        ...renameSplit,
+        incoming: inOrder(
+          renameSplit.incoming,
+          writing('CHANGELOG.md', '# Changelog\n\nTheirs\n')
+        ),
+        resolve: inOrder(
+          renameSplit.resolve,
+          writing('CHANGELOG.md', '# Changelog\n\nTheirs\nOurs\n')
         ),
         work: inOrder(
-          remove(`${SPLIT}/rows.ts`),
-          remove(`${SPLIT}/columns.ts`),
-          writing('apps/web/app/rows/rows.ts', ROWS),
-          writing('apps/web/app/columns/columns.ts', COLUMNS)
+          renameSplit.work,
+          writing('CHANGELOG.md', '# Changelog\n\nOurs\n')
         ),
       },
       'added',

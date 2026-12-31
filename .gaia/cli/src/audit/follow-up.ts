@@ -7,7 +7,6 @@
  * refuses, as do changes that cannot be read, which leaves the run `tier.ts`
  * plans.
  */
-import {splitZStream} from '../util/git-z.js';
 import {CLI_BUNDLES} from './bundle-check.js';
 import {tryReadEnforcementPaths} from './fix-routing.js';
 import {changedPaths} from './path-classes.js';
@@ -105,6 +104,25 @@ const isAncestorOf = (
 
 type Merged = {conflicted: string[]; tree: string};
 
+// The paths of git's conflict messages, each laid out as a path count, the
+// paths, a type and a text. A directory rename split is named only here.
+const conflictMessagePaths = (fields: readonly string[]): string[] => {
+  const paths: string[] = [];
+  let start = 0;
+
+  while (start < fields.length - 1) {
+    const typeAt = start + 1 + Number(fields[start]);
+
+    if (fields[typeAt]?.startsWith('CONFLICT') === true) {
+      paths.push(...fields.slice(start + 1, typeAt));
+    }
+
+    start = typeAt + 2;
+  }
+
+  return paths;
+};
+
 /** The tree git alone makes of two commits, and the paths that conflict. Undefined when git cannot make it. */
 const mergeAlone = (
   context: FlowContext,
@@ -116,18 +134,24 @@ const mergeAlone = (
     'merge-tree',
     '--write-tree',
     '--name-only',
-    '--no-messages',
     '-z',
     ours,
     theirs
   );
-  // The tree, then each conflicted path. Exit 1 is a conflict.
-  const [tree = '', ...conflicted] = splitZStream(merged.stdout);
+  // The tree, each conflicted path, an empty field, then git's messages. Exit 1
+  // is a conflict.
+  const [tree = '', ...fields] = merged.stdout.split('\0');
+  const listEnd = fields.indexOf('');
 
   if (merged.exitCode > 1 || !/^[0-9a-f]{40,64}$/.test(tree)) return undefined;
 
-  // A directory rename split conflicts with no path listed: the empty name
-  // stands for it, so no exemption covers it.
+  const conflicted = [
+    ...fields.slice(0, listEnd),
+    ...conflictMessagePaths(fields.slice(listEnd + 1)),
+  ];
+
+  // A conflict that names no path keeps the empty name, which no exemption
+  // covers.
   return {
     conflicted:
       merged.exitCode === 1 && conflicted.length === 0 ? [''] : conflicted,
