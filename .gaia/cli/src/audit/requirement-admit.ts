@@ -71,8 +71,7 @@ const admitOne = async (
  * Admits to the fix each open finding whose stated requirement a second reading
  * of the brief agrees it breaks. Any other answer, and a call that failed,
  * takes the claim back, so the finding is handled as one that made none.
- * With `isBreak`, `findings` are Minors the audit's own fix broke, and each is
- * asked about although a fix takes it anyway.
+ * With `isBreak`, `findings` are Minors the audit's own fix broke.
  */
 export const admitRequirementBreaks = async (
   context: FlowContext,

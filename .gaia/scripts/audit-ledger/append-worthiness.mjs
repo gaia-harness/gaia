@@ -11,7 +11,7 @@
 //
 //   [signal]    picks the test among those that share <fullName>; without it the
 //               first one is taken.
-//   <verdict>  one of: keep | fix | delete | unjudged. `unjudged` is the audit
+//   <verdict>   one of: keep | fix | delete | unjudged. `unjudged` is the audit
 //               driver's own: no evaluator has judged the test at this content.
 //   [artifact]  REQUIRED for a non-keep verdict; a machine-checkable string
 //               (the cited sibling for a redundancy delete, the specific
@@ -43,8 +43,8 @@
 //
 // Exit 0 on a successful append. Exit non-zero with a one-line stderr message
 // on a bad argument, an unknown verdict, a missing artifact for a non-keep, an
-// unreadable file, a signal-helper failure, a fullName the file does not
-// contain, an unresolvable tree root, or an unwritable ledger. The evaluator
+// unreadable file, a signal-helper failure, a fullName (at [signal], when given)
+// the file does not contain, an unresolvable tree root, or an unwritable ledger. The evaluator
 // edits no files; this writer only ever appends to the gitignored ledger.
 
 import {execFileSync} from 'node:child_process';
@@ -130,7 +130,9 @@ const signal = signalNdjson
   )?.signal;
 
 if (!signal) {
-  fail(`no test named "${fullName}" found in ${file}`, 6);
+  const atSignal = wantedSignal ? ` at signal ${wantedSignal}` : '';
+
+  fail(`no test named "${fullName}"${atSignal} found in ${file}`, 6);
 }
 
 const record = {

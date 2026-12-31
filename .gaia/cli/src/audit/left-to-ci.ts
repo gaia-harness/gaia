@@ -174,8 +174,8 @@ const readWorkflow = (text: string): unknown => {
 };
 
 /**
- * The commands a required check stands for: each whole `run` text of the jobs in
- * `text`, a workflow, that `required` names and of the needed jobs those follow.
+ * The commands a required check stands for: the `runs` of each blocking job in
+ * `text`, a workflow, that `required` names, and of the needed jobs those follow.
  */
 export const requiredCommands = (
   text: string,
