@@ -43,9 +43,9 @@
 # exempt` proves that the whole pull request changes only comments, docs or
 # class names, no test is in scope: such a pull request runs no audit, so
 # nothing would have judged its tests (.claude/hooks/lib/audit-exempt.sh). That
-# proof runs from the merge base with the pull request's own base branch, and
-# with the default branch when gh names none. The tests in scope are always
-# taken from the default branch's merge base.
+# proof runs from the base that audit_resolve_base_provenance gives for the pull
+# request's record. The tests in scope are always taken from the default
+# branch's merge base.
 #
 # COST/LATENCY. The recompute is O(test files in scope changed in the PR): each
 # in-scope file is fed through the signal helper once. Wall-clock therefore
@@ -296,8 +296,8 @@ IFS=$'\t' read -r _ _ base <<< "$prov" || true
 # without a proof, the tests are checked as usual.
 [ -n "$_hook_library_directory" ] && [ -f "$_hook_library_directory/audit-exempt.sh" ] && . "$_hook_library_directory/audit-exempt.sh"
 if type audit_change_is_exempt >/dev/null 2>&1; then
-  # The pull request's own base, as the merge gate takes it, so a stacked pull
-  # request gets one answer. When gh names none, the default branch's base.
+  # The base the resolver gives for the pull request's record, as the merge gate
+  # takes it, so a stacked pull request gets one answer.
   exempt_base="$base"
   if pr_base_branch="$(audit_github_pr_base_branch "$tree_root" 2>/dev/null)"; then
     prov="$(audit_resolve_base_provenance "$tree_root" pr-record "" "$pr_base_branch")" || prov=""

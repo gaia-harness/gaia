@@ -77,7 +77,8 @@ When zero in-scope test files changed, the gate is a no-op and allows the merge.
 It also allows the merge when the whole pull request is exempt from the audit
 because it changes only comments, docs or class names
 ([[PR Merge Workflow#Run the audit]]). The gate runs that check itself, from the
-main checkout's bundle, against the pull request's own base branch. A comment edit in a test file of any other pull request
+main checkout's bundle, from the base that `audit_resolve_base_provenance`
+(`.claude/hooks/lib/audit-base-provenance.sh`) gives for the pull request's record. A comment edit in a test file of any other pull request
 is judged as usual.
 
 ## Stale-signal rejection
