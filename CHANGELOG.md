@@ -10,6 +10,12 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+### Fixed
+
+- **The cleanup after a merge no longer deletes the folder Claude is working in:** when you started Claude inside an existing worktree, the cleanup removed that worktree under it, and its next commands failed. Claude now keeps the worktree, finishes the rest of the run, and gives you the cleanup command to run from the main checkout after you close the session (#4713).
+- **Updating your main checkout no longer fails when two sessions fetch at once:** the cleanup after a merge could stop with `Cannot fast-forward to multiple branches`, and `/update-gaia` could read the wrong commit when it brings a checkout up to date. Both now go to the default branch on `origin`, whatever another session fetches (#4688).
+- **The statusline is right again after an update that keeps the version number:** after you synced a local GAIA build of the version you already had, or moved from one to its release, the statusline could show old values for up to 6 hours. It now refreshes once the update is in your main checkout (#4708).
+
 ## [2.4.7] - 2026-12-30
 
 ### Changed

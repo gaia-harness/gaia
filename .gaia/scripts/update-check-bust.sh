@@ -30,8 +30,8 @@
 # cached until a refresh recomputes them, which the TTL running out or the update
 # reaching the main checkout forces if nothing else has. The hold
 # lasts at most the TTL, and another merge that changes the main checkout's
-# pnpm-lock.yaml or .gaia/VERSION also ends it. check-updates.sh owns when a
-# refresh is forced.
+# pnpm-lock.yaml, .gaia/VERSION or .gaia/VERSION-dev also ends it.
+# check-updates.sh owns when a refresh is forced.
 #
 # EVERY OTHER FIELD CARRIES ACROSS UNCHANGED, named above or not. The cache
 # holds observations nothing can reconstruct (cleanseMemoryBaseline, the
@@ -183,19 +183,27 @@ if ! command -v jq >/dev/null 2>&1; then
   exit 3
 fi
 
-# The bases are the main checkout's now: the lockfile or VERSION may have moved
+# The bases are the main checkout's now: any of their files may have moved
 # since the last completed refresh, and a hold that starts stale is dropped by
 # the next one. The main checkout is the tree the cache path sits in. A file that
-# cannot be read there leaves the base the last completed refresh recorded in the cache.
+# cannot be read there leaves the base the last completed refresh recorded in the cache,
+# except .gaia/VERSION-dev: a main checkout without one holds no local build, so
+# its base is empty.
 main_root="${CACHE%/.gaia/local/cache/shared/*}"
 dependency_basis=""
 version_basis=""
+build_basis=""
+main_root_known=false
 if [ "$main_root" != "$CACHE" ]; then
+  main_root_known=true
   if [ -r "$main_root/pnpm-lock.yaml" ]; then
     dependency_basis="$(cksum <"$main_root/pnpm-lock.yaml" 2>/dev/null)"
   fi
   if [ -r "$main_root/.gaia/VERSION" ]; then
     version_basis="$(tr -d '[:space:]' <"$main_root/.gaia/VERSION" 2>/dev/null)"
+  fi
+  if [ -r "$main_root/.gaia/VERSION-dev" ]; then
+    build_basis="$(tr -d '[:space:]' <"$main_root/.gaia/VERSION-dev" 2>/dev/null)"
   fi
 fi
 
@@ -207,6 +215,7 @@ fi
 hold_program='.updateHold = {at: ($now | tonumber),
   dependencyBasis: (if $dependencyBasis != "" then $dependencyBasis else (.dependencyBasis // "") end),
   versionBasis: (if $versionBasis != "" then $versionBasis else (.fitnessBasisVersion // "") end),
+  buildBasis: (if $mainRootKnown then $buildBasis else .buildBasis end),
   version: (if $version != "" then $version else (.updateHold.version? // "") end),
   versionAt: (if $version != "" then ($now | tonumber) else (.updateHold.versionAt? // 0) end),
   claim: (if $version == "" then (.updateHold.claim? // null) elif $drop != "" then ($drop | tonumber) else null end)}'
@@ -244,6 +253,7 @@ fi
 
 if ! jq --arg now "$now" --arg version "$VERSION" --arg drop "$DROP_CLAIM" \
   --arg dependencyBasis "$dependency_basis" --arg versionBasis "$version_basis" \
+  --arg buildBasis "$build_basis" --argjson mainRootKnown "$main_root_known" \
   "$jq_program" "$CACHE" >"$temporary_file" 2>/dev/null; then
   rm -f "$temporary_file"
   printf 'BUST_FAILED cache is not a JSON object jq can read\n'

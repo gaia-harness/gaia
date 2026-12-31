@@ -108,7 +108,7 @@ It finds the branch and its worktree, removes both, prunes the branch's local st
 - On a non-zero exit, stop and show its whole output. When it kept a worktree, name that worktree in the run's final report.
 - After `ExitWorktree`, a hook the merged branch added can refuse every call, this script included, because the main checkout is not pulled yet. When it does, stop and tell the user what the refusal says to do. Give them the script's command too, and every cleanup step after it, which all still have to run.
 - Never force a pull, and never stash. Never delete by hand what the script refused to delete, unless the user decides it.
-- A main checkout older than the script lacks it. On its default branch, pull it first with `git pull --ff-only origin <default branch>`; the script then runs the install that pull needs. On any other branch, delete nothing and report that the cleanup is still to do.
+- A main checkout older than the script lacks it. On its default branch, pull it first with `git fetch origin +refs/heads/<default branch>:refs/remotes/origin/<default branch>`, then `git merge --ff-only refs/remotes/origin/<default branch>`; the script then runs the install that pull needs. On any other branch, delete nothing and report that the cleanup is still to do.
 
 ### Worktree entered by name in this session
 
@@ -118,11 +118,23 @@ For a tree this session created with `EnterWorktree({name})`. From inside it, wi
 bash .gaia/scripts/merge-cleanup.sh --pr <N> --check <worktree path>
 ```
 
-On exit 127 the branch is older than the script: run the main checkout's copy instead, by its absolute path. Only once it exits 0, call `ExitWorktree({action: "remove", discard_changes: true})`, which returns the session to the main checkout. Run the script there: the call leaves the renamed branch behind.
+On exit 127 the branch is older than the script: run the main checkout's copy instead, by its absolute path. Only once it exits 0, call `ExitWorktree({action: "remove", discard_changes: true})`, which returns the session to the main checkout. Run the script there: the call leaves the renamed branch behind. When the call answers `No-op` instead, this session did not create the tree: go on with the next section.
 
 ### Worktree entered by path or in an earlier session
 
-`ExitWorktree` cannot remove these. When the session is inside the tree, leave it with `ExitWorktree({action: "keep"})`, then run the script.
+`ExitWorktree` cannot remove these. When the session is not inside the tree, run the script. When it is, call `ExitWorktree({action: "keep"})` and go by what it answers:
+
+- **It returned the session to the main checkout.** Run the script.
+- **`No-op: there is no active EnterWorktree session to exit`**, or the session is still in the tree. The session started there and cannot leave, and removing its folder makes every later command fail. Keep the worktree: do not run the script, by any path or with a `cd` in front, and do not remove the tree another way. Then:
+  1. Do every other step the run still owes, its cost record included. A step that needs the main checkout pulled cannot run yet: it goes into the message below.
+  2. End the report with this message in a bare fence, filled in. Below the cleanup command, add the command of each step that waits for the pull, with absolute paths:
+
+```
+PR #<N> is merged. Its worktree is still at <ABSOLUTE-PATH-TO-WORKTREE>, because this session runs in it.
+Close this session, then run this from <ABSOLUTE-PATH-TO-MAIN-CHECKOUT>:
+
+    bash .gaia/scripts/merge-cleanup.sh --pr <N>
+```
 
 ### Feature branch
 

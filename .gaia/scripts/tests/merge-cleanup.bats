@@ -330,7 +330,7 @@ check_peer_branch_left_alone() { # <dir> <feature|path|name>
   [ "$(git -C "$MAIN" symbolic-ref --short HEAD)" = peer ] || { echo "FAIL: HEAD left the peer branch"; return 1; }
   [ "$(git -C "$MAIN" rev-parse HEAD)" = "$OLD_SHA" ] || { echo "FAIL: the peer branch moved: a pull ran"; return 1; }
   [ ! -s "$PNPM_LOG" ] || { echo "FAIL: pnpm was called: $(cat "$PNPM_LOG")"; return 1; }
-  says "is on peer, which is not $FIXTURE_DEFAULT" && says "pull --ff-only origin $FIXTURE_DEFAULT" && says "install --frozen-lockfile" || return 1
+  says "is on peer, which is not $FIXTURE_DEFAULT" && says "merge --ff-only refs/remotes/origin/$FIXTURE_DEFAULT" && says "install --frozen-lockfile" || return 1
   says "only once the main checkout is back on $FIXTURE_DEFAULT"
 }
 
@@ -358,11 +358,69 @@ check_stop_when_main_status_fails() { # <dir>
   stops_untouched 2 "git status failed in the main checkout"
 }
 
-check_cwd_inside_the_tree() { # <dir>
-  prepare_tree "$1" lock clean || return 1
-  clean_up "$TREE"
-  succeeded && branch_removed && main_is_pulled || return 1
-  [ -s "$PNPM_LOG" ] || { echo "FAIL: pnpm was never called"; return 1; }
+# A session that started in the tree would lose its directory. The printed
+# command has to finish the cleanup from the main checkout.
+check_stop_from_inside_the_tree() { # <dir> <main|tree: whose copy of the script> <subdirectory of the tree>
+  local before command script
+  prepare_tree "$1" nolock ignored || return 1
+  install_scripts_in_tree || return 1
+  script="$MAIN/.gaia/scripts/merge-cleanup.sh"
+  [ "$2" = main ] || script="$TREE/.gaia/scripts/merge-cleanup.sh"
+  before=$(snapshot)
+  STATUS=0
+  OUT=$(cd "$TREE/$3" && bash "$script" --pr 7 2>&1) || STATUS=$?
+  [ "$STATUS" -eq 1 ] || { echo "FAIL: exit $STATUS: $OUT"; return 1; }
+  says "runs from inside the worktree it would remove" && no_removal_claimed || return 1
+  [ "$(snapshot)" = "$before" ] || { echo "FAIL: the stop changed something"; return 1; }
+  command=$(printf '%s\n' "$OUT" | sed -n 's/^Next step:.*now: \(bash .*\)$/\1/p')
+  [ -n "$command" ] || { echo "FAIL: no command: $OUT"; return 1; }
+  (cd "$MAIN" && bash -c "$command") || { echo "FAIL: does not run: $command"; return 1; }
+  branch_removed && main_is_pulled
+}
+
+# git_with_a_second_fetcher <dir>: puts a git on PATH that writes FETCH_HEAD
+# around every fetch and pull of the default branch, as a fetch by another
+# session does: a pull finds the branch listed twice, and what follows a fetch
+# finds another ref.
+git_with_a_second_fetcher() {
+  local real_git
+  real_git=$(command -v git) || return 1
+  git -C "$MAIN" push -q origin "$OLD_SHA:refs/pull/9/head" 2>/dev/null || return 1
+  mkdir -p "$1/second-fetcher" || return 1
+  printf '#!/usr/bin/env bash\nreal_git=%q\n' "$real_git" >"$1/second-fetcher/git" || return 1
+  cat >>"$1/second-fetcher/git" <<'STUB' || return 1
+case "$3" in
+  pull)
+    "$real_git" -C "$2" fetch -q origin "${!#}"
+    exec "$real_git" -C "$2" pull --append "${@:4}"
+    ;;
+  fetch)
+    "$real_git" "$@" || exit
+    exec "$real_git" -C "$2" fetch -q origin refs/pull/9/head
+    ;;
+esac
+exec "$real_git" "$@"
+STUB
+  chmod +x "$1/second-fetcher/git"
+}
+
+check_pull_beside_a_second_fetcher() { # <dir>
+  make_fixture "$1" feat-merged || return 1
+  git_with_a_second_fetcher "$1" || return 1
+  PATH="$1/second-fetcher:$PATH" clean_up
+  succeeded && branch_removed && main_is_pulled
+}
+
+# origin/<default> is already ahead of the local branch, so a fast-forward to
+# it would look like a finished pull.
+check_failed_fetch_moves_nothing() { # <dir>
+  make_fixture "$1" feat-merged || return 1
+  git -C "$MAIN" fetch -q origin || return 1
+  git -C "$MAIN" remote set-url origin "$1/missing.git" || return 1
+  clean_up
+  [ "$STATUS" -eq 1 ] || { echo "FAIL: a failed fetch exited $STATUS: $OUT"; return 1; }
+  says "The pull failed" || return 1
+  [ "$(git -C "$MAIN" rev-parse HEAD)" = "$OLD_SHA" ] || { echo "FAIL: $FIXTURE_DEFAULT moved to a stale ref"; return 1; }
 }
 
 # The tree's own copy of the script is deleted with the tree, so the main
@@ -372,7 +430,7 @@ check_run_from_the_trees_own_copy() { # <dir>
   install_scripts_in_tree || return 1
   plant_branch_state "$BRANCH" || return 1
   STATUS=0
-  OUT=$(cd "$TREE" && bash .gaia/scripts/merge-cleanup.sh --pr 7 2>&1) || STATUS=$?
+  OUT=$(cd "$MAIN" && bash "$TREE/.gaia/scripts/merge-cleanup.sh" --pr 7 2>&1) || STATUS=$?
   succeeded && branch_removed && main_is_pulled || return 1
   [ "$(state_remaining "$BRANCH")" = 0 ] || { echo "FAIL: the merged branch keeps its state: $OUT"; return 1; }
 }
@@ -384,18 +442,18 @@ check_trees_own_copy_without_one_in_main() { # <dir>
   rm "$MAIN/.gaia/scripts/merge-cleanup.sh" || return 1
   before=$(snapshot)
   STATUS=0
-  OUT=$(cd "$TREE" && bash .gaia/scripts/merge-cleanup.sh --pr 7 2>&1) || STATUS=$?
+  OUT=$(cd "$MAIN" && bash "$TREE/.gaia/scripts/merge-cleanup.sh" --pr 7 2>&1) || STATUS=$?
   [ "$STATUS" -eq 1 ] || { echo "FAIL: exit $STATUS: $OUT"; return 1; }
   says "the main checkout has no merge-cleanup.sh yet" || return 1
-  says "pull --ff-only origin $FIXTURE_DEFAULT" || return 1
+  says "merge --ff-only refs/remotes/origin/$FIXTURE_DEFAULT" || return 1
   [ "$(snapshot)" = "$before" ] || { echo "FAIL: the stop changed something"; return 1; }
   # On a peer's branch a pull would move that branch, so none is printed.
   git -C "$MAIN" checkout -q -b peer || return 1
   STATUS=0
-  OUT=$(cd "$TREE" && bash .gaia/scripts/merge-cleanup.sh --pr 7 2>&1) || STATUS=$?
+  OUT=$(cd "$MAIN" && bash "$TREE/.gaia/scripts/merge-cleanup.sh" --pr 7 2>&1) || STATUS=$?
   [ "$STATUS" -eq 1 ] || { echo "FAIL: exit $STATUS: $OUT"; return 1; }
   says "delete nothing" || return 1
-  printf '%s\n' "$OUT" | grep -Fq 'pull --ff-only' && { echo "FAIL: a pull is printed for a peer's branch: $OUT"; return 1; }
+  printf '%s\n' "$OUT" | grep -Fq 'merge --ff-only' && { echo "FAIL: a pull is printed for a peer's branch: $OUT"; return 1; }
   true
 }
 
@@ -699,7 +757,7 @@ check_failed_pull_is_reported() { # <dir>
   clean_up
   [ "$STATUS" -eq 1 ] || { echo "FAIL: a failed pull exited $STATUS: $OUT"; return 1; }
   [ ! -s "$PNPM_LOG" ] || { echo "FAIL: pnpm was called after a failed pull: $(cat "$PNPM_LOG")"; return 1; }
-  says "The pull failed" && says "no work was lost" && says "pull --ff-only origin $FIXTURE_DEFAULT" && says "install --frozen-lockfile" && branch_removed
+  says "The pull failed" && says "no work was lost" && says "merge --ff-only refs/remotes/origin/$FIXTURE_DEFAULT" && says "install --frozen-lockfile" && branch_removed
 }
 
 # check_state_pruned <dir> <feature|path>: the merged branch's state is gone
@@ -740,7 +798,6 @@ run_case() {
       run_case "worktree by $arrival, $state" main "" check_worktree "$arrival" "$state" || return 1
     done
   done
-  run_case "cwd inside the tree" main "" check_cwd_inside_the_tree || return 1
   run_case "the tree's own copy of the script" main "" check_run_from_the_trees_own_copy || return 1
   run_case "merged head ahead of the local branch" main "" check_merged_head_ahead_of_the_local_branch || return 1
   run_case "a fork's pull request, the branch at its head" main "" check_fork_branch_at_the_head
@@ -793,6 +850,11 @@ run_case() {
   run_case "a linked worktree holds the default branch" main "" check_feature_stop_when_a_linked_tree_holds_the_default
 }
 
+@test "a run from inside the worktree keeps it and prints the command that finishes from the main checkout" {
+  run_case "the main checkout's copy, at the tree's root" main "" check_stop_from_inside_the_tree main . || return 1
+  run_case "the tree's own copy, in a subdirectory" main "" check_stop_from_inside_the_tree tree node_modules
+}
+
 @test "a tree git could only partly delete stops the cleanup and keeps the branch" {
   run_case "a tree git could only partly delete" main "" check_stop_on_a_partly_removed_tree
 }
@@ -814,6 +876,8 @@ run_case() {
   run_case "feature branch: lockfile changed" main "" check_feature_branch_install || return 1
   run_case "failed install" main "" check_failed_install_is_reported || return 1
   run_case "failed pull" main "" check_failed_pull_is_reported || return 1
+  run_case "failed fetch" main "" check_failed_fetch_moves_nothing || return 1
+  run_case "another session fetches at the same moment" main "" check_pull_beside_a_second_fetcher || return 1
   run_case "printed commands, a path with a space" main "" check_printed_commands_run_with_a_spaced_path
 }
 

@@ -19,6 +19,7 @@
 #   - the branch holds no commit the merged pull request lacks
 #   - for a fork's pull request, the branch is at the merged head exactly
 #   - its worktree passes worktree-removal-check.sh
+#   - this command does not run from inside that worktree (`--check` may)
 #   - a main checkout sitting on the branch has no uncommitted tracked change,
 #     and no linked worktree holds the default branch it has to move to
 # git itself refuses to remove a locked worktree, which is how a running
@@ -110,7 +111,10 @@ default_branch="$(gaia_default_branch "$main_root")"
 # Every path in a printed command is quoted, so it can be run as printed.
 quoted_main_root="$(printf '%q' "$main_root")"
 install_step="(cd $quoted_main_root && pnpm install --frozen-lockfile)"
-pull_steps="git -C $quoted_main_root pull --ff-only origin $default_branch, then $install_step"
+# The fetch names the ref it updates, because a fetch by another session can
+# rewrite FETCH_HEAD, which `git pull` reads, at any moment.
+default_branch_refspec="+refs/heads/$default_branch:refs/remotes/origin/$default_branch"
+pull_steps="git -C $quoted_main_root fetch origin $(printf '%q' "$default_branch_refspec") && git -C $quoted_main_root merge --ff-only $(printf '%q' "refs/remotes/origin/$default_branch"), then $install_step"
 if [ "$branch" = "$default_branch" ]; then
   stop "pull request #$pull_request comes from a branch named $branch, which is this repository's default branch. Nothing was changed." \
     "clean up by hand: find which local branch and worktree held this work, and leave $branch alone."
@@ -206,6 +210,17 @@ if [ "$check_only" = true ]; then
   exit 0
 fi
 
+# A Claude session that started in the tree cannot leave it, and every later
+# command of a session whose directory is gone is refused.
+if [ -n "$tree" ] && physical_tree="$(cd "$tree" 2>/dev/null && pwd -P)"; then
+  case "$(pwd -P 2>/dev/null)/" in
+    "$physical_tree"/*)
+      stop "this command runs from inside the worktree it would remove, $tree. Nothing was changed." \
+        "a Claude session that cannot leave this worktree keeps it, finishes its other steps, and gives the user this command to run from the main checkout once the session is closed. Anyone else runs it from the main checkout now: bash $quoted_main_root/.gaia/scripts/$PROGRAM_NAME --pr $pull_request"
+      ;;
+  esac
+fi
+
 # This copy of the script goes away with the tree, and so do the scripts beside it.
 if [ -n "$tree" ] && [ "$(gaia_resolve_tree_root "$SCRIPT_DIRECTORY" 2>/dev/null)" = "$(gaia_resolve_tree_root "$tree" 2>/dev/null)" ]; then
   main_copy="$main_root/.gaia/scripts/$PROGRAM_NAME"
@@ -285,12 +300,13 @@ if [ "$main_branch" != "$default_branch" ]; then
 fi
 
 head_before_pull="$(git -C "$main_root" rev-parse HEAD)"
-git -C "$main_root" pull --quiet --ff-only origin "$default_branch" \
+{ git -C "$main_root" fetch --quiet origin "$default_branch_refspec" \
+  && git -C "$main_root" merge --quiet --ff-only --end-of-options "refs/remotes/origin/$default_branch"; } \
   || stop "The pull failed. $branch is already cleaned up, and no work was lost: pull request #$pull_request merged all of it." "finish by hand: $pull_steps."
 
 # An install rewrites .modules.yaml, so a newer lockfile was pulled by hand or
 # its install failed. The subshell matters: Node cannot start in a directory
-# that was just removed, which may be this one, even with `pnpm -C`.
+# that was removed, which the caller's may be, even with `pnpm -C`.
 lockfile="$main_root/pnpm-lock.yaml"
 modules_directory="$main_root/node_modules"
 owed_install=""
