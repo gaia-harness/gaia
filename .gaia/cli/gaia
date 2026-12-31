@@ -54610,8 +54610,10 @@ var HUMAN_ONLY = /human-only/i;
 var NEUTRAL = /recommends? nothing|no recommendation|no option is|no option marked|neither marked|never carries the recommended mark/i;
 var SENTENCE_END = /[!.;?](?=\s|$)|\n(?=[\t ]*[*-] )/;
 var LIST_ITEM = /^\s*[*-] /;
-var RECOMMEND_VERB = /(?<!\b(?:never|nothing to) )\brecommends?\b(?! ?(?:[!),.;?]|$)| (?:nothing|one|an option)\b)/i;
-var STATED_RECOMMENDED = /(?<!\bnothing )\bis (?:recommended|the recommended option)\b/i;
+var RECOMMEND_LEAD_IN = /\brecommends?\**:\**\s*$/i;
+var RECOMMEND_VERB = /(?<!\b(?:never|nothing to) )\brecommends?\b(?! ?(?:[!),.;?]|$)| (?:nothing|an option)\b| one(?: ?(?:[!),.:;?]|$)| (?:option|of|when|while|if|unless)\b))/i;
+var RECOMMEND_AFTER_OPTION = /[`"”*][^`"”*,:]*(?<!\b(?:never|not|nothing to) )\brecommends?(?= ?(?:[!),.;?]|$))/i;
+var STATED_RECOMMENDED = /[`"”*] is (?:recommended|the recommended option)\b/i;
 var CASE_WORD = /\b(?:when|while|if|unless|otherwise)\b/i;
 var FREE_TEXT = /\b(?:plain chat (?:message|prompt|question)|plain[- ]text (?:message|prompt|question)|free[- ]text (?:question|prompt)|in plain chat|as a plain (?:chat )?(?:message|prompt|question))\b/i;
 var UNATTENDED_FALLBACK = /\b(?:unattended|auto(?:matic)? mode|autonomy|non-interactive|never ask)\b/i;
@@ -54677,7 +54679,8 @@ var sentencesOf2 = (text) => {
   let leadIn = "";
   return text.split(SENTENCE_END).map((sentence2) => {
     if (LIST_ITEM.test(sentence2)) return `${leadIn} ${sentence2}`;
-    if (sentence2.trimEnd().endsWith(":")) leadIn = sentence2;
+    if (sentence2.trimEnd().endsWith(":"))
+      leadIn = RECOMMEND_LEAD_IN.test(sentence2) ? sentence2 : "";
     return sentence2;
   });
 };
@@ -54694,7 +54697,7 @@ var siteOf = (block3) => {
     isNeutral: NEUTRAL.test(block3.text),
     recommendedLabels: new Set(labels.filter((label) => label !== "")),
     statesCase: sentencesOf2(block3.text).map((sentence2) => sentence2.replaceAll(/\s+/g, " ")).some(
-      (sentence2) => (RECOMMEND_VERB.test(sentence2) || STATED_RECOMMENDED.test(sentence2)) && CASE_WORD.test(sentence2)
+      (sentence2) => (RECOMMEND_VERB.test(sentence2) || RECOMMEND_AFTER_OPTION.test(sentence2) || STATED_RECOMMENDED.test(sentence2)) && CASE_WORD.test(sentence2)
     )
   };
 };

@@ -52,16 +52,20 @@ const HUMAN_ONLY = /human-only/i;
 const NEUTRAL =
   /recommends? nothing|no recommendation|no option is|no option marked|neither marked|never carries the recommended mark/i;
 // A recommendation that depends on the case, stated in words: what is
-// recommended and the case word in one sentence, a list item read with its
-// colon lead-in. "Recommended" alone, or the verb with no object, names no
-// option.
+// recommended and the case word in one sentence, a list item under a
+// "recommend:" lead-in read with it. "Recommended" alone, or the verb with no
+// option as its object or quoted before it, names no option.
 const SENTENCE_END = /[!.;?](?=\s|$)|\n(?=[\t ]*[*-] )/;
 const LIST_ITEM = /^\s*[*-] /;
-// Both read a sentence with each whitespace run collapsed to one space.
+const RECOMMEND_LEAD_IN = /\brecommends?\**:\**\s*$/i;
+// These read a sentence with each whitespace run collapsed to one space.
 const RECOMMEND_VERB =
-  /(?<!\b(?:never|nothing to) )\brecommends?\b(?! ?(?:[!),.;?]|$)| (?:nothing|one|an option)\b)/i;
+  /(?<!\b(?:never|nothing to) )\brecommends?\b(?! ?(?:[!),.;?]|$)| (?:nothing|an option)\b| one(?: ?(?:[!),.:;?]|$)| (?:option|of|when|while|if|unless)\b))/i;
+// The gap stops at the next quote character, which keeps the scan linear.
+const RECOMMEND_AFTER_OPTION =
+  /[`"”*][^`"”*,:]*(?<!\b(?:never|not|nothing to) )\brecommends?(?= ?(?:[!),.;?]|$))/i;
 const STATED_RECOMMENDED =
-  /(?<!\bnothing )\bis (?:recommended|the recommended option)\b/i;
+  /[`"”*] is (?:recommended|the recommended option)\b/i;
 const CASE_WORD = /\b(?:when|while|if|unless|otherwise)\b/i;
 const FREE_TEXT =
   /\b(?:plain chat (?:message|prompt|question)|plain[- ]text (?:message|prompt|question)|free[- ]text (?:question|prompt)|in plain chat|as a plain (?:chat )?(?:message|prompt|question))\b/i;
@@ -186,14 +190,15 @@ const headersOf = (text: string): string[] => {
   return values;
 };
 
-/** The sentences of `text`, each list item prefixed with the colon lead-in above it. */
+/** The sentences of `text`, each list item prefixed with the "recommend:" lead-in above it. */
 const sentencesOf = (text: string): string[] => {
   let leadIn = '';
 
   return text.split(SENTENCE_END).map((sentence) => {
     if (LIST_ITEM.test(sentence)) return `${leadIn} ${sentence}`;
 
-    if (sentence.trimEnd().endsWith(':')) leadIn = sentence;
+    if (sentence.trimEnd().endsWith(':'))
+      leadIn = RECOMMEND_LEAD_IN.test(sentence) ? sentence : '';
 
     return sentence;
   });
@@ -217,6 +222,7 @@ const siteOf = (block: Block): Site => {
       .some(
         (sentence) =>
           (RECOMMEND_VERB.test(sentence) ||
+            RECOMMEND_AFTER_OPTION.test(sentence) ||
             STATED_RECOMMENDED.test(sentence)) &&
           CASE_WORD.test(sentence)
       ),
