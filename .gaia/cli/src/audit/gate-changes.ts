@@ -20,10 +20,10 @@ const HARNESS_PATTERN =
 
 // Data a test can read outside a data folder, though the gate pattern does not
 // match it.
-const DATA_EXTENSION = /\.(?:csv|jsonc?|toml|ya?ml)$/i;
+export const DATA_EXTENSION = /\.(?:csv|jsonc?|toml|ya?ml)$/i;
 
-// The head each run's final tier last passed on, or the one an earlier run's did
-// (`startFromPassedHead`).
+// The head each run's final tier last passed on, or the clean head a follow-up
+// check starts from (`startFromPassedHead`).
 const finalPassedHead = new WeakMap<FlowContext['state'], string>();
 
 /**
@@ -173,7 +173,7 @@ export const isPlaywrightStillLeft = (context: FlowContext): boolean => {
   );
 };
 
-/** Has the final tier judge only what changed since `head`, where an earlier run's passed. */
+/** Has the final tier judge only what changed since `head`, which a run left clean. Its final tier may have passed on an earlier commit, with only the fix tier run on the ones after. */
 export const startFromPassedHead = (
   {state}: FlowContext,
   head: string

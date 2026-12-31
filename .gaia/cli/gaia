@@ -34769,21 +34769,28 @@ var withoutCommentOnlyBundles = (context, paths, code) => {
 var selectCodeChanges = (context, paths, { since, until }) => {
   const selected = paths.filter((file2) => !isDocumentation(file2));
   if (selected.length === 0) return [];
-  const summary = git(
+  const raw = git(
     context,
-    "diff",
-    "--summary",
-    "--no-renames",
-    since,
-    ...until === void 0 ? [] : [until],
-    "--",
-    ...selected
+    ...gitZArgs("diff", [
+      "--raw",
+      "--no-renames",
+      since,
+      ...until === void 0 ? [] : [until],
+      "--",
+      ...selected
+    ])
   );
   const ts = loadTypescript(path38.dirname(fileURLToPath(import.meta.url)));
-  if (ts === void 0 || summary.exitCode !== 0 || summary.stdout !== "") {
-    return selected;
-  }
+  if (ts === void 0 || raw.exitCode !== 0) return selected;
+  const entries = splitZStream(raw.stdout);
+  const remoded = new Set(
+    entries.filter((_path, index) => {
+      const [before, after] = (entries[index - 1] ?? "").slice(1).split(" ");
+      return index % 2 === 1 && before !== after;
+    })
+  );
   const code = selected.filter((file2) => {
+    if (remoded.has(file2)) return true;
     const before = showAt(context, since, file2);
     const after = until === void 0 ? context.effects.readFile(path38.join(context.root, file2)) : showAt(context, until, file2);
     return before === void 0 || after === void 0 || !isCommentOnly(ts, { after, before, file: file2 });
@@ -42168,7 +42175,9 @@ var unofferedPaths = (context) => {
   }
   const isSignalPath = signalPathMatcher(context, enforcementPaths);
   const changedFolders = new Set(
-    offered.filter((file2) => !isTestFile(file2)).map((file2) => path74.posix.dirname(file2))
+    offered.filter(
+      (file2) => !isTestFile(file2) && !isDocumentation(file2) && !DATA_EXTENSION.test(file2)
+    ).map((file2) => path74.posix.dirname(file2))
   );
   const isNewTestOfOffered = (file2) => isTestFile(file2) && changedFolders.has(testedFolder(file2)) && showAt(context, offeredHead, file2) === void 0;
   return {
@@ -48170,6 +48179,12 @@ var whyGateFails = async (context, steps, cleanHead) => {
   );
   return isPassing ? void 0 : `the final gate fails at its ${failedStep ?? "unknown"} step`;
 };
+var seriousFindings = ({ state }) => {
+  const accepts = settlingAccepts(state);
+  return state.findings.filter(
+    (finding) => finding.source !== "ci" && (isCriticalOrMajor(finding) || finding.isSecurity || isFlagged(finding)) && (finding.outcome === "open" || !isAcceptedFinding(accepts, finding))
+  );
+};
 var whyReviewStops = async (context, steps) => {
   const { range, scope } = firstReviewRange(context, { isSpecialist: false });
   if (context.state.tier?.tier !== "delta") {
@@ -48181,10 +48196,9 @@ var whyReviewStops = async (context, steps) => {
     range
   );
   settleAcceptedConflicts(context.state.headAccepts ?? [], findings);
-  const isSerious = openFollowUpFindings(context).some(
-    (finding) => isCriticalOrMajor(finding) || finding.isSecurity || isFlagged(finding)
-  );
-  if (isSerious) return "the review found more than Minors";
+  if (seriousFindings(context).length > 0) {
+    return "the review found more than Minors";
+  }
   await steps.admitRequirementBreaks(context, findings);
   return void 0;
 };
@@ -48232,7 +48246,7 @@ var settleByFollowUp = async (context, followUp, steps = followUpSteps) => {
   state.tier = void 0;
   return false;
 };
-var widenedForFollowUp = (context, plan) => plan.tier === "prose" && openFollowUpFindings(context).length > 0 ? widenedPlan("the follow-up review found more than Minors") : plan;
+var widenedForFollowUp = (context, plan) => plan.tier === "prose" && (openFollowUpFindings(context).length > 0 || seriousFindings(context).length > 0) ? widenedPlan("the follow-up review found more than Minors") : plan;
 
 // src/audit/unread-proof.ts
 import path100 from "node:path";
@@ -48434,6 +48448,24 @@ var whyUnread = (tree, files, {
 var refused2 = (why) => ({ ok: false, why });
 var CHANGELOG2 = "CHANGELOG.md";
 var isParkedSettled = ({ tier, verdict }) => tier === "settled" && verdict !== "clean";
+var holdsAcceptedFinding = ({ state }, { findings = [] }) => {
+  const accepts = settlingAccepts({
+    everyAccept: [
+      ...state.everyAccept ?? [],
+      ...state.withheldAccepts ?? []
+    ],
+    headAccepts: state.headAccepts
+  });
+  return findings.some(
+    ({ id = "", ...prior }) => prior.outcome !== "fixed" && isAcceptedFinding(accepts, {
+      ...carriedFields({ ...prior, id }),
+      category: "",
+      failureScenario: "",
+      notes: [],
+      outcome: "recorded"
+    })
+  );
+};
 var cleanSeed = (context, { driver, records, route }) => {
   const counted = records.filter((record2) => !isParkedSettled(record2));
   const last = newestFirst(counted).find(
@@ -48445,7 +48477,7 @@ var cleanSeed = (context, { driver, records, route }) => {
       why: "the last run did not end clean on an earlier commit of this branch"
     };
   }
-  if ((seed.accepted ?? []).length > 0) {
+  if ((seed.accepted ?? []).length > 0 || holdsAcceptedFinding(context, seed)) {
     return {
       why: "the last run ended clean by a person accepting its findings"
     };
@@ -48460,15 +48492,21 @@ var cleanSeed = (context, { driver, records, route }) => {
 };
 var isAncestorOf = (context, ancestor, head) => git(context, "merge-base", "--is-ancestor", ancestor, head).exitCode === 0;
 var caughtUpTree = (context, cleanHead) => {
-  if (isAncestorOf(context, context.base, cleanHead)) return cleanHead;
+  if (isAncestorOf(context, context.base, cleanHead)) {
+    return { conflicted: [], tree: cleanHead };
+  }
   const merged = git(
     context,
     "merge-tree",
     "--write-tree",
+    "--name-only",
+    "--no-messages",
+    "-z",
     cleanHead,
     context.base
   );
-  return merged.exitCode > 1 ? void 0 : /^[0-9a-f]{40,64}$/m.exec(merged.stdout.split("\n", 1)[0] ?? "")?.[0];
+  const [tree = "", ...conflicted] = splitZStream(merged.stdout);
+  return merged.exitCode > 1 || !/^[0-9a-f]{40,64}$/.test(tree) ? void 0 : { conflicted, tree };
 };
 var changedByBoth = (context, cleanHead) => {
   const fork = git(context, "merge-base", cleanHead, context.base);
@@ -48524,12 +48562,15 @@ var planFollowUp = (context, { driver, route }) => {
     return refused2("the pull request has another base than the clean run read");
   }
   const caughtUp = caughtUpTree(context, cleanHead);
-  const changed2 = caughtUp === void 0 ? void 0 : changedPaths(context, `${caughtUp}..HEAD`);
+  const changed2 = caughtUp === void 0 ? void 0 : changedPaths(context, `${caughtUp.tree}..HEAD`);
   const shared = changedByBoth(context, cleanHead);
   if (caughtUp === void 0 || changed2 === void 0 || shared === void 0) {
     return refused2("the changes since the clean run could not be read");
   }
-  const paths = changed2.filter((file2) => file2 !== CHANGELOG2);
+  const unmarked = caughtUp.conflicted.filter(
+    (file2) => file2 !== CHANGELOG2 && !changed2.includes(file2)
+  );
+  const paths = [...changed2.filter((file2) => file2 !== CHANGELOG2), ...unmarked];
   const [need] = fullAuditNeeds(context, [
     .../* @__PURE__ */ new Set([...paths, ...shared.filter((file2) => file2 !== CHANGELOG2)])
   ]);
@@ -48539,7 +48580,7 @@ var planFollowUp = (context, { driver, route }) => {
       "a new change is on a path that asks for a specialist audit"
     );
   }
-  const kind = isProven(context, caughtUp, paths) ? "settled" : "review";
+  const kind = unmarked.length === 0 && isProven(context, caughtUp.tree, paths) ? "settled" : "review";
   if (kind === "review" && route === "specialist") {
     return refused2("a specialist audit reads the new changes itself");
   }

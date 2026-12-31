@@ -335,7 +335,10 @@ describe('settleDispute', () => {
       await settleDispute(flowContext(call), target, REPAIRED_CLAIM);
 
       expect(target.outcome).toBe('open');
-      expect(specs.at(-1)?.step).toBe('dispute-r-1');
+      // A call that fails is asked once more, as a `-retry` step.
+      expect(
+        specs.map(({step}) => step).filter((step) => !step.endsWith('-retry'))
+      ).toEqual(['repaired-r-1', 'dispute-r-1']);
     }
   );
 

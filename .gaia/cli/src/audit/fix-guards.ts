@@ -8,8 +8,10 @@ import path from 'node:path';
 import {porcelainZPaths} from '../util/git-status.js';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {fenceMark} from './approved-wording.js';
+import {isDocumentation} from './comment-only.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {tryReadEnforcementPaths} from './fix-routing.js';
+import {DATA_EXTENSION} from './gate-changes.js';
 import {changedPaths} from './path-classes.js';
 import {isMachinery, signalPathMatcher} from './signal.js';
 import type {Finding, FlowContext} from './state.js';
@@ -324,7 +326,12 @@ export const unofferedPaths = (
 
   const changedFolders = new Set(
     offered
-      .filter((file) => !isTestFile(file))
+      .filter(
+        (file) =>
+          !isTestFile(file) &&
+          !isDocumentation(file) &&
+          !DATA_EXTENSION.test(file)
+      )
       .map((file) => path.posix.dirname(file))
   );
 

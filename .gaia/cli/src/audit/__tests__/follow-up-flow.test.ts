@@ -243,6 +243,19 @@ describe('a check that cannot settle the run', () => {
       {kind: 'review', raised: [{isSecurity: true, severity: 'Minor'}]},
       ['gate final follow-up', `follow-up-review ${CLEAN}..HEAD`],
     ],
+    [
+      'a re-reported recorded finding raised to Major',
+      {kind: 'review', raised: [{outcome: 'recorded', severity: 'Major'}]},
+      ['gate final follow-up', `follow-up-review ${CLEAN}..HEAD`],
+    ],
+    [
+      'a re-reported recorded Minor flagged as security',
+      {
+        kind: 'review',
+        raised: [{isSecurity: true, outcome: 'recorded', severity: 'Minor'}],
+      },
+      ['gate final follow-up', `follow-up-review ${CLEAN}..HEAD`],
+    ],
   ])('%s hands it on with no plan', async (_name, script, expected) => {
     const {context, isSettled, log} = await run(script);
 

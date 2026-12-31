@@ -3,11 +3,15 @@
  * which kind: `settled` makes no model call, because the branch's own new
  * changes are none, or only comments and docs; `review` takes one review of
  * them. A catch-up that git merged by itself is no change of the branch's own,
- * whatever it brings in. Changes that cannot be read refuse, which leaves the
- * run `tier.ts` plans.
+ * whatever it brings in. A conflicted path is one, whatever it was resolved to.
+ * Changes that cannot be read refuse, which leaves the run `tier.ts` plans.
  */
+import {splitZStream} from '../util/git-z.js';
+import {settlingAccepts} from './accept-settle.js';
+import {isAcceptedFinding} from './accept.js';
 import {tryReadEnforcementPaths} from './fix-routing.js';
 import {changedPaths} from './path-classes.js';
+import {carriedFields} from './re-report.js';
 import type {AuditRecord} from './record.js';
 import {newestFirst} from './record.js';
 import {signalPathMatcher} from './signal.js';
@@ -45,6 +49,32 @@ const CHANGELOG = 'CHANGELOG.md';
 const isParkedSettled = ({tier, verdict}: AuditRecord): boolean =>
   tier === 'settled' && verdict !== 'clean';
 
+// A run that settles an earlier head's accept leaves no `accepted` of its own.
+const holdsAcceptedFinding = (
+  {state}: FlowContext,
+  {findings = []}: AuditRecord
+): boolean => {
+  const accepts = settlingAccepts({
+    everyAccept: [
+      ...(state.everyAccept ?? []),
+      ...(state.withheldAccepts ?? []),
+    ],
+    headAccepts: state.headAccepts,
+  });
+
+  return findings.some(
+    ({id = '', ...prior}) =>
+      prior.outcome !== 'fixed' &&
+      isAcceptedFinding(accepts, {
+        ...carriedFields({...prior, id}),
+        category: '',
+        failureScenario: '',
+        notes: [],
+        outcome: 'recorded',
+      })
+  );
+};
+
 /** The clean record to start from, or why there is none. */
 const cleanSeed = (
   context: FlowContext,
@@ -63,7 +93,7 @@ const cleanSeed = (
   }
 
   // An accept is only a ruling once the code moves on.
-  if ((seed.accepted ?? []).length > 0) {
+  if ((seed.accepted ?? []).length > 0 || holdsAcceptedFinding(context, seed)) {
     return {
       why: 'the last run ended clean by a person accepting its findings',
     };
@@ -93,27 +123,34 @@ const isAncestorOf = (
 
 /**
  * The tree git alone makes of the clean head and the merge base, conflict
- * markers included, so only what the branch did besides differs from it.
- * Undefined when git cannot make it.
+ * markers included, and the paths it conflicts on. A modify/delete or binary
+ * conflict leaves no marker, so that tree alone does not show how it was
+ * resolved. Undefined when git cannot make it.
  */
 const caughtUpTree = (
   context: FlowContext,
   cleanHead: string
-): string | undefined => {
-  if (isAncestorOf(context, context.base, cleanHead)) return cleanHead;
+): undefined | {conflicted: string[]; tree: string} => {
+  if (isAncestorOf(context, context.base, cleanHead)) {
+    return {conflicted: [], tree: cleanHead};
+  }
 
   const merged = git(
     context,
     'merge-tree',
     '--write-tree',
+    '--name-only',
+    '--no-messages',
+    '-z',
     cleanHead,
     context.base
   );
+  // The tree, then each conflicted path. Exit 1 is a conflict.
+  const [tree = '', ...conflicted] = splitZStream(merged.stdout);
 
-  // Exit 1 is a conflict; the tree is the first line either way.
-  return merged.exitCode > 1 ?
+  return merged.exitCode > 1 || !/^[0-9a-f]{40,64}$/.test(tree) ?
       undefined
-    : /^[0-9a-f]{40,64}$/m.exec(merged.stdout.split('\n', 1)[0] ?? '')?.[0];
+    : {conflicted, tree};
 };
 
 /** The paths both the branch and what the base branch brought in since `cleanHead` change; undefined when git cannot list them. */
@@ -205,7 +242,7 @@ export const planFollowUp = (
   const caughtUp = caughtUpTree(context, cleanHead);
   const changed =
     caughtUp === undefined ? undefined : (
-      changedPaths(context, `${caughtUp}..HEAD`)
+      changedPaths(context, `${caughtUp.tree}..HEAD`)
     );
   const shared = changedByBoth(context, cleanHead);
 
@@ -213,7 +250,11 @@ export const planFollowUp = (
     return refused('the changes since the clean run could not be read');
   }
 
-  const paths = changed.filter((file) => file !== CHANGELOG);
+  // Conflicted, yet as git left it: the branch's patch changed with no delta.
+  const unmarked = caughtUp.conflicted.filter(
+    (file) => file !== CHANGELOG && !changed.includes(file)
+  );
+  const paths = [...changed.filter((file) => file !== CHANGELOG), ...unmarked];
   const [need] = fullAuditNeeds(context, [
     ...new Set([...paths, ...shared.filter((file) => file !== CHANGELOG)]),
   ]);
@@ -230,7 +271,10 @@ export const planFollowUp = (
     );
   }
 
-  const kind = isProven(context, caughtUp, paths) ? 'settled' : 'review';
+  const kind =
+    unmarked.length === 0 && isProven(context, caughtUp.tree, paths) ?
+      'settled'
+    : 'review';
 
   if (kind === 'review' && route === 'specialist') {
     return refused('a specialist audit reads the new changes itself');

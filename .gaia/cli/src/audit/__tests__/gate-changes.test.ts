@@ -3,6 +3,7 @@ import {describe, expect, test} from 'vitest';
 import {mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {selectCodeChanges} from '../comment-only.js';
 import {realEffects} from '../effects.js';
 import {
   forgetPassedHead,
@@ -210,6 +211,41 @@ test('a code change in a file with a non-ASCII name is a code change', () => {
     );
 
     expect(hasCodeChange(context)).toBe(true);
+  } finally {
+    rmSync(root, {force: true, recursive: true});
+  }
+});
+
+test('an added file or a changed mode leaves another comment-only file proven', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'gate-changes-'));
+
+  try {
+    git(root, 'init', '-q');
+    git(root, 'config', 'user.email', 't@example.com');
+    git(root, 'config', 'user.name', 't');
+    git(root, 'config', 'commit.gpgsign', 'false');
+    write(root, 'src/a.ts', '// Adds one\nadd(1);\n');
+    write(root, 'src/mode.ts', 'add(1);\n');
+    git(root, 'add', '-A');
+    git(root, 'commit', '-qm', 'base');
+    git(root, 'tag', 'since');
+    write(root, 'src/a.ts', 'add(1);\n');
+    write(root, 'tests/new.bats', '@test "a" { true; }\n');
+    git(root, 'add', '-A');
+    git(root, 'update-index', '--chmod=+x', 'src/mode.ts');
+    git(root, 'commit', '-qm', 'change');
+
+    const context = flowContext(
+      worldEffects(newWorld()),
+      scriptedCalls([]).call,
+      {effects: realEffects, root}
+    );
+
+    const paths = ['src/a.ts', 'src/mode.ts', 'tests/new.bats'];
+
+    expect(
+      selectCodeChanges(context, paths, {since: 'since', until: 'HEAD'})
+    ).toEqual(['src/mode.ts', 'tests/new.bats']);
   } finally {
     rmSync(root, {force: true, recursive: true});
   }

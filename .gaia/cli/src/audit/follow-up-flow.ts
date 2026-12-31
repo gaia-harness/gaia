@@ -5,7 +5,8 @@
  * nothing: a failing gate step, a red required check, and a Critical, Major or
  * security finding hand the run to the audit `tier.ts` plans. A Minor is listed.
  */
-import {settleAcceptedConflicts} from './accept-settle.js';
+import {settleAcceptedConflicts, settlingAccepts} from './accept-settle.js';
+import {isAcceptedFinding} from './accept.js';
 import {waitForCi} from './ci.js';
 import {runOwedPlaywright} from './fix-final-gate.js';
 import {openFollowUpFindings} from './follow-up-findings.js';
@@ -24,7 +25,7 @@ import {runReview} from './run-review.js';
 import {isFlagged} from './run-security.js';
 import {firstReviewRange} from './scoped-review.js';
 import {specialistAuditSignal} from './signal.js';
-import type {FlowContext} from './state.js';
+import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, logEvent} from './state.js';
 import {gitText} from './step-helpers.js';
 import {seedFields, widenedPlan} from './tier.js';
@@ -105,6 +106,23 @@ const whyGateFails = async (
     );
 };
 
+// What the check raised, or brought in from the seed, that is more than a
+// Minor. Every outcome counts, since a re-report can raise a carried finding and
+// leave it recorded. An accept covers only one already settled: an open one has
+// no challenger here to read the ruling.
+const seriousFindings = ({state}: FlowContext): Finding[] => {
+  const accepts = settlingAccepts(state);
+
+  return state.findings.filter(
+    (finding) =>
+      finding.source !== 'ci' &&
+      (isCriticalOrMajor(finding) ||
+        finding.isSecurity ||
+        isFlagged(finding)) &&
+      (finding.outcome === 'open' || !isAcceptedFinding(accepts, finding))
+  );
+};
+
 // Why the review of the new changes needs the normal rerun, if it does.
 const whyReviewStops = async (
   context: FlowContext,
@@ -126,12 +144,9 @@ const whyReviewStops = async (
 
   settleAcceptedConflicts(context.state.headAccepts ?? [], findings);
 
-  const isSerious = openFollowUpFindings(context).some(
-    (finding) =>
-      isCriticalOrMajor(finding) || finding.isSecurity || isFlagged(finding)
-  );
-
-  if (isSerious) return 'the review found more than Minors';
+  if (seriousFindings(context).length > 0) {
+    return 'the review found more than Minors';
+  }
 
   // Before the row is published: no unchecked claim may be.
   await steps.admitRequirementBreaks(context, findings);
@@ -217,11 +232,15 @@ export const settleByFollowUp = async (
   return false;
 };
 
-/** `plan`, or the full one when it is a wording check, which fixes no finding, and a follow-up check left some open. */
+/** `plan`, or the full one when it is a wording check, which fixes no finding, and a follow-up check left some open or more than a Minor. */
 export const widenedForFollowUp = (
   context: FlowContext,
   plan: TierPlan
 ): TierPlan =>
-  plan.tier === 'prose' && openFollowUpFindings(context).length > 0 ?
+  (
+    plan.tier === 'prose' &&
+    (openFollowUpFindings(context).length > 0 ||
+      seriousFindings(context).length > 0)
+  ) ?
     widenedPlan('the follow-up review found more than Minors')
   : plan;

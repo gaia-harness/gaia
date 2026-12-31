@@ -314,6 +314,30 @@ describe('the tree checks', () => {
     }
   );
 
+  test('a default audit with no offer refuses a new test beside only documentation and data the branch changed', async () => {
+    const notes = 'app/sessions/README.md';
+    const data = 'app/sessions/config.json';
+
+    commit(notes, 'one\n');
+    commit(data, '{}\n');
+    git('branch', 'merge-base');
+    commit(notes, 'two\n');
+    commit(data, '[]\n');
+    git('branch', 'signal-read');
+
+    const {commits} = await runLaterFix(
+      unoffered('merge-base', 'signal-read'),
+      'ci',
+      () => {
+        write('app/sessions/__tests__/new.test.ts', 'test\n');
+      },
+      {specialist: ['app/sessions/**']},
+      [finding({direction: `change ${notes}`, file: notes})]
+    );
+
+    expect(commits).toEqual([]);
+  });
+
   test.each([
     [
       'the specialist route',

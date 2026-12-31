@@ -1,4 +1,6 @@
 import {afterAll, beforeAll, describe, expect, test} from 'vitest';
+import {rmSync} from 'node:fs';
+import path from 'node:path';
 import {emptyAuditState} from '../state.js';
 import {APP, COMMENTED, PAGE, WIKI_STATE} from './exempt-world.js';
 import type {FollowUpWorld, Since} from './follow-up-world.js';
@@ -117,6 +119,17 @@ describe('a commit after a clean run that takes one review', () => {
       },
       `review ${FEATURE}`,
     ],
+    [
+      'a catch-up whose modify/delete conflict kept the side git left',
+      {
+        incoming: writing(APP, PAGE.replace('Hi', 'Bye')),
+        resolve: writing(APP, PAGE.replace('Hi', 'Bye')),
+        work: (tree) => {
+          rmSync(path.join(tree.root, APP));
+        },
+      },
+      `review ${APP}`,
+    ],
   ])('%s', (_name, since, expected) => {
     expect(outcome(since)).toBe(expected);
   });
@@ -162,6 +175,43 @@ describe('what leaves the run to the normal rerun', () => {
     [
       'a clean run a person accepted',
       {own: COMMENT, record: {accepted: [{id: 'review#1', reason: 'fine'}]}},
+      'a person accepting',
+    ],
+    [
+      'a clean run holding a finding an earlier head accepted',
+      {
+        context: {
+          state: {
+            ...emptyAuditState(),
+            everyAccept: [
+              {
+                finding: {
+                  file: 'x.ts',
+                  id: 'review#1',
+                  isScopeExceeded: true,
+                  isSecurity: false,
+                  number: 1,
+                  severity: 'Major',
+                  summary: 'too wide',
+                },
+                reason: 'fine',
+              },
+            ],
+          } as never,
+        },
+        own: COMMENT,
+        record: {
+          findings: [
+            {
+              file: 'x.ts',
+              id: 'review#1',
+              outcome: 'scope-exceeded',
+              severity: 'Major',
+              summary: 'too wide',
+            },
+          ],
+        },
+      },
       'a person accepting',
     ],
     [
