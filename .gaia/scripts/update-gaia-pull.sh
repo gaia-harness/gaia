@@ -131,10 +131,13 @@ read_version() {
 old_head="$(git -C "$TREE" rev-parse HEAD 2>/dev/null)" || fail "cannot read HEAD"
 old_version="$(read_version)"
 
-if ! fetch_output="$(git -C "$TREE" fetch origin "$default_branch" 2>&1)"; then
+# Read from the remote-tracking ref this fetch updates, never from FETCH_HEAD,
+# which a fetch by another session can rewrite at any moment.
+remote_ref="refs/remotes/origin/$default_branch"
+if ! fetch_output="$(git -C "$TREE" fetch origin "+refs/heads/$default_branch:$remote_ref" 2>&1)"; then
   fail "git fetch origin $default_branch failed: $(printf '%s' "$fetch_output" | head -n 1)"
 fi
-target="$(git -C "$TREE" rev-parse FETCH_HEAD 2>/dev/null)" || fail "cannot read the fetched $default_branch"
+target="$(git -C "$TREE" rev-parse --verify --quiet "$remote_ref^{commit}" 2>/dev/null)" || fail "cannot read the fetched $default_branch"
 
 if ! git -C "$TREE" merge-base --is-ancestor "$old_head" "$target" 2>/dev/null; then
   if git -C "$TREE" merge-base --is-ancestor "$target" "$old_head" 2>/dev/null; then
