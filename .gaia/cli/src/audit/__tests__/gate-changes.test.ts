@@ -4,7 +4,11 @@ import {mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {realEffects} from '../effects.js';
-import {hasCodeChange} from '../gate-changes.js';
+import {
+  forgetPassedHead,
+  hasCodeChange,
+  startFromPassedHead,
+} from '../gate-changes.js';
 import {lintStep, runGate} from '../gate.js';
 import {markSuiteOwed, owedCommit} from '../suite-owed.js';
 import {ok} from './fake-effects.js';
@@ -230,4 +234,30 @@ test('a fix that changed only a comment owes no suite', async () => {
   });
 
   expect(owedCommit(context)).toBeUndefined();
+});
+
+/** The final steps a run takes for `file`, changed since the head an earlier run passed on. */
+const stepsSince = async (file: string, isForgotten = false) => {
+  const {context, world} = gateIn([], {auditChanged: ['src/a.ts']});
+
+  world.fixChanged = [file];
+  startFromPassedHead(context, 'head-0');
+  if (isForgotten) forgetPassedHead(context);
+  await runGate(context, 'final', 'follow-up');
+
+  return ranGateSteps(world);
+};
+
+describe('a final tier that starts from the head an earlier run passed on', () => {
+  test.each(['wiki/.state.json', '.claude/rules/x.json'])(
+    'runs no step for a change to %s, which the app is not built from',
+    async (file) => {
+      expect(await stepsSince(file)).toEqual([]);
+    }
+  );
+
+  test('runs its steps for app code, and for the whole change once that head is forgotten', async () => {
+    expect(await stepsSince('src/b.ts')).toContain('build');
+    expect(await stepsSince('wiki/.state.json', true)).toContain('build');
+  });
 });

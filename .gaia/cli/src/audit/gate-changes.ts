@@ -12,11 +12,11 @@ import {git} from './step-helpers.js';
  */
 const MAINTAINER_NON_FRONTEND_PATTERN = /^\.gaia\/(?:cli|tests|scripts)\//;
 
-// Harness folders, which hold nothing the web app is built from. `.gaia/scripts`
+// Harness folders and the wiki, which hold nothing the web app is built from. `.gaia/scripts`
 // and `.claude/hooks/lib` stay outside the match: the web steps run shell from
 // both, such as the dev smoke test and the libraries it sources.
 const HARNESS_PATTERN =
-  /(?:^|\/)\.(?:claude(?!\/hooks\/lib\/)|gaia(?!\/scripts\/)|githooks|github)\//;
+  /^(?:wiki|(?:.*\/)?\.(?:claude(?!\/hooks\/lib\/)|gaia(?!\/scripts\/)|githooks|github))\//s;
 
 // Data a test can read outside a data folder, though the gate pattern does not
 // match it.
@@ -77,7 +77,7 @@ const affectingPaths = (
 ): string[] => {
   // After a pass the final tier's paths are already only the code changed since
   // it, and a file outside the gate pattern there can still change the build,
-  // unless it sits in a harness folder.
+  // unless `HARNESS_PATTERN` matches it.
   const affecting =
     tier === 'final' && finalPassedHead.has(context.state) ?
       paths.filter(
@@ -170,6 +170,19 @@ export const isPlaywrightStillLeft = (context: FlowContext): boolean => {
       })
     )
   );
+};
+
+/** Has the final tier judge only what changed since `head`, where an earlier run's passed. */
+export const startFromPassedHead = (
+  {state}: FlowContext,
+  head: string
+): void => {
+  finalPassedHead.set(state, head);
+};
+
+/** Has the final tier judge the whole audited change again, as with no pass. */
+export const forgetPassedHead = ({state}: FlowContext): void => {
+  finalPassedHead.delete(state);
 };
 
 /** Records that the final tier passed on the head as it stands, and whether it ran Playwright. */

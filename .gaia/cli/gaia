@@ -24020,7 +24020,7 @@ var UNREAD_TEST_SOURCE = "unread-test";
 var isSettledByCheck = ({ source }) => source === SUITE_SOURCE || source === UNREAD_TEST_SOURCE;
 var isWeakTest = ({ source }) => source === TEST_VALUE_SOURCE;
 var severities = ["Critical", "Major", "Minor"];
-var tiers = ["delta", "full", "prose"];
+var tiers = ["delta", "full", "prose", "settled"];
 var findingOutcomes = [
   "fixed",
   "refuted",
@@ -24189,7 +24189,7 @@ var auditRecordSchema = external_exports.strictObject({
       summary: external_exports.string().optional()
     })
   ).optional(),
-  /** The earlier head, or the merge base, a delta or prose run planned from. */
+  /** The earlier head, or the merge base, a narrow run planned from. */
   ancestor: sha.optional(),
   audit_folder: external_exports.string(),
   base: external_exports.string(),
@@ -24302,7 +24302,7 @@ var readLoopRecord = (json2) => {
     route: currentRoute(route)
   }).data;
 };
-var isCodeReviewed = ({ reviewed, tier }) => tier !== "prose" && reviewed === true;
+var isCodeReviewed = ({ reviewed, tier }) => tier !== "prose" && tier !== "settled" && reviewed === true;
 var isWholeWordingRecord = ({
   ancestor,
   base,
@@ -34906,7 +34906,7 @@ var selectGatePaths = (paths) => paths.filter((file2) => GATE_PATH_PATTERN.test(
 
 // src/audit/gate-changes.ts
 var MAINTAINER_NON_FRONTEND_PATTERN = /^\.gaia\/(?:cli|tests|scripts)\//;
-var HARNESS_PATTERN = /(?:^|\/)\.(?:claude(?!\/hooks\/lib\/)|gaia(?!\/scripts\/)|githooks|github)\//;
+var HARNESS_PATTERN = /^(?:wiki|(?:.*\/)?\.(?:claude(?!\/hooks\/lib\/)|gaia(?!\/scripts\/)|githooks|github))\//s;
 var DATA_EXTENSION = /\.(?:csv|jsonc?|toml|ya?ml)$/i;
 var finalPassedHead = /* @__PURE__ */ new WeakMap();
 var changedPaths3 = (context, tier) => {
@@ -34981,6 +34981,12 @@ var isPlaywrightStillLeft = (context) => {
       until: "HEAD"
     })
   );
+};
+var startFromPassedHead = ({ state }, head) => {
+  finalPassedHead.set(state, head);
+};
+var forgetPassedHead = ({ state }) => {
+  finalPassedHead.delete(state);
 };
 var recordFinalPass = (context, { isPlaywrightRun }) => {
   if (isPlaywrightRun) recordPlaywrightPass(context);
@@ -37211,16 +37217,16 @@ var whyNotReread = (own2, records) => {
     ...record2.verdict === "clean" && isCodeReviewed(record2) ? [record2.written_at] : [],
     ...record2 === own2 || record2.replaced_review_at === void 0 ? [] : [record2.replaced_review_at]
   ]).map((reviewedAt) => reviewedAt.localeCompare(writtenAt));
-  const isProven = reviewAges.some((age) => age >= 0);
+  const isProven2 = reviewAges.some((age) => age >= 0);
   const isReviewedLater = reviewAges.some((age) => age > 0);
-  if (isReplacedUnreadable === true && !isProven) {
+  if (isReplacedUnreadable === true && !isProven2) {
     return "an earlier run replaced a record that could not be read or does not say what it left";
   }
   const unsettled = [
     ...findings.filter(
-      ({ outcome }) => outcome === "fixed" ? !isProven : !isReviewedLater
+      ({ outcome }) => outcome === "fixed" ? !isProven2 : !isReviewedLater
     ),
-    ...isProven ? [] : replaced
+    ...isProven2 ? [] : replaced
   ];
   return unsettled.every(({ summary }) => isProseSummary(summary)) ? void 0 : "an earlier run left a finding unsettled that is not about wording";
 };
@@ -37427,6 +37433,14 @@ var hasUnreadStories = ({
   state
 }) => (state?.unreadTests ?? []).length > 0;
 var hasState = ({ state }) => state !== void 0;
+var seedFields = (context, seed) => ({
+  ...hasState(context) && isDescriptionChanged(context, seed) ? { isDescriptionChanged: true } : {},
+  isSpecialistSeed: seed.route === "specialist",
+  ...seed.leftovers === void 0 ? {} : { leftovers: seed.leftovers },
+  priorFindings: seed.findings ?? [],
+  recordedAt: seed.written_at,
+  ...seed.pr_reviewed_head === void 0 ? {} : { prReviewedHead: seed.pr_reviewed_head }
+});
 var planFromRecord = (context, { classes, driver, records, route }) => {
   const seed = findSeed(context, { driver, records });
   if (seed?.reviewed_head === void 0 || seed.findings === void 0) {
@@ -37451,16 +37465,7 @@ var planFromRecord = (context, { classes, driver, records, route }) => {
     needs
   });
   if (reason !== void 0) return full(reason);
-  const scope = {
-    ancestor,
-    ...hasState(context) && isDescriptionChanged(context, seed) ? { isDescriptionChanged: true } : {},
-    isSpecialistSeed: seed.route === "specialist",
-    ...seed.leftovers === void 0 ? {} : { leftovers: seed.leftovers },
-    paths,
-    priorFindings: seed.findings,
-    recordedAt: seed.written_at,
-    ...seed.pr_reviewed_head === void 0 ? {} : { prReviewedHead: seed.pr_reviewed_head }
-  };
+  const scope = { ancestor, paths, ...seedFields(context, seed) };
   if (needs.length === 0 && !hasUnreadStories(context) && route === "default" && seed.verdict === "clean" && whyNotProseTier(context, { ancestor, classes, paths }) === void 0) {
     return { ...scope, reason: `prose only since ${since}`, tier: "prose" };
   }
@@ -43377,11 +43382,11 @@ var pruneRecordedTests = (context) => {
   return { text: held, unread: unread2 };
 };
 var keepUnreadTests = ({ state }, unread2) => {
-  const refused3 = new Map(unread2.map((entry) => [entry.file, entry]));
+  const refused4 = new Map(unread2.map((entry) => [entry.file, entry]));
   state.unreadTests = unread2;
   for (const finding of state.findings) {
     if (finding.source === UNREAD_TEST_SOURCE) {
-      const still = refused3.get(finding.file);
+      const still = refused4.get(finding.file);
       if (still === void 0) finding.outcome = "fixed";
       else {
         finding.failureScenario = unreadScenario(still);
@@ -45903,7 +45908,7 @@ var runOwedPlaywright = async (context) => {
 };
 var runKeepingPlaywrightOwed = async (context, flow) => {
   try {
-    await flow(context);
+    return await flow(context);
   } catch (error62) {
     if (context.state.isEveryStageRun && isPlaywrightOwed(context)) {
       context.state.isEveryStageRun = false;
@@ -47902,6 +47907,13 @@ var parkOnUnfixableCi = (context, failures, ciFixes) => {
   throw new AuditStop("parked", reason);
 };
 
+// src/audit/follow-up-findings.ts
+var openFollowUpFindings = ({
+  state
+}) => state.findings.filter(
+  ({ outcome, source }) => outcome === "open" && source !== "ci"
+);
+
 // src/audit/default-flow.ts
 var defaultFlowSteps = {
   challengeFindings,
@@ -48022,6 +48034,7 @@ var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
   context.state.route = "default";
   context.state.routeReason = "one review, its fixes reviewed, one gate";
   logEvent(context, { kind: "route", route: "default" });
+  const heldOpen = openFollowUpFindings(context);
   const { range, scope } = firstReviewRange(context, { isSpecialist: false });
   const answer = await reviewWithTestJudge(
     context,
@@ -48040,7 +48053,8 @@ var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
     .../* @__PURE__ */ new Set([
       ...answer,
       ...unreadTestFindings(context),
-      ...openFixBreaks(context)
+      ...openFixBreaks(context),
+      ...heldOpen.filter(({ outcome }) => outcome === "open")
     ])
   ];
   context.state.reviewedHead = context.preAuditHead;
@@ -48116,6 +48130,464 @@ var runProseTier = async (context, steps = flowSteps) => {
   settleLeftovers(context);
   settleStandingPriors(context, priorFindings);
 };
+
+// src/audit/follow-up-flow.ts
+var followUpSteps = {
+  admitRequirementBreaks,
+  runGate,
+  runOwedPlaywright,
+  runReview,
+  runWorthiness,
+  specialistAuditSignal,
+  waitForCi
+};
+var followUpPlan = (context, { cleanHead, kind, paths, seed }) => {
+  const since = cleanHead.slice(0, 9);
+  const plan = {
+    ancestor: cleanHead,
+    paths,
+    ...seedFields(context, seed)
+  };
+  if (kind === "review") {
+    return { ...plan, reason: `own changes since clean ${since}`, tier: "delta" };
+  }
+  delete plan.isDescriptionChanged;
+  return {
+    ...plan,
+    reason: `nothing to review since clean ${since}`,
+    tier: "settled"
+  };
+};
+var whyGateFails = async (context, steps, cleanHead) => {
+  if (!isGateAffecting(context, "final", changedPaths3(context, "final"))) {
+    return void 0;
+  }
+  startFromPassedHead(context, cleanHead);
+  const { failedStep, isPassing } = await steps.runGate(
+    context,
+    "final",
+    "follow-up"
+  );
+  return isPassing ? void 0 : `the final gate fails at its ${failedStep ?? "unknown"} step`;
+};
+var whyReviewStops = async (context, steps) => {
+  const { range, scope } = firstReviewRange(context, { isSpecialist: false });
+  if (context.state.tier?.tier !== "delta") {
+    return "the new changes could not be scoped";
+  }
+  const findings = await steps.runReview(
+    context,
+    { label: "Review", scope, step: "follow-up-review" },
+    range
+  );
+  settleAcceptedConflicts(context.state.headAccepts ?? [], findings);
+  const isSerious = openFollowUpFindings(context).some(
+    (finding) => isCriticalOrMajor(finding) || finding.isSecurity || isFlagged(finding)
+  );
+  if (isSerious) return "the review found more than Minors";
+  await steps.admitRequirementBreaks(context, findings);
+  return void 0;
+};
+var whyNotSettled = async (context, steps, { cleanHead, kind, seed }) => {
+  const { state } = context;
+  const gate = await whyGateFails(context, steps, cleanHead);
+  if (gate !== void 0) return gate;
+  if (kind === "review") {
+    const review = await whyReviewStops(context, steps);
+    if (review !== void 0) return review;
+  }
+  state.reviewedHead = seed.reviewed_head;
+  const ci = await steps.waitForCi(context);
+  if (ci.kind === "new-failures") return "a required check is red";
+  await steps.runOwedPlaywright(context);
+  await steps.runWorthiness(context);
+  if (kind === "review") {
+    state.signalHead = gitText(context, "rev-parse", "HEAD");
+    state.specialistAuditSignal = steps.specialistAuditSignal(
+      context,
+      state.findings
+    );
+  }
+  settleLeftovers(context);
+  if (kind === "settled") {
+    settleStandingPriors(context, seed.findings ?? []);
+  }
+  return void 0;
+};
+var settleByFollowUp = async (context, followUp, steps = followUpSteps) => {
+  const { state } = context;
+  const { kind, seed } = followUp;
+  const { earlierLeftovers, tier } = state;
+  const route = kind === "settled" ? seed.route : "default";
+  state.route = route;
+  state.routeReason = tier?.reason ?? "";
+  logEvent(context, { kind: "route", route });
+  carryLeftovers(state, seed.leftovers ?? []);
+  const reason = await whyNotSettled(context, steps, followUp);
+  if (reason === void 0) return true;
+  logEvent(context, { kind: "follow-up-refused", reason });
+  forgetPassedHead(context);
+  state.earlierLeftovers = earlierLeftovers;
+  state.reviewedHead = void 0;
+  state.tier = void 0;
+  return false;
+};
+var widenedForFollowUp = (context, plan) => plan.tier === "prose" && openFollowUpFindings(context).length > 0 ? widenedPlan("the follow-up review found more than Minors") : plan;
+
+// src/audit/unread-proof.ts
+import path100 from "node:path";
+import { fileURLToPath as fileURLToPath3 } from "node:url";
+
+// src/audit/exempt-loaded-pages.ts
+import path99 from "node:path";
+var IMPORT_PATH = /^(?:\\.|[^\s\\])*/;
+var pageNames = (word) => [...word.matchAll(/\.md/gi)].map(
+  ({ index }) => path99.posix.basename(word.slice(0, index + 3).replaceAll(/\\(.)/g, "$1")).toLowerCase()
+);
+var importedTest = (context, instruction) => {
+  const found = git(
+    context,
+    "grep",
+    "--no-color",
+    "-h",
+    "-a",
+    "-i",
+    "-E",
+    "-e",
+    String.raw`@.*\.md`,
+    context.base,
+    "--",
+    ":(icase)*.md",
+    ...instruction.map((glob) => `:(glob)${glob}`)
+  );
+  if (found.exitCode > 1) throw new Error("cannot read the imports of pages");
+  const imported = new Set(
+    [...found.stdout.matchAll(/@/g)].flatMap(
+      ({ index }) => pageNames(IMPORT_PATH.exec(found.stdout.slice(index + 1))?.[0] ?? "")
+    )
+  );
+  return (file2) => imported.has(path99.posix.basename(file2).toLowerCase());
+};
+var LINK_ENTRY = /^120000 blob [0-9a-f]+\t(.+)$/s;
+var linkedTest = (context) => {
+  const tree = git(context, ...gitZArgs("ls-tree", ["-r", context.base]));
+  if (tree.exitCode !== 0) throw new Error("cannot read the tracked links");
+  const targets = splitZStream(tree.stdout).flatMap((entry) => {
+    const link = LINK_ENTRY.exec(entry)?.[1];
+    if (link === void 0) return [];
+    const target = showAt(context, context.base, link);
+    if (target === void 0) throw new Error(`cannot read the link ${link}`);
+    return [
+      path99.posix.join(path99.posix.dirname(link), target).replace(/\/$/, "").toLowerCase()
+    ];
+  });
+  return (file2) => {
+    const name = file2.toLowerCase();
+    return targets.some(
+      (target) => target === "." || name === target || name.startsWith(`${target}/`)
+    );
+  };
+};
+
+// src/audit/exempt-wiki-state.ts
+var DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
+var isDate = (value) => DATE.test(value) && !Number.isNaN(Date.parse(value));
+var isBump = (key, before, after) => {
+  const kind = /^last_(?:consolidated|evaluated)_(at|sha)$/.exec(key)?.[1];
+  if (kind === void 0) return false;
+  return [before, after].every(
+    (value) => typeof value === "string" && (kind === "at" ? isDate(value) : COMMIT_ID.test(value))
+  );
+};
+var isWikiStateBump = (before, after) => {
+  const [old, current] = [before, after].map((text) => parseJson(text ?? ""));
+  if (!isRecord(old) || !isRecord(current)) return false;
+  const keys = Object.keys(old);
+  return keys.length === Object.keys(current).length && keys.every(
+    (key) => Object.hasOwn(current, key) && (JSON.stringify(old[key]) === JSON.stringify(current[key]) || isBump(key, old[key], current[key]))
+  );
+};
+
+// src/audit/unread-proof.ts
+var isMarkdown = (file2) => file2.endsWith(".md");
+var listed = (tree, verb, args) => {
+  const result = git(tree, ...gitZArgs(verb, args));
+  if (result.exitCode !== 0) {
+    throw new Error(`git ${verb} failed: ${result.stderr.trim()}`);
+  }
+  return splitZStream(result.stdout);
+};
+var REPLACEMENT_CHARACTER = "\uFFFD";
+var whyScriptIsCode = (tree, files, isClassNameCode) => {
+  if (files.length === 0) return void 0;
+  const ts = loadTypescript(path100.dirname(fileURLToPath3(import.meta.url)));
+  if (ts === void 0)
+    throw new Error("no TypeScript to compare scripts with");
+  const isUncoded = isClassNameCode ? isCommentOnly : isCommentOrClassOnly;
+  const code = files.find((file2) => {
+    const before = showAt(tree, tree.before, file2);
+    const after = showAt(tree, tree.head, file2);
+    return before === void 0 || after === void 0 || // Two different invalid bytes both decode to it, so they compare equal.
+    before.includes(REPLACEMENT_CHARACTER) || after.includes(REPLACEMENT_CHARACTER) || !isUncoded(ts, { after, before, file: file2 });
+  });
+  return code === void 0 ? void 0 : `${code} changes more than comments${isClassNameCode ? "" : " and plain class names"}`;
+};
+var PACKAGE_FOLDER2 = /^(?:apps|packages)\/[^/]+(?=\/)/;
+var PACKAGE_FILE = /^(.+)\/(?:gaia\.)?package\.json$/;
+var pathInPackageFor = (tree) => {
+  const folders = new Set(
+    listed(tree, "ls-tree", ["-r", "--name-only", tree.before]).flatMap(
+      (file2) => PACKAGE_FILE.exec(file2)?.[1] ?? []
+    )
+  );
+  return (file2) => {
+    const conventional = PACKAGE_FOLDER2.exec(file2)?.[0];
+    const [innermost] = [
+      ...folders,
+      ...conventional === void 0 ? [] : [conventional]
+    ].filter((folder) => file2.startsWith(`${folder}/`)).toSorted((a, b) => b.length - a.length);
+    return innermost === void 0 ? void 0 : file2.slice(innermost.length + 1);
+  };
+};
+var isPackageDocument = (relative) => relative.startsWith("docs/") || path100.posix.basename(relative).toLowerCase() === "readme.md";
+var AGENT_FILE = /(?:^|\/)(?:agents|claude|gemini|skill)(?:\.\w+)?\.md$/i;
+var DOT_FOLDER = /(?:^|\/)\.[^/]+\//;
+var whyPathIsCode = (tree, files) => {
+  const pathInPackage = pathInPackageFor(tree);
+  for (const file2 of files) {
+    if (AGENT_FILE.test(file2) || DOT_FOLDER.test(file2)) {
+      return `${file2} is read by an agent or a tool`;
+    }
+    if (DATA_FOLDER.test(file2) || TEST_DATA_FOLDER.test(file2)) {
+      return `${file2} is in a test folder`;
+    }
+    const relative = pathInPackage(file2);
+    if (relative !== void 0 && !isPackageDocument(relative)) {
+      return `${file2} may be content its app loads`;
+    }
+  }
+  return void 0;
+};
+var whyListedIsCode = (context, files) => {
+  const read = readPathClasses(context.effects, context.machineryRoot);
+  if (!read.ok) throw new Error(read.message);
+  const { audited, executedWiki, instruction } = read.classes;
+  if (audited === void 0 || executedWiki === void 0) {
+    throw new Error("the merge base has no list of audited or executed pages");
+  }
+  const isAudited = globMatcher([...audited, ...executedWiki]);
+  const isInstruction = instructionProseFor(context, read);
+  const isImported = importedTest(context, instruction);
+  const isLinked = linkedTest(context);
+  const listedFile = files.find(
+    (file2) => isAudited(file2) || isInstruction(file2)
+  );
+  if (listedFile !== void 0) {
+    return `${listedFile} is an instruction, an executed page or an audited file`;
+  }
+  const loaded = files.find((file2) => isImported(file2) || isLinked(file2));
+  return loaded === void 0 ? fullAuditNeeds(context, files)[0]?.reason : `${loaded} is a page that another file imports or a symlink points to`;
+};
+var whyUnread = (tree, files, {
+  isClassNameCode,
+  withLists
+}) => {
+  const { before, head } = tree;
+  const unread2 = files.find(
+    (file2) => !isMarkdown(file2) && !SCRIPT_FILE.test(file2) && file2 !== STATE_FILE
+  );
+  if (unread2 !== void 0) {
+    return `${unread2} is neither Markdown nor a script`;
+  }
+  const unprovable = unprovableModePaths(tree, `${before}..${head}`);
+  if (unprovable === void 0) throw new Error("cannot read the file modes");
+  const relinked = files.find((file2) => unprovable.has(file2));
+  if (relinked !== void 0) {
+    return `${relinked} changes its file mode, or is a link or submodule`;
+  }
+  if (files.includes(STATE_FILE) && !isWikiStateBump(
+    showAt(tree, before, STATE_FILE),
+    showAt(tree, head, STATE_FILE)
+  )) {
+    return `${STATE_FILE} is added or deleted, does not parse, or changes more than the last commits and dates it records`;
+  }
+  const code = whyScriptIsCode(
+    tree,
+    files.filter((file2) => SCRIPT_FILE.test(file2)),
+    isClassNameCode
+  );
+  if (code !== void 0) return code;
+  const pages = files.filter((file2) => isMarkdown(file2));
+  if (pages.length === 0) return void 0;
+  const misplaced = whyPathIsCode(tree, pages);
+  if (misplaced !== void 0) return misplaced;
+  const directed = pages.find(
+    (file2) => isDirectiveChanged(showAt(tree, before, file2), showAt(tree, head, file2))
+  );
+  if (directed !== void 0) {
+    return `${directed} changes a directive comment or moves text across one`;
+  }
+  return withLists((context) => whyListedIsCode(context, pages));
+};
+
+// src/audit/follow-up.ts
+var refused2 = (why) => ({ ok: false, why });
+var CHANGELOG2 = "CHANGELOG.md";
+var isParkedSettled = ({ tier, verdict }) => tier === "settled" && verdict !== "clean";
+var cleanSeed = (context, { driver, records, route }) => {
+  const counted = records.filter((record2) => !isParkedSettled(record2));
+  const last = newestFirst(counted).find(
+    ({ verdict }) => verdict !== "interrupted"
+  );
+  const seed = findSeed(context, { driver, records: counted });
+  if (seed === void 0 || seed !== last || seed.verdict !== "clean") {
+    return {
+      why: "the last run did not end clean on an earlier commit of this branch"
+    };
+  }
+  if ((seed.accepted ?? []).length > 0) {
+    return {
+      why: "the last run ended clean by a person accepting its findings"
+    };
+  }
+  if (records.some(
+    (record2) => record2.replaced_break_unread === true && record2.written_at.localeCompare(seed.written_at) > 0
+  )) {
+    return { why: "a newer record may hide a break of an audit's own fix" };
+  }
+  const why = whySeedUnusable(seed, { records, route });
+  return why === void 0 ? { seed } : { why };
+};
+var isAncestorOf = (context, ancestor, head) => git(context, "merge-base", "--is-ancestor", ancestor, head).exitCode === 0;
+var caughtUpTree = (context, cleanHead) => {
+  if (isAncestorOf(context, context.base, cleanHead)) return cleanHead;
+  const merged = git(
+    context,
+    "merge-tree",
+    "--write-tree",
+    cleanHead,
+    context.base
+  );
+  return merged.exitCode > 1 ? void 0 : /^[0-9a-f]{40,64}$/m.exec(merged.stdout.split("\n", 1)[0] ?? "")?.[0];
+};
+var changedByBoth = (context, cleanHead) => {
+  const fork = git(context, "merge-base", cleanHead, context.base);
+  if (fork.exitCode !== 0) return void 0;
+  const incoming = changedPaths(
+    context,
+    `${fork.stdout.trim()}..${context.base}`
+  );
+  const now = changedPaths(context, `${context.base}...HEAD`);
+  const before = changedPaths(context, `${context.base}...${cleanHead}`);
+  if (incoming === void 0 || now === void 0 || before === void 0) {
+    return void 0;
+  }
+  const ofBranch = /* @__PURE__ */ new Set([...before, ...now]);
+  return incoming.filter((file2) => ofBranch.has(file2));
+};
+var isProven = (context, before, paths) => {
+  if (paths.length === 0) return true;
+  try {
+    const why = whyUnread(
+      { before, effects: context.effects, head: "HEAD", root: context.root },
+      paths,
+      { isClassNameCode: true, withLists: (check2) => check2(context) }
+    );
+    if (why !== void 0) logEvent(context, { kind: "follow-up-unproven", why });
+    return why === void 0;
+  } catch (error62) {
+    logEvent(context, {
+      kind: "follow-up-unproven",
+      why: error62 instanceof Error ? error62.message : String(error62)
+    });
+    return false;
+  }
+};
+var planFollowUp = (context, { driver, route }) => {
+  if (context.isWordingAsked === true) {
+    return refused2("a wording check was asked for");
+  }
+  if (hasUnreadStories(context)) {
+    return refused2("the tests of a story file cannot be read");
+  }
+  const read = readPlanInputs(context);
+  if (!read.ok) return refused2(read.why);
+  const found = cleanSeed(context, {
+    driver,
+    records: read.inputs.records,
+    route
+  });
+  if ("why" in found) return refused2(found.why);
+  const { seed } = found;
+  const cleanHead = seed.head;
+  if (!isAncestorOf(context, seed.base, context.base)) {
+    return refused2("the pull request has another base than the clean run read");
+  }
+  const caughtUp = caughtUpTree(context, cleanHead);
+  const changed2 = caughtUp === void 0 ? void 0 : changedPaths(context, `${caughtUp}..HEAD`);
+  const shared = changedByBoth(context, cleanHead);
+  if (caughtUp === void 0 || changed2 === void 0 || shared === void 0) {
+    return refused2("the changes since the clean run could not be read");
+  }
+  const paths = changed2.filter((file2) => file2 !== CHANGELOG2);
+  const [need] = fullAuditNeeds(context, [
+    .../* @__PURE__ */ new Set([...paths, ...shared.filter((file2) => file2 !== CHANGELOG2)])
+  ]);
+  if (need !== void 0) return refused2(need.reason);
+  if (context.isUnattendedAutonomy && paths.some(signalPathMatcher(context, tryReadEnforcementPaths(context)))) {
+    return refused2(
+      "a new change is on a path that asks for a specialist audit"
+    );
+  }
+  const kind = isProven(context, caughtUp, paths) ? "settled" : "review";
+  if (kind === "review" && route === "specialist") {
+    return refused2("a specialist audit reads the new changes itself");
+  }
+  return { followUp: { cleanHead, kind, paths, seed }, ok: true };
+};
+
+// src/audit/follow-up-run.ts
+var logTier = (context) => {
+  const { tier } = context.state;
+  logEvent(context, {
+    kind: "stage",
+    reason: tier?.reason ?? "the stages an accepted park cut short",
+    stage: "tier",
+    tier: tier?.tier ?? "full",
+    ...tier === void 0 || tier.tier === "full" ? {} : { ancestor: tier.ancestor }
+  });
+};
+var carryBreaksOnce = (context) => {
+  const { state } = context;
+  if (state.carriedBreaks !== void 0) return;
+  const own2 = new Set(state.findings);
+  try {
+    carryFixBreaks(context);
+  } finally {
+    for (const finding of state.findings) {
+      if (!own2.has(finding)) finding.isCarriedIn = true;
+    }
+  }
+};
+var findFollowUp = (context, options) => {
+  const planned = planFollowUp(context, options);
+  if (planned.ok) return planned.followUp;
+  logEvent(context, { kind: "follow-up-refused", reason: planned.why });
+  return void 0;
+};
+var isSettled2 = async (context, { finish: finish2, followUp }) => {
+  context.state.tier = followUpPlan(context, followUp);
+  logTier(context);
+  if (followUp.kind === "review") carryBreaksOnce(context);
+  const isDone = await runKeepingPlaywrightOwed(
+    context,
+    async (kept) => settleByFollowUp(kept, followUp)
+  );
+  if (isDone) await finish2();
+  return isDone;
+};
+var isSettledWithoutReview = async (context, { finish: finish2, followUp }) => followUp?.kind === "settled" && isSettled2(context, { finish: finish2, followUp });
+var isSettledByReview = async (context, { finish: finish2, followUp }) => followUp?.kind === "review" && isSettled2(context, { finish: finish2, followUp });
 
 // src/audit/run-route.ts
 var runRoutes = recordRoutes.filter(
@@ -48243,6 +48715,39 @@ var auditFlow = async (session) => {
   }
   const rulings = acceptRulings(state.everyAccept ?? []);
   routeBeforeCalls(routeContext);
+  const unbriefed = {
+    ...roots,
+    auditFolder: preflight.auditFolder,
+    branch: preflight.branch,
+    briefFile: "",
+    call,
+    hasRequirements: false,
+    isMaintainerRepo: isMaintainerRepository(roots),
+    isUnacceptedAuthored: unacceptedAuthored(
+      { state },
+      authoredLines({ ...roots, state })
+    ),
+    isUnattendedAutonomy: state.isUnattendedAutonomy,
+    isWordingAsked: options.isWordingAsked === true,
+    mainRoot: options.mainRoot,
+    pr: options.pr,
+    preAuditHead: preflight.preAuditHead,
+    runFolder: preflight.runFolder,
+    stage: stage2,
+    state,
+    syncThreads: async () => threads.sync(effects),
+    temporaryRoot
+  };
+  const planOptions = {
+    driver: options.recordedDriver ?? options.driver,
+    route: runRoute(options)
+  };
+  const finish2 = async () => {
+    requireReadTests(routeContext);
+    await requireOwedSuite(suiteContext);
+  };
+  const followUp = accepted === void 0 ? findFollowUp(unbriefed, planOptions) : void 0;
+  if (await isSettledWithoutReview(unbriefed, { finish: finish2, followUp })) return;
   const brief = await buildBrief(
     {
       auditFolder: preflight.auditFolder,
@@ -48263,49 +48768,19 @@ var auditFlow = async (session) => {
     ...brief.sources
   });
   const context = {
-    ...roots,
+    ...unbriefed,
     approvedFile: brief.approvedFile,
-    auditFolder: preflight.auditFolder,
-    branch: preflight.branch,
     briefFile: brief.briefFile,
-    call,
     ...brief.descriptionFile === void 0 ? {} : { descriptionFile: brief.descriptionFile },
     designChoicesFile: brief.designChoicesFile,
-    hasRequirements: brief.requirements.length > 0 || rulings.length > 0,
-    isMaintainerRepo: isMaintainerRepository(roots),
-    isUnacceptedAuthored: unacceptedAuthored(
-      { state },
-      authoredLines({ ...roots, state })
-    ),
-    isUnattendedAutonomy: state.isUnattendedAutonomy,
-    isWordingAsked: options.isWordingAsked === true,
-    mainRoot: options.mainRoot,
-    pr: options.pr,
-    preAuditHead: preflight.preAuditHead,
-    runFolder: preflight.runFolder,
-    stage: stage2,
-    state,
-    syncThreads: async () => threads.sync(effects),
-    temporaryRoot
+    hasRequirements: brief.requirements.length > 0 || rulings.length > 0
   };
+  if (await isSettledByReview(context, { finish: finish2, followUp })) return;
   if (accepted === void 0) {
-    state.tier = planTier(context, {
-      driver: options.recordedDriver ?? options.driver,
-      route: runRoute(options)
-    });
-    try {
-      carryFixBreaks(context);
-    } finally {
-      for (const finding of state.findings) finding.isCarriedIn = true;
-    }
+    state.tier = widenedForFollowUp(context, planTier(context, planOptions));
+    carryBreaksOnce(context);
   }
-  appendEvent(effects, preflight.auditFolder, {
-    kind: "stage",
-    reason: state.tier?.reason ?? "the stages an accepted park cut short",
-    stage: "tier",
-    tier: state.tier?.tier ?? "full",
-    ...state.tier === void 0 || state.tier.tier === "full" ? {} : { ancestor: state.tier.ancestor }
-  });
+  logTier(context);
   const flow = selectFlow({
     isAcceptedPark: accepted !== void 0,
     isSpecialist: options.isSpecialist,
@@ -48313,15 +48788,14 @@ var auditFlow = async (session) => {
   });
   try {
     await runKeepingPlaywrightOwed(context, flow);
-    requireReadTests(routeContext);
-    await requireOwedSuite(suiteContext);
+    await finish2();
   } finally {
     releaseExcluded(context);
   }
 };
 
 // src/audit/autonomy.ts
-import path99 from "node:path";
+import path101 from "node:path";
 var autonomyFacts = (context) => {
   const probe = context.effects.run(
     "bash",
@@ -48329,7 +48803,7 @@ var autonomyFacts = (context) => {
       "-c",
       '[ "$CLAUDE_CODE_ENTRYPOINT" = cli ] || printf "nonterminal "; . "$1" || exit 1; autonomy_active "$2" && printf active; autonomy_session_headless && printf " headless"; exit 0',
       "autonomy",
-      path99.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
+      path101.join(context.machineryRoot, ".gaia/scripts/autonomy-lib.sh"),
       context.root
     ],
     { cwd: context.root }
@@ -48344,7 +48818,7 @@ var autonomyFacts = (context) => {
 };
 
 // src/audit/build-cost.ts
-import path100 from "node:path";
+import path102 from "node:path";
 var BUILD_COST_START = "<!-- gaia-build-cost:start -->";
 var BUILD_COST_END = "<!-- gaia-build-cost:end -->";
 var USAGE_TIMEOUT_SECONDS = 120;
@@ -48376,7 +48850,7 @@ var readBody = (context) => succeeded(
   ])
 ).stdout.replace(/\n$/, "");
 var writeBody = (context, body) => {
-  const bodyFile = path100.join(context.auditFolder, "pr-body.md");
+  const bodyFile = path102.join(context.auditFolder, "pr-body.md");
   context.effects.writeFile(bodyFile, body);
   succeeded(
     "gh pr edit",
@@ -48459,7 +48933,7 @@ var headBranchUsage = (context, readUsage) => {
 var replaceBuildCost = (context, published) => {
   const { auditFolder, effects, machineryRoot, pr } = context;
   const { calls, verdict, wallSeconds } = published;
-  const excluded = path100.join(auditFolder, "child-sessions.txt");
+  const excluded = path102.join(auditFolder, "child-sessions.txt");
   const history = readRunEntries(context);
   const runs = history.filter((run85) => run85.pr === pr).toSorted(
     (first, second) => first.started_at.localeCompare(second.started_at)
@@ -48477,7 +48951,7 @@ var replaceBuildCost = (context, published) => {
   const readUsage = (branchArguments) => runBounded(context, USAGE_TIMEOUT_SECONDS, {
     argv: [
       "bash",
-      path100.join(machineryRoot, ".gaia/scripts/usage.sh"),
+      path102.join(machineryRoot, ".gaia/scripts/usage.sh"),
       "pr",
       String(pr),
       ...branchArguments,
@@ -49137,7 +49611,7 @@ var deferredSection = (findings, carried = [], view = {}) => {
 var deferralField = ({ deferral, outcome }) => outcome === "deferred" && deferral !== void 0 ? ` deferred=${deferral.criterion}` : "";
 
 // src/audit/comment-labels.ts
-import path101 from "node:path";
+import path103 from "node:path";
 var seenAs = (file2) => comparableFile(file2) || "-";
 var narrowPlan = (summary) => summary.tier === void 0 || summary.tier.tier === "full" || summary.tier.isWholeBranch === true ? void 0 : summary.tier;
 var findingLabel = (summary, finding) => {
@@ -49193,7 +49667,7 @@ var publicPath = (finding) => {
   }
   if (finding.trackedFile !== void 0) return finding.trackedFile;
   const named = citedPath(finding.file);
-  return named === "" ? "" : path101.posix.normalize(named);
+  return named === "" ? "" : path103.posix.normalize(named);
 };
 
 // src/audit/park-comment.ts
@@ -49707,7 +50181,7 @@ var uncheckedPriors = (published) => {
     (prior) => !published.findings.some((finding) => finding.id === prior.id) && !(narrow?.isDescriptionChanged === true && isDescriptionMinor(prior))
   );
   if (narrow === void 0) return [];
-  if (narrow.tier === "prose") return unreported;
+  if (narrow.tier !== "delta") return unreported;
   if (published.hasPrReviewRun === true) return [];
   return unreported.filter((finding) => finding.file === PR_BODY_FILE);
 };
@@ -49836,7 +50310,7 @@ var threadsDue = ({ context, known, threads }, published) => {
 };
 
 // src/audit/comment.ts
-import path104 from "node:path";
+import path106 from "node:path";
 
 // src/audit/comment-attention.ts
 var unfixedOutcomes = /* @__PURE__ */ new Set([
@@ -50033,7 +50507,7 @@ var findingsEnding = (defect, findings) => {
 };
 
 // src/audit/comment-accepted.ts
-import path102 from "node:path";
+import path104 from "node:path";
 var hasEnded = (summary, defect, ending) => findingsEnding(defect, summary.findings).some(
   ({ outcome }) => outcome === ending
 );
@@ -50065,7 +50539,7 @@ var standingOnDefect = (summary, defect) => securityFindingsOn(summary, defect).
 var isWithheld = (summary, defect, set2) => {
   const { file: file2, summary: words2 } = defect.accept.finding;
   return set2.isEveryFile || set2.files.has(comparableFile(file2)) || [...set2.files].some(
-    (securityFile) => path102.posix.normalize(file2).includes(securityFile)
+    (securityFile) => path104.posix.normalize(file2).includes(securityFile)
   ) || securityFindingsOn(summary, defect).length > 0 || [
     words2,
     ...findingsOn(defect, summary.findings).map((finding) => finding.summary)
@@ -50287,13 +50761,13 @@ var leftSection = (summary, carried) => {
 };
 
 // src/audit/comment-notes.ts
-import path103 from "node:path";
+import path105 from "node:path";
 var MAXIMUM_LISTED = 5;
 var problemKeySchema = external_exports.tuple([external_exports.string(), external_exports.string()]);
 var sentence = (text) => asSentenceEnd(listText(text));
 var placeOf = ({ file: file2, line, trackedFile }) => {
   const named = file2 === PR_BODY_FILE ? file2 : citedPath(file2);
-  const shown2 = trackedFile ?? (named === "" ? "" : path103.posix.normalize(named));
+  const shown2 = trackedFile ?? (named === "" ? "" : path105.posix.normalize(named));
   if (shown2 === "") return "";
   const cited = line === void 0 ? shown2 : `${shown2}:${line}`;
   return `${codeSpan(defuseMarkup(cited))}: `;
@@ -50325,7 +50799,7 @@ var noteSecuritySet = (summary) => {
 var isCitedByAccept = (summary, note) => {
   const file2 = findingFile(note);
   return file2 !== "" && recordedAccepts(summary).some(
-    ({ finding }) => finding.isSecurity && finding.isSecurityByWords !== true && path103.posix.normalize(finding.file).includes(file2)
+    ({ finding }) => finding.isSecurity && finding.isSecurityByWords !== true && path105.posix.normalize(finding.file).includes(file2)
   );
 };
 var notesSection = (summary) => {
@@ -50409,6 +50883,7 @@ var residualsClause = ({ noteFindings = [] }, {
 };
 var fixedCount = (summary) => summary.findings.filter(({ outcome }) => outcome === "fixed").length;
 var fixedSentence = (count) => count === 0 ? "The audit fixed no problem." : `The audit fixed ${plural2(count, "problem")}.`;
+var workSentence = ({ tier }, fixed) => tier?.tier === "settled" ? `The changes since the clean audit of ${tier.ancestor.slice(0, 9)} needed no new review.` : fixedSentence(fixed);
 var blockingSentence = (blocking) => {
   const visible = blocking.filter((finding) => !finding.isSecurity);
   const words2 = visible.map(({ severity }) => severityOf(severity));
@@ -50454,7 +50929,7 @@ var openingSentence = (summary, counts) => {
   }
   const fixed = fixedCount(summary);
   if (summary.verdict === "clean") {
-    return [fixedSentence(fixed), residualsClause(summary, counts)].filter((part2) => part2 !== "").join(" ");
+    return [workSentence(summary, fixed), residualsClause(summary, counts)].filter((part2) => part2 !== "").join(" ");
   }
   const blocking = summary.stoppingFindings;
   const isAttended = !summary.isUnattended;
@@ -50624,7 +51099,7 @@ var SCRUB_SCAN_TIMEOUT_SECONDS = 60;
 var scanMachineLocal = (context, text) => runBounded(context, SCRUB_SCAN_TIMEOUT_SECONDS, {
   argv: [
     "bash",
-    path104.join(
+    path106.join(
       context.machineryRoot,
       ".gaia/scripts/machine-local-ref-lib.sh"
     ),
@@ -50758,8 +51233,8 @@ var confirmReplies = async (run85, github) => {
   );
   for (const review of reviews) {
     const state = await reviewState(github, review);
-    const isSettled2 = state === "sent" || state === "gone" || state === "pending" && deleteReview(github, review);
-    if (isSettled2) {
+    const isSettled3 = state === "sent" || state === "gone" || state === "pending" && deleteReview(github, review);
+    if (isSettled3) {
       release2(run85, review, state === "sent");
       saveThreads(run85, github);
     }
@@ -51358,7 +51833,7 @@ var createFindingThreads = (context) => {
 };
 
 // src/audit/price-calls.ts
-import path105 from "node:path";
+import path107 from "node:path";
 var PRICING_TIMEOUT_SECONDS = 60;
 var pricedRowsSchema = external_exports.array(
   external_exports.object({
@@ -51396,7 +51871,7 @@ var priceCalls = (context, calls, date5) => {
       "-c",
       '. "$1" && gaia_rates_load "$2" && jq -c --argjson rates "$GAIA_RATES_JSON" "$GAIA_PRICING_JQ_DEFS [.[] | priced_row(.) | {dollars, split_unknown: (.split_unknown // []), unpriced}]"',
       "price-calls",
-      path105.join(machineryRoot, ".gaia/scripts/token-pricing-lib.sh"),
+      path107.join(machineryRoot, ".gaia/scripts/token-pricing-lib.sh"),
       mainRoot
     ],
     input: JSON.stringify(rows)
@@ -51525,7 +52000,7 @@ var createProgress = (context) => {
 };
 
 // src/audit/publish.ts
-import path109 from "node:path";
+import path111 from "node:path";
 
 // src/audit/park.ts
 var PARK_DETAIL_MAX_BYTES = 2e3;
@@ -51593,10 +52068,10 @@ var movedHeadFields = (moved, statusReasonLimit) => ({
 });
 
 // src/audit/publish-status.ts
-import path107 from "node:path";
+import path109 from "node:path";
 
 // src/audit/park-comment-arguments.ts
-import path106 from "node:path";
+import path108 from "node:path";
 var parkCommentArguments = (context, parkScript, park3) => {
   const { auditFolder, effects, pr } = context;
   const unrendered = { flags: ["--no-comment"], isParkCommentRendered: false };
@@ -51604,7 +52079,7 @@ var parkCommentArguments = (context, parkScript, park3) => {
     return { flags: [], isParkCommentRendered: false };
   }
   if (!park3.isUnattended) return unrendered;
-  const bodyFile = path106.join(auditFolder, "park-comment.md");
+  const bodyFile = path108.join(auditFolder, "park-comment.md");
   const { isWithheld: isWithheld2, text: body } = scrubForGitHubChecked(
     context,
     renderParkComment(
@@ -51650,14 +52125,14 @@ var statusDescription = ({
 var postStatusAndHandOff = (context, target, summary) => {
   const { moved, postSummary, repository, statusHead, stopping } = target;
   const { auditFolder, effects, machineryRoot, pr, root } = context;
-  const gaiaVersion = (effects.readFile(path107.join(root, ".gaia/VERSION")) ?? "").trim();
+  const gaiaVersion = (effects.readFile(path109.join(root, ".gaia/VERSION")) ?? "").trim();
   const reason = scrubForGitHub(context, summary.reason);
   const fields = moved && movedHeadFields(
     { ...moved, runReason: scrubForGitHub(context, moved.runReason) },
     STATUS_DESCRIPTION_LIMIT - PARKED_PREFIX.length
   );
   const detail = summary.verdict === "parked" ? checkedParkDetail(context, fields?.parkReason ?? reason) : "";
-  const parkScript = path107.join(machineryRoot, ".gaia/scripts/autonomy-park.sh");
+  const parkScript = path109.join(machineryRoot, ".gaia/scripts/autonomy-park.sh");
   const isParkable = summary.unpushedBranch === void 0 || effects.readFile(parkScript)?.includes("--unpushed-branch") === true && git(
     context,
     "rev-parse",
@@ -51731,7 +52206,7 @@ var postStatusAndHandOff = (context, target, summary) => {
 };
 
 // src/audit/summary-body.ts
-import path108 from "node:path";
+import path110 from "node:path";
 var summaryBody = (context, summary, {
   commentOf,
   isLinkRender = false,
@@ -51756,14 +52231,14 @@ var summaryBody = (context, summary, {
     return checked;
   });
   if (fitted?.cut !== "none") {
-    effects.writeFile(path108.join(auditFolder, "pr-comment-full.md"), whole);
+    effects.writeFile(path110.join(auditFolder, "pr-comment-full.md"), whole);
   }
   if (fitted === void 0) {
     throw new Error("the audit summary is over the size limit of GitHub");
   }
   if (!(isLinkRender && fitted.body.isWithheld)) {
     effects.writeFile(
-      path108.join(auditFolder, "pr-comment.md"),
+      path110.join(auditFolder, "pr-comment.md"),
       fitted.body.text
     );
   }
@@ -51774,7 +52249,7 @@ var summaryBody = (context, summary, {
 var writeRecord = (effects, mainRoot, record2) => {
   const valid = auditRecordSchema.parse(record2);
   const directory = recordDirectory(mainRoot);
-  const file2 = path109.join(directory, `record-${valid.head}.json`);
+  const file2 = path111.join(directory, `record-${valid.head}.json`);
   effects.mkdir(directory);
   effects.writeFile(file2, `${JSON.stringify(valid, null, 2)}
 `);
@@ -52375,204 +52850,6 @@ var auditInRoot = async (effects, {
 // src/audit/exempt.ts
 import { tmpdir } from "node:os";
 import path112 from "node:path";
-
-// src/audit/unread-proof.ts
-import path111 from "node:path";
-import { fileURLToPath as fileURLToPath3 } from "node:url";
-
-// src/audit/exempt-loaded-pages.ts
-import path110 from "node:path";
-var IMPORT_PATH = /^(?:\\.|[^\s\\])*/;
-var pageNames = (word) => [...word.matchAll(/\.md/gi)].map(
-  ({ index }) => path110.posix.basename(word.slice(0, index + 3).replaceAll(/\\(.)/g, "$1")).toLowerCase()
-);
-var importedTest = (context, instruction) => {
-  const found = git(
-    context,
-    "grep",
-    "--no-color",
-    "-h",
-    "-a",
-    "-i",
-    "-E",
-    "-e",
-    String.raw`@.*\.md`,
-    context.base,
-    "--",
-    ":(icase)*.md",
-    ...instruction.map((glob) => `:(glob)${glob}`)
-  );
-  if (found.exitCode > 1) throw new Error("cannot read the imports of pages");
-  const imported = new Set(
-    [...found.stdout.matchAll(/@/g)].flatMap(
-      ({ index }) => pageNames(IMPORT_PATH.exec(found.stdout.slice(index + 1))?.[0] ?? "")
-    )
-  );
-  return (file2) => imported.has(path110.posix.basename(file2).toLowerCase());
-};
-var LINK_ENTRY = /^120000 blob [0-9a-f]+\t(.+)$/s;
-var linkedTest = (context) => {
-  const tree = git(context, ...gitZArgs("ls-tree", ["-r", context.base]));
-  if (tree.exitCode !== 0) throw new Error("cannot read the tracked links");
-  const targets = splitZStream(tree.stdout).flatMap((entry) => {
-    const link = LINK_ENTRY.exec(entry)?.[1];
-    if (link === void 0) return [];
-    const target = showAt(context, context.base, link);
-    if (target === void 0) throw new Error(`cannot read the link ${link}`);
-    return [
-      path110.posix.join(path110.posix.dirname(link), target).replace(/\/$/, "").toLowerCase()
-    ];
-  });
-  return (file2) => {
-    const name = file2.toLowerCase();
-    return targets.some(
-      (target) => target === "." || name === target || name.startsWith(`${target}/`)
-    );
-  };
-};
-
-// src/audit/exempt-wiki-state.ts
-var DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
-var isDate = (value) => DATE.test(value) && !Number.isNaN(Date.parse(value));
-var isBump = (key, before, after) => {
-  const kind = /^last_(?:consolidated|evaluated)_(at|sha)$/.exec(key)?.[1];
-  if (kind === void 0) return false;
-  return [before, after].every(
-    (value) => typeof value === "string" && (kind === "at" ? isDate(value) : COMMIT_ID.test(value))
-  );
-};
-var isWikiStateBump = (before, after) => {
-  const [old, current] = [before, after].map((text) => parseJson(text ?? ""));
-  if (!isRecord(old) || !isRecord(current)) return false;
-  const keys = Object.keys(old);
-  return keys.length === Object.keys(current).length && keys.every(
-    (key) => Object.hasOwn(current, key) && (JSON.stringify(old[key]) === JSON.stringify(current[key]) || isBump(key, old[key], current[key]))
-  );
-};
-
-// src/audit/unread-proof.ts
-var isMarkdown = (file2) => file2.endsWith(".md");
-var listed = (tree, verb, args) => {
-  const result = git(tree, ...gitZArgs(verb, args));
-  if (result.exitCode !== 0) {
-    throw new Error(`git ${verb} failed: ${result.stderr.trim()}`);
-  }
-  return splitZStream(result.stdout);
-};
-var REPLACEMENT_CHARACTER = "\uFFFD";
-var whyScriptIsCode = (tree, files, isClassNameCode) => {
-  if (files.length === 0) return void 0;
-  const ts = loadTypescript(path111.dirname(fileURLToPath3(import.meta.url)));
-  if (ts === void 0)
-    throw new Error("no TypeScript to compare scripts with");
-  const isUncoded = isClassNameCode ? isCommentOnly : isCommentOrClassOnly;
-  const code = files.find((file2) => {
-    const before = showAt(tree, tree.before, file2);
-    const after = showAt(tree, tree.head, file2);
-    return before === void 0 || after === void 0 || // Two different invalid bytes both decode to it, so they compare equal.
-    before.includes(REPLACEMENT_CHARACTER) || after.includes(REPLACEMENT_CHARACTER) || !isUncoded(ts, { after, before, file: file2 });
-  });
-  return code === void 0 ? void 0 : `${code} changes more than comments${isClassNameCode ? "" : " and plain class names"}`;
-};
-var PACKAGE_FOLDER2 = /^(?:apps|packages)\/[^/]+(?=\/)/;
-var PACKAGE_FILE = /^(.+)\/(?:gaia\.)?package\.json$/;
-var pathInPackageFor = (tree) => {
-  const folders = new Set(
-    listed(tree, "ls-tree", ["-r", "--name-only", tree.before]).flatMap(
-      (file2) => PACKAGE_FILE.exec(file2)?.[1] ?? []
-    )
-  );
-  return (file2) => {
-    const conventional = PACKAGE_FOLDER2.exec(file2)?.[0];
-    const [innermost] = [
-      ...folders,
-      ...conventional === void 0 ? [] : [conventional]
-    ].filter((folder) => file2.startsWith(`${folder}/`)).toSorted((a, b) => b.length - a.length);
-    return innermost === void 0 ? void 0 : file2.slice(innermost.length + 1);
-  };
-};
-var isPackageDocument = (relative) => relative.startsWith("docs/") || path111.posix.basename(relative).toLowerCase() === "readme.md";
-var AGENT_FILE = /(?:^|\/)(?:agents|claude|gemini|skill)(?:\.\w+)?\.md$/i;
-var DOT_FOLDER = /(?:^|\/)\.[^/]+\//;
-var whyPathIsCode = (tree, files) => {
-  const pathInPackage = pathInPackageFor(tree);
-  for (const file2 of files) {
-    if (AGENT_FILE.test(file2) || DOT_FOLDER.test(file2)) {
-      return `${file2} is read by an agent or a tool`;
-    }
-    if (DATA_FOLDER.test(file2) || TEST_DATA_FOLDER.test(file2)) {
-      return `${file2} is in a test folder`;
-    }
-    const relative = pathInPackage(file2);
-    if (relative !== void 0 && !isPackageDocument(relative)) {
-      return `${file2} may be content its app loads`;
-    }
-  }
-  return void 0;
-};
-var whyListedIsCode = (context, files) => {
-  const read = readPathClasses(context.effects, context.machineryRoot);
-  if (!read.ok) throw new Error(read.message);
-  const { audited, executedWiki, instruction } = read.classes;
-  if (audited === void 0 || executedWiki === void 0) {
-    throw new Error("the merge base has no list of audited or executed pages");
-  }
-  const isAudited = globMatcher([...audited, ...executedWiki]);
-  const isInstruction = instructionProseFor(context, read);
-  const isImported = importedTest(context, instruction);
-  const isLinked = linkedTest(context);
-  const listedFile = files.find(
-    (file2) => isAudited(file2) || isInstruction(file2)
-  );
-  if (listedFile !== void 0) {
-    return `${listedFile} is an instruction, an executed page or an audited file`;
-  }
-  const loaded = files.find((file2) => isImported(file2) || isLinked(file2));
-  return loaded === void 0 ? fullAuditNeeds(context, files)[0]?.reason : `${loaded} is a page that another file imports or a symlink points to`;
-};
-var whyUnread = (tree, files, {
-  isClassNameCode,
-  withLists
-}) => {
-  const { before, head } = tree;
-  const unread2 = files.find(
-    (file2) => !isMarkdown(file2) && !SCRIPT_FILE.test(file2) && file2 !== STATE_FILE
-  );
-  if (unread2 !== void 0) {
-    return `${unread2} is neither Markdown nor a script`;
-  }
-  const unprovable = unprovableModePaths(tree, `${before}..${head}`);
-  if (unprovable === void 0) throw new Error("cannot read the file modes");
-  const relinked = files.find((file2) => unprovable.has(file2));
-  if (relinked !== void 0) {
-    return `${relinked} changes its file mode, or is a link or submodule`;
-  }
-  if (files.includes(STATE_FILE) && !isWikiStateBump(
-    showAt(tree, before, STATE_FILE),
-    showAt(tree, head, STATE_FILE)
-  )) {
-    return `${STATE_FILE} is added or deleted, does not parse, or changes more than the last commits and dates it records`;
-  }
-  const code = whyScriptIsCode(
-    tree,
-    files.filter((file2) => SCRIPT_FILE.test(file2)),
-    isClassNameCode
-  );
-  if (code !== void 0) return code;
-  const pages = files.filter((file2) => isMarkdown(file2));
-  if (pages.length === 0) return void 0;
-  const misplaced = whyPathIsCode(tree, pages);
-  if (misplaced !== void 0) return misplaced;
-  const directed = pages.find(
-    (file2) => isDirectiveChanged(showAt(tree, before, file2), showAt(tree, head, file2))
-  );
-  if (directed !== void 0) {
-    return `${directed} changes a directive comment or moves text across one`;
-  }
-  return withLists((context) => whyListedIsCode(context, pages));
-};
-
-// src/audit/exempt.ts
 var EXEMPT_EXIT = { exempt: 0, refused: 2, unproven: 1 };
 var changedFiles = (tree) => listed(tree, "diff-tree", [
   "-r",
@@ -54651,8 +54928,8 @@ var driverFindings = (blocks) => {
     const kept = findings.map((finding) => {
       const place = placeOf2(finding.finding_class, finding.location?.path);
       const outcome = finding.location?.outcome;
-      const isSettled2 = outcome === "fixed" || outcome === "disputed";
-      return disputed.has(place) || !isSettled2 && refutedPlaces.has(place) ? { ...finding, location: void 0 } : finding;
+      const isSettled3 = outcome === "fixed" || outcome === "disputed";
+      return disputed.has(place) || !isSettled3 && refutedPlaces.has(place) ? { ...finding, location: void 0 } : finding;
     });
     for (const { finding_class: findingClass2, location: location2 } of findings) {
       if (location2?.outcome === "disputed") {
@@ -58087,7 +58364,7 @@ var readBase = (absolute) => {
     };
   }
 };
-var refused2 = (reason) => ({ kind: "refused", reason });
+var refused3 = (reason) => ({ kind: "refused", reason });
 var couldNotRun = (error62) => ({
   kind: "could-not-run",
   reason: error62 instanceof Error ? error62.message : String(error62)
@@ -58129,21 +58406,21 @@ var refuseUnlessFixableAdopter = (options, root, target) => {
   if (!report2.findings.some(
     (finding) => finding.fixable && finding.file === target
   )) {
-    return refused2("target is not in the fixable set");
+    return refused3("target is not in the fixable set");
   }
   const classified2 = classifyOwnership({ env, paths: [target], root });
   const ownership = effectiveOwnership(
     classified2.get(target) ?? "unknown",
     kindsOfPath(target)
   );
-  return ownership === "adopter" ? void 0 : refused2(`target ownership is ${ownership}, not adopter`);
+  return ownership === "adopter" ? void 0 : refused3(`target ownership is ${ownership}, not adopter`);
 };
 var symlinkRefusal = (root, target) => {
   try {
     const problem = findSymlinkProblem(root, target);
-    return problem === void 0 ? void 0 : refused2(problem);
+    return problem === void 0 ? void 0 : refused3(problem);
   } catch {
-    return refused2("target path cannot be resolved");
+    return refused3("target path cannot be resolved");
   }
 };
 var applyProposal = (options) => {
@@ -58154,9 +58431,9 @@ var applyProposal = (options) => {
   if (refusal !== void 0) return refusal;
   const absolute = path134.join(root, target);
   const base = readBase(absolute);
-  if ("error" in base) return refused2(base.error);
+  if ("error" in base) return refused3(base.error);
   if ((base.exists ? base.sha256 : ABSENT) !== options.baseSha256) {
-    return refused2("file changed since the diff was shown");
+    return refused3("file changed since the diff was shown");
   }
   let proposal;
   try {

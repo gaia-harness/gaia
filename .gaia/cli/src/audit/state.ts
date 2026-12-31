@@ -56,7 +56,7 @@ export const isWeakTest = ({source}: Pick<Finding, 'source'>): boolean =>
 export const severities = ['Critical', 'Major', 'Minor'] as const;
 
 /** How much of the pull request a run audits; `tier.ts` plans it. */
-export const tiers = ['delta', 'full', 'prose'] as const;
+export const tiers = ['delta', 'full', 'prose', 'settled'] as const;
 
 /**
  * A challenger's verdict on a Critical or Major finding, or `not-challenged`

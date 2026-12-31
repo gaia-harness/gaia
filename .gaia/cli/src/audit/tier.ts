@@ -7,7 +7,8 @@
  * record, it runs the prose check alone (`prose`). A default run whose whole
  * branch is a wiki wording change (`tier-wiki.ts`) takes the prose check too,
  * with or without such a record. Anything the plan cannot establish is `full`: a
- * wrong narrow tier skips the review of a change.
+ * wrong narrow tier skips the review of a change. `follow-up.ts` plans first,
+ * after a clean run.
  */
 import {z} from 'zod';
 import path from 'node:path';
@@ -59,7 +60,7 @@ export type NarrowPlan = {
   reason: string;
   /** When the seed's record was written; absent, no accept counts as given before it. */
   recordedAt?: string;
-  tier: 'delta' | 'prose';
+  tier: 'delta' | 'prose' | 'settled';
 };
 
 export type TierPlan = NarrowPlan | {reason: string; tier: 'full'};
@@ -195,7 +196,7 @@ export const newestRecord = (
  * one, and which carries its standing findings. A wording check of the whole
  * branch never seeds: it reviewed no code.
  */
-const findSeed = (
+export const findSeed = (
   context: FlowContext,
   {driver, records}: {driver: string; records: readonly AuditRecord[]}
 ): AuditRecord | undefined => {
@@ -238,7 +239,7 @@ const SEEDS_BY_RUN_ROUTE: Record<
 };
 
 /** Why this run cannot narrow from `seed`, if it cannot. */
-const whySeedUnusable = (
+export const whySeedUnusable = (
   seed: AuditRecord,
   {records, route}: {records: readonly AuditRecord[]; route: RunRoute}
 ): string | undefined => {
@@ -266,6 +267,12 @@ const whySeedUnusable = (
     );
 };
 
+export type PlanOptions = {
+  /** The bundle a seed record must name. */
+  driver: string;
+  route: RunRoute;
+};
+
 type PlanInputs = {
   classes: PathClassesResult & {ok: true};
   records: readonly AuditRecord[];
@@ -274,16 +281,10 @@ type PlanInputs = {
 type PlanInputsResult =
   {inputs: PlanInputs; ok: true} | {ok: false; why: string};
 
-type PlanOptions = {
-  /** The bundle a seed record must name. */
-  driver: string;
-  route: RunRoute;
-};
-
 const unready = (why: string): PlanInputsResult => ({ok: false, why});
 
 /** What every narrow plan needs, or why the run cannot be narrow. */
-const readPlanInputs = (context: FlowContext): PlanInputsResult => {
+export const readPlanInputs = (context: FlowContext): PlanInputsResult => {
   const names = listRecords(context);
 
   if (names === undefined) {
@@ -325,7 +326,7 @@ const readPlanInputs = (context: FlowContext): PlanInputsResult => {
 };
 
 // `planReplayRun` (audit-floor/tape.ts) plans with no state.
-const hasUnreadStories = ({
+export const hasUnreadStories = ({
   state,
 }: Partial<Pick<FlowContext, 'state'>>): boolean =>
   (state?.unreadTests ?? []).length > 0;
@@ -334,6 +335,23 @@ const hasUnreadStories = ({
 // tape holds no answer for that read.
 const hasState = ({state}: Partial<Pick<FlowContext, 'state'>>): boolean =>
   state !== undefined;
+
+/** What a narrow plan carries from the record it starts from. */
+export const seedFields = (
+  context: FlowContext,
+  seed: AuditRecord
+): Omit<NarrowPlan, 'ancestor' | 'paths' | 'reason' | 'tier'> => ({
+  ...(hasState(context) && isDescriptionChanged(context, seed) ?
+    {isDescriptionChanged: true as const}
+  : {}),
+  isSpecialistSeed: seed.route === 'specialist',
+  ...(seed.leftovers === undefined ? {} : {leftovers: seed.leftovers}),
+  priorFindings: seed.findings ?? [],
+  recordedAt: seed.written_at,
+  ...(seed.pr_reviewed_head === undefined ?
+    {}
+  : {prReviewedHead: seed.pr_reviewed_head}),
+});
 
 /** The plan from an earlier reviewed record on this pull request. */
 const planFromRecord = (
@@ -374,20 +392,7 @@ const planFromRecord = (
 
   if (reason !== undefined) return full(reason);
 
-  const scope = {
-    ancestor,
-    ...(hasState(context) && isDescriptionChanged(context, seed) ?
-      {isDescriptionChanged: true as const}
-    : {}),
-    isSpecialistSeed: seed.route === 'specialist',
-    ...(seed.leftovers === undefined ? {} : {leftovers: seed.leftovers}),
-    paths,
-    priorFindings: seed.findings,
-    recordedAt: seed.written_at,
-    ...(seed.pr_reviewed_head === undefined ?
-      {}
-    : {prReviewedHead: seed.pr_reviewed_head}),
-  };
+  const scope = {ancestor, paths, ...seedFields(context, seed)};
 
   // The prose tier runs no PR review, which a specialist request asks for, no
   // review of the change itself, which a protected file needs, and no fix round

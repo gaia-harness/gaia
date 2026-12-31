@@ -44,16 +44,16 @@ export const runOwedPlaywright = async (
 };
 
 /**
- * Runs `flow`. A park while Playwright is still owed says not every stage ran,
+ * Runs `flow` and returns its answer. A park while Playwright is still owed says not every stage ran,
  * so that an accept of it reruns the later stages, the final gate among them,
  * rather than ending the next run.
  */
-export const runKeepingPlaywrightOwed = async (
+export const runKeepingPlaywrightOwed = async <Answer>(
   context: FlowContext,
-  flow: (context: FlowContext) => Promise<void>
-): Promise<void> => {
+  flow: (context: FlowContext) => Promise<Answer>
+): Promise<Answer> => {
   try {
-    await flow(context);
+    return await flow(context);
   } catch (error) {
     if (context.state.isEveryStageRun && isPlaywrightOwed(context)) {
       context.state.isEveryStageRun = false;

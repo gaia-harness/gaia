@@ -113,6 +113,12 @@ const fixedSentence = (count: number): string =>
     'The audit fixed no problem.'
   : `The audit fixed ${plural(count, 'problem')}.`;
 
+// A settled run read no code, so it says that in place of what it fixed.
+const workSentence = ({tier}: AuditSummary, fixed: number): string =>
+  tier?.tier === 'settled' ?
+    `The changes since the clean audit of ${tier.ancestor.slice(0, 9)} needed no new review.`
+  : fixedSentence(fixed);
+
 // `1 Major problem blocks`, `2 Major problems block`, or the count with the
 // split after it when the severities differ. A security finding counts in
 // the total and shows no severity.
@@ -221,7 +227,7 @@ export const openingSentence = (
   const fixed = fixedCount(summary);
 
   if (summary.verdict === 'clean') {
-    return [fixedSentence(fixed), residualsClause(summary, counts)]
+    return [workSentence(summary, fixed), residualsClause(summary, counts)]
       .filter((part) => part !== '')
       .join(' ');
   }
