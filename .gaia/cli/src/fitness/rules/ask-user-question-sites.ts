@@ -51,22 +51,18 @@ const HEADER_WORD = /\bheader\b/gi;
 const HUMAN_ONLY = /human-only/i;
 const NEUTRAL =
   /recommends? nothing|no recommendation|no option is|no option marked|neither marked|never carries the recommended mark/i;
-// A recommendation that depends on the case, stated in words: what is
-// recommended and the case word in one sentence, a list item under a
-// "recommend:" lead-in read with it. "Recommended" alone, or the verb with no
-// option as its object or quoted before it, names no option.
+// The one written form of a recommendation that depends on the case: an
+// imperative "recommend" opening a sentence or clause, before a quoted or bold
+// label or "the", with a case word in the sentence; or cases listed under
+// "Recommend:". Any other phrasing is warned about on purpose, since matching
+// free wording passes sites that recommend nothing.
 const SENTENCE_END = /[!.;?](?=\s|$)|\n(?=[\t ]*[*-] )/;
 const LIST_ITEM = /^\s*[*-] /;
-const RECOMMEND_LEAD_IN = /\brecommends?\**:\**\s*$/i;
-// These read a sentence with each whitespace run collapsed to one space.
-const RECOMMEND_VERB =
-  /(?<!\b(?:never|nothing to) )\brecommends?\b(?! ?(?:[!),.;?]|$)| (?:nothing|an option)\b| one(?: ?(?:[!),.:;?]|$)| (?:option|of|when|while|if|unless)\b))/i;
-// The gap stops at the next quote character, which keeps the scan linear.
-const RECOMMEND_AFTER_OPTION =
-  /[`"”*][^`"”*,:]*(?<!\b(?:never|not|nothing to) )\brecommends?(?= ?(?:[!),.;?]|$))/i;
-const STATED_RECOMMENDED =
-  /[`"”*] is (?:recommended|the recommended option)\b/i;
-const CASE_WORD = /\b(?:when|while|if|unless|otherwise)\b/i;
+const RECOMMEND_LEAD_IN = /(?:^|[,:(])\s*\**recommend\**:\**\s*$/i;
+// Reads a sentence with each whitespace run collapsed to one space.
+const RECOMMEND_IMPERATIVE =
+  /(?:^|[,:(]| otherwise,?)\s*(?:[*-] )?\**recommend\** (?:the\b|[`"“]|\*\*)/i;
+const CASE_WORD = /\b(?:when|if|otherwise)\b/i;
 const FREE_TEXT =
   /\b(?:plain chat (?:message|prompt|question)|plain[- ]text (?:message|prompt|question)|free[- ]text (?:question|prompt)|in plain chat|as a plain (?:chat )?(?:message|prompt|question))\b/i;
 const UNATTENDED_FALLBACK =
@@ -190,17 +186,20 @@ const headersOf = (text: string): string[] => {
   return values;
 };
 
-/** The sentences of `text`, each list item prefixed with the "recommend:" lead-in above it. */
-const sentencesOf = (text: string): string[] => {
-  let leadIn = '';
+const statesRecommendationByCase = (text: string): boolean => {
+  let isUnderLeadIn = false;
 
-  return text.split(SENTENCE_END).map((sentence) => {
-    if (LIST_ITEM.test(sentence)) return `${leadIn} ${sentence}`;
+  return text.split(SENTENCE_END).some((rawSentence) => {
+    const sentence = rawSentence.replaceAll(/\s+/g, ' ');
+    const isListItem = LIST_ITEM.test(rawSentence);
 
-    if (sentence.trimEnd().endsWith(':'))
-      leadIn = RECOMMEND_LEAD_IN.test(sentence) ? sentence : '';
+    if (!isListItem && /:\**\s*$/.test(sentence))
+      isUnderLeadIn = RECOMMEND_LEAD_IN.test(sentence);
 
-    return sentence;
+    return (
+      ((isListItem && isUnderLeadIn) || RECOMMEND_IMPERATIVE.test(sentence)) &&
+      CASE_WORD.test(sentence)
+    );
   });
 };
 
@@ -217,15 +216,7 @@ const siteOf = (block: Block): Site => {
     isHumanOnly: HUMAN_ONLY.test(block.text),
     isNeutral: NEUTRAL.test(block.text),
     recommendedLabels: new Set(labels.filter((label) => label !== '')),
-    statesCase: sentencesOf(block.text)
-      .map((sentence) => sentence.replaceAll(/\s+/g, ' '))
-      .some(
-        (sentence) =>
-          (RECOMMEND_VERB.test(sentence) ||
-            RECOMMEND_AFTER_OPTION.test(sentence) ||
-            STATED_RECOMMENDED.test(sentence)) &&
-          CASE_WORD.test(sentence)
-      ),
+    statesCase: statesRecommendationByCase(block.text),
   };
 };
 

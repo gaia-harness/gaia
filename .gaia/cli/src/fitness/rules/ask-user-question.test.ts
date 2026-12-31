@@ -55,38 +55,32 @@ describe('recommendation rule', () => {
   });
 
   test.each([
-    'Recommend the full run when a gate changed; otherwise recommend the quick one.',
-    'When a leftover waits, recommend `Hold`.',
-    'Recommend it only when such a row is Critical.',
-    '`Yes` is recommended when a leftover waits; otherwise `No` is.',
-    'When a gate changed, `Yes` is the recommended option.',
-    'Recommend:\n- `Yes` when a leftover waits\n- `No` otherwise.',
-    'When a leftover waits, `Yes` is the one to recommend.',
-    'When a gate changed, recommend one more audit round.',
-  ])('a headed site that says which to recommend when passes: %s', (words) => {
-    expect(
-      findingsFor(
-        `Ask with \`AskUserQuestion\` (header \`Go\`): \`Yes\` or \`No\`. ${words}`
-      )
-    ).toBe(0);
-  });
-
-  test.each([
-    'The recommended option goes first.',
-    'Give the recommended option first when you ask.',
-    'Recommend one. When the person answers, go on.',
-    'When you ask, recommend one option.',
-    'If there is nothing to recommend, skip the question.',
-    'Never recommend `Yes` when unsure.',
-    'When an option is recommended, put it first.',
-    'When the review ends, pick:\n- `Yes`: apply the fix the reviewers recommend for it\n- `No`',
-  ])('a headed site that names no case fails: %s', (words) => {
-    expect(
-      findingsFor(
-        `Ask with \`AskUserQuestion\` (header \`Go\`): \`Yes\` or \`No\`. ${words}`
-      )
-    ).toBe(1);
-  });
+    [
+      'Recommend the full run when a gate changed; otherwise recommend the quick one.',
+      0,
+    ],
+    ['When a leftover waits, recommend `Hold`.', 0],
+    ['Recommend **Hold** only when a leftover waits.', 0],
+    ['Recommend:\n- `Yes` when a leftover waits\n- `No` otherwise.', 0],
+    ['The recommended option goes first.', 1],
+    ['Recommend `Hold`.', 1],
+    ['`Yes` is recommended when a leftover waits.', 1],
+    ['Recommend by case:\n- `Yes` when a leftover waits\n- `No` otherwise.', 1],
+    ['Recommend:\n1. `Yes` when a leftover waits\n2. `No` otherwise.', 1],
+    ['When you ask, recommend one answer.', 1],
+    ['If there is nothing to recommend, skip the question.', 1],
+    ['Do not recommend `Yes` when unsure.', 1],
+    ['Never recommend `Yes` when unsure.', 1],
+  ])(
+    'a headed site with no mark, worded %j, gives %i findings',
+    (words, count) => {
+      expect(
+        findingsFor(
+          `Ask with \`AskUserQuestion\` (header \`Go\`): \`Yes\` or \`No\`. ${words}`
+        )
+      ).toBe(count);
+    }
+  );
 
   test('two marked options still fail beside a stated case', () => {
     expect(

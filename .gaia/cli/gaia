@@ -54610,11 +54610,9 @@ var HUMAN_ONLY = /human-only/i;
 var NEUTRAL = /recommends? nothing|no recommendation|no option is|no option marked|neither marked|never carries the recommended mark/i;
 var SENTENCE_END = /[!.;?](?=\s|$)|\n(?=[\t ]*[*-] )/;
 var LIST_ITEM = /^\s*[*-] /;
-var RECOMMEND_LEAD_IN = /\brecommends?\**:\**\s*$/i;
-var RECOMMEND_VERB = /(?<!\b(?:never|nothing to) )\brecommends?\b(?! ?(?:[!),.;?]|$)| (?:nothing|an option)\b| one(?: ?(?:[!),.:;?]|$)| (?:option|of|when|while|if|unless)\b))/i;
-var RECOMMEND_AFTER_OPTION = /[`"”*][^`"”*,:]*(?<!\b(?:never|not|nothing to) )\brecommends?(?= ?(?:[!),.;?]|$))/i;
-var STATED_RECOMMENDED = /[`"”*] is (?:recommended|the recommended option)\b/i;
-var CASE_WORD = /\b(?:when|while|if|unless|otherwise)\b/i;
+var RECOMMEND_LEAD_IN = /(?:^|[,:(])\s*\**recommend\**:\**\s*$/i;
+var RECOMMEND_IMPERATIVE = /(?:^|[,:(]| otherwise,?)\s*(?:[*-] )?\**recommend\** (?:the\b|[`"“]|\*\*)/i;
+var CASE_WORD = /\b(?:when|if|otherwise)\b/i;
 var FREE_TEXT = /\b(?:plain chat (?:message|prompt|question)|plain[- ]text (?:message|prompt|question)|free[- ]text (?:question|prompt)|in plain chat|as a plain (?:chat )?(?:message|prompt|question))\b/i;
 var UNATTENDED_FALLBACK = /\b(?:unattended|auto(?:matic)? mode|autonomy|non-interactive|never ask)\b/i;
 var FENCE = /^\s*(?:```|~~~)/;
@@ -54675,13 +54673,14 @@ var headersOf = (text) => {
   }
   return values;
 };
-var sentencesOf2 = (text) => {
-  let leadIn = "";
-  return text.split(SENTENCE_END).map((sentence2) => {
-    if (LIST_ITEM.test(sentence2)) return `${leadIn} ${sentence2}`;
-    if (sentence2.trimEnd().endsWith(":"))
-      leadIn = RECOMMEND_LEAD_IN.test(sentence2) ? sentence2 : "";
-    return sentence2;
+var statesRecommendationByCase = (text) => {
+  let isUnderLeadIn = false;
+  return text.split(SENTENCE_END).some((rawSentence) => {
+    const sentence2 = rawSentence.replaceAll(/\s+/g, " ");
+    const isListItem = LIST_ITEM.test(rawSentence);
+    if (!isListItem && /:\**\s*$/.test(sentence2))
+      isUnderLeadIn = RECOMMEND_LEAD_IN.test(sentence2);
+    return (isListItem && isUnderLeadIn || RECOMMEND_IMPERATIVE.test(sentence2)) && CASE_WORD.test(sentence2);
   });
 };
 var siteOf = (block3) => {
@@ -54696,9 +54695,7 @@ var siteOf = (block3) => {
     isHumanOnly: HUMAN_ONLY.test(block3.text),
     isNeutral: NEUTRAL.test(block3.text),
     recommendedLabels: new Set(labels.filter((label) => label !== "")),
-    statesCase: sentencesOf2(block3.text).map((sentence2) => sentence2.replaceAll(/\s+/g, " ")).some(
-      (sentence2) => (RECOMMEND_VERB.test(sentence2) || RECOMMEND_AFTER_OPTION.test(sentence2) || STATED_RECOMMENDED.test(sentence2)) && CASE_WORD.test(sentence2)
-    )
+    statesCase: statesRecommendationByCase(block3.text)
   };
 };
 var classified = /* @__PURE__ */ new WeakMap();
@@ -54760,7 +54757,7 @@ var recommendationFindings = (file2, site) => {
       file: file2.path,
       line: site.block.line,
       message: marked < questionCount ? `The site asks ${questionCount} question(s) but marks ${marked} option(s) \`(Recommended)\`.` : `The site marks ${marked} options \`(Recommended)\` for ${questionCount} question(s); a question has exactly one.`,
-      remediation: "Mark exactly one option per question `(Recommended)`, the conservative one. When the choice depends on the case, mark none and say in the site which option to recommend when. Or say that it recommends nothing."
+      remediation: "Mark exactly one option per question `(Recommended)`, the conservative one. When the choice depends on the case, mark none and write which to recommend as \u201CRecommend `Hold` when \u2026\u201D. Or say that it recommends nothing."
     }
   ];
 };
@@ -54769,7 +54766,7 @@ var unheadedFindings = (file2, site) => site.isNeutral || site.hasMarker || site
     file: file2.path,
     line: site.block.line,
     message: "The block offers options for an AskUserQuestion and marks none `(Recommended)`.",
-    remediation: "Mark the conservative option `(Recommended)`, say which option to recommend when, or say the question recommends nothing."
+    remediation: "Mark the conservative option `(Recommended)`, write which to recommend as \u201CRecommend `Hold` when \u2026\u201D, or say the question recommends nothing."
   }
 ];
 var ASK_USER_QUESTION_RULES = [
@@ -54783,7 +54780,7 @@ var ASK_USER_QUESTION_RULES = [
         ...unheaded.flatMap((site) => unheadedFindings(file2, site))
       ];
     }),
-    detection: "Unless it says it recommends nothing: an AskUserQuestion site with a header marks more options (Recommended) than it has headers, or marks fewer and does not say in words which to recommend when; an option block with no header marks none and does not say which to recommend when.",
+    detection: "Unless it says it recommends nothing: an AskUserQuestion site with a header marks more options (Recommended) than it has headers, or marks fewer and states no case; an option block with no header marks none and states no case. A case is stated only by \u201Crecommend\u201D opening a sentence or clause, before a quoted or bold label or \u201Cthe \u2026\u201D, with \u201Cwhen\u201D, \u201Cif\u201D or \u201Cotherwise\u201D in the sentence (\u201CRecommend `Hold` when a leftover waits.\u201D), or by cases listed under \u201CRecommend:\u201D.",
     ruleId: "authoring.ask-user-question.recommendation",
     severity: "warning"
   },

@@ -60,7 +60,7 @@ const recommendationFindings = (
           `The site asks ${questionCount} question(s) but marks ${marked} option(s) \`(Recommended)\`.`
         : `The site marks ${marked} options \`(Recommended)\` for ${questionCount} question(s); a question has exactly one.`,
       remediation:
-        'Mark exactly one option per question `(Recommended)`, the conservative one. When the choice depends on the case, mark none and say in the site which option to recommend when. Or say that it recommends nothing.',
+        'Mark exactly one option per question `(Recommended)`, the conservative one. When the choice depends on the case, mark none and write which to recommend as “Recommend `Hold` when …”. Or say that it recommends nothing.',
     },
   ];
 };
@@ -76,7 +76,7 @@ const unheadedFindings = (file: ProjectFile, site: Site): RawFinding[] =>
         message:
           'The block offers options for an AskUserQuestion and marks none `(Recommended)`.',
         remediation:
-          'Mark the conservative option `(Recommended)`, say which option to recommend when, or say the question recommends nothing.',
+          'Mark the conservative option `(Recommended)`, write which to recommend as “Recommend `Hold` when …”, or say the question recommends nothing.',
       },
     ];
 
@@ -94,7 +94,7 @@ export const ASK_USER_QUESTION_RULES: readonly RuleDefinition[] = [
         ];
       }),
     detection:
-      'Unless it says it recommends nothing: an AskUserQuestion site with a header marks more options (Recommended) than it has headers, or marks fewer and does not say in words which to recommend when; an option block with no header marks none and does not say which to recommend when.',
+      'Unless it says it recommends nothing: an AskUserQuestion site with a header marks more options (Recommended) than it has headers, or marks fewer and states no case; an option block with no header marks none and states no case. A case is stated only by “recommend” opening a sentence or clause, before a quoted or bold label or “the …”, with “when”, “if” or “otherwise” in the sentence (“Recommend `Hold` when a leftover waits.”), or by cases listed under “Recommend:”.',
     ruleId: 'authoring.ask-user-question.recommendation',
     severity: 'warning',
   },
