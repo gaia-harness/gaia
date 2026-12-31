@@ -5,8 +5,6 @@
  * nothing: a failing gate step, a red required check, and a Critical, Major or
  * security finding hand the run to the audit `tier.ts` plans. A Minor is listed.
  */
-import {settleAcceptedConflicts, settlingAccepts} from './accept-settle.js';
-import {isAcceptedFinding} from './accept.js';
 import {waitForCi} from './ci.js';
 import {runOwedPlaywright} from './fix-final-gate.js';
 import {openFollowUpFindings} from './follow-up-findings.js';
@@ -108,20 +106,13 @@ const whyGateFails = async (
 
 // What the check raised, or brought in from the seed, that is more than a
 // Minor. Every outcome counts, since a re-report can raise a carried finding and
-// leave it recorded. An accept covers only one already settled: an open one has
-// no challenger here to read the ruling.
-const seriousFindings = ({state}: FlowContext): Finding[] => {
-  const accepts = settlingAccepts(state);
-
-  return state.findings.filter(
+// leave it recorded.
+const seriousFindings = ({state}: FlowContext): Finding[] =>
+  state.findings.filter(
     (finding) =>
       finding.source !== 'ci' &&
-      (isCriticalOrMajor(finding) ||
-        finding.isSecurity ||
-        isFlagged(finding)) &&
-      (finding.outcome === 'open' || !isAcceptedFinding(accepts, finding))
+      (isCriticalOrMajor(finding) || finding.isSecurity || isFlagged(finding))
   );
-};
 
 // Why the review of the new changes needs the normal rerun, if it does.
 const whyReviewStops = async (
@@ -141,8 +132,6 @@ const whyReviewStops = async (
     {label: 'Review', scope, step: 'follow-up-review'},
     range
   );
-
-  settleAcceptedConflicts(context.state.headAccepts ?? [], findings);
 
   if (seriousFindings(context).length > 0) {
     return 'the review found more than Minors';

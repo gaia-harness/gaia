@@ -26,7 +26,7 @@ export const DATA_FOLDER =
 // Not MDX, which compiles to code.
 const DOCUMENTATION_FILE = /\.(?:markdown|md)$/i;
 
-export const isDocumentation = (file: string): boolean =>
+const isDocumentation = (file: string): boolean =>
   DOCUMENTATION_FILE.test(file) && !DATA_FOLDER.test(file);
 
 // In JavaScript a JSDoc tag can state a type, which the typecheck reads.

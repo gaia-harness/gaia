@@ -317,12 +317,15 @@ describe('the tree checks', () => {
   test('a default audit with no offer refuses a new test beside only documentation and data the branch changed', async () => {
     const notes = 'app/sessions/README.md';
     const data = 'app/sessions/config.json';
+    const image = 'app/sessions/icon.svg';
 
     commit(notes, 'one\n');
     commit(data, '{}\n');
+    commit(image, '<svg/>\n');
     git('branch', 'merge-base');
     commit(notes, 'two\n');
     commit(data, '[]\n');
+    commit(image, '<svg></svg>\n');
     git('branch', 'signal-read');
 
     const {commits} = await runLaterFix(

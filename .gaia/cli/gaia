@@ -42156,6 +42156,8 @@ var unofferedMachinery = (why, publicDetail) => new FixAbandoned(
   { kind: "unoffered-machinery", publicDetail }
 );
 var TEST_FOLDERS = /* @__PURE__ */ new Set(["__tests__", "tests"]);
+var OTHER_CODE_FILE = /\.(?:bash|go|py|rb|sh)$/;
+var isCodeFile = (file2) => SCRIPT_FILE.test(file2) || OTHER_CODE_FILE.test(file2);
 var testedFolder = (file2) => {
   const folder = path74.posix.dirname(file2);
   return TEST_FOLDERS.has(path74.posix.basename(folder)) ? path74.posix.dirname(folder) : folder;
@@ -42175,9 +42177,7 @@ var unofferedPaths = (context) => {
   }
   const isSignalPath = signalPathMatcher(context, enforcementPaths);
   const changedFolders = new Set(
-    offered.filter(
-      (file2) => !isTestFile(file2) && !isDocumentation(file2) && !DATA_EXTENSION.test(file2)
-    ).map((file2) => path74.posix.dirname(file2))
+    offered.filter((file2) => isCodeFile(file2) && !isTestFile(file2)).map((file2) => path74.posix.dirname(file2))
   );
   const isNewTestOfOffered = (file2) => isTestFile(file2) && changedFolders.has(testedFolder(file2)) && showAt(context, offeredHead, file2) === void 0;
   return {
@@ -48179,12 +48179,9 @@ var whyGateFails = async (context, steps, cleanHead) => {
   );
   return isPassing ? void 0 : `the final gate fails at its ${failedStep ?? "unknown"} step`;
 };
-var seriousFindings = ({ state }) => {
-  const accepts = settlingAccepts(state);
-  return state.findings.filter(
-    (finding) => finding.source !== "ci" && (isCriticalOrMajor(finding) || finding.isSecurity || isFlagged(finding)) && (finding.outcome === "open" || !isAcceptedFinding(accepts, finding))
-  );
-};
+var seriousFindings = ({ state }) => state.findings.filter(
+  (finding) => finding.source !== "ci" && (isCriticalOrMajor(finding) || finding.isSecurity || isFlagged(finding))
+);
 var whyReviewStops = async (context, steps) => {
   const { range, scope } = firstReviewRange(context, { isSpecialist: false });
   if (context.state.tier?.tier !== "delta") {
@@ -48195,7 +48192,6 @@ var whyReviewStops = async (context, steps) => {
     { label: "Review", scope, step: "follow-up-review" },
     range
   );
-  settleAcceptedConflicts(context.state.headAccepts ?? [], findings);
   if (seriousFindings(context).length > 0) {
     return "the review found more than Minors";
   }
@@ -48448,24 +48444,9 @@ var whyUnread = (tree, files, {
 var refused2 = (why) => ({ ok: false, why });
 var CHANGELOG2 = "CHANGELOG.md";
 var isParkedSettled = ({ tier, verdict }) => tier === "settled" && verdict !== "clean";
-var holdsAcceptedFinding = ({ state }, { findings = [] }) => {
-  const accepts = settlingAccepts({
-    everyAccept: [
-      ...state.everyAccept ?? [],
-      ...state.withheldAccepts ?? []
-    ],
-    headAccepts: state.headAccepts
-  });
-  return findings.some(
-    ({ id = "", ...prior }) => prior.outcome !== "fixed" && isAcceptedFinding(accepts, {
-      ...carriedFields({ ...prior, id }),
-      category: "",
-      failureScenario: "",
-      notes: [],
-      outcome: "recorded"
-    })
-  );
-};
+var hasRecordedAccept = ({ state }) => [state.everyAccept, state.headAccepts, state.withheldAccepts].some(
+  (accepts = []) => accepts.length > 0
+);
 var cleanSeed = (context, { driver, records, route }) => {
   const counted = records.filter((record2) => !isParkedSettled(record2));
   const last = newestFirst(counted).find(
@@ -48477,9 +48458,9 @@ var cleanSeed = (context, { driver, records, route }) => {
       why: "the last run did not end clean on an earlier commit of this branch"
     };
   }
-  if ((seed.accepted ?? []).length > 0 || holdsAcceptedFinding(context, seed)) {
+  if ((seed.accepted ?? []).length > 0 || hasRecordedAccept(context)) {
     return {
-      why: "the last run ended clean by a person accepting its findings"
+      why: "the last run may have ended clean by a person accepting findings"
     };
   }
   if (records.some(

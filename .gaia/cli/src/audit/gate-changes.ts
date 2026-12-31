@@ -20,7 +20,7 @@ const HARNESS_PATTERN =
 
 // Data a test can read outside a data folder, though the gate pattern does not
 // match it.
-export const DATA_EXTENSION = /\.(?:csv|jsonc?|toml|ya?ml)$/i;
+const DATA_EXTENSION = /\.(?:csv|jsonc?|toml|ya?ml)$/i;
 
 // The head each run's final tier last passed on, or the clean head a follow-up
 // check starts from (`startFromPassedHead`).

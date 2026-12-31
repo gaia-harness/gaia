@@ -7,11 +7,8 @@
  * Changes that cannot be read refuse, which leaves the run `tier.ts` plans.
  */
 import {splitZStream} from '../util/git-z.js';
-import {settlingAccepts} from './accept-settle.js';
-import {isAcceptedFinding} from './accept.js';
 import {tryReadEnforcementPaths} from './fix-routing.js';
 import {changedPaths} from './path-classes.js';
-import {carriedFields} from './re-report.js';
 import type {AuditRecord} from './record.js';
 import {newestFirst} from './record.js';
 import {signalPathMatcher} from './signal.js';
@@ -49,31 +46,12 @@ const CHANGELOG = 'CHANGELOG.md';
 const isParkedSettled = ({tier, verdict}: AuditRecord): boolean =>
   tier === 'settled' && verdict !== 'clean';
 
-// A run that settles an earlier head's accept leaves no `accepted` of its own.
-const holdsAcceptedFinding = (
-  {state}: FlowContext,
-  {findings = []}: AuditRecord
-): boolean => {
-  const accepts = settlingAccepts({
-    everyAccept: [
-      ...(state.everyAccept ?? []),
-      ...(state.withheldAccepts ?? []),
-    ],
-    headAccepts: state.headAccepts,
-  });
-
-  return findings.some(
-    ({id = '', ...prior}) =>
-      prior.outcome !== 'fixed' &&
-      isAcceptedFinding(accepts, {
-        ...carriedFields({...prior, id}),
-        category: '',
-        failureScenario: '',
-        notes: [],
-        outcome: 'recorded',
-      })
+// Any accept may be why a run ended clean. One that a model call read as a
+// ruling can drop its finding, leaving neither it nor `accepted` in the record.
+const hasRecordedAccept = ({state}: FlowContext): boolean =>
+  [state.everyAccept, state.headAccepts, state.withheldAccepts].some(
+    (accepts = []) => accepts.length > 0
   );
-};
 
 /** The clean record to start from, or why there is none. */
 const cleanSeed = (
@@ -93,9 +71,9 @@ const cleanSeed = (
   }
 
   // An accept is only a ruling once the code moves on.
-  if ((seed.accepted ?? []).length > 0 || holdsAcceptedFinding(context, seed)) {
+  if ((seed.accepted ?? []).length > 0 || hasRecordedAccept(context)) {
     return {
-      why: 'the last run ended clean by a person accepting its findings',
+      why: 'the last run may have ended clean by a person accepting findings',
     };
   }
 

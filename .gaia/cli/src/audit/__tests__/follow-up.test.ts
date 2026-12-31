@@ -215,6 +215,32 @@ describe('what leaves the run to the normal rerun', () => {
       'a person accepting',
     ],
     [
+      'a clean run whose record dropped an accepted finding',
+      {
+        context: {
+          state: {
+            ...emptyAuditState(),
+            everyAccept: [
+              {
+                finding: {
+                  file: 'x.ts',
+                  id: 'review#1',
+                  isSecurity: false,
+                  number: 1,
+                  severity: 'Major',
+                  summary: 'by design',
+                },
+                reason: 'fine',
+              },
+            ],
+          } as never,
+        },
+        own: COMMENT,
+        record: {findings: []},
+      },
+      'a person accepting',
+    ],
+    [
       'a pull request that ever had a security finding',
       {own: COMMENT, seenSecurity: true},
       'security',
