@@ -236,7 +236,7 @@ export const whyCatchUpUnseen = (
  * before the catch-up differs from that merge and not from `head`. Undefined when
  * git cannot say.
  */
-export const ownChangesSince = (
+const ownChangesSince = (
   context: FlowContext,
   head: string
 ): undefined | {from: string; paths: string[]} => {
