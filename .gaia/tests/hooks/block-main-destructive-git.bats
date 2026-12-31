@@ -1363,6 +1363,7 @@ degrade_staged_library() {
     '@WT@|git -C @MAIN@ checkout main'
     '|git switch remoteonly'
     '|git switch nonexistent'
+    $'|git checkout \\\nother'
   )
   for row in "${rows[@]}"; do
     echo "case: $row"
@@ -1862,4 +1863,41 @@ run_hook_with_shim() {
   [ -z "$output" ]
   spawn_count=$(wc -c <"$spawn_log" | tr -d ' ')
   [ "$spawn_count" -eq 1 ]
+}
+
+# `@@` marks the backslash and newline that split the command.
+# bats test_tags=protected
+@test "a command split over two lines is refused by every rule that refuses it on one, and a feature push stays allowed" {
+  local continuation=$'\\\n' command json
+  on_feature
+  for command in 'git push --force @@origin main' 'git push --force-with-lease @@origin main' \
+    'git push -f @@origin main' 'git push origin @@main' 'git @@push --force origin main' \
+    'git@@ push --force origin main' 'git reset --hard @@HEAD~1' 'git push @@--mirror origin' \
+    'git push @@--all origin' 'git clean @@-fdx' 'git config core.hooksPath @@/dev/null' \
+    'git update-ref @@refs/heads/main HEAD~1' 'git branch -D @@main' 'git checkout -B @@main' \
+    'git rebase origin/main @@main' 'git reflog @@expire --all' 'git gc @@--prune=now' \
+    'git @@prune' 'git @@filter-branch --all' 'git -c @@core.pager=x log' 'git config core.pager @@x' \
+    '# note @@git push --force origin main' '(git status)# note @@git push --force origin main' \
+    'git log @@10>/dev/null'; do
+    echo "case: $command"
+    run_hook "${command//@@/$continuation}"
+    assert_denied_by_json
+  done
+  for command in 'git push --force origin @@feature/probe' 'git push -u origin @@feature/probe' 'git commit @@-m x'; do
+    echo "case: $command"
+    run_hook "${command//@@/$continuation}"
+    assert_allowed_by_json
+  done
+
+  echo "case: a sub-agent's commit"
+  json=$(jq -n --arg command "git ${continuation}commit -m x" '{tool_name: "Bash", agent_id: "agent-1", tool_input: {command: $command}}')
+  invoke_hook_in "$REPO" "$json" "$HOOK_ABSOLUTE_PATH"
+  assert_denied_by_json
+
+  on_main
+  for command in 'git @@push origin' 'git @@commit -m x'; do
+    echo "case: on main, $command"
+    run_hook "${command//@@/$continuation}"
+    assert_denied_by_json
+  done
 }

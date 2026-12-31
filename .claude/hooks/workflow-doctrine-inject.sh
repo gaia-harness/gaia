@@ -167,8 +167,10 @@ case "$event" in
         verb_pattern='(git([[:space:]]+-C[[:space:]]+("[^"]*"|'"'"'[^'"'"']*'"'"'|[^[:space:]]+))?[[:space:]]+(checkout|switch|worktree[[:space:]]+add)|gh[[:space:]]+pr[[:space:]]+checkout)([[:space:]]|$)'
         if gaia_verb_armed "$verb_pattern" 'git checkout;git switch;git worktree add;git -C * checkout;git -C * switch;git -C * worktree add;gh pr checkout' "$tool_command"; then
           # The deciding match's own text, so a worktree add the data proof
-          # masked out of a heredoc body never reaches the parser.
-          if [[ ${GAIA_VERB_ARM_VIEW:-} =~ worktree[[:space:]]+add ]]; then worktree_add_view=$GAIA_VERB_ARM_VIEW; fi
+          # masked out of a heredoc body never reaches the parser. Joined,
+          # because the parser gives up on a backslash.
+          gaia_verb_arm_unwrap "${GAIA_VERB_ARM_VIEW:-}"
+          if [[ $GAIA_VERB_ARM_UNWRAPPED =~ worktree[[:space:]]+add ]]; then worktree_add_view=$GAIA_VERB_ARM_UNWRAPPED; fi
         else
           exit 0
         fi

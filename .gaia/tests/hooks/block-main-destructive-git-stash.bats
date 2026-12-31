@@ -53,7 +53,8 @@ run_hook_from() {
   local command
   for command in 'git stash pop' 'git stash apply' 'git stash drop' 'git stash clear' \
     'git stash pop stash@{0}' 'git stash apply --index stash@{0}' 'git stash drop -q 0' \
-    "git stash apply $entry_hash" 'git stash branch carried' "git -C $TREE_B stash pop"; do
+    "git stash apply $entry_hash" 'git stash branch carried' "git -C $TREE_B stash pop" \
+    $'git stash \\\npop' $'git stash \\\ndrop'; do
     run_hook_from "$command" "$TREE_B"
     assert_denied_by_json || { echo "not denied: $command"; return 1; }
   done

@@ -81,8 +81,9 @@ checkout_fragment='gh[[:space:]]+pr[[:space:]]+checkout([[:space:]]|$)'
 fetch_fragment='git([[:space:]]+-C[[:space:]]+[^[:space:]]+)?[[:space:]]+fetch([[:space:]]|$)'
 pull_reference_pattern='pull/[0-9]+/(head|merge)'
 
-# Arming. With the shared decision loaded, a verb only cited in data (a heredoc
-# body, a commit message) does not arm. Without it the raw match decides, which
+# Arming. With the shared decision loaded, a verb cited only in a heredoc body
+# it proves is data does not arm; the header of .claude/hooks/lib/verb-arming.sh
+# says which quoted prose still does. Without it the raw match decides, which
 # over-arms: a library that cannot load must deny an armed call rather than let
 # it through, and the raw match is the widest reading available.
 verb_arming_loaded=0
@@ -122,6 +123,11 @@ if [ "$cross_repo_loaded" -ne 1 ]; then
   deny "Fork pull request checkout guard: cannot load .claude/hooks/lib/cross-repo-refusal.sh, so it cannot tell whether this pull request comes from a fork. It denies rather than let a fork's head into this checkout. Restore the library (it ships with the framework) and retry."
 fi
 
+# The numbers and flags below are read from the command with its continued lines
+# joined, so a split call reads like its one-line form.
+gaia_verb_arm_unwrap "$command_line"
+joined_command_line=$GAIA_VERB_ARM_UNWRAPPED
+
 # Collect every pull request number the call names, one per line.
 pr_numbers=''
 unreadable_target=''
@@ -130,7 +136,7 @@ url_repositories=''
 if [ "$checkout_armed" -eq 1 ]; then
   # gh takes `-R`/`--repo` ahead of the subcommand too, where the occurrence
   # grep below cannot see it. The arming mask blanks that flag, so a checkout
-  # the masked text holds and the raw text does not carried one, and is denied
+  # the masked text holds and the joined text does not carried one, and is denied
   # as the trailing flag is.
   checkout_occurrence_pattern='gh[[:space:]]+pr[[:space:]]+checkout'
   # Heads only, no argument tail: a tail would swallow a following substitution
@@ -140,7 +146,7 @@ if [ "$checkout_armed" -eq 1 ]; then
   checkout_command_start_pattern='(^|&&|;|\|\||\||\$\(|`|<\(|>\(|&|\)|\{[[:space:]]|![[:space:]]|(^|[[:space:];&|(])(if|then|do|else|elif|while|until|time|coproc)[[:space:]])[[:space:](]*'"$checkout_occurrence_pattern"
   gaia_verb_arm_mask "$command_line"
   if [ "$(printf '%s\n' "$GAIA_VERB_ARM_MASKED" | grep -oE "$checkout_command_start_pattern" | wc -l)" -gt \
-    "$(printf '%s\n' "$command_line" | grep -oE "$checkout_command_start_pattern" | wc -l)" ]; then
+    "$(printf '%s\n' "$joined_command_line" | grep -oE "$checkout_command_start_pattern" | wc -l)" ]; then
     deny "Fork pull request checkout guard: this \`gh pr checkout\` names another repository (a repository flag before the subcommand), and this guard can only ask gh about pull requests in the repository of the working directory, so it denies. Check out that pull request from a clone of its own repository."
   fi
   # Each `gh pr checkout` occurrence up to the next separator; its first
@@ -186,7 +192,7 @@ if [ "$checkout_armed" -eq 1 ]; then
       *) pr_numbers="${pr_numbers}${target}"$'\n' ;;
     esac
   done <<EOF
-$(printf '%s\n' "$command_line" | grep -oE 'gh[[:space:]]+pr[[:space:]]+checkout([[:space:]]+[^;&|]*)?')
+$(printf '%s\n' "$joined_command_line" | grep -oE 'gh[[:space:]]+pr[[:space:]]+checkout([[:space:]]+[^;&|]*)?')
 EOF
 fi
 
@@ -196,7 +202,7 @@ if [ "$fetch_armed" -eq 1 ]; then
     reference="${reference#pull/}"
     pr_numbers="${pr_numbers}${reference%%/*}"$'\n'
   done <<EOF
-$(printf '%s\n' "$command_line" | grep -oE "$pull_reference_pattern")
+$(printf '%s\n' "$joined_command_line" | grep -oE "$pull_reference_pattern")
 EOF
 fi
 

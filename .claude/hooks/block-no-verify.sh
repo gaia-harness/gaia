@@ -65,9 +65,30 @@ gaia_hook_payload_read_or_refuse "$payload" block-no-verify.sh
 
 command_line=$GAIA_HOOK_COMMAND
 
+# A command continued over lines with a backslash is read joined as well as line
+# by line, because the walk below cuts at every newline. Neither reading alone is
+# enough: the join can take a comment's end for text (the honest limits in
+# block-sensitive-read.sh) and fold the next command into that comment. Joined
+# before the fast path, which a `git` glued to its backslash would not match.
+joined_command=''
+case "$command_line" in
+  *$'\\\n'*)
+    set +e
+    # shellcheck source=lib/safe-read.sh
+    [ -n "$_jq_library_directory" ] && [ -f "$_jq_library_directory/safe-read.sh" ] && . "$_jq_library_directory/safe-read.sh" 2>/dev/null
+    set -e
+    if ! type gaia_safe_join_wrapped_lines >/dev/null 2>&1 || ! joined_command=$(gaia_safe_join_wrapped_lines "$command_line"); then
+      printf 'BLOCKED: block-no-verify.sh cannot join the lines of this command with lib/safe-read.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
+      exit 2
+    fi
+    ;;
+esac
+command_readings=$command_line
+if [ -n "$joined_command" ]; then command_readings="$command_line"$'\n'"$joined_command"; fi
+
 # Only act on git commands, short-circuit everything else. (Fast path only;
 # correctness comes from the command-position scan below.)
-[[ "$command_line" =~ (^|[[:space:]&;|()])git([[:space:]]|$) ]] || exit 0
+[[ "$command_readings" =~ (^|[[:space:]&;|()])git([[:space:]]|$) ]] || exit 0
 
 # Segment helpers shared with the other git deny guard, loaded after the fast
 # path so a non-git call never pays for them. Same errexit bracket and
@@ -208,7 +229,7 @@ while IFS= read -r segment; do
      && [[ "$segment" =~ (^|[[:space:]])-[a-zA-Z]*n[a-zA-Z]*([[:space:]]|$) ]]; then
     deny "$(floor_message '-n (= --no-verify)')"
   fi
-done < <({ printf '%s\n' "$command_line"; gaia_collapsed_substitutions "$command_line"; } | tr '|&;()' '\n')
+done < <({ printf '%s\n' "$command_readings"; gaia_collapsed_substitutions "$command_readings"; } | tr '|&;()' '\n')
 
 # Fail-closed safety net for the UNAMBIGUOUS tokens. Segment-splitting on a
 # `| & ; ( )` that is actually inside a quoted commit message could orphan a
@@ -220,12 +241,12 @@ done < <({ printf '%s\n' "$command_line"; gaia_collapsed_substitutions "$command
 if [[ "$saw_commit" -eq 1 || "$saw_push" -eq 1 ]]; then
   sub="commit"
   [[ "$saw_commit" -eq 1 ]] || sub="push"
-  if [[ "$command_line" =~ (^|[[:space:]])--no-verify([[:space:]]|=|$) ]]; then
+  if [[ "$command_readings" =~ (^|[[:space:]])--no-verify([[:space:]]|=|$) ]]; then
     deny "$(floor_message '--no-verify')"
   fi
   # Fed by process substitution: bash 3.2 writes a here-string to a temp file,
   # and when that fails grep does not run, which reads as no match.
-  if grep -iqE -- '-c[[:space:]]+core\.hookspath=' < <(printf '%s\n' "$command_line"); then
+  if grep -iqE -- '-c[[:space:]]+core\.hookspath=' < <(printf '%s\n' "$command_readings"); then
     deny "$(floor_message '-c core.hooksPath override')"
   fi
 fi

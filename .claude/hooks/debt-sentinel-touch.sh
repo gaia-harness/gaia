@@ -54,8 +54,8 @@ tool_command=$GAIA_HOOK_COMMAND
 # Five debt-count-mutating gh invocations: `gh pr merge`, `gh issue create`,
 # `gh issue edit`, `gh issue close`, `gh issue reopen`. The `gh pr merge` arm
 # uses the shared arming decision, the same one pr-merge-audit-check.sh and
-# the other deny hooks use (.claude/hooks/lib/verb-arming.sh). A quoted verb
-# inside prose still arms here, fail-closed, with no safe narrowing.
+# the other deny hooks use (.claude/hooks/lib/verb-arming.sh); its
+# header says which quoted prose still arms it.
 # shellcheck source=/dev/null
 [ -n "${_hook_library_directory:-}" ] && [ -f "$_hook_library_directory/verb-arming.sh" ] && . "$_hook_library_directory/verb-arming.sh"
 type gaia_verb_armed >/dev/null 2>&1 || exit 0

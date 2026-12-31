@@ -149,7 +149,7 @@ refuse_unchecked_tests() {
 # match this hook always paid, re-tested against a same-length view that masks
 # a heredoc body proven to be data, plus the first-command tokenizer arm, which
 # this hook lacked before, so a quoted verb (`gh pr "merge" <n>`) now arms it
-# too. See that library's own header for the full three-pass contract; residual
+# too. See that library's own header for the full contract; residual
 # 1 still applies at this site: a quoted string carrying a separator before the
 # verb still arms the hook, fail-closed, with no safe narrowing.
 #

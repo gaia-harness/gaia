@@ -242,3 +242,16 @@ run_hook_monitor() {
   spawn_count=$(wc -c <"$spawn_log" | tr -d ' ')
   [ "$spawn_count" -eq 1 ]
 }
+
+@test "a poll whose gh read is split over two lines is blocked, and a split read that is no poll is not" {
+  local continuation=$'\\\n' row
+  for row in 'until gh pr @@view 5 --json state; do sleep 5; done' \
+    'while ! gh @@pr checks 42; do sleep 20; done' \
+    'until gh pr view 5 @@--json state; do sleep 5; done'; do
+    echo "case: $row"
+    run_hook "${row//@@/$continuation}"
+    assert_blocked_by_exit
+  done
+  run_hook "for n in 1 2; do gh pr ${continuation}view \$n --json title; done"
+  [ "$status" -eq 0 ]
+}
