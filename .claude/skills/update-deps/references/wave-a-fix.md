@@ -10,6 +10,9 @@ Read and edit by the **Scope** paragraph of `wave-b-group.md`, and create no fil
 4. **Put one package back**, when every failure left comes from one group:
    1. Undo the code fixes made for it, and a peer fix in `overrides:` that only it needed.
    2. Put back every member of the group that is in the batch, and any package `pnpm ls` then shows in conflict with them: `pnpm -C apps/web add <pkg>@<current>`, or `pnpm add -w` for one the root `package.json` declares. After `msw`, regenerate its worker file as in `wave-a.md` step 1.
+<!-- gaia:maintainer-only:start -->
+      An entry carrying `"workspace": ".gaia/cli"` goes back by `.claude/skills/update-deps/SKILL.md` `## Package layout`, bundle included.
+<!-- gaia:maintainer-only:end -->
    3. In the manifest, write back each one's earlier spec, read with `git show <baseline>:<manifest path>`, and run `pnpm install`. The spec alone is not enough: a range such as `^1.2.0` still admits the new version, and the lockfile would keep it.
    4. Run the gate. If it passes, the rest of the batch landed.
 5. **Otherwise give up the batch:** the failures left come from more than one group or from none you can name, or the gate failed in step 4. Change nothing more and return the failure. The orchestrating session reverts the whole batch.

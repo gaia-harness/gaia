@@ -204,7 +204,7 @@ Two agents audit `overrides:`: the one for Phase 0 and Wave A, and the one for P
 
 With any group in the apply set, or on a run that does Phase 0, dispatch one agent (`model: "haiku"`). It reads `.claude/skills/update-deps/references/override-audit.md` and `.claude/skills/update-deps/references/wave-a.md`, and runs Phase 0 (say so when the run skips it), then Wave A. Give it the Wave A entries, with each chain-head bump an advisory needs marked. With no Wave A entry it still runs the gate.
 
-**When the gate failed on a batch it installed** and there is a baseline, do the revert above, then dispatch one more agent (`model: "sonnet"`) to read and follow `.claude/skills/update-deps/references/wave-a-fix.md`, with the same entries, each with its `group`, and the baseline id. It tries to fix the code before the batch is given up. Its result replaces the first agent's for the packages and the gate.
+**When the gate failed on a batch it installed** and there is a baseline, do the revert above, then dispatch one more agent (`model: "sonnet"`) to read and follow `.claude/skills/update-deps/references/wave-a-fix.md`, with the same entries, each with its `group`, and the baseline id. Its result replaces the first agent's for the packages and the gate.
 
 Wait for these results before the first Wave B group. When an agent says the gate `fails with every override back`, `fails after the override audit` or was `red before this run`, put that in the report and blame no group.
 
