@@ -60,7 +60,7 @@ const recommendationFindings = (
           `The site asks ${questionCount} question(s) but marks ${marked} option(s) \`(Recommended)\`.`
         : `The site marks ${marked} options \`(Recommended)\` for ${questionCount} question(s); a question has exactly one.`,
       remediation:
-        'Mark exactly one option per question `(Recommended)`, the conservative one. When the choice depends on the case, say in the site which option to recommend when. Or say that it recommends nothing.',
+        'Mark exactly one option per question `(Recommended)`, the conservative one. When the choice depends on the case, mark none and say in the site which option to recommend when. Or say that it recommends nothing.',
     },
   ];
 };
@@ -94,7 +94,7 @@ export const ASK_USER_QUESTION_RULES: readonly RuleDefinition[] = [
         ];
       }),
     detection:
-      'An AskUserQuestion site with a header marks fewer options (Recommended) than it has headers and does not say in words which to recommend when, or marks more; an option block with no header does neither.',
+      'An AskUserQuestion site with a header marks fewer options (Recommended) than it has headers and does not say in words which to recommend when, or marks more; an option block with no header marks none and does not say which to recommend when.',
     ruleId: 'authoring.ask-user-question.recommendation',
     severity: 'warning',
   },
