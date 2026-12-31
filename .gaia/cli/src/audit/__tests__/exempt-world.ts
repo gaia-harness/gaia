@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -41,6 +42,14 @@ export const PAGE =
   '// Greets\nexport const Page = () => <p className="a">Hi</p>;\n';
 
 export const COMMENTED = PAGE.replace('Greets', 'Says hello');
+
+export const WIKI_STATE = {
+  last_consolidated_at: '2026-12-30T12:27:54Z',
+  last_consolidated_sha: 'b'.repeat(40),
+  last_evaluated_at: '2026-12-30T12:57:23.957Z',
+  last_evaluated_sha: 'a'.repeat(40),
+  version: 1,
+};
 
 export type ExemptWorld = {
   /** The answer for a branch that makes one commit of `edit`. */
@@ -120,13 +129,28 @@ export const exemptWorld = (): ExemptWorld => {
   put('services/api/package.json', '{}\n');
   put('services/api/prompts/system.md', 'You are\n');
   put('docs/guide.md', 'A guide\n');
-  put('docs/imported.md', 'Rules\n');
+  put('docs/imported.md', 'Rules\n\n@nested.md\n');
+  put('docs/nested.md', 'Rules\n');
+  put('docs/agent-style.md', 'Rules\n');
+  put('docs/Team Rules.md', 'Rules\n');
+  put('docs/linked.md', 'Rules\n');
+  put('docs/shared/a.md', 'Rules\n');
+  put('docs/data.json', '{"a": 1}\n');
   put('docs/fixtures/a.md', 'A fixture\n');
   put('docs/run.sh', '# a\nexit 0\n');
   put('.changeset/a.md', 'minor\n');
-  put('AGENTS.md', 'Rules\n');
+  put(
+    'AGENTS.md',
+    String.raw`Rules @docs/Agent-Style.md, @docs/Team\ Rules.md`
+  );
+  symlinkSync(
+    '../../docs/linked.md',
+    path.join(root, 'services/api/AGENTS.md')
+  );
+  symlinkSync('../../docs/shared', path.join(root, '.claude/rules/shared'));
   put('CHANGELOG.md', '# Changelog\n');
   put('README.md', '# Hi\n');
+  put('wiki/.state.json', JSON.stringify(WIKI_STATE));
   put('wiki/hot.md', 'Hot\n');
   put('wiki/concepts/Named.md', 'Steps\n');
   put('wiki/decisions/Quality Gate.md', 'Steps\n');

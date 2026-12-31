@@ -73,7 +73,7 @@ export const parseSpecialistQuestionArguments = (
   };
 };
 
-const COMMIT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+export const COMMIT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
 /** Parses `exempt --root <dir> --base <commit> --head <commit>`; both commits as whole ids. */
 export const parseExemptArguments = (

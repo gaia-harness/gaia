@@ -17,8 +17,9 @@
 # may_merge false denies every merge this gate arms on, `--auto` and another
 # repository's included, before and independent of the clearance check.
 # may_merge true leaves the merge to that check, and a merge it allows is
-# appended to the decision log first; a failed append turns the allow into a
-# deny, so the log never misses an unattended merge. The switch is resolved
+# appended to the decision log first; an append that reports a failure turns the
+# allow into a deny. When no process can start, a merge this gate has cleared may
+# go ahead without its line. The switch is resolved
 # from the payload cwd, the checkout the session runs in, as the autonomy gate
 # resolves it. A library that will not load denies: without it the gate cannot
 # tell an unattended run from an attended one.

@@ -240,8 +240,7 @@ EOF
 # bats test_tags=protected
 @test "the merge gate refuses when it cannot start a process after setting its trap" {
   local payload='{"tool_name":"Bash","tool_input":{"command":"gh pr merge 12 --squash"}}'
-  # Root is not held to the process limit.
-  [ "$(id -u)" -ne 0 ]
+  [ "$(id -u)" -ne 0 ] || skip "root is not held to the process limit"
   exempt_pull_request
   # The limit drops once the gate has set its trap, so its next fork fails.
   # Bash retries a failed fork for about half a minute before it gives up.

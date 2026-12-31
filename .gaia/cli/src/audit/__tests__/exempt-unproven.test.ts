@@ -3,7 +3,7 @@ import {chmodSync, rmSync, symlinkSync} from 'node:fs';
 import path from 'node:path';
 import {EXEMPT_EXIT} from '../exempt.js';
 import type {ExemptWorld} from './exempt-world.js';
-import {APP, COMMENTED, exemptWorld, PAGE} from './exempt-world.js';
+import {APP, COMMENTED, exemptWorld, PAGE, WIKI_STATE} from './exempt-world.js';
 
 let world: ExemptWorld;
 
@@ -134,6 +134,68 @@ describe('a change that keeps its audit or review', () => {
       'a page a rule imports',
       'docs/imported.md',
       writing({'docs/imported.md': 'x\n'}),
+    ],
+    [
+      'a page AGENTS.md imports, in another letter case',
+      'docs/agent-style.md',
+      writing({'docs/agent-style.md': 'x\n'}),
+    ],
+    [
+      'a page an imported page imports',
+      'docs/nested.md',
+      writing({'docs/nested.md': 'x\n'}),
+    ],
+    [
+      'an imported page with a space in its name',
+      'docs/Team Rules.md',
+      writing({'docs/Team Rules.md': 'x\n'}),
+    ],
+    [
+      'a page an agent file links to',
+      'docs/linked.md',
+      writing({'docs/linked.md': 'x\n'}),
+    ],
+    [
+      'a page in a folder the rules link to',
+      'docs/shared/a.md',
+      writing({'docs/shared/a.md': 'x\n'}),
+    ],
+    [
+      'another JSON file',
+      'docs/data.json',
+      writing({'docs/data.json': '{"a": 2}\n'}),
+    ],
+    [
+      'another value of the wiki state',
+      'wiki/.state.json',
+      writing({
+        'wiki/.state.json': JSON.stringify({...WIKI_STATE, version: 2}),
+      }),
+    ],
+    [
+      'a wiki state that gains a key',
+      'wiki/.state.json',
+      writing({'wiki/.state.json': JSON.stringify({...WIKI_STATE, note: 'x'})}),
+    ],
+    [
+      'a wiki state whose commit is no commit id',
+      'wiki/.state.json',
+      writing({
+        'wiki/.state.json': JSON.stringify({
+          ...WIKI_STATE,
+          last_evaluated_sha: 'main',
+        }),
+      }),
+    ],
+    [
+      'a wiki state whose date is no date',
+      'wiki/.state.json',
+      writing({
+        'wiki/.state.json': JSON.stringify({
+          ...WIKI_STATE,
+          last_evaluated_at: 'today',
+        }),
+      }),
     ],
     [
       "a tool folder's Markdown",

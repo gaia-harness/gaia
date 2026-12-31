@@ -6,7 +6,14 @@ import {parseExemptArguments} from '../arguments.js';
 import {EXEMPT_EXIT, runExempt} from '../exempt.js';
 import {run as runAuditCommand} from '../index.js';
 import type {ExemptWorld} from './exempt-world.js';
-import {APP, COMMENTED, effects, exemptWorld, PAGE} from './exempt-world.js';
+import {
+  APP,
+  COMMENTED,
+  effects,
+  exemptWorld,
+  PAGE,
+  WIKI_STATE,
+} from './exempt-world.js';
 
 let world: ExemptWorld;
 
@@ -44,6 +51,23 @@ describe('a change that needs no audit', () => {
       () => {
         rmSync(path.join(world.root, 'docs/guide.md'));
       },
+    ],
+    [
+      'a renamed page',
+      () => {
+        world.git('mv', 'docs/guide.md', 'docs/manual.md');
+      },
+    ],
+    [
+      'a wiki page and the commits and dates of the wiki state',
+      writing({
+        'wiki/.state.json': JSON.stringify({
+          ...WIKI_STATE,
+          last_consolidated_at: '2026-12-31T00:00:00Z',
+          last_evaluated_sha: 'c'.repeat(40),
+        }),
+        'wiki/entities/Plain.md': 'x\n',
+      }),
     ],
     [
       'comments, docs and class names together',

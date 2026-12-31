@@ -8,7 +8,8 @@
  *
  * A wrong yes merges unread code. So a file is exempt only when it is proven to
  * be, and one unproven file leaves the whole pull request on its usual route.
- * Shell, YAML, CSS and JSON have no such proof, comments included.
+ * Shell, YAML, CSS and JSON have no such proof, comments included; the one JSON
+ * file with a proof of its own is the wiki's state file.
  *
  * Prints `exempt <head>` and exits 0; prints `not exempt: <why>`, for the first
  * unproven file, and exits 1; or exits 2 when it cannot answer.
@@ -25,6 +26,8 @@ import {
   SCRIPT_FILE,
 } from './comment-only.js';
 import type {Effects} from './effects.js';
+import {importedTest, linkedTest} from './exempt-loaded-pages.js';
+import {isWikiStateBump} from './exempt-wiki-state.js';
 import {materializeMachinery} from './machinery.js';
 import {globMatcher, readPathClasses} from './path-classes.js';
 import {isDirectiveChanged, TEST_DATA_FOLDER} from './prose-only.js';
@@ -35,6 +38,7 @@ import {
   instructionProseFor,
   unprovableModePaths,
 } from './tier-paths.js';
+import {STATE_FILE as WIKI_STATE_FILE} from './tier-wiki.js';
 
 export const EXEMPT_EXIT = {exempt: 0, refused: 2, unproven: 1} as const;
 
@@ -171,48 +175,6 @@ const whyPathIsCode = (
   return undefined;
 };
 
-/**
- * Whether an instruction file may import a page with `@<path>`, which loads
- * the page as instructions. By file name alone, since the path is relative to
- * whichever file imports it.
- */
-const importedTest = (
-  context: SignalPathContext,
-  instruction: readonly string[]
-): ((file: string) => boolean) => {
-  const found = git(
-    context,
-    'grep',
-    '--no-color',
-    '-h',
-    '-I',
-    '-E',
-    '-e',
-    String.raw`@[^[:space:]]*\.md`,
-    context.base,
-    '--',
-    ...instruction.map((glob) => `:(glob)${glob}`)
-  );
-
-  // Exit 1 is "no match".
-  if (found.exitCode > 1) throw new Error('cannot read the instruction files');
-
-  // Everything after each `@`, up to a space; the last `.md` ends the path.
-  const imported = new Set(
-    found.stdout
-      .split('@')
-      .slice(1)
-      .flatMap((text) => {
-        const [word = ''] = text.split(/\s/, 1);
-        const end = word.lastIndexOf('.md');
-
-        return end === -1 ? [] : [path.posix.basename(word.slice(0, end + 3))];
-      })
-  );
-
-  return (file) => imported.has(path.posix.basename(file));
-};
-
 /** Why the merge base's lists make a changed Markdown file more than docs. */
 const whyListedIsCode = (
   context: SignalPathContext,
@@ -232,13 +194,20 @@ const whyListedIsCode = (
   const isAudited = globMatcher([...audited, ...executedWiki]);
   const isInstruction = instructionProseFor(context, read);
   const isImported = importedTest(context, instruction);
+  const isLinked = linkedTest(context);
   const listedFile = files.find(
-    (file) => isAudited(file) || isInstruction(file) || isImported(file)
+    (file) => isAudited(file) || isInstruction(file)
   );
 
-  return listedFile === undefined ?
+  if (listedFile !== undefined) {
+    return `${listedFile} is an instruction, an executed page or an audited file`;
+  }
+
+  const loaded = files.find((file) => isImported(file) || isLinked(file));
+
+  return loaded === undefined ?
       fullAuditNeeds(context, files)[0]?.reason
-    : `${listedFile} is an instruction, an executed page or an audited file`;
+    : `${loaded} is a page that another file imports or links to`;
 };
 
 /** Runs `check` with a temp folder that goes away with it. */
@@ -290,7 +259,8 @@ const whyNotExempt = (tree: Tree): string | undefined => {
   if (files.length === 0) return 'nothing changed';
 
   const unread = files.find(
-    (file) => !isMarkdown(file) && !SCRIPT_FILE.test(file)
+    (file) =>
+      !isMarkdown(file) && !SCRIPT_FILE.test(file) && file !== WIKI_STATE_FILE
   );
 
   if (unread !== undefined) {
@@ -307,9 +277,19 @@ const whyNotExempt = (tree: Tree): string | undefined => {
     return `${relinked} changes its file mode, or is a link or submodule`;
   }
 
+  if (
+    files.includes(WIKI_STATE_FILE) &&
+    !isWikiStateBump(
+      showAt(tree, base, WIKI_STATE_FILE),
+      showAt(tree, head, WIKI_STATE_FILE)
+    )
+  ) {
+    return `${WIKI_STATE_FILE} changes more than the last commits and dates it records`;
+  }
+
   const code = whyScriptIsCode(
     tree,
-    files.filter((file) => !isMarkdown(file))
+    files.filter((file) => SCRIPT_FILE.test(file))
   );
 
   if (code !== undefined) return code;
