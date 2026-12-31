@@ -206,6 +206,8 @@ With any group in the apply set, or on a run that does Phase 0, dispatch one age
 
 **When the gate failed on a batch it installed** and there is a baseline, do the revert above, then dispatch one more agent (`model: "sonnet"`) to read and follow `.claude/skills/update-deps/references/wave-a-fix.md`, with the same entries, each with its `group`, and the baseline id. Its result replaces the first agent's for the packages and the gate.
 
+**When a failed install or `pnpm dedupe` stopped the first agent's batch**, no gate has run on the tree. After the revert above, or with no baseline after the agent's own undo, and before Wave B, dispatch one agent (`model: "haiku"`) to run the quality gate in `.claude/skills/update-deps/references/override-audit.md` and fix nothing. When that gate fails, the result is `red before this run`.
+
 Wait for these results before the first Wave B group. When an agent says the gate `fails with every override back`, `fails after the override audit` or was `red before this run`, put that in the report and blame no group.
 
 **Chain-head bumps ride the waves**: a minor or patch one in Wave A, a major one as its group's Wave B agent. When the wave returns, run the landed check (`references/security.md` step 5) for each advisory it was meant to clear. One that is not cleared, or whose package or wave was reverted or, in Wave A, returned no result, goes on to its next candidate in Phase 5c.
