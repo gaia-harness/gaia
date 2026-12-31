@@ -51,6 +51,24 @@ const HEADER_WORD = /\bheader\b/gi;
 const HUMAN_ONLY = /human-only/i;
 const NEUTRAL =
   /recommends? nothing|no recommendation|no option is|no option marked|neither marked|never carries the recommended mark/i;
+// The one written form of a recommendation that depends on the case: an
+// imperative "recommend" opening a sentence or clause, before a quoted or bold
+// label or "the", with a case word in the sentence; or a bullet with a case word
+// under "Recommend:". Any other phrasing is warned about on purpose, since matching
+// free wording passes sites that recommend nothing.
+// Closing quotes, backticks, `*` and `)` may stand between the punctuation and
+// the space. `.`, `!`, `?` and any punctuation before those marks end the
+// sentence only when the next word does not start with a lowercase letter, so
+// "e.g. lint" and "(etc.) when" stay one sentence. A bullet or a line opening
+// with "Recommend" starts a new one, since the line above may end unpunctuated.
+const SENTENCE_END =
+  /;(?=\s|$)|(?:[!.?]|[!.;?]["'`”’*)]+)(?=\s+[^\sa-z]|\s*$)|\n(?=[\t ]*(?:[*-] |\**Recommend\b))/;
+const LIST_ITEM = /^\s*[*-] /;
+const RECOMMEND_LEAD_IN = /(?:^|[,:(])\s*\**recommend\**:\**\s*$/i;
+// Reads a sentence with each whitespace run collapsed to one space.
+const RECOMMEND_IMPERATIVE =
+  /(?:^|[,:(]| otherwise,?)\s*(?:[*-] )?\**recommend\** (?:the\b|[`"“]|\*\*)/i;
+const CASE_WORD = /\b(?:when|if|otherwise)\b/i;
 const FREE_TEXT =
   /\b(?:plain chat (?:message|prompt|question)|plain[- ]text (?:message|prompt|question)|free[- ]text (?:question|prompt)|in plain chat|as a plain (?:chat )?(?:message|prompt|question))\b/i;
 const UNATTENDED_FALLBACK =
@@ -80,6 +98,8 @@ export type Site = {
   isNeutral: boolean;
   /** The distinct option labels the site marks `(Recommended)`; one option restated in a lead-in counts once. */
   recommendedLabels: ReadonlySet<string>;
+  /** True when the block states a case-dependent recommendation in the accepted written form. */
+  statesCase: boolean;
 };
 
 type Block = {
@@ -172,6 +192,23 @@ const headersOf = (text: string): string[] => {
   return values;
 };
 
+const statesRecommendationByCase = (text: string): boolean => {
+  let isUnderLeadIn = false;
+
+  return text.split(SENTENCE_END).some((rawSentence) => {
+    const sentence = rawSentence.replaceAll(/\s+/g, ' ');
+    const isListItem = LIST_ITEM.test(rawSentence);
+
+    if (!isListItem && /:\**\s*$/.test(sentence))
+      isUnderLeadIn = RECOMMEND_LEAD_IN.test(sentence);
+
+    return (
+      ((isListItem && isUnderLeadIn) || RECOMMEND_IMPERATIVE.test(sentence)) &&
+      CASE_WORD.test(sentence)
+    );
+  });
+};
+
 const siteOf = (block: Block): Site => {
   const labels = [...block.text.matchAll(MARKER)].map((match) =>
     labelBefore(block.text, match.index)
@@ -185,6 +222,7 @@ const siteOf = (block: Block): Site => {
     isHumanOnly: HUMAN_ONLY.test(block.text),
     isNeutral: NEUTRAL.test(block.text),
     recommendedLabels: new Set(labels.filter((label) => label !== '')),
+    statesCase: statesRecommendationByCase(block.text),
   };
 };
 

@@ -99,15 +99,16 @@ test('replies arrive as one review, and only those that landed are returned', as
   const {failures, github, world} = setup();
   const [first = '', second = ''] = opened(github);
   const landed = await sendReplies(github, 'PR', [
-    {body: 'one', threadId: first},
-    {body: 'lost', threadId: 'T0'},
-    {body: 'two', threadId: second},
+    {body: 'one', said: 'fixed', threadId: first},
+    {body: 'lost', said: 'fixed', threadId: 'T0'},
+    {body: 'two', said: 'refuted', threadId: second},
   ]);
 
   expect(landed).toEqual(new Set([first, second]));
   expect(world.reviews).toHaveLength(2);
   expect(world.reviews[1]).toMatchObject({
-    body: PLAIN_MARKER,
+    // Only the replies that landed are counted.
+    body: `${PLAIN_MARKER}\nReplied to 2 findings: 1 fixed, 1 not changed.`,
     isPending: false,
   });
   expect(world.threads.map(({comments}) => comments.at(-1)?.body)).toEqual([
@@ -126,7 +127,9 @@ test.each(['reply', 'submit'] as const)(
     world.refused.add(refused);
 
     expect(
-      await sendReplies(github, 'PR', [{body: 'one', threadId: first}])
+      await sendReplies(github, 'PR', [
+        {body: 'one', said: 'fixed', threadId: first},
+      ])
     ).toEqual(new Set());
     expect(world.reviews.filter(({isPending}) => isPending)).toEqual([]);
   }
@@ -149,6 +152,7 @@ test.each<[string, 'submit' | 'submit-answer', number]>([
         onUnconfirmed: (review) => {
           held.push(review);
         },
+        said: 'fixed',
         threadId: first,
       },
     ]);
@@ -173,7 +177,9 @@ test('a pending review an interrupted run left is cleared, and a person’s is n
 
   expect(post(github)).toBe(false);
   expect(
-    await sendReplies(github, 'PR', [{body: 'one', threadId: first}])
+    await sendReplies(github, 'PR', [
+      {body: 'one', said: 'fixed', threadId: first},
+    ])
   ).toEqual(new Set());
   expect(world.reviews).toContainEqual(draft);
 });
@@ -183,7 +189,9 @@ test('a start that lost its answer leaves no pending review behind', async () =>
   const [first = ''] = opened(github);
 
   world.refused.add('start-answer');
-  await sendReplies(github, 'PR', [{body: 'one', threadId: first}]);
+  await sendReplies(github, 'PR', [
+    {body: 'one', said: 'fixed', threadId: first},
+  ]);
 
   expect(world.reviews.filter(({isPending}) => isPending)).toEqual([]);
 });
@@ -193,7 +201,9 @@ test('every call to GitHub has a time limit of a minute at most', async () => {
   const effects = github.effects as FakeEffects;
   const [first = ''] = opened(github);
 
-  await sendReplies(github, 'PR', [{body: 'one', threadId: first}]);
+  await sendReplies(github, 'PR', [
+    {body: 'one', said: 'fixed', threadId: first},
+  ]);
   await setResolved(github, [{isResolved: true, threadId: first}]);
 
   // A bounded run takes its limit as the argument after its script's name.

@@ -54,6 +54,57 @@ describe('recommendation rule', () => {
     ).toBe(0);
   });
 
+  test.each([
+    [
+      'Recommend the full run when a gate changed; otherwise recommend the quick one.',
+      0,
+    ],
+    ['When a leftover waits, recommend `Hold`.', 0],
+    ['Recommend the full run (lint, types, etc.) when a gate changed.', 0],
+    ['Recommend **Hold** only when a leftover waits.', 0],
+    ['**The question.** Recommend `Hold` when a leftover waits.', 0],
+    ['**Recommend `Hold`.** Record the answer when the run ends.', 1],
+    ['`Merge now?` Recommend `Hold` when a leftover waits.', 0],
+    ['Recommend `Hold now.` Record the answer when the run ends.', 1],
+    ['\n- `Yes`\n- `No`\nRecommend `No` when unsure.', 0],
+    ['Recommend the full run (e.g. lint and types) when a gate changed.', 0],
+    ['Recommend:\n- `Yes` when a leftover waits\n- `No` otherwise.', 0],
+    ['The recommended option goes first.', 1],
+    ['Recommend `Hold`.', 1],
+    ['`Yes` is recommended when a leftover waits.', 1],
+    ['Recommend by case:\n- `Yes` when a leftover waits\n- `No` otherwise.', 1],
+    ['Recommend:\n1. `Yes` when a leftover waits\n2. `No` otherwise.', 1],
+    ['When you ask, recommend one answer.', 1],
+    ['If there is nothing to recommend, skip the question.', 1],
+    ['Do not recommend `Yes` when unsure.', 1],
+    ['Never recommend `Yes` when unsure.', 1],
+  ])(
+    'a headed site with no mark, worded %j, gives %i findings',
+    (words, count) => {
+      expect(
+        findingsFor(
+          `Ask with \`AskUserQuestion\` (header \`Go\`): \`Yes\` or \`No\`. ${words}`
+        )
+      ).toBe(count);
+    }
+  );
+
+  test('two marked options still fail beside a stated case', () => {
+    expect(
+      findingsFor(
+        'Ask with `AskUserQuestion` (header `Go`): `Yes (Recommended)` or `No (Recommended)`. Recommend `Yes` when unsure.'
+      )
+    ).toBe(1);
+  });
+
+  test('an unheaded option block that says which to recommend when passes', () => {
+    expect(
+      findingsFor(
+        'Ask with `AskUserQuestion`, options `Yes` or `No`. Recommend `No` when unsure.'
+      )
+    ).toBe(0);
+  });
+
   test('an unheaded option block with no marked option fails', () => {
     expect(
       findingsFor('Ask with `AskUserQuestion`, options `Yes` or `No`.')

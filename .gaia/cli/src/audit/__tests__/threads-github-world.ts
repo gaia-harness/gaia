@@ -153,18 +153,20 @@ export const fakeGitHub = (): FakeGitHub => {
     return fields({addPullRequestReview: {pullRequestReview: {id: `${id}`}}});
   };
 
-  const submit = ({review = ''}: Variables): ProcessResult => {
+  const submit = ({body, review = ''}: Variables): ProcessResult => {
     if (world.refused.has('submit')) return fail('gh: HTTP 502');
 
     const id = Number(review);
 
-    for (const {body, threadId} of drafts.get(id) ?? []) {
-      threadOf(threadId)?.comments.push({body, review: id});
+    for (const draft of drafts.get(id) ?? []) {
+      threadOf(draft.threadId)?.comments.push({body: draft.body, review: id});
     }
 
     drafts.delete(id);
     world.reviews = world.reviews.map((entry) =>
-      entry.id === id ? {...entry, isPending: false} : entry
+      entry.id === id ?
+        {...entry, body: body ?? entry.body, isPending: false}
+      : entry
     );
 
     return world.refused.has('submit-answer') ?
