@@ -336,6 +336,11 @@ describe('a narrow run', () => {
           .get(`${TEMP}/bundle/diff.patch`)
           ?.match(/^\+export const last = 4;/gm)
       ).toHaveLength(1);
+      expect(
+        effects.files
+          .get(`${TEMP}/bundle/diff.patch`)
+          ?.match(/^\+export const first = 3;/gm)
+      ).toHaveLength(1);
     } finally {
       world.remove();
     }

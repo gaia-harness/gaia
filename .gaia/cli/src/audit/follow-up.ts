@@ -41,7 +41,8 @@ type FollowUpResult = {followUp: FollowUp; ok: true} | {ok: false; why: string};
 
 const refused = (why: string): FollowUpResult => ({ok: false, why});
 
-// An entry for the change itself, which no review has to read.
+// An entry for the change itself, which no review of code has to read; the PR
+// review gets it through `isChangelogKept`.
 const CHANGELOG = 'CHANGELOG.md';
 
 // A run that settled without a review and then parked, as on CI, read nothing,
@@ -203,8 +204,9 @@ const conflictedSince = (
  * there. The diff from `head` does not show it, and git's own merge
  * (`ownChangesSince`) is no clean text to diff from there: it holds conflict
  * markers, or one side alone. The changelog and the CLI bundles do not count: no
- * review has to read the one, and the others are rebuilt from source files whose
- * own conflicts count.
+ * review of code has to read the one, which the PR review gets through
+ * `isChangelogKept`, and the others are rebuilt from source files whose own
+ * conflicts count.
  */
 export const whyCatchUpUnseen = (
   context: FlowContext,

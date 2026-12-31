@@ -45,8 +45,9 @@ export const withSecurityMark = (
   : entry;
 
 /**
- * The note `entry` is; undefined for any other finding, for a security one, and
- * for one that does not name both its rare case and its worst outcome.
+ * The note `entry` is; undefined for any other finding, for a security one, for
+ * one that does not name both its rare case and its worst outcome, and for a
+ * Minor that names a stated requirement, which a check of the brief has to read.
  */
 export const readNote = (
   entry: Record<string, unknown>,
@@ -58,6 +59,9 @@ export const readNote = (
   if (
     (!isGradedNote(entry) && !isHarmlessMinor(entry)) ||
     entry.security === true ||
+    (isHarmlessMinor(entry) &&
+      typeof entry.requirement === 'object' &&
+      entry.requirement !== null) ||
     rareCase === '' ||
     worstOutcome === ''
   ) {

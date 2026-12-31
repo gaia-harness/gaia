@@ -78,6 +78,15 @@ describe('a new Minor that names a stated requirement, which the fix did not bre
       'a rare and harmless Minor the fix broke',
       {rare_and_harmless: true, worked_before: true},
     ],
+    [
+      'a break that also names its rare case and worst outcome',
+      {
+        rare_and_harmless: true,
+        rare_case: 'the second press lands mid-save',
+        worked_before: true,
+        worst_outcome: 'one extra event',
+      },
+    ],
   ])('is repaired as well for %s', async (_name, overrides) => {
     const run = ownFixRun({reviews: [[older(overrides)], []]});
     const asked = briefAnswers(run, REQUIRES);
@@ -99,6 +108,22 @@ describe('a new Minor that names a stated requirement, which the fix did not bre
     const asked = briefAnswers(run, 'BRIEF-SILENT');
 
     await run.run();
+
+    expect(asked).toHaveLength(1);
+    expect(run.context.state.findings[0]?.requirement).toBeUndefined();
+  });
+
+  test('loses the claim a still open earlier finding gained when the brief does not require it', async () => {
+    const run = ownFixRun({
+      leaves: {review: {outcome: 'open'}},
+      reviews: [[older({id: 'first-review#1'})]],
+    });
+    const asked = briefAnswers(run, 'BRIEF-SILENT');
+
+    // An open finding may park the run; the claim is what this reads.
+    await run.run().catch((error: unknown) => {
+      if (!(error instanceof AuditStop)) throw error;
+    });
 
     expect(asked).toHaveLength(1);
     expect(run.context.state.findings[0]?.requirement).toBeUndefined();

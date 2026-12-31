@@ -21,7 +21,10 @@ import {changedPaths} from './path-classes.js';
 import {hasOwnFixPrompt} from './prompt-parts.js';
 import {REASON_TAGS} from './reason-tags.js';
 import type {ReasonTag} from './reason-tags.js';
-import {admitRequirementBreaks} from './requirement-admit.js';
+import {
+  admitRequirementBreaks,
+  trackGainedClaims,
+} from './requirement-admit.js';
 import {withReopened} from './run-repair.js';
 import type {runReview} from './run-review.js';
 import {isFlagged} from './run-security.js';
@@ -164,6 +167,7 @@ export const reviewOwnFixes = async (
   const repairs = unnamedRepairs(context, after);
   const {isMissedBreakRepair, mayBeMissedRepair} = repairs;
   const earlier = beforeFixReview(context);
+  const gainedClaims = trackGainedClaims(context);
 
   const {found} = await withReopened(context, async () =>
     steps.runReview(
@@ -195,11 +199,14 @@ export const reviewOwnFixes = async (
     await admitRequirementBreaks(
       context,
       // A Critical or Major the fix broke is repaired whatever it claims.
-      judged.filter(
-        (finding) =>
-          !isCriticalOrMajor(finding) ||
-          (!earlier.has(finding) && !isBrokenByFix(finding))
-      ),
+      [
+        ...judged.filter(
+          (finding) =>
+            !isCriticalOrMajor(finding) ||
+            (!earlier.has(finding) && !isBrokenByFix(finding))
+        ),
+        ...gainedClaims(),
+      ],
       {isOwnFixReview: true}
     );
   } finally {

@@ -62,9 +62,13 @@ const narrowToDelta = (
   const scope = writeReviewScope(context, {
     also,
     from: since,
+    // In a file in both, the diff from `since` to HEAD would repeat the branch's
+    // hunks, so what the base branch brought in is diffed up to git's own merge.
+    incoming: {
+      paths: sincePaths.filter((file) => also.paths.includes(file)),
+      to: also.from,
+    },
     label: 'pr-review',
-    // A file in both is diffed from git's own merge alone: the diff from
-    // `since` holds the branch's hunks there as well.
     paths: sincePaths.filter((file) => !also.paths.includes(file)),
     priorFindings: [
       ...recheckRunFindings(context.state.findings),
@@ -102,7 +106,7 @@ const narrowToDelta = (
     `\ndiff.patch and changed-files.txt start at ${head}, not at the merge base above.${
       also.paths.length === 0 ?
         ''
-      : ` For these files diff.patch starts at git's own merge of ${head} and the base branch instead, and only names a generated one: ${also.paths.map((file) => JSON.stringify(file)).join(', ')}.`
+      : ` For these files diff.patch starts at git's own merge of ${head} and the base branch instead; for one that HEAD also changes from ${head}, it shows what that merge changed since ${head} too. It only names a generated one: ${also.paths.map((file) => JSON.stringify(file)).join(', ')}.`
     }\n`
   );
   context.effects.appendFile(

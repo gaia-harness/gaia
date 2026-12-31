@@ -50,24 +50,35 @@ const answers = new WeakMap<
   {head: string; isRebuilt: boolean}
 >();
 
+// `planReplayRun` (audit-floor/tape.ts) plans with no state, and its tapes
+// answer only what a recorded run asked.
+const stateOf = ({
+  state,
+}: Partial<Pick<FlowContext, 'state'>>): FlowContext['state'] | undefined =>
+  state;
+
 /**
  * Whether rebuilding the CLI from HEAD's source gives exactly the committed
  * bundles, by the merge base's copy of the check, run once per run and HEAD. A
  * merge base without the check, as every adopter's is, cannot say so.
  */
 export const isBundleRebuilt = (context: FlowContext): boolean => {
+  const state = stateOf(context);
+
+  if (state === undefined) return rebuild(context);
+
   const asked = git(context, 'rev-parse', 'HEAD');
   const head = asked.exitCode === 0 ? asked.stdout.trim() : '';
 
   if (head === '') return rebuild(context);
 
-  const kept = answers.get(context.state);
+  const kept = answers.get(state);
 
   if (kept?.head === head) return kept.isRebuilt;
 
   const isRebuilt = rebuild(context);
 
-  answers.set(context.state, {head, isRebuilt});
+  answers.set(state, {head, isRebuilt});
 
   return isRebuilt;
 };

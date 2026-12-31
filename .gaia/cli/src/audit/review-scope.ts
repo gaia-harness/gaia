@@ -189,7 +189,8 @@ const writeScopeFiles = (
 /**
  * Writes the changed hunks of `paths` between two revisions, each widened to
  * its enclosing function or section, and the earlier findings, for a scoped
- * review; `also` adds the hunks of its own paths from its own revision. Files
+ * review; `also` adds the hunks of its own paths from its own revision, and
+ * `incoming` those of its paths between `from` and its own `to`. Files
  * the merge base marks generated are listed by name only. Undefined when git
  * cannot read a diff or the merge base's attributes, or reads a shown file as
  * binary.
@@ -199,6 +200,7 @@ export const writeReviewScope = (
   {
     also = {from: '', paths: []},
     from,
+    incoming = {paths: [], to: ''},
     label,
     paths,
     priorFindings,
@@ -206,6 +208,7 @@ export const writeReviewScope = (
   }: {
     also?: {from: string; paths: readonly string[]};
     from: string;
+    incoming?: {paths: readonly string[]; to: string};
     label: string;
     paths: readonly string[];
     priorFindings: readonly PriorFinding[];
@@ -218,14 +221,19 @@ export const writeReviewScope = (
 
   // The merge base's attributes, never the reviewed revision's: a branch that
   // marks its own file generated would otherwise hide its content.
-  const all = [...new Set([...paths, ...also.paths])];
+  const all = [...new Set([...paths, ...also.paths, ...incoming.paths])];
   const generated = generatedPaths(context, context.base, all);
 
   if (generated === undefined) return undefined;
 
-  const diffs = [{from, paths}, also].flatMap((span) => {
+  const spans = [
+    {from, paths, to},
+    {...incoming, from},
+    {...also, to},
+  ];
+  const diffs = spans.flatMap((span) => {
     const shown = span.paths.filter((file) => !generated.has(file));
-    const options = {...span, attributesFile, paths: shown, to};
+    const options = {...span, attributesFile, paths: shown};
 
     // With no path, git would diff the whole range.
     return shown.length === 0 ?

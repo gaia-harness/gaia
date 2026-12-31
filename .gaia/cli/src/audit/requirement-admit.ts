@@ -93,6 +93,24 @@ const uncheckedBreaks = (context: FlowContext): Finding[] => {
 };
 
 /**
+ * Called before a review, returns what lists the earlier Minors its re-reports
+ * gave a claim, including one the review does not return as a finding.
+ */
+export const trackGainedClaims = ({
+  state,
+}: Pick<FlowContext, 'state'>): (() => Finding[]) => {
+  const unclaimed = state.findings.filter(
+    ({requirement}) => requirement === undefined
+  );
+
+  return () =>
+    unclaimed.filter(
+      (finding) =>
+        finding.requirement !== undefined && !isCriticalOrMajor(finding)
+    );
+};
+
+/**
  * Admits to the fix each open finding whose stated requirement a second reading
  * of the brief agrees it breaks. Any other answer, and a call that failed,
  * takes the claim back, so the finding is handled as one that made none. A call

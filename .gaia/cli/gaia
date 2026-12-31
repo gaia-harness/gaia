@@ -32601,7 +32601,7 @@ var withSecurityMark = (entry) => (isGradedNote(entry) || isHarmlessMinor(entry)
 var readNote = (entry, place) => {
   const rareCase = stringOrEmpty(entry.rare_case).trim();
   const worstOutcome = stringOrEmpty(entry.worst_outcome).trim();
-  if (!isGradedNote(entry) && !isHarmlessMinor(entry) || entry.security === true || rareCase === "" || worstOutcome === "") {
+  if (!isGradedNote(entry) && !isHarmlessMinor(entry) || entry.security === true || isHarmlessMinor(entry) && typeof entry.requirement === "object" && entry.requirement !== null || rareCase === "" || worstOutcome === "") {
     return void 0;
   }
   const line = citedLine(entry.line);
@@ -34082,6 +34082,7 @@ var writeScopeFiles = (context, {
 var writeReviewScope = (context, {
   also = { from: "", paths: [] },
   from,
+  incoming = { paths: [], to: "" },
   label,
   paths,
   priorFindings,
@@ -34089,12 +34090,17 @@ var writeReviewScope = (context, {
 }) => {
   const attributesFile = path35.join(context.auditFolder, "scope-attributes");
   context.effects.writeFile(attributesFile, SCOPE_ATTRIBUTES);
-  const all = [.../* @__PURE__ */ new Set([...paths, ...also.paths])];
+  const all = [.../* @__PURE__ */ new Set([...paths, ...also.paths, ...incoming.paths])];
   const generated = generatedPaths(context, context.base, all);
   if (generated === void 0) return void 0;
-  const diffs = [{ from, paths }, also].flatMap((span) => {
+  const spans = [
+    { from, paths, to },
+    { ...incoming, from },
+    { ...also, to }
+  ];
+  const diffs = spans.flatMap((span) => {
     const shown2 = span.paths.filter((file2) => !generated.has(file2));
-    const options = { ...span, attributesFile, paths: shown2, to };
+    const options = { ...span, attributesFile, paths: shown2 };
     return shown2.length === 0 ? [] : [git(context, ...scopeDiffArguments(options))];
   });
   const failed = diffs.find(({ exitCode }) => exitCode !== 0);
@@ -35935,14 +35941,19 @@ var rebuild = (context) => {
   return false;
 };
 var answers = /* @__PURE__ */ new WeakMap();
+var stateOf2 = ({
+  state
+}) => state;
 var isBundleRebuilt = (context) => {
+  const state = stateOf2(context);
+  if (state === void 0) return rebuild(context);
   const asked = git(context, "rev-parse", "HEAD");
   const head = asked.exitCode === 0 ? asked.stdout.trim() : "";
   if (head === "") return rebuild(context);
-  const kept = answers.get(context.state);
+  const kept = answers.get(state);
   if (kept?.head === head) return kept.isRebuilt;
   const isRebuilt = rebuild(context);
-  answers.set(context.state, { head, isRebuilt });
+  answers.set(state, { head, isRebuilt });
   return isRebuilt;
 };
 
@@ -39898,6 +39909,16 @@ var uncheckedBreaks = (context) => {
   const { carriedBreaks = [], findings } = context.state;
   return findings.filter(
     (finding) => finding.admittedAs === "fix-break" && finding.outcome === "open" && finding.requirement !== void 0 && (finding.isRequirementUnchecked === true || finding.isRequirementUnchecked === void 0 && carriedBreaks.some(({ id }) => id === finding.id)) && !isCriticalOrMajor(finding) && !isSecurityHeld(context, finding)
+  );
+};
+var trackGainedClaims = ({
+  state
+}) => {
+  const unclaimed = state.findings.filter(
+    ({ requirement }) => requirement === void 0
+  );
+  return () => unclaimed.filter(
+    (finding) => finding.requirement !== void 0 && !isCriticalOrMajor(finding)
   );
 };
 var admitRequirementBreaks = async (context, findings, { isOwnFixReview = false } = {}) => {
@@ -45218,6 +45239,7 @@ var reviewFix = async (flow, step, fix) => {
   const isAsked = hasOwnFixPrompt(context, { isWider });
   const repairs = unnamedRepairs(context, fix.after);
   const earlier = beforeFixReview(context);
+  const gainedClaims = trackGainedClaims(context);
   const treeBefore = snapshotTree(context.effects, context.root);
   const testing = isSuiteDue(context) ? steps.runSuite(context, step) : void 0;
   const reading = {
@@ -45272,7 +45294,8 @@ var reviewFix = async (flow, step, fix) => {
         context,
         [
           ...minorBreaksToCheck(context, answer),
-          ...found.filter((finding) => !isCriticalOrMajor(finding))
+          ...found.filter((finding) => !isCriticalOrMajor(finding)),
+          ...gainedClaims()
         ],
         { isOwnFixReview: true }
       );
@@ -45338,6 +45361,7 @@ var reviewOwnFixes = async ({
   const repairs = unnamedRepairs(context, after);
   const { isMissedBreakRepair, mayBeMissedRepair } = repairs;
   const earlier = beforeFixReview(context);
+  const gainedClaims = trackGainedClaims(context);
   const { found } = await withReopened(
     context,
     async () => steps.runReview(
@@ -45362,9 +45386,12 @@ var reviewOwnFixes = async ({
     await admitRequirementBreaks(
       context,
       // A Critical or Major the fix broke is repaired whatever it claims.
-      judged.filter(
-        (finding) => !isCriticalOrMajor(finding) || !earlier.has(finding) && !isBrokenByFix(finding)
-      ),
+      [
+        ...judged.filter(
+          (finding) => !isCriticalOrMajor(finding) || !earlier.has(finding) && !isBrokenByFix(finding)
+        ),
+        ...gainedClaims()
+      ],
       { isOwnFixReview: true }
     );
   } finally {
@@ -46506,9 +46533,13 @@ var narrowToDelta = (context, bundle) => {
   const scope = writeReviewScope(context, {
     also,
     from: since,
+    // In a file in both, the diff from `since` to HEAD would repeat the branch's
+    // hunks, so what the base branch brought in is diffed up to git's own merge.
+    incoming: {
+      paths: sincePaths.filter((file2) => also.paths.includes(file2)),
+      to: also.from
+    },
     label: "pr-review",
-    // A file in both is diffed from git's own merge alone: the diff from
-    // `since` holds the branch's hunks there as well.
     paths: sincePaths.filter((file2) => !also.paths.includes(file2)),
     priorFindings: [
       ...recheckRunFindings(context.state.findings),
@@ -46535,7 +46566,7 @@ var narrowToDelta = (context, bundle) => {
   context.effects.appendFile(
     path94.join(bundle, "bundle.md"),
     `
-diff.patch and changed-files.txt start at ${head}, not at the merge base above.${also.paths.length === 0 ? "" : ` For these files diff.patch starts at git's own merge of ${head} and the base branch instead, and only names a generated one: ${also.paths.map((file2) => JSON.stringify(file2)).join(", ")}.`}
+diff.patch and changed-files.txt start at ${head}, not at the merge base above.${also.paths.length === 0 ? "" : ` For these files diff.patch starts at git's own merge of ${head} and the base branch instead; for one that HEAD also changes from ${head}, it shows what that merge changed since ${head} too. It only names a generated one: ${also.paths.map((file2) => JSON.stringify(file2)).join(", ")}.`}
 `
   );
   context.effects.appendFile(
