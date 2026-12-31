@@ -1417,16 +1417,15 @@ degrade_staged_library() {
   done
 }
 
-# After a pull that failed or was skipped, merge-cleanup.sh prints a pull of the
-# default branch into the main checkout as a next step, for a session to run.
-# The pull moves no HEAD to another branch, so the guard must let it through,
-# both from the main checkout and from a session whose cwd was a worktree the
-# cleanup just removed.
+# After a pull that failed or was skipped, merge-cleanup.sh prints a fetch and a
+# fast-forward of the main checkout as a next step, for a session to run.
+# They move no HEAD to another branch, so the guard must let it through,
+# both from the main checkout and from a session whose cwd no longer exists.
 @test "the post-merge pull into a main checkout on main is allowed" {
   local row
   local rows=(
-    'allow|main|||git -C @MAIN@ pull --ff-only origin main'
-    'allow|main|@MAIN@|@MAIN@/.claude/worktrees/removed|git -C @MAIN@ pull --ff-only origin main'
+    'allow|main|||git -C @MAIN@ fetch origin +refs/heads/main:refs/remotes/origin/main && git -C @MAIN@ merge --ff-only refs/remotes/origin/main'
+    'allow|main|@MAIN@|@MAIN@/.claude/worktrees/removed|git -C @MAIN@ fetch origin +refs/heads/main:refs/remotes/origin/main && git -C @MAIN@ merge --ff-only refs/remotes/origin/main'
   )
   for row in "${rows[@]}"; do
     echo "case: $row"

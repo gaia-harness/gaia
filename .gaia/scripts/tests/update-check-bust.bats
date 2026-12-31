@@ -99,7 +99,7 @@ EOF
 @test "deps and gaia record a hold with the time and, with no main checkout file to read, the bases recorded in the cache" {
   local mode
   for mode in deps gaia; do
-    printf '{"dependencyBasis":"123 45","fitnessBasisVersion":"1.0.0"}' >"$CACHE"
+    printf '{"dependencyBasis":"123 45","fitnessBasisVersion":"1.0.0","buildBasis":"dev.aaaaaaaaaaaa"}' >"$CACHE"
     if [ "$mode" = gaia ]; then
       run bash "$BUST" --cache "$CACHE" --mode gaia --version 2.3.0
     else
@@ -108,6 +108,7 @@ EOF
     [ "$status" -eq 0 ]
     [ "$(jq -r '.updateHold.dependencyBasis' "$CACHE")" = "123 45" ]
     [ "$(jq -r '.updateHold.versionBasis' "$CACHE")" = "1.0.0" ]
+    [ "$(jq -r '.updateHold.buildBasis' "$CACHE")" = "dev.aaaaaaaaaaaa" ]
     [ "$(jq '.updateHold.at == .checkedAt' "$CACHE")" = "true" ]
   done
   [ "$(jq -r '.updateHold.version' "$CACHE")" = "2.3.0" ]

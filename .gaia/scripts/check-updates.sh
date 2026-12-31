@@ -48,6 +48,8 @@
 #   - dependencyBasis (cksum of the main checkout's pnpm-lock.yaml at the last
 #                     refresh, recorded even when the count failed and
 #                     outdatedCount kept its previous value)
+#   - buildBasis     (the main checkout's .gaia/VERSION-dev at the last refresh,
+#                     the id of a local build; "" when there is no such file)
 #   - updateHold     (written by update-check-bust.sh; kept while it holds)
 #   - checkedAt      (Unix epoch seconds)
 #
@@ -57,13 +59,13 @@
 # TTL once, so the first refresh after an upgrade fills the security fields. A
 # cache whose wikiStateSha differs from the state file's is past its TTL too,
 # and so is one whose fitnessBasisVersion differs from the main checkout's
-# .gaia/VERSION (a cache with no such key, once). The blend record is
-# deliberately not a basis: a record change cannot raise the count
-# before its update lands, and the landing changes .gaia/VERSION. A cache whose
-# dependencyBasis differs from the main checkout's lockfile is past its TTL too,
-# so the values an update run did not recompute refresh once the main checkout
-# holds the update. A missing lockfile or a cache with no such key forces
-# nothing.
+# .gaia/VERSION (a cache with no such key, once), or whose buildBasis differs
+# from its .gaia/VERSION-dev (a cache with no such key, never): an update to or
+# from a local build of the same version changes only the second. The blend
+# record is deliberately not a basis. A cache whose dependencyBasis differs
+# from the main checkout's lockfile is past its TTL too, so the values an
+# update run did not recompute refresh once the main checkout holds the update.
+# A missing lockfile or a cache with no such key forces nothing.
 #
 # A bust's updateHold keeps the count it cleared (and, after a GAIA update,
 # gaiaHasUpdate false unless a newer release appears, with the claim the bust
@@ -71,7 +73,7 @@
 # while the update is not on the main checkout.
 # Limits: the hold ends TTL seconds after the bust, so an update still unmerged
 # then is counted again from the main checkout; and any other merge that changes
-# the lockfile or .gaia/VERSION ends it too. `--mode recheck` releases the count
+# the lockfile, .gaia/VERSION or .gaia/VERSION-dev ends it too. `--mode recheck` releases the count
 # alone.
 #
 # Partial failures are tolerated; exit 0 even if some fields could not be
@@ -293,6 +295,17 @@ if [ -f "$CACHE_FILE" ] && command -v jq >/dev/null 2>&1; then
   fi
 fi
 
+# No file is a value here, not an unknown one: a release run after a local sync
+# removes it.
+build_basis=""
+if [ -f "$STATE_ROOT/.gaia/VERSION-dev" ]; then
+  build_basis=$(tr -d '[:space:]' < "$STATE_ROOT/.gaia/VERSION-dev" 2>/dev/null)
+fi
+if [ -f "$CACHE_FILE" ] && command -v jq >/dev/null 2>&1 \
+  && jq -e --arg buildBasis "$build_basis" 'has("buildBasis") and .buildBasis != $buildBasis' "$CACHE_FILE" >/dev/null 2>&1; then
+  previous_checked_at=0
+fi
+
 # The main checkout's lockfile: it changes when a dependency update reaches it,
 # by whatever route, and not while the update sits in a worktree or an open
 # pull request. Empty when unreadable, which forces nothing.
@@ -409,18 +422,22 @@ case "$outdated_count" in
 esac
 
 # ---------- updateHold ----------
-# An empty base, recorded by the bust or read now, is unknown, not changed.
+# An empty dependency or version base, recorded by the bust or read now, is
+# unknown, not changed. An empty build base means no local build; only a
+# missing or null one is unknown.
 update_hold="null"
 held_version=""
 held_claim=""
 if [ -f "$CACHE_FILE" ] && command -v jq >/dev/null 2>&1; then
   update_hold="$(jq -c --argjson now "$now" --argjson ttl "$TTL" \
-    --arg dependencyBasis "$dependency_basis" --arg versionBasis "$fitness_basis_version" '
+    --arg dependencyBasis "$dependency_basis" --arg versionBasis "$fitness_basis_version" \
+    --arg buildBasis "$build_basis" '
     .updateHold
     | if type == "object" and (.at | type) == "number"
         and .at <= $now and ($now - .at) < $ttl
         and (.dependencyBasis == "" or $dependencyBasis == "" or .dependencyBasis == $dependencyBasis)
         and (.versionBasis == "" or $versionBasis == "" or .versionBasis == $versionBasis)
+        and (.buildBasis == null or .buildBasis == $buildBasis)
       then
         # An expired version half is cleared, or the gate above would force a
         # refresh on every check for as long as the count half lasts.
@@ -1033,9 +1050,10 @@ if command -v jq >/dev/null 2>&1; then
     --argjson fitnessBlendLandedAt "$fitness_blend_landed" \
     --arg fitnessBasisVersion "$fitness_basis_version" \
     --argjson fitnessBasisCloseAt "$fitness_basis_close_at" \
+    --arg buildBasis "$build_basis" \
     --arg dependencyBasis "${dependency_basis:-$previous_dependency_basis}" \
     --argjson updateHold "$update_hold" \
-    '{checkedAt: $checkedAt, outdatedCount: $outdatedCount, gaiaCurrent: $gaiaCurrent, gaiaLatest: $gaiaLatest, gaiaHasUpdate: $gaiaHasUpdate, gaiaOriginVersion: $gaiaOriginVersion, gaiaUpdateClaims: $gaiaUpdateClaims, ghLogin: $ghLogin, codifyCandidateCount: $codifyCandidateCount, codifyUnclassifiedCount: $codifyUnclassifiedCount, codifyNudgeReason: $codifyNudgeReason, residueCandidateCount: $residueCandidateCount, wikiDriftCount: $wikiDriftCount, wikiStateSha: $wikiStateSha, cleanseNudge: $cleanseNudge, cleanseNudgeReason: $cleanseNudgeReason, cleanseLastAppliedAt: $cleanseLastAppliedAt, cleanseMemoryCount: $cleanseMemoryCount, cleanseMemoryBaseline: $cleanseMemoryBaseline, securityCount: $securityCount, securitySource: $securitySource, securityUnavailableReason: $securityUnavailableReason, fitnessGrade: $fitnessGrade, fitnessBlendCount: $fitnessBlendCount, fitnessCommitCount: $fitnessCommitCount, fitnessCommitThreshold: $fitnessCommitThreshold, fitnessBlendLandedAt: $fitnessBlendLandedAt, fitnessBasisVersion: $fitnessBasisVersion, fitnessBasisCloseAt: $fitnessBasisCloseAt}
+    '{checkedAt: $checkedAt, outdatedCount: $outdatedCount, gaiaCurrent: $gaiaCurrent, gaiaLatest: $gaiaLatest, gaiaHasUpdate: $gaiaHasUpdate, gaiaOriginVersion: $gaiaOriginVersion, gaiaUpdateClaims: $gaiaUpdateClaims, ghLogin: $ghLogin, codifyCandidateCount: $codifyCandidateCount, codifyUnclassifiedCount: $codifyUnclassifiedCount, codifyNudgeReason: $codifyNudgeReason, residueCandidateCount: $residueCandidateCount, wikiDriftCount: $wikiDriftCount, wikiStateSha: $wikiStateSha, cleanseNudge: $cleanseNudge, cleanseNudgeReason: $cleanseNudgeReason, cleanseLastAppliedAt: $cleanseLastAppliedAt, cleanseMemoryCount: $cleanseMemoryCount, cleanseMemoryBaseline: $cleanseMemoryBaseline, securityCount: $securityCount, securitySource: $securitySource, securityUnavailableReason: $securityUnavailableReason, fitnessGrade: $fitnessGrade, fitnessBlendCount: $fitnessBlendCount, fitnessCommitCount: $fitnessCommitCount, fitnessCommitThreshold: $fitnessCommitThreshold, fitnessBlendLandedAt: $fitnessBlendLandedAt, fitnessBasisVersion: $fitnessBasisVersion, fitnessBasisCloseAt: $fitnessBasisCloseAt, buildBasis: $buildBasis}
       | if $dependencyBasis != "" then .dependencyBasis = $dependencyBasis else . end
       | if $updateHold != null then .updateHold = $updateHold else . end' \
     > "$temporary_file" 2>/dev/null

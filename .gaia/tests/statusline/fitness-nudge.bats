@@ -1139,6 +1139,47 @@ seed_stale_cache() {
   [ "$(cache_value 'updateHold // "none"')" = "none" ]
 }
 
+# set_build [id]: the main checkout's record of a local build, or none.
+set_build() {
+  rm -f "$REPOSITORY_FIXTURE/.gaia/VERSION-dev"
+  [ -z "${1:-}" ] || printf '%s\n' "$1" > "$REPOSITORY_FIXTURE/.gaia/VERSION-dev"
+}
+
+@test "an update that changes only the recorded local build refreshes and ends the hold" {
+  local before after label
+  while IFS='|' read -r label before after; do
+    echo "case: the build is $label"
+    new_fixture
+    export OUTDATED_COUNT_STUB=5
+    set_build "$before"
+    seed_stale_cache
+    bust --mode gaia --version 1.0.0
+
+    # Unmerged, nothing refreshes, and a refresh another check forces keeps the hold.
+    cache_edit '.probe = 1'
+    run_refresher
+    assert_held
+    cache_edit '.wikiStateSha = "moved"'
+    run_refresher
+    assert_recomputed
+    [ "$(cache_value outdatedCount)" = "0" ]
+
+    set_build "$after"
+    cache_edit '.probe = 1'
+    run_refresher
+    assert_recomputed
+    [ "$(cache_value outdatedCount)" = "5" ]
+    [ "$(cache_value 'updateHold // "none"')" = "none" ]
+    cache_edit '.probe = 1'
+    run_refresher
+    assert_held
+  done <<'CASES'
+added||dev.aaaaaaaaaaaa
+changed|dev.aaaaaaaaaaaa|dev.bbbbbbbbbbbb
+removed|dev.aaaaaaaaaaaa|
+CASES
+}
+
 @test "a missing lockfile or a cache with no basis forces no refresh" {
   write_lockfile before
   refresh
