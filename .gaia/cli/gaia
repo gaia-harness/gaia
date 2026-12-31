@@ -46450,7 +46450,9 @@ var planFollowUp = (context, { driver, route }) => {
       "a new change is on a path that asks for a specialist audit"
     );
   }
-  const kind = isProven(context, reviewFrom, paths) ? "settled" : "review";
+  const bundles = new Set(needs.map(({ protectedFile }) => protectedFile));
+  const unproven = paths.filter((file2) => !bundles.has(file2));
+  const kind = isProven(context, reviewFrom, unproven) ? "settled" : "review";
   if (kind === "review" && route === "specialist") {
     return refused2("a specialist audit reads the new changes itself");
   }

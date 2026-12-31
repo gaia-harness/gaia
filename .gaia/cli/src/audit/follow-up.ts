@@ -1,11 +1,11 @@
 /**
  * Whether a follow-up check can settle what changed since a clean run, and
  * which kind: `settled` makes no model call, because the branch's own new
- * changes are none, or only comments and docs; `review` takes one review of
- * them. A catch-up that git merged by itself is no change of the branch's own,
- * whatever it brings in. One for which `whyCatchUpUnseen` gives a reason
- * refuses, as do changes that cannot be read, which leaves the run `tier.ts`
- * plans.
+ * changes are none, or only comments, docs and CLI bundles proven to be rebuilds
+ * of their source; `review` takes one review of them. A catch-up that git merged
+ * by itself is no change of the branch's own, whatever it brings in. One for
+ * which `whyCatchUpUnseen` gives a reason refuses, as do changes that cannot be
+ * read, which leaves the run `tier.ts` plans.
  */
 import {CLI_BUNDLES} from './bundle-check.js';
 import {tryReadEnforcementPaths} from './fix-routing.js';
@@ -402,7 +402,10 @@ export const planFollowUp = (
     );
   }
 
-  const kind = isProven(context, reviewFrom, paths) ? 'settled' : 'review';
+  // Every need left is a CLI bundle, and one no rebuild proves refuses below.
+  const bundles = new Set(needs.map(({protectedFile}) => protectedFile));
+  const unproven = paths.filter((file) => !bundles.has(file));
+  const kind = isProven(context, reviewFrom, unproven) ? 'settled' : 'review';
 
   if (kind === 'review' && route === 'specialist') {
     return refused('a specialist audit reads the new changes itself');

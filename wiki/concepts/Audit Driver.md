@@ -28,7 +28,7 @@ After a clean run, a later run is a **follow-up check** when it safely can be. I
 - The normal later run takes its place when a protected or enforcement path changed, unless only the base branch changed it, once a person has accepted a finding on the pull request, or when such a conflict makes the later run review the whole branch.
 
 <!-- gaia:maintainer-only:start -->
-The kinds of protected path that a normal later run may still review narrowly are `narrowableKinds` in `.gaia/cli/src/audit/tier-paths.ts`. Score a new kind on the [[Audit Reliability Floor]] before you add it. A changed CLI bundle proven to be a rebuild of its source does not rule out a follow-up check. For what starts one and what ends one, read `follow-up.ts` and `follow-up-flow.ts` in `.gaia/cli/src/audit/`.
+The kinds of protected path that a normal later run may still review narrowly are `narrowableKinds` in `.gaia/cli/src/audit/tier-paths.ts`. Score a new kind on the [[Audit Reliability Floor]] before you add it. A changed CLI bundle proven to be a rebuild of its source neither rules out a follow-up check nor needs its review. For what starts one and what ends one, read `follow-up.ts` and `follow-up-flow.ts` in `.gaia/cli/src/audit/`.
 <!-- gaia:maintainer-only:end -->
 
 ## What counts as a requirement

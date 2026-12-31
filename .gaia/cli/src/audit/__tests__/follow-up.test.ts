@@ -191,9 +191,35 @@ describe('a catch-up after which both sides changed the CLI and its bundle', () 
   });
 
   test.each<[string, Since, string]>([
+    ['is the only new change', {own: undefined}, `settled ${BUNDLE}`],
+    [
+      'comes with a comment and a changelog entry',
+      {own: inOrder(COMMENT, writing('CHANGELOG.md', 'New\n'))},
+      `settled ${BUNDLE} ${APP}`,
+    ],
+    [
+      'comes with a changed source file',
+      {
+        own: inOrder(
+          writing('.gaia/cli/src/ours.ts', 'more();\n'),
+          writing(BUNDLE, 'more();\ntheirs();\n')
+        ),
+      },
+      `review ${BUNDLE} .gaia/cli/src/ours.ts`,
+    ],
+  ])('takes the check when a proven bundle %s', (_name, change, expected) => {
+    expect(outcome({...since, ...change})).toBe(expected);
+  });
+
+  test.each<[string, Since, string]>([
     [
       'the bundle is no rebuild of its source',
       {resolve: writing(BUNDLE, 'ours();\n')},
+      'its rebuild check did not pass',
+    ],
+    [
+      'an unproven bundle is the only new change',
+      {own: undefined, resolve: writing(BUNDLE, 'ours();\n')},
       'its rebuild check did not pass',
     ],
     ['the bundle is gone', {own: remove(BUNDLE)}, 'its rebuild check did not'],

@@ -1,4 +1,4 @@
-/** The rebuild check that lets a review skip the whole branch for a changed CLI bundle. */
+/** The rebuild check of the committed CLI bundles. */
 import path from 'node:path';
 import {runBounded} from './bounded-run.js';
 import {MANIFEST_CLI} from './gate-manifest.js';

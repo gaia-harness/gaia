@@ -17,8 +17,8 @@
 #     what it misses merges.
 #   * .github/workflows/release.yml   -- the tag-push gate, the last check
 #     before a tarball publishes.
-#   * the audit driver -- runs the merge base's copy to decide whether a rerun,
-#     or the review of a fix, may skip the whole branch for a changed bundle.
+#   * the audit driver -- runs the merge base's copy to decide how much of the
+#     branch a changed bundle makes it review.
 #   * .gaia/tests/distribution/lib/build-local-bundle.sh -- refuses to package a
 #     stale bundle.
 #
