@@ -276,6 +276,7 @@ test('a file that is gone before its move does not count as one that could not b
 // tracked files back, or is the `mv` of `moveFilesAside` itself.
 const REMOVALS = {
   'commit-checks.ts': 1,
+  'exempt.ts': 1,
   'fix-commit.ts': 1,
   'fix-push.ts': 1,
   'fix-reset.ts': 1,
