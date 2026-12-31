@@ -47,7 +47,7 @@ opening() {
   [ ${#before_wake} -lt ${#before_exit} ]
 }
 
-@test "/gaia-next: only the no-progress pr bullet runs the give-up writer, and it excludes a pushed commit, a merge, a close, a checks-running ending, and a park" {
+@test "/gaia-next: only the no-progress pr bullet holds the give-up writer's command, and that ending excludes a pushed commit, a merge, a close, and a running required check" {
   local bullet lead
   [ "$(grep -c 'gaia-next-give-up.sh' "$COMMAND_FILE")" -eq 1 ]
   [ "$(grep -c 'autonomy-park.sh --reason' "$COMMAND_FILE")" -eq 1 ]

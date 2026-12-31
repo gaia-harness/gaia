@@ -29,8 +29,9 @@ export const isUnnoticed = ({recordedTag}: Pick<Finding, 'recordedTag'>) =>
   recordedTag === REASON_TAGS.unnoticed;
 
 /**
- * Records `finding`, new from the review's `entry`, when the entry shows that no
- * user would notice it and that it breaks no stated requirement. Any doubt
+ * Records `finding`, which the review's `entry` raised or reported again, when
+ * the entry shows that no user would notice it and that it breaks no stated
+ * requirement. Any doubt
  * leaves it open: a missing answer, a requirement the entry names even
  * wrongly, a security category or a security mark, so call it once the run's
  * marks are set. When only the mark stops it, the note is kept on the finding:
@@ -68,10 +69,10 @@ export const recordUnnoticed = (
 };
 
 /**
- * Replaces the kept note with what a re-report's `entry` says. Only a finding
- * held as security takes a new one, since `recordUnnoticed` would record any
- * other, an entry naming another file describes another place, and a finding
- * whose fix did not hold is repaired again.
+ * Replaces the kept note with what a re-report's `entry` says. The finding takes
+ * no new note in three cases. It is not held as security: `recordUnnoticed`
+ * would record it. The entry names another file: it describes another place. Its
+ * fix did not hold: it is repaired again.
  */
 export const retakeNote = (
   finding: Finding,

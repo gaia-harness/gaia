@@ -60,10 +60,11 @@ const runEntrySchema = z.object({
   /** Absent when the run ended before it could publish. */
   ended_at: time.optional(),
   /**
-   * The findings the run ended with. `raised` leaves out those taken from an
-   * earlier run's record. `left` leaves out the fixed, refuted and disputed
-   * ones the run did not stop on. Absent when the run ended before it could
-   * publish, or an older driver ran it.
+   * The findings the run ended with. `raised` leaves out those the run took
+   * straight from an earlier run's record, but counts one that came in only
+   * because a review of this run reported it again under its id. `left` leaves
+   * out the fixed, refuted and disputed ones the run did not stop on. Absent
+   * when the run ended before it could publish, or an older driver ran it.
    */
   findings: z
     .object({

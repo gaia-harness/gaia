@@ -13,6 +13,7 @@ import {recheckFindings} from '../review-scope.js';
 import {addFindings} from '../review.js';
 import {markRunSecurity, runSecuritySet} from '../run-security.js';
 import type {Finding, FlowContext} from '../state.js';
+import {PR_BODY_FILE} from '../state.js';
 import {
   NO_FIX,
   raisedAgain,
@@ -128,6 +129,26 @@ describe('the rerun after a cut-short park’s accepts', () => {
     expect(reportedLeftovers(context.state)).toEqual([worthiness]);
     expect(reportedLeftovers(reRaised.state)).toEqual([worthiness]);
   });
+
+  test.each(['src/a.ts', PR_BODY_FILE])(
+    'marks what the park left in %s as carried in, and what it raises itself as not',
+    async (file) => {
+      const {context} = await rerun(
+        [{...STANDING, file}],
+        raising('src/b.ts', 'another nit')
+      );
+
+      expect(
+        context.state.findings.map(({isCarriedIn, summary: text}) => [
+          text,
+          isCarriedIn === true,
+        ])
+      ).toEqual([
+        ['a recorded nit', true],
+        ['another nit', false],
+      ]);
+    }
+  );
 
   test('keeps a PR body finding, its id held, only until the PR review has read the description', async () => {
     const onBody: RecordFinding = {

@@ -129,7 +129,11 @@ export type Finding = {
   isAuthored?: boolean;
   /** Carried from an earlier run whose challenger ruled on it. */
   isCarriedChallenged?: boolean;
-  /** Taken from an earlier run's record, so the run table does not count this run as raising it. */
+  /**
+   * This run took it straight from an earlier run's record, so the run table
+   * does not count it as raised. One that came in only because a review of this
+   * run reported it again under its id is not marked, and counts.
+   */
   isCarriedIn?: boolean;
   /** A challenger ruled on it this run; a `challenger` the driver set is no ruling. */
   isChallenged?: boolean;
@@ -287,7 +291,11 @@ export type AuditState = {
   /** Every accept recorded on this pull request, on any head; absent when none can count. */
   everyAccept?: Acceptance[];
   findings: Finding[];
-  /** The route made before the run's first model call, for the first review's test judge. */
+  /**
+   * The route made before the run's first model call, for the first review's
+   * test judge, and for the first fix round's weak tests when no judge ran
+   * before it.
+   */
   firstRoute?: readonly RouteElement[];
   fixes: FixRecord[];
   /** This run's PR review finished, whether or not its head could be read. */
