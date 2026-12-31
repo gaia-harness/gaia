@@ -196,15 +196,19 @@ Two actions, once each:
 Two agents audit `overrides:`: the one for Phase 0 and Wave A, and the one for Phase 6. For each:
 
 1. **Before you dispatch it**, take a baseline with the two git commands of `references/security.md` `#### 3. Snapshots`, also when the first agent skips Phase 0. If one fails, that phase audits no override, and its Overrides audited row is `Not run (snapshot failed: <reason>)`. Wave A and the later phases go on.
-2. **When its last gate failed, or it returned no result**, run all three commands of that section's **Revert** at the root of the update worktree before anything else, with `.` in place of the file list in the restore and the diff, and no gate after them. The baseline holds every tracked edit made before the agent, so only its own work is lost. With no result, report its work as failed. The run then goes on.
+2. **When its last gate failed, or it returned no result**, run all three commands of that section's **Revert** at the root of the update worktree before anything else, with `.` in place of the file list in the restore and the diff, and no gate after them. The baseline holds every tracked edit made before the agent, so only its own work is lost. The Wave A fix agent works from the first agent's baseline, and this step covers it too. With no result, report its work as failed. The run then goes on.
 3. **With no baseline**, a failed gate needs no revert, because the agent undid its own batch. No result stops the run: keep the worktree and say why.
 4. **When a revert fails**, stop, keep the worktree, and report which command failed.
 
 ## Override audit + Wave A: Haiku agent
 
-With any group in the apply set, or on a run that does Phase 0, dispatch one agent (`model: "haiku"`). It reads `.claude/skills/update-deps/references/override-audit.md` and `.claude/skills/update-deps/references/wave-a.md`, and runs Phase 0 (say so when the run skips it), then Wave A. Give it the Wave A entries, with each chain-head bump an advisory needs marked. With no Wave A entry it still runs the gate. Wait for its result before the first Wave B group. When it says the gate `fails with every override back`, `fails after the override audit` or was `red before this run`, put that in the report and blame no group.
+With any group in the apply set, or on a run that does Phase 0, dispatch one agent (`model: "haiku"`). It reads `.claude/skills/update-deps/references/override-audit.md` and `.claude/skills/update-deps/references/wave-a.md`, and runs Phase 0 (say so when the run skips it), then Wave A. Give it the Wave A entries, with each chain-head bump an advisory needs marked. With no Wave A entry it still runs the gate.
 
-**Chain-head bumps ride the waves**: a minor or patch one in Wave A, a major one as its group's Wave B agent. When the wave returns, run the landed check (`references/security.md` step 5) for each advisory it was meant to clear. One that is not cleared, or whose wave was reverted or, in Wave A, returned no result, goes on to its next candidate in Phase 5c.
+**When the gate failed on a batch it installed** and there is a baseline, do the revert above, then dispatch one more agent (`model: "sonnet"`) to read and follow `.claude/skills/update-deps/references/wave-a-fix.md`, with the same entries, each with its `group`, and the baseline id. It tries to fix the code before the batch is given up. Its result replaces the first agent's for the packages and the gate.
+
+Wait for these results before the first Wave B group. When an agent says the gate `fails with every override back`, `fails after the override audit` or was `red before this run`, put that in the report and blame no group.
+
+**Chain-head bumps ride the waves**: a minor or patch one in Wave A, a major one as its group's Wave B agent. When the wave returns, run the landed check (`references/security.md` step 5) for each advisory it was meant to clear. One that is not cleared, or whose package or wave was reverted or, in Wave A, returned no result, goes on to its next candidate in Phase 5c.
 
 ## Phase 5: Wave B (per-group major bumps)
 

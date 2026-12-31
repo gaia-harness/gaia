@@ -86,7 +86,7 @@ git diff --quiet <baseline> -- package.json pnpm-lock.yaml pnpm-workspace.yaml a
 
 #### 4. Methods
 
-Try the candidates in order. Skip the chain-head ones: the waves tried them. When a method fails, revert it and try the next. With none left, report the last failure's reason, or `wave reverted (Wave A)` or `wave reverted (<group>)` when a reverted wave was the only attempt.
+Try the candidates in order. Skip the chain-head ones: the waves tried them. When a method fails, revert it and try the next. With none left, report the last failure's reason, or `wave reverted (Wave A)` or `wave reverted (<group>)` when that wave, or this package's part of it, was reverted and nothing else was tried.
 
 **In-range refresh** (`in-range-refresh`): name the package only, never a version, and run both lines:
 

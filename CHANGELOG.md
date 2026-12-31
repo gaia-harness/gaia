@@ -10,6 +10,10 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+### Changed
+
+- **`/update-deps` tries to fix your code before it gives up minor and patch updates:** one update that broke the Quality Gate used to drop every other minor and patch update of the run, security fixes included. Claude now finds the package that caused it, makes one round of code fixes, and, when that is not enough, puts back only that package and keeps the rest. A pull request whose code changed gets the full audit (#4623).
+
 ## [2.4.7] - 2026-12-30
 
 ### Changed
