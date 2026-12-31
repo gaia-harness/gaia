@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Fixture builder for the classifier's release-change skip, shared by the
-# classifier, resolver and shell-check suites so every one of them classifies
-# the same tree.
+# classifier and resolver suites so both classify the same tree.
 #
 # The path classes put .gaia/**, .claude/** and root *.md out of scope, audit
 # shell (`**/*.sh`, `**/*.bats`, `.claude/hooks/**`) with every one of those

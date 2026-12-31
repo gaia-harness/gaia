@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-10-13
-updated: 2026-10-13
+updated: 2026-12-31
 tags: [concept, setup, update-gaia, config]
 ---
 
@@ -32,6 +32,8 @@ Project-scope decisions live in `.gaia/project.json` under `setup_decisions` (se
 - `gaia setup drift` compares a feature list with the records and reports the undecided ids, each with the action that settles it.
 
 ## A list that grows
+
+Taking a check off the list unregisters nothing, and a required check whose job is gone blocks every merge, so a release that drops a job ships a migration note that has the check removed ([[Migration Notes]]).
 
 A release can add a check to `required-ci-checks`, and a recorded project is not undecided, so drift alone never reports it. `.gaia/scripts/required-ci-checks.sh missing` compares the list with what the default branch requires now, through branch protection or a ruleset, and names each listed check whose job is on the default branch but is not required. When the workflow does not run for pull requests into that branch it names none, because a required check that never reports blocks every merge. The update's drift step passes `--local-jobs`, so it also reports a job the update itself brings. No record of the settled checks is kept, because GitHub holds the answer.
 
