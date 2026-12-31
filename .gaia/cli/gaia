@@ -32337,6 +32337,10 @@ var quotedIn = (text, requirements) => {
     )
   );
 };
+var isAdmittedClaim = ({
+  admittedAs,
+  isRequirementUnchecked
+}) => admittedAs === "requirement" || admittedAs === "fix-break" && isRequirementUnchecked === false;
 var claimRequirement = (context, finding, stated) => {
   if (finding.requirement !== void 0 || finding.isRequirementRejected === true || stated === null || typeof stated !== "object") {
     return;
@@ -32347,9 +32351,16 @@ var claimRequirement = (context, finding, stated) => {
     oneLine2(text),
     briefRequirements(context).filter((candidate2) => candidate2.id === id)
   );
-  if (requirement !== void 0) finding.requirement = requirement;
+  if (requirement === void 0) return;
+  finding.requirement = requirement;
+  if (finding.admittedAs === "fix-break") finding.isRequirementUnchecked = true;
 };
-var withCarriedRequirement = (context, { admittedAs, requirement: claimed, ...finding }) => {
+var withCarriedRequirement = (context, {
+  admittedAs,
+  isRequirementUnchecked,
+  requirement: claimed,
+  ...finding
+}) => {
   const requirement = briefRequirements(context).find(
     ({ text }) => text === claimed?.text
   );
@@ -32359,6 +32370,7 @@ var withCarriedRequirement = (context, { admittedAs, requirement: claimed, ...fi
   return {
     ...finding,
     ...admittedAs === void 0 ? {} : { admittedAs },
+    ...isRequirementUnchecked === void 0 ? {} : { isRequirementUnchecked },
     requirement
   };
 };
@@ -34086,10 +34098,6 @@ var writeWholeRangeScope = (context, {
   }),
   isWholeRange: true
 });
-var isAdmittedClaim = ({
-  admittedAs,
-  isRequirementUnchecked
-}) => admittedAs === "requirement" || admittedAs === "fix-break" && isRequirementUnchecked === false;
 var toRecordFinding = (held) => {
   const {
     category,
@@ -35269,12 +35277,15 @@ var isSuiteLeftToCi = (context) => {
   if (isLeft) suiteLeft.add(context.state);
   return isLeft;
 };
-var isSuiteOwedHere = (context) => {
-  if (!suiteLeft.has(context.state) || !editsGithubFolder(context))
-    return false;
-  const last = context.suite?.last;
-  return !(last?.isPassing === true && last.head === git(context, "rev-parse", "HEAD").stdout.trim());
-};
+var isSuiteOwedAgain = (context) => suiteLeft.has(context.state) && git(
+  context,
+  "diff",
+  "--cached",
+  "--no-renames",
+  "--name-only",
+  "--",
+  ".github/"
+).stdout !== "";
 var PLAYWRIGHT_SCRIPT = /^pnpm -C (?<folder>\S+) pw$/;
 var playwrightLeft = /* @__PURE__ */ new WeakSet();
 var isBranchRunByCi = (context) => {
@@ -35827,7 +35838,7 @@ var askBrief = async (context, finding, { label, treeBefore, why }) => callChall
 var briefVerdict = (reply2) => findVerdict(reply2, disputeKeywords);
 var dropUnrequired = (finding, keyword) => {
   if (keyword === "BRIEF-REQUIRES") return;
-  if (keyword === void 0 && finding.admittedAs === "requirement") return;
+  if (keyword === void 0 && isAdmittedClaim(finding)) return;
   if (finding.requirement !== void 0) finding.isRequirementRejected = true;
   if (finding.admittedAs !== "fix-break") delete finding.admittedAs;
   delete finding.requirement;
@@ -36476,7 +36487,7 @@ var owedCommit = (context) => {
   }
   return text.trim() === SETTLED ? void 0 : text.trim();
 };
-var markSuiteOwed = (context) => {
+var markSuiteOwed = (context, { isOwedAgain }) => {
   const earlier = owedCommit(context);
   const restore = () => {
     write(context, earlier ?? SETTLED);
@@ -36485,7 +36496,7 @@ var markSuiteOwed = (context) => {
   return {
     name: (fix) => {
       const paths = changedPaths(context, `${fix.before}..${fix.after}`);
-      if (paths !== void 0 && selectCodeChanges(context, paths, { since: fix.before, until: fix.after }).length === 0) {
+      if (!isOwedAgain && paths !== void 0 && selectCodeChanges(context, paths, { since: fix.before, until: fix.after }).length === 0) {
         restore();
       } else {
         write(context, fix.after);
@@ -36687,7 +36698,9 @@ var commitAndPush = async (session, findings, { label, record: record2 }) => {
     record2.outcome = "nothing to commit";
     return [];
   }
-  const owed = session.context.suite === void 0 || isSuiteLeftToCi(session.context) ? void 0 : markSuiteOwed(session.context);
+  const isOwedAgain = isSuiteOwedAgain(session.context);
+  const isOwed = isOwedAgain || session.context.suite !== void 0 && !isSuiteLeftToCi(session.context);
+  const owed = isOwed ? markSuiteOwed(session.context, { isOwedAgain }) : void 0;
   const removeCommitChecks = recordCommitChecks(session.context);
   const commit2 = await runBoundedAsync(
     session.context,
@@ -39660,10 +39673,10 @@ var admitOne = async (context, finding, treeBefore) => {
     kind: "requirement-check"
   });
 };
-var uncheckedCarriedBreaks = (context) => {
+var uncheckedBreaks = (context) => {
   const { carriedBreaks = [], findings } = context.state;
   return findings.filter(
-    (finding) => finding.admittedAs === "fix-break" && finding.outcome === "open" && finding.requirement !== void 0 && finding.isRequirementUnchecked === void 0 && !isCriticalOrMajor(finding) && !isSecurityHeld(context, finding) && carriedBreaks.some(({ id }) => id === finding.id)
+    (finding) => finding.admittedAs === "fix-break" && finding.outcome === "open" && finding.requirement !== void 0 && (finding.isRequirementUnchecked === true || finding.isRequirementUnchecked === void 0 && carriedBreaks.some(({ id }) => id === finding.id)) && !isCriticalOrMajor(finding) && !isSecurityHeld(context, finding)
   );
 };
 var admitRequirementBreaks = async (context, findings, { isBreak: isBreak2 = false } = {}) => {
@@ -39676,7 +39689,7 @@ var admitRequirementBreaks = async (context, findings, { isBreak: isBreak2 = fal
       ...claiming.filter(
         (finding) => needsAdmission(context, finding, { isBreak: isBreak2, siblings })
       ),
-      ...uncheckedCarriedBreaks(context)
+      ...uncheckedBreaks(context)
     ])
   ];
   if (asked.length === 0) return;
@@ -45679,20 +45692,16 @@ var specialistRounds = async (flow, { found, prReview, unchallenged }) => {
 
 // src/audit/fix-final-gate.ts
 import path89 from "node:path";
-var runOwedChecks = async (context) => {
-  const steps = [
-    ...isSuiteOwedHere(context) ? [unitStep] : [],
-    ...isPlaywrightOwed(context) ? [e2eStep] : []
-  ];
-  if (steps.length === 0) return;
+var runOwedPlaywright = async (context) => {
+  if (!isPlaywrightOwed(context)) return;
   context.stage?.("Checks");
   const { failedStep, isPassing } = await timeStage(
     context,
     "Checks",
     async () => runSteps(context, {
-      label: "owed-checks",
-      logFile: path89.join(context.auditFolder, "gate-owed-checks.log"),
-      steps,
+      label: "owed-e2e",
+      logFile: path89.join(context.auditFolder, "gate-owed-e2e.log"),
+      steps: [e2eStep],
       tier: "final"
     })
   );
@@ -46556,7 +46565,7 @@ var ciPath = async (flow) => {
   if (waited.kind === "new-failures") {
     throw park2(`CI red: ${waited.findings[0]?.summary ?? "a required check"}`);
   }
-  await runOwedChecks(context);
+  await runOwedPlaywright(context);
 };
 var finishFlow = async (flow) => {
   const { context, ownFixReviews, steps } = flow;
@@ -47858,7 +47867,7 @@ var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
   await steps.runProseCheck(context, context.preAuditHead);
   parkOnDiscardedTest(context);
   await settleHead(context, steps);
-  await runOwedChecks(context);
+  await runOwedPlaywright(context);
   await steps.recordPreexisting(context, context.state.findings);
   settleLeftovers(context);
 };

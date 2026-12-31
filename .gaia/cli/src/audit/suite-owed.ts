@@ -50,10 +50,12 @@ export const owedCommit = (context: OwedContext): string | undefined => {
  * known, so a run stopped as the commit lands leaves the record. `restore` takes
  * it back, for a commit that is refused or undone. `name` puts the commit's sha
  * in it, or takes it back when the commit is proven to change no code
- * (`selectCodeChanges`).
+ * (`selectCodeChanges`). With `isOwedAgain` (`isSuiteOwedAgain`) the suite is
+ * owed for an earlier fix, so `name` never takes it back.
  */
 export const markSuiteOwed = (
-  context: FlowContext
+  context: FlowContext,
+  {isOwedAgain}: {isOwedAgain: boolean}
 ): {
   name: (fix: Pick<FixRecord, 'after' | 'before'>) => void;
   restore: () => void;
@@ -71,6 +73,7 @@ export const markSuiteOwed = (
       const paths = changedPaths(context, `${fix.before}..${fix.after}`);
 
       if (
+        !isOwedAgain &&
         paths !== undefined &&
         selectCodeChanges(context, paths, {since: fix.before, until: fix.after})
           .length === 0

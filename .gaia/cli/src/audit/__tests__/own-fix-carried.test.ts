@@ -4,8 +4,12 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import type {Acceptance} from '../accept.js';
 import {carryFixBreaks} from '../carried-breaks.js';
+import {findingRow} from '../comment-finding-row.js';
 import {replacedFindings} from '../parked-minors.js';
+import {leftStandingTag, REASON_TAGS} from '../reason-tags.js';
+import {admitRequirementBreaks} from '../requirement-admit.js';
 import {addFindings} from '../review.js';
+import {callResult} from './challenge-fixtures.js';
 import {write} from './gate-manifest-repo.js';
 import type {OwnFixRun, Route} from './own-fix-world.js';
 import {
@@ -319,6 +323,52 @@ test('a rerun that leaves a carried Major break unrepaired parks without waiting
   await expect(run.run()).rejects.toMatchObject(parkedOn(/still broken/));
   expect(run.log).not.toContain('ci');
 });
+
+test.each([
+  ['whose confirmed requirement the brief no longer states', true],
+  ['that broke no requirement', false],
+])(
+  'a carried break %s, reported again with another one, has that claim checked before it is shown',
+  async (_name, hasOldClaim) => {
+    const text = 'the list keeps every row';
+    const run = ownFixRun({findings: []});
+
+    run.context.state.requirements = [{id: 'R1', source: 'issue #1', text}];
+    recordAt(run, run.context.preAuditHead, {
+      findings: [
+        {
+          ...BROKEN,
+          ...(hasOldClaim && {
+            requirement: {admitted: true, id: 'R1', text: 'an older wording'},
+          }),
+        },
+      ],
+    });
+    newerHead(run);
+    carryFixBreaks(run.context);
+    run.context.state.tier = {reason: 'no seed', tier: 'full'};
+
+    const [again] = addFindings(run.context, 'first-review', [
+      reported({id: BROKEN.id, requirement: {id: 'R1', text}}),
+    ]);
+
+    expect(again?.requirement).toEqual({id: 'R1', text});
+    expect(leftStandingTag(again!, () => true)).toBe(REASON_TAGS.anotherRun);
+    expect(findingRow({}, again!).join('\n')).not.toContain(text);
+
+    let questions = 0;
+
+    run.context.call = async () => {
+      questions += 1;
+
+      return callResult({result: `BRIEF-REQUIRES: "${text}"`});
+    };
+    await admitRequirementBreaks(run.context, [again!]);
+
+    expect(questions).toBe(1);
+    expect(findingRow({}, again!).join('\n')).toContain(text);
+  }
+);
 
 test('carries a Minor break a clean run listed into the next run', () => {
   const run = ownFixRun({});

@@ -1,6 +1,6 @@
 /**
- * The final tier of the gate with its repairs, each a fix of its own, and the
- * checks left to CI that a run can owe at its end.
+ * The final tier of the gate with its repairs, each a fix of its own, and
+ * Playwright when a run that left it to CI owes it at its end.
  */
 import path from 'node:path';
 import {AuditStop} from './audit-stop.js';
@@ -8,32 +8,29 @@ import {MAX_GATE_REPAIRS} from './fix-gate-repairs.js';
 import type {FixOutcome} from './fix.js';
 import {runFix} from './fix.js';
 import {runSteps} from './gate-steps.js';
-import {e2eStep, runGate, unitStep} from './gate.js';
-import {isPlaywrightOwed, isSuiteOwedHere} from './left-to-ci.js';
+import {e2eStep, runGate} from './gate.js';
+import {isPlaywrightOwed} from './left-to-ci.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
 import {timeStage} from './state.js';
 import {gitText} from './step-helpers.js';
 
 /**
- * Runs, before the run ends, the checks that were left to CI and are owed again
- * (`isSuiteOwedHere`, `isPlaywrightOwed`); parks when one fails.
+ * Runs Playwright before the run ends when it was left to CI and is owed again;
+ * parks when it fails. A later run's final tier runs it with no record of that.
  */
-export const runOwedChecks = async (context: FlowContext): Promise<void> => {
-  const steps = [
-    ...(isSuiteOwedHere(context) ? [unitStep] : []),
-    ...(isPlaywrightOwed(context) ? [e2eStep] : []),
-  ];
-
-  if (steps.length === 0) return;
+export const runOwedPlaywright = async (
+  context: FlowContext
+): Promise<void> => {
+  if (!isPlaywrightOwed(context)) return;
 
   context.stage?.('Checks');
 
   const {failedStep, isPassing} = await timeStage(context, 'Checks', async () =>
     runSteps(context, {
-      label: 'owed-checks',
-      logFile: path.join(context.auditFolder, 'gate-owed-checks.log'),
-      steps,
+      label: 'owed-e2e',
+      logFile: path.join(context.auditFolder, 'gate-owed-e2e.log'),
+      steps: [e2eStep],
       tier: 'final',
     })
   );

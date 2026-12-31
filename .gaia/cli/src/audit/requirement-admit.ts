@@ -70,10 +70,10 @@ const admitOne = async (
   });
 };
 
-// The breaks an earlier run left whose claim its record does not call admitted
-// (`carriedRequirement` reads that as checked): a check that never answered may
-// be why, so each is asked.
-const uncheckedCarriedBreaks = (context: FlowContext): Finding[] => {
+// The breaks whose claim no check has answered: one an earlier run left, unless
+// its record calls the claim admitted (`carriedRequirement` reads that as
+// checked), and one a re-report gave a claim since (`claimRequirement`).
+const uncheckedBreaks = (context: FlowContext): Finding[] => {
   const {carriedBreaks = [], findings} = context.state;
 
   return findings.filter(
@@ -81,10 +81,11 @@ const uncheckedCarriedBreaks = (context: FlowContext): Finding[] => {
       finding.admittedAs === 'fix-break' &&
       finding.outcome === 'open' &&
       finding.requirement !== undefined &&
-      finding.isRequirementUnchecked === undefined &&
+      (finding.isRequirementUnchecked === true ||
+        (finding.isRequirementUnchecked === undefined &&
+          carriedBreaks.some(({id}) => id === finding.id))) &&
       !isCriticalOrMajor(finding) &&
-      !isSecurityHeld(context, finding) &&
-      carriedBreaks.some(({id}) => id === finding.id)
+      !isSecurityHeld(context, finding)
   );
 };
 
@@ -111,7 +112,7 @@ export const admitRequirementBreaks = async (
       ...claiming.filter((finding) =>
         needsAdmission(context, finding, {isBreak, siblings})
       ),
-      ...uncheckedCarriedBreaks(context),
+      ...uncheckedBreaks(context),
     ]),
   ];
 

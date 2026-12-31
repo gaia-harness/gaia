@@ -5,14 +5,19 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import type {Effects} from '../effects.js';
 import {realEffects} from '../effects.js';
-import {runOwedChecks} from '../fix-final-gate.js';
+import {commitAndPush} from '../fix-commit.js';
+import {runOwedPlaywright} from '../fix-final-gate.js';
+import type {FixSession} from '../fix-session.js';
 import {runGate} from '../gate.js';
 import {isSuiteLeftToCi, requiredCommands} from '../left-to-ci.js';
-import type {FlowContext} from '../state.js';
-import {newSuiteState} from '../suite.js';
+import type {FixRecord, FlowContext} from '../state.js';
+import {emptyAuditState} from '../state.js';
+import {owedCommit} from '../suite-owed.js';
+import {newSuiteState, requireOwedSuite} from '../suite.js';
 import {fakeEffects, ok} from './fake-effects.js';
 import {flowContext, scriptedCalls} from './fix-world.js';
 import {
+  declare,
   git,
   REAL_CLI_TIMEOUT_MILLISECONDS,
   write,
@@ -358,6 +363,7 @@ const setup = ({
   const context = flowContext(fakeEffects(), scriptedCalls([]).call, {
     auditFolder: path.join(scratch, 'audit'),
     base,
+    branch: 'main',
     effects: {
       ...realEffects,
       run,
@@ -368,10 +374,31 @@ const setup = ({
       },
     },
     mainRoot: path.join(scratch, 'main'),
+    preAuditHead: git(root, 'rev-parse', 'HEAD').trim(),
     root,
   });
 
   return {context, ran};
+};
+
+/** Commits what the tree holds as a fix that declares `paths`. */
+const commitFix = async (
+  context: FlowContext,
+  paths: string[]
+): Promise<void> => {
+  const session = {
+    context,
+    folder: context.auditFolder,
+    resultFile: path.join(context.auditFolder, 'fixer-result.json'),
+    securityPaths: [],
+  } as unknown as FixSession;
+
+  const before = git(context.root, 'rev-parse', 'HEAD').trim();
+  const record = {after: before, before} as FixRecord;
+
+  declare(session, paths);
+  await commitAndPush(session, [], {label: 'round-1', record});
+  context.state.fixes.push(record);
 };
 
 const hasRun = (ran: readonly string[], command: string): boolean =>
@@ -449,34 +476,63 @@ describe(
       const {root} = context;
 
       await runGate(context, 'final', 'final-1');
-      await runOwedChecks(context);
+      await runOwedPlaywright(context);
 
       expect(hasRun(ran, 'pnpm pw')).toBe(false);
 
       write(root, WORKFLOW, SPLIT.replace(PLAYWRIGHT, 'pnpm x'));
       git(root, 'commit', '-q', '-a', '-m', 'fix');
-      await runOwedChecks(context);
+      await runOwedPlaywright(context);
 
       expect(hasRun(ran, 'pnpm pw')).toBe(true);
     });
 
-    test('is the suite owed again, and run, once a later fix edits only a shell file under .github', async () => {
-      const {context, ran} = setup();
-      const {root} = context;
+    test.each([
+      ['a shell file', '.github/audit/check.sh', 'exit 0\n'],
+      ['only a comment in a workflow', WORKFLOW, `# Why.\n${SPLIT}`],
+    ])(
+      'is the suite owed again once a later fix edits %s under .github, by every run until it passes',
+      async (_name, file, text) => {
+        const {context} = setup();
+        const {effects, root} = context;
+        const suiteExits = [1, 1, 0];
+        let suites = 0;
 
-      await runGate(context, 'fix', 'fix-1-1');
-      git(root, 'commit', '-q', '-a', '-m', 'fix');
-      await runOwedChecks(context);
+        effects.runAsync = async (command, args, options) => {
+          if (args.includes('commit')) {
+            return realEffects.run(command, args, options);
+          }
 
-      expect(hasRun(ran, 'pnpm test:ci')).toBe(false);
+          if (!args.includes('test:ci')) return ok();
 
-      write(root, '.github/audit/check.sh', 'exit 0\n');
-      git(root, 'add', '-A');
-      git(root, 'commit', '-q', '-m', 'second fix');
-      await runOwedChecks(context);
+          suites += 1;
 
-      expect(hasRun(ran, 'pnpm test:ci')).toBe(true);
-    });
+          return {...ok(), exitCode: suiteExits.shift() ?? 0};
+        };
+
+        await runGate(context, 'fix', 'fix-1-1');
+        await commitFix(context, [APP_FILE]);
+
+        expect(owedCommit(context)).toBeUndefined();
+
+        write(root, file, text);
+        await commitFix(context, [file]);
+
+        expect(owedCommit(context)).toBe(git(root, 'rev-parse', 'HEAD').trim());
+
+        const nextRun = async (): Promise<void> =>
+          requireOwedSuite({...context, state: emptyAuditState()});
+
+        await expect(requireOwedSuite(context)).rejects.toMatchObject({
+          verdict: 'parked',
+        });
+        await expect(nextRun()).rejects.toMatchObject({verdict: 'parked'});
+        await nextRun();
+        await nextRun();
+
+        expect(suites).toBe(3);
+      }
+    );
 
     test('is owed again, and run, once a later fix changes code outside the app folders', async () => {
       const {context, ran} = setup();
@@ -486,7 +542,7 @@ describe(
       write(root, 'tools/build.ts', 'export {};\n');
       git(root, 'add', '-A');
       git(root, 'commit', '-q', '-m', 'fix');
-      await runOwedChecks(context);
+      await runOwedPlaywright(context);
 
       expect(hasRun(ran, 'pnpm pw')).toBe(true);
     });

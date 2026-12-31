@@ -224,7 +224,10 @@ test('a fix that changed only a comment owes no suite', async () => {
     return run(command, args, options);
   };
 
-  markSuiteOwed(context).name({after: 'head-2', before: 'head-1'});
+  markSuiteOwed(context, {isOwedAgain: false}).name({
+    after: 'head-2',
+    before: 'head-1',
+  });
 
   expect(owedCommit(context)).toBeUndefined();
 });

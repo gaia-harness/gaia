@@ -34,7 +34,7 @@ import {describedReview} from './description-review.js';
 import {checkDirection} from './direction-check.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
 import {isProtectedPath} from './fix-commit.js';
-import {repairFinalGate, runOwedChecks} from './fix-final-gate.js';
+import {repairFinalGate, runOwedPlaywright} from './fix-final-gate.js';
 import type {FixOutcome} from './fix.js';
 import {runFix} from './fix.js';
 import {flowSteps} from './flow-steps.js';
@@ -372,7 +372,7 @@ export const runDefaultFlow = async (
   await steps.runProseCheck(context, context.preAuditHead);
   parkOnDiscardedTest(context);
   await settleHead(context, steps);
-  await runOwedChecks(context);
+  await runOwedPlaywright(context);
   await steps.recordPreexisting(context, context.state.findings);
   settleLeftovers(context);
 };

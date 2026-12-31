@@ -16,7 +16,7 @@ import {readResult} from './fix-session.js';
 import {runBoundedAsync} from './gate.js';
 import {refuseMovedHead} from './head-check.js';
 import {writeInstructions} from './isolation.js';
-import {isSuiteLeftToCi} from './left-to-ci.js';
+import {isSuiteLeftToCi, isSuiteOwedAgain} from './left-to-ci.js';
 import {hunksBetween, shiftedLine} from './line-shift.js';
 import {changedPaths} from './path-classes.js';
 import type {Finding, FixRecord, FlowContext} from './state.js';
@@ -345,10 +345,12 @@ export const commitAndPush = async (
 
   // Before the commit: a run stopped as it lands must leave the record.
   // The run waits for CI's suite, so a commit whose suite CI runs owes none.
+  const isOwedAgain = isSuiteOwedAgain(session.context);
+  const isOwed =
+    isOwedAgain ||
+    (session.context.suite !== undefined && !isSuiteLeftToCi(session.context));
   const owed =
-    session.context.suite === undefined || isSuiteLeftToCi(session.context) ?
-      undefined
-    : markSuiteOwed(session.context);
+    isOwed ? markSuiteOwed(session.context, {isOwedAgain}) : undefined;
   const removeCommitChecks = recordCommitChecks(session.context);
   const commit = await runBoundedAsync(
     session.context,

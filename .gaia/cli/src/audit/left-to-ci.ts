@@ -417,20 +417,20 @@ export const isSuiteLeftToCi = (context: FlowContext): boolean => {
 };
 
 /**
- * Whether the suite was left to CI and the branch has since edited `.github/`,
- * with no passing run of it beside a review on this head.
+ * Whether the staged fix edits `.github/` after this run left the suite to CI,
+ * which may then no longer run it.
  */
-export const isSuiteOwedHere = (context: FlowContext): boolean => {
-  if (!suiteLeft.has(context.state) || !editsGithubFolder(context))
-    return false;
-
-  const last = context.suite?.last;
-
-  return !(
-    last?.isPassing === true &&
-    last.head === git(context, 'rev-parse', 'HEAD').stdout.trim()
-  );
-};
+export const isSuiteOwedAgain = (context: FlowContext): boolean =>
+  suiteLeft.has(context.state) &&
+  git(
+    context,
+    'diff',
+    '--cached',
+    '--no-renames',
+    '--name-only',
+    '--',
+    '.github/'
+  ).stdout !== '';
 
 const PLAYWRIGHT_SCRIPT = /^pnpm -C (?<folder>\S+) pw$/;
 

@@ -259,6 +259,37 @@ describe.each<Route>(['default', 'light'])(
       ).toMatchObject({admittedAs: 'fix-break', requirement: {text}});
     });
 
+    test('checks the claim a later review adds to a break that had none', async () => {
+      const text = 'the list keeps every row';
+      const run = ownFixRun({
+        leaves: {'fix-review': {outcome: 'open'}},
+        reviews: [
+          [broken()],
+          [broken({id: BROKEN.id, requirement: {id: 'R1', text}})],
+        ],
+        route,
+      });
+      const review = run.context.call;
+      let questions = 0;
+
+      run.context.state.requirements = [{id: 'R1', source: 'issue #1', text}];
+
+      run.context.call = async (spec) => {
+        if (spec.kind !== 'dispute') return review(spec);
+
+        questions += 1;
+
+        return callResult({result: 'BRIEF-SILENT'});
+      };
+
+      await run.run();
+
+      expect(questions).toBe(1);
+      expect(
+        run.context.state.findings.find(({id}) => id === BROKEN.id)?.requirement
+      ).toBeUndefined();
+    });
+
     test('records that the check confirmed the claim of a break, and the next run does not ask again', async () => {
       const text = 'the list keeps every row';
       const confirmed = ownFixRun({

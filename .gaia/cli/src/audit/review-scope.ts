@@ -3,6 +3,7 @@ import path from 'node:path';
 import {isFixerNote, unsettledQuestion} from './finding-notes.js';
 import {ownFixRecordFields} from './record.js';
 import type {RecordFinding} from './record.js';
+import {isAdmittedClaim} from './requirement-claim.js';
 import type {Finding, FlowContext} from './state.js';
 import {isSettledByCheck, isWeakTest, logEvent} from './state.js';
 import {git} from './step-helpers.js';
@@ -274,15 +275,6 @@ export const writeWholeRangeScope = (
   }),
   isWholeRange: true,
 });
-
-// A break keeps its own mark, so only the check's answer says one admitted its
-// claim.
-const isAdmittedClaim = ({
-  admittedAs,
-  isRequirementUnchecked,
-}: Finding): boolean =>
-  admittedAs === 'requirement' ||
-  (admittedAs === 'fix-break' && isRequirementUnchecked === false);
 
 const toRecordFinding = (held: Finding): RecordFinding => {
   const {
