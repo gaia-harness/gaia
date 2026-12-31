@@ -52,8 +52,8 @@ export const markFixBreak = (finding: Finding): void => {
 
 /**
  * Whether the review of an audit's fix says that fix broke `finding`. An answer
- * with no `worked_before` may be naming a break, so only a plain no keeps a new
- * finding from being repaired.
+ * with no `worked_before` may be naming a break, so a new finding with
+ * none counts as one.
  */
 export const isBreak = ({workedBefore}: Finding, isNew: boolean): boolean =>
   isNew ? workedBefore !== false : workedBefore === true;

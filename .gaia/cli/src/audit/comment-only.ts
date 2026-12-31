@@ -275,8 +275,7 @@ const withoutCommentOnlyBundles = (
 /**
  * The paths among `paths` that are neither documentation, a script proven to
  * differ only in comments since the commit `since` (in the working tree, or up
- * to the commit `until`), nor a bundle rebuilt from such scripts alone. An added
- * or deleted file, or one with another mode, always counts.
+ * to the commit `until`), nor a bundle rebuilt from such scripts alone.
  */
 export const selectCodeChanges = (
   context: FlowContext,

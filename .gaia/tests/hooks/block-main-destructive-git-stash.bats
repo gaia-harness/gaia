@@ -114,9 +114,9 @@ run_hook_from() {
     run_hook_from "$command" "$TREE_A"
     assert_denied_by_json || { echo "not denied: $command"; return 1; }
   done
-  # one segment, one beside a command split over lines, a hash-named second
-  # segment, and a stack with no peer entry stay allowed
-  for command in 'git stash drop' $'git stash pop && pnpm test \\\n  --run' $'git stash drop && pnpm test \\\n  --run'; do
+  # one segment, one beside a `$( )` or a command split over lines, a hash-named
+  # second segment, and a stack with no peer entry stay allowed
+  for command in 'git stash drop' 'git stash pop && echo "$(date)"' $'git stash pop && pnpm test \\\n  --run' $'git stash drop && pnpm test \\\n  --run'; do
     run_hook_from "$command" "$TREE_A"
     assert_allowed_by_json || { echo "denied: $command"; return 1; }
   done

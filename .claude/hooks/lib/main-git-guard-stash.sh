@@ -119,8 +119,9 @@ _stash_deny() {
 
 _STASH_NAME_OWN="Find this branch's own entries with 'git stash list' and name one ('git stash pop stash@{n}' or its hash)."
 
-# _stash_shifted: 1 once an earlier stash segment of this command pushed or
-# removed an entry. Set by stash_rule_reason; the process is one command.
+# _stash_shifted: 1 once an earlier stash segment pushed or removed an entry in
+# this reading of the command. Set by stash_rule_reason; the walk in
+# block-main-destructive-git.sh clears it before each further reading.
 _stash_shifted=0
 
 # stash_rule_reason <directory> <ambiguous>: set stash_reason to the deny reason
