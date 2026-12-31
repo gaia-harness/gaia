@@ -61,10 +61,10 @@
 # and so is one whose fitnessBasisVersion differs from the main checkout's
 # .gaia/VERSION (a cache with no such key, once), or whose buildBasis differs
 # from its .gaia/VERSION-dev (a cache with no such key, never): an update to or
-# from a local build of the same version changes only the second. The blend record is
-# deliberately not a basis: a record change cannot raise the count
-# before its update lands, and the landing changes .gaia/VERSION. A cache whose
-# dependencyBasis differs from the main checkout's lockfile is past its TTL too,
+# from a local build of the same version changes only the second. The blend
+# record is deliberately not a basis: a record change cannot raise the count
+# before its update lands, and the landing changes one of those two files. A
+# cache whose dependencyBasis differs from the main checkout's lockfile is past its TTL too,
 # so the values an update run did not recompute refresh once the main checkout
 # holds the update. A missing lockfile or a cache with no such key forces
 # nothing.
@@ -425,8 +425,8 @@ esac
 
 # ---------- updateHold ----------
 # An empty dependency or version base, recorded by the bust or read now, is
-# unknown, not changed. An empty build base means no local build; only a hold
-# with no such key is unknown.
+# unknown, not changed. An empty build base means no local build; only a
+# missing or null one is unknown.
 update_hold="null"
 held_version=""
 held_claim=""

@@ -127,7 +127,7 @@ On exit 127 the branch is older than the script: run the main checkout's copy in
 - **It returned the session to the main checkout.** Run the script.
 - **`No-op: there is no active EnterWorktree session to exit`**, or the session is still in the tree. The session started there and cannot leave, and removing its folder makes every later command fail. Keep the worktree: do not run the script, by any path or with a `cd` in front, and do not remove the tree another way. Then:
   1. Do every other step the run still owes, its cost record included. A step that needs the main checkout pulled cannot run yet: it goes into the message below.
-  2. End the report with this message in a bare fence, filled in. Below the cleanup command, add the command of each step that waits for the pull, with absolute paths:
+  2. End the report with this message in a bare fence, filled in. Below the cleanup command, add each step that waits for the pull: its command with absolute paths, or the line its own section gives for it:
 
 ```
 PR #<N> is merged. Its worktree is still at <ABSOLUTE-PATH-TO-WORKTREE>, because this session runs in it.
@@ -180,7 +180,7 @@ bash <main checkout path>/.gaia/scripts/update-gaia-drift.sh --features <main ch
 
 Handle its `APPLY` and `ASK` lines by `.claude/skills/update-gaia/SKILL.md` `## Step 9c: Carry new setup features`, with each reference read from the main checkout. That step waits for this checkout, so each feature records it only after it ran here. Skip a reference step that repeats this leftover-file cleanup. Report each `SETUP` id as "run /setup-gaia", and the reason after `DRIFT_FAILED`.
 
-When the pull was skipped or failed, run none of this and add to the printed next steps: `ask Claude to run the leftover-file cleanup once the main checkout is pulled`. A sub-agent adds two lines to its continuation prompt instead: the listing command with the note `review the list, then re-run it with --apply to delete the leftover files`, and `run /setup-gaia from the main checkout to carry the machine-scope setup features this update deferred`.
+When the pull was skipped or failed, or this session keeps its worktree, run none of this and add to the next steps you give the user: `ask Claude to run the leftover-file cleanup once the main checkout is pulled`. A sub-agent adds two lines to its continuation prompt instead: the listing command with the note `review the list, then re-run it with --apply to delete the leftover files`, and `run /setup-gaia from the main checkout to carry the machine-scope setup features this update deferred`.
 
 ## Releasing the claim on an unmerged ending
 
