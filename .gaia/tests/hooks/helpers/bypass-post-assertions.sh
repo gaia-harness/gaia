@@ -40,6 +40,25 @@ pr view 12 --json isDraft --jq .isDraft
 pr ready 12" ] || { printf 'the POST is not followed by the ready flip as the last gh call:\n%s\n' "$(cat "$MGF_GH_LOG")" >&2; return 1; }
 }
 
+# plant_exempt_bundle <directory> <answer>: a stub bundle in <directory> that
+# logs its arguments and then gives <answer>.
+plant_exempt_bundle() {
+  local answer
+  # shellcheck disable=SC2016 # the stub bundle expands its own positionals
+  case "$2" in
+    exempt) answer='printf "exempt %s\n" "$8"' ;;
+    not-exempt) answer='printf "not exempt: apps/web/app/x.ts changes more than comments\n"; exit 1' ;;
+    exempt-with-exit-1) answer='printf "exempt %s\n" "$8"; exit 1' ;;
+    unknown-command) answer='echo "unknown subcommand: exempt" >&2; exit 2' ;;
+    another-head) answer='printf "exempt 0123456789abcdef0123456789abcdef01234567\n"' ;;
+    silent) answer=':' ;;
+    *) echo "plant_exempt_bundle: no answer named $2" >&2; return 1 ;;
+  esac
+  mkdir -p "$1/.gaia/cli"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\n%s\n' "$1/.gaia/cli/calls.log" "$answer" > "$1/.gaia/cli/gaia"
+  chmod +x "$1/.gaia/cli/gaia"
+}
+
 assert_allowed_silently() {
   [ "$status" -eq 0 ] || return 1
   [ -z "$output" ] || { printf 'expected an allow (empty stdout), got: %s\n' "$output" >&2; return 1; }

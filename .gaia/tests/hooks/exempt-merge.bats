@@ -40,24 +40,6 @@ setup() {
 
 EXEMPT_DESCRIPTION='skipped: comments, docs or class names only'
 
-# plant_exempt_bundle <directory> <answer>: a stub bundle in <directory> that
-# logs its arguments and then gives <answer>.
-plant_exempt_bundle() {
-  local answer
-  case "$2" in
-    exempt) answer='printf "exempt %s\n" "$8"' ;;
-    not-exempt) answer='printf "not exempt: apps/web/app/x.ts changes more than comments\n"; exit 1' ;;
-    exempt-with-exit-1) answer='printf "exempt %s\n" "$8"; exit 1' ;;
-    unknown-command) answer='echo "unknown subcommand: exempt" >&2; exit 2' ;;
-    another-head) answer='printf "exempt 0123456789abcdef0123456789abcdef01234567\n"' ;;
-    silent) answer=':' ;;
-    *) echo "plant_exempt_bundle: no answer named $2" >&2; return 1 ;;
-  esac
-  mkdir -p "$1/.gaia/cli"
-  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\n%s\n' "$1/.gaia/cli/calls.log" "$answer" > "$1/.gaia/cli/gaia"
-  chmod +x "$1/.gaia/cli/gaia"
-}
-
 # exempt_pull_request [<answer>]: an unreviewed app change, with the main
 # checkout's bundle giving <answer> (exempt when absent).
 exempt_pull_request() {
@@ -253,6 +235,24 @@ EOF
     [ "$status" -eq 2 ] || { echo "case $run_kind: exit $status, output: $output"; return 1; }
     grep -qF -- 'stopped (exit 128) before it reached a decision' <<<"$stderr" || { echo "case $run_kind: $stderr"; return 1; }
   done
+}
+
+# bats test_tags=protected
+@test "the merge gate refuses when it cannot start a process after setting its trap" {
+  local payload='{"tool_name":"Bash","tool_input":{"command":"gh pr merge 12 --squash"}}'
+  # Root is not held to the process limit.
+  [ "$(id -u)" -ne 0 ]
+  exempt_pull_request
+  # The limit drops once the gate has set its trap, so its next fork fails.
+  # Bash retries a failed fork for about half a minute before it gives up.
+  cat > "$BATS_TEST_TMPDIR/limit-after-trap.sh" <<'EOF'
+trap() { builtin trap "$@"; case "$1" in _gate_refuse_broken_exit*) ulimit -u 1 ;; esac; }
+EOF
+  # shellcheck disable=SC2016 # the inner bash expands its own positionals
+  run --separate-stderr env BASH_ENV="$BATS_TEST_TMPDIR/limit-after-trap.sh" \
+    bash -c 'cd "$1" && printf %s "$2" | bash "$3"' _ "$REPO" "$payload" "$MGF_HOOK"
+  [ "$status" -eq 2 ] || { echo "exit $status, output: $output, $stderr"; return 1; }
+  grep -qF -- 'before it reached a decision' <<<"$stderr" || { echo "$stderr"; return 1; }
 }
 
 @test "an exempt pull request whose head already carries a success status is allowed with no POST" {

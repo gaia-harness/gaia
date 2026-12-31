@@ -14,13 +14,13 @@ import {codeLines, inlineCodeOf, isFenceLine} from './markdown-code.js';
 
 /** Comment text a tool parses: changing it changes behavior. */
 export const DIRECTIVE =
-  /eslint-(?:disable|enable)|@ts-(?:expect-error|ignore|nocheck|check)|shellcheck\s+(?:disable|enable|source|shell)|prettier-ignore|(?:istanbul|c8|v8)\s+ignore|biome-ignore|oxlint-|react-doctor-(?:disable|enable)|@vitest-environment|@jsx|webpack[A-Z]|sourceMappingURL|gaia-lint-ignore|gaia:maintainer-only|\w:\s*(?:ignore|skip|disable)\b|\bnosem(?:grep)?\b|\bNOSONAR\b|kics-scan|\b(?:lgtm|codeql)\s*\[|\w-ignore\b|actionlint\s+ignore|\w(?:lint|check)[-:\s]*(?:disable|enable|ignore|allow)|\bnoqa\b|gitleaks:allow|pragma:\s*allowlist|renovate:|bats\s+(?:test|file)_tags|sanctioned copy of|subset of|knip-ignore|@refresh|^\/\/\/\s*<(?:reference|amd-)|[#@]__(?:PURE|NO_SIDE_EFFECTS)__|^\/\*\s*(?:eslint(?:-env)?\s|globals?\s|exported\s)/;
+  /eslint-(?:disable|enable)|@ts-(?:expect-error|ignore|nocheck|check)|shellcheck\s+(?:disable|enable|source|shell)|prettier-ignore|(?:istanbul|c8|v8)\s+ignore|biome-ignore|oxlint-|react-doctor-(?:disable|enable)|@(?:vitest|jest)-environment|node:coverage\s+(?:ignore|disable|enable)|Stryker\s+(?:disable|restore)|@jsx|webpack[A-Z]|sourceMappingURL|gaia-lint-ignore|gaia:maintainer-only|\w:\s*(?:ignore|skip|disable)\b|\bnosem(?:grep)?\b|\bNOSONAR\b|kics-scan|\b(?:lgtm|codeql)\s*\[|\w-ignore\b|actionlint\s+ignore|\w(?:lint|check)[-:\s]*(?:disable|enable|ignore|allow)|\bnoqa\b|gitleaks:allow|pragma:\s*allowlist|renovate:|bats\s+(?:test|file)_tags|sanctioned copy of|subset of|knip-ignore|@refresh|^\/\/\/\s*<(?:reference|amd-)|[#@]__(?:PURE|NO_SIDE_EFFECTS)__|^\/\*\s*(?:eslint(?:-env)?\s|globals?\s|exported\s)/;
 
 // Directives that cover a whole file or their own line, so the number of lines
 // down to the next code changes nothing. A directive not named here keeps its
 // gap, which refuses rather than passes one that binds to the next line.
 const GAP_FREE_DIRECTIVE =
-  /(?:eslint|oxlint|stylelint)-(?:disable|enable)(?!-next-line)|@ts-(?:nocheck|check)|@vitest-environment|@jsx|@refresh|sourceMappingURL|gaia:maintainer-only|bats\s+file_tags|\bnoqa\b|gitleaks:allow|pragma:\s*allowlist(?!\s+nextline)|^\/\/\/\s*<(?:reference|amd-)|^\/\*\s*(?:eslint(?:-env)?\s|globals?\s|exported\s)/g;
+  /(?:eslint|oxlint|stylelint)-(?:disable|enable)(?!-next-line)|@ts-(?:nocheck|check)|@(?:vitest|jest)-environment|@jsx|@refresh|sourceMappingURL|gaia:maintainer-only|bats\s+file_tags|\bnoqa\b|gitleaks:allow|pragma:\s*allowlist(?!\s+nextline)|^\/\/\/\s*<(?:reference|amd-)|^\/\*\s*(?:eslint(?:-env)?\s|globals?\s|exported\s)/g;
 // A value-set marker trailing its declaration covers that line only.
 const VALUE_SET_MARKER = /sanctioned copy of|subset of/g;
 
@@ -84,7 +84,10 @@ const wordsOf = (text: string): string[] =>
     .map((token) => token.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, ''))
     .filter((word) => word !== '');
 
-const markdownDirectives = (text = ''): MarkdownDirectives => {
+const markdownDirectives = (
+  text = '',
+  {isWordlessMarker = true} = {}
+): MarkdownDirectives => {
   const lines = text.split('\n');
   const fenced = codeLines(lines);
   const keys: string[] = [];
@@ -108,7 +111,7 @@ const markdownDirectives = (text = ''): MarkdownDirectives => {
     for (const [index, line] of text.slice(from, to).split('\n').entries()) {
       const isFenced = fenced.has(first + index);
 
-      if (isFenced || isWordlessLine(line)) {
+      if (isWordlessMarker && (isFenced || isWordlessLine(line))) {
         closeSegment();
         markerOffsets.push(words.length);
         // A fenced line is code, so it must stay byte-identical.
@@ -285,6 +288,25 @@ const isTextMovedAcross = (
 
       return pairs.some(([x, y]) => x < offset !== y < current);
     })
+  );
+};
+
+/**
+ * Whether a page's directive comments differ, or text crossed one. Unlike the
+ * prose-only proof, this leaves fences and other wordless lines free to change.
+ */
+export const isDirectiveChanged = (
+  before: string | undefined,
+  after: string | undefined
+): boolean => {
+  const options = {isWordlessMarker: false};
+  const old = markdownDirectives(before, options);
+  const current = markdownDirectives(after, options);
+
+  return (
+    old.keys.join('\n') !== current.keys.join('\n') ||
+    // The alignment has a size budget, so a page with no directive skips it.
+    (old.keys.length > 0 && isTextMovedAcross(old, current))
   );
 };
 

@@ -158,6 +158,26 @@ describe('isCommentOrClassOnly', () => {
       'const a = 1;\n',
     ],
     [
+      'a line-limit exemption',
+      '// gaia-line-limit: exempt until this file is split\nexport const a = 1;\n',
+      'export const a = 1;\n',
+    ],
+    [
+      'a Jest environment',
+      '// @jest-environment node\nexport const a = 1;\n',
+      '// @jest-environment jsdom\nexport const a = 1;\n',
+    ],
+    [
+      'a Node coverage directive',
+      '/* node:coverage ignore next */\nconst a = 1;\n',
+      'const a = 1;\n',
+    ],
+    [
+      'a Stryker directive',
+      '// Stryker disable next-line all\nconst a = 1;\n',
+      'const a = 1;\n',
+    ],
+    [
       'the text beside a class',
       '<p className="text-sm">Hi</p>;\n',
       '<p className="text-base">Bye</p>;\n',

@@ -59,6 +59,15 @@ describe('setup runs-on-pull-request', () => {
     expect(ask(workflow)).toBe('0 no');
   });
 
+  test.each(['release+x', 'release*x', 'release?x'])(
+    'an escaped quantifier in a filter names the branch %s',
+    (branch) => {
+      const escaped = branch.replace(/[*+?]/, String.raw`\$&`);
+
+      expect(ask(onlyBranch(escaped), branch)).toBe('0 yes');
+    }
+  );
+
   test('a single star stops at a slash and a double one does not', () => {
     expect(ask(onlyBranch('release/*'), 'release/2/x')).toBe('0 no');
     output = '';

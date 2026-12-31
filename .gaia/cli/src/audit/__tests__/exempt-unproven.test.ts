@@ -148,6 +148,124 @@ describe('a change that keeps its audit or review', () => {
     expect(code).toBe(EXEMPT_EXIT.unproven);
   });
 
+  test.each<[string, string, string, string]>([
+    [
+      'a lint directive removed from a script',
+      APP,
+      `// eslint-disable-next-line no-console\n${PAGE}`,
+      PAGE,
+    ],
+    [
+      'a type check directive added to a script',
+      APP,
+      PAGE,
+      `// @ts-nocheck\n${PAGE}`,
+    ],
+    [
+      'an expected type error reworded in a script',
+      APP,
+      `// @ts-expect-error -- a\n${PAGE}`,
+      `// @ts-expect-error -- b\n${PAGE}`,
+    ],
+    [
+      'a formatter directive added to a script',
+      APP,
+      PAGE,
+      `// prettier-ignore\n${PAGE}`,
+    ],
+    [
+      'a coverage directive added to a script',
+      APP,
+      PAGE,
+      `/* v8 ignore next */\n${PAGE}`,
+    ],
+    [
+      'a test environment changed in a script',
+      APP,
+      `// @vitest-environment node\n${PAGE}`,
+      `// @vitest-environment jsdom\n${PAGE}`,
+    ],
+    [
+      'a deprecation tag added to a script',
+      APP,
+      PAGE,
+      `/** @deprecated */\n${PAGE}`,
+    ],
+    [
+      'an unused-export tag removed from a script',
+      APP,
+      `/** @public */\n${PAGE}`,
+      PAGE,
+    ],
+    [
+      'a line limit exemption added to a script',
+      APP,
+      PAGE,
+      `// gaia-line-limit: exempt until this file is split\n${PAGE}`,
+    ],
+    [
+      'a JSDoc type changed in a JavaScript file',
+      'docs/tool.js',
+      '/** @type {string} */\nexport let a;\n',
+      '/** @type {number} */\nexport let a;\n',
+    ],
+    [
+      'a type reference added to a script',
+      APP,
+      PAGE,
+      `/// <reference types="node" />\n${PAGE}`,
+    ],
+    [
+      'a value set marker removed from a script',
+      APP,
+      `// sanctioned copy of src/a.ts#names\n${PAGE}`,
+      PAGE,
+    ],
+    [
+      'a maintainer-only marker added to a page',
+      'wiki/entities/Plain.md',
+      'A page\n',
+      '<!-- gaia:maintainer-only:start -->\nA page\n<!-- gaia:maintainer-only:end -->\n',
+    ],
+    [
+      'a Markdown lint directive added to a page',
+      'docs/guide.md',
+      'A guide\n',
+      '<!-- markdownlint-disable -->\nA guide\n',
+    ],
+    [
+      'a formatter directive removed from a page',
+      'docs/guide.md',
+      '<!-- prettier-ignore -->\nA guide\n',
+      'A guide\n',
+    ],
+    [
+      'a generated region marker renamed in a page',
+      'docs/guide.md',
+      '<!-- region a -->\nA guide\n<!-- endregion -->\n',
+      '<!-- region b -->\nA guide\n<!-- endregion -->\n',
+    ],
+    [
+      'a harness marker changed in a page',
+      'docs/guide.md',
+      '<!-- gaia-harden: a -->\nA guide\n',
+      '<!-- gaia-harden: b -->\nA guide\n',
+    ],
+  ])('a comment a tool reads: %s', (_kind, file, before, after) => {
+    world.startOver();
+    world.put(file, before);
+    world.git('add', '-A');
+    // Some cases start from the base text, which leaves nothing to commit.
+    world.git('commit', '-qm', 'x', '--allow-empty', '--no-verify');
+    const from = world.git('rev-parse', 'HEAD');
+    world.put(file, after);
+    const {code, output} = world.exempt(world.commit(), from);
+
+    expect(output).toMatch(/^not exempt: /);
+    expect(output).toContain(file);
+    expect(code).toBe(EXEMPT_EXIT.unproven);
+  });
+
   test('a branch cannot exempt its own page by editing the lists', () => {
     const {code} = world.answerFor(() => {
       const lists = JSON.parse(
@@ -163,6 +281,23 @@ describe('a change that keeps its audit or review', () => {
     });
 
     expect(code).toBe(EXEMPT_EXIT.unproven);
+  });
+
+  test('a page that loses its maintainer-only markers', () => {
+    world.startOver();
+    world.put(
+      'wiki/entities/Plain.md',
+      '<!-- gaia:maintainer-only:start -->\nSecret\n<!-- gaia:maintainer-only:end -->\n'
+    );
+    const marked = world.commit();
+    world.put('wiki/entities/Plain.md', 'Secret\n');
+    const head = world.commit();
+
+    expect(world.exempt(head, marked)).toEqual({
+      code: EXEMPT_EXIT.unproven,
+      output:
+        'not exempt: wiki/entities/Plain.md changes a directive comment or moves text across one\n',
+    });
   });
 
   test('nothing changed', () => {

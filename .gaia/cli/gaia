@@ -31806,8 +31806,8 @@ var inlineCodeOf = (lines2, code) => lines2.map((line, index) => code.has(index)
 ]).map((match) => (match[2] ?? "").replaceAll(/\s+/g, " "));
 
 // src/audit/prose-only.ts
-var DIRECTIVE = /eslint-(?:disable|enable)|@ts-(?:expect-error|ignore|nocheck|check)|shellcheck\s+(?:disable|enable|source|shell)|prettier-ignore|(?:istanbul|c8|v8)\s+ignore|biome-ignore|oxlint-|react-doctor-(?:disable|enable)|@vitest-environment|@jsx|webpack[A-Z]|sourceMappingURL|gaia-lint-ignore|gaia:maintainer-only|\w:\s*(?:ignore|skip|disable)\b|\bnosem(?:grep)?\b|\bNOSONAR\b|kics-scan|\b(?:lgtm|codeql)\s*\[|\w-ignore\b|actionlint\s+ignore|\w(?:lint|check)[-:\s]*(?:disable|enable|ignore|allow)|\bnoqa\b|gitleaks:allow|pragma:\s*allowlist|renovate:|bats\s+(?:test|file)_tags|sanctioned copy of|subset of|knip-ignore|@refresh|^\/\/\/\s*<(?:reference|amd-)|[#@]__(?:PURE|NO_SIDE_EFFECTS)__|^\/\*\s*(?:eslint(?:-env)?\s|globals?\s|exported\s)/;
-var GAP_FREE_DIRECTIVE = /(?:eslint|oxlint|stylelint)-(?:disable|enable)(?!-next-line)|@ts-(?:nocheck|check)|@vitest-environment|@jsx|@refresh|sourceMappingURL|gaia:maintainer-only|bats\s+file_tags|\bnoqa\b|gitleaks:allow|pragma:\s*allowlist(?!\s+nextline)|^\/\/\/\s*<(?:reference|amd-)|^\/\*\s*(?:eslint(?:-env)?\s|globals?\s|exported\s)/g;
+var DIRECTIVE = /eslint-(?:disable|enable)|@ts-(?:expect-error|ignore|nocheck|check)|shellcheck\s+(?:disable|enable|source|shell)|prettier-ignore|(?:istanbul|c8|v8)\s+ignore|biome-ignore|oxlint-|react-doctor-(?:disable|enable)|@(?:vitest|jest)-environment|node:coverage\s+(?:ignore|disable|enable)|Stryker\s+(?:disable|restore)|@jsx|webpack[A-Z]|sourceMappingURL|gaia-lint-ignore|gaia:maintainer-only|\w:\s*(?:ignore|skip|disable)\b|\bnosem(?:grep)?\b|\bNOSONAR\b|kics-scan|\b(?:lgtm|codeql)\s*\[|\w-ignore\b|actionlint\s+ignore|\w(?:lint|check)[-:\s]*(?:disable|enable|ignore|allow)|\bnoqa\b|gitleaks:allow|pragma:\s*allowlist|renovate:|bats\s+(?:test|file)_tags|sanctioned copy of|subset of|knip-ignore|@refresh|^\/\/\/\s*<(?:reference|amd-)|[#@]__(?:PURE|NO_SIDE_EFFECTS)__|^\/\*\s*(?:eslint(?:-env)?\s|globals?\s|exported\s)/;
+var GAP_FREE_DIRECTIVE = /(?:eslint|oxlint|stylelint)-(?:disable|enable)(?!-next-line)|@ts-(?:nocheck|check)|@(?:vitest|jest)-environment|@jsx|@refresh|sourceMappingURL|gaia:maintainer-only|bats\s+file_tags|\bnoqa\b|gitleaks:allow|pragma:\s*allowlist(?!\s+nextline)|^\/\/\/\s*<(?:reference|amd-)|^\/\*\s*(?:eslint(?:-env)?\s|globals?\s|exported\s)/g;
 var VALUE_SET_MARKER = /sanctioned copy of|subset of/g;
 var isBoundToNextLine = (comment, placement) => {
   const rest = comment.replaceAll(GAP_FREE_DIRECTIVE, " ");
@@ -31826,7 +31826,7 @@ var isWordlessLine = (line) => {
   return trimmed !== "" && (isFenceLine(trimmed) || !/[\p{L}\p{N}]/u.test(trimmed));
 };
 var wordsOf = (text) => text.split(/\s+/).map((token) => token.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, "")).filter((word) => word !== "");
-var markdownDirectives = (text = "") => {
+var markdownDirectives = (text = "", { isWordlessMarker = true } = {}) => {
   const lines2 = text.split("\n");
   const fenced = codeLines(lines2);
   const keys = [];
@@ -31845,7 +31845,7 @@ var markdownDirectives = (text = "") => {
     const first = text.slice(0, from).split("\n").length - 1;
     for (const [index, line] of text.slice(from, to).split("\n").entries()) {
       const isFenced = fenced.has(first + index);
-      if (isFenced || isWordlessLine(line)) {
+      if (isWordlessMarker && (isFenced || isWordlessLine(line))) {
         closeSegment();
         markerOffsets.push(words2.length);
         skeleton.push(isFenced ? line : line.trim());
@@ -31939,6 +31939,13 @@ var isTextMovedAcross = (before, after) => {
     return pairs.some(([x, y]) => x < offset !== y < current);
   });
 };
+var isDirectiveChanged = (before, after) => {
+  const options = { isWordlessMarker: false };
+  const old = markdownDirectives(before, options);
+  const current = markdownDirectives(after, options);
+  return old.keys.join("\n") !== current.keys.join("\n") || // The alignment has a size budget, so a page with no directive skips it.
+  old.keys.length > 0 && isTextMovedAcross(old, current);
+};
 var UPDATED_LINE = /^updated: (['"]?)\d{4}-\d{2}-\d{2}\1[ \t]*$/gm;
 var withoutUpdatedDate = (frontmatter) => frontmatter.replaceAll(UPDATED_LINE, "updated:");
 var whyNotMarkdownProse = ({
@@ -31980,7 +31987,7 @@ var JAVASCRIPT_FILE = /\.[cm]?jsx?$/;
 var DATA_FOLDER = /(?:^|\/)(?:[\w-]*fixtures?(?:__)?|(?:__)?snapshots?(?:__)?|testdata)\//i;
 var DOCUMENTATION_FILE = /\.(?:markdown|md)$/i;
 var isDocumentation = (file2) => DOCUMENTATION_FILE.test(file2) && !DATA_FOLDER.test(file2);
-var isReadByTool = (file2, comment) => DIRECTIVE.test(comment) || /@(?:alias|beta|deprecated|internal|lintignore|public)\b/.test(comment) || JAVASCRIPT_FILE.test(file2) && comment.startsWith("/**") && comment.includes("@");
+var isReadByTool = (file2, comment) => DIRECTIVE.test(comment) || comment.includes(EXEMPTION_NAME) || /@(?:alias|beta|deprecated|internal|lintignore|public)\b/.test(comment) || JAVASCRIPT_FILE.test(file2) && comment.startsWith("/**") && comment.includes("@");
 var hasSyntaxError = (source) => {
   const { parseDiagnostics } = source;
   return parseDiagnostics === void 0 || parseDiagnostics.length > 0;
@@ -51930,6 +51937,12 @@ var whyNotExempt = (tree) => {
   if (pages.length === 0) return void 0;
   const misplaced = whyPathIsCode(tree, pages);
   if (misplaced !== void 0) return misplaced;
+  const directed = pages.find(
+    (file2) => isDirectiveChanged(showAt(tree, base, file2), showAt(tree, head, file2))
+  );
+  if (directed !== void 0) {
+    return `${directed} changes a directive comment or moves text across one`;
+  }
   return withTemporaryFolder(effects, (folder) => {
     const machinery = materializeMachinery(effects, {
       auditFolder: folder,
@@ -69887,7 +69900,7 @@ var toBody = (token) => {
   const body = Object.hasOwn(TOKEN_BODIES, token) && TOKEN_BODIES[token];
   if (typeof body === "string") return body;
   if (token.length > 2 && token.startsWith("[")) return token;
-  return token.replace(/^\\(?=.)/su, "").replaceAll(/[\\^$.()|[\]{}/]/g, String.raw`\$&`);
+  return token.replace(/^\\(?=.)/su, "").replaceAll(/[\\^$.*+?()|[\]{}/]/g, String.raw`\$&`);
 };
 var matches = (pattern2, branch) => {
   const body = (pattern2.match(PATTERN_TOKEN) ?? []).map(toBody).join("");

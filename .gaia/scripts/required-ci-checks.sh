@@ -162,13 +162,22 @@ fi
 # GAIA's to judge.
 if [ -n "$workflow" ] && { [ -n "$pull_request_base" ] || [ -n "$jobs" ]; }; then
   if ! runs_there="$("$script_directory/../cli/gaia" setup runs-on-pull-request --base "$workflow_branch" <<<"$workflow" 2>/dev/null)"; then
-    echo "could not tell whether $workflow_path on $workflow_branch runs for pull requests into it: ${runs_there#unknown: }" >&2
+    reason="${runs_there#unknown: }"
+    # A CLI that cannot run prints no answer, only why on stderr: ask again for that.
+    case "$runs_there" in
+      unknown:*) ;;
+      *)
+        reason="$("$script_directory/../cli/gaia" setup runs-on-pull-request --base "$workflow_branch" <<<"$workflow" 2>&1 >/dev/null)"
+        reason=".gaia/cli/gaia could not run: ${reason%%$'\n'*}"
+        ;;
+    esac
+    echo "could not tell whether $workflow_path on $workflow_branch runs for pull requests into it: $reason" >&2
     exit 1
   fi
   if [ "$runs_there" != yes ]; then
     jobs=''
     [ -n "$pull_request_base" ] ||
-      echo "$workflow_path does not run for pull requests into $workflow_branch, so none of its jobs can be a required check there: set the \`branches:\` line under its \`pull_request:\` trigger to \`branches: [$workflow_branch]\`" >&2
+      echo "$workflow_path does not run for pull requests into $workflow_branch, so none of its jobs can be a required check there: under its \`pull_request:\` trigger, add $workflow_branch to the \`branches:\` list, or remove the pattern that matches it from \`branches-ignore:\`; with no \`pull_request:\` trigger, add one with \`branches: [$workflow_branch]\`" >&2
   fi
 fi
 if [ "$mode" = jobs ]; then

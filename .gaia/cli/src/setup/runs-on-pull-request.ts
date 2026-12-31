@@ -70,7 +70,7 @@ const toBody = (token: string): string => {
 
   return token
     .replace(/^\\(?=.)/su, '')
-    .replaceAll(/[\\^$.()|[\]{}/]/g, String.raw`\$&`);
+    .replaceAll(/[\\^$.*+?()|[\]{}/]/g, String.raw`\$&`);
 };
 
 const matches = (pattern: string, branch: string): boolean => {

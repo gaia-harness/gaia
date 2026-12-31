@@ -8,6 +8,7 @@
 import type {Node, SourceFile} from 'typescript';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {EXEMPTION_NAME} from '../util/length-exemption.js';
 import type {Ts} from '../util/load-typescript.js';
 import {loadTypescript} from '../util/load-typescript.js';
 import {generatedPaths, isRebuiltBy} from './fix-generated.js';
@@ -31,6 +32,7 @@ const isDocumentation = (file: string): boolean =>
 // Knip and the lint rule against deprecated code read the others in any file.
 const isReadByTool = (file: string, comment: string): boolean =>
   DIRECTIVE.test(comment) ||
+  comment.includes(EXEMPTION_NAME) ||
   /@(?:alias|beta|deprecated|internal|lintignore|public)\b/.test(comment) ||
   (JAVASCRIPT_FILE.test(file) &&
     comment.startsWith('/**') &&

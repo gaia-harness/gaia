@@ -27,7 +27,7 @@ import {
 import type {Effects} from './effects.js';
 import {materializeMachinery} from './machinery.js';
 import {globMatcher, readPathClasses} from './path-classes.js';
-import {TEST_DATA_FOLDER} from './prose-only.js';
+import {isDirectiveChanged, TEST_DATA_FOLDER} from './prose-only.js';
 import type {SignalPathContext} from './signal.js';
 import {git, headCommit, mktempDirectory, showAt} from './step-helpers.js';
 import {
@@ -321,6 +321,15 @@ const whyNotExempt = (tree: Tree): string | undefined => {
   const misplaced = whyPathIsCode(tree, pages);
 
   if (misplaced !== undefined) return misplaced;
+
+  // A tool reads a page's directive comments, such as the release scrub's.
+  const directed = pages.find((file) =>
+    isDirectiveChanged(showAt(tree, base, file), showAt(tree, head, file))
+  );
+
+  if (directed !== undefined) {
+    return `${directed} changes a directive comment or moves text across one`;
+  }
 
   return withTemporaryFolder(effects, (folder) => {
     const machinery = materializeMachinery(effects, {
