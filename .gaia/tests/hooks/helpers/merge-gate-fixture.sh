@@ -13,7 +13,9 @@
 # only logged; `gh api repos/.../branches/<base>` answers with the tip of the
 # sandbox's bare origin (the catch-up fixture) unless GH_STUB_BASE_TIP names one,
 # and GH_STUB_FAIL_BRANCHES / GH_STUB_HANG_BRANCHES fail or hang only that
-# endpoint; any other `gh api` answers from the statuses file through the
+# endpoint; the rules of a branch answer that it has none, and
+# mgf_on_a_free_plan makes them answer as GitHub does where it offers the
+# repository no required checks; any other `gh api` answers from the statuses file through the
 # caller's `--jq`, as GitHub's list endpoint would.
 #
 # The directive below: `status` and `output` are set by bats' own `run`, which
@@ -125,6 +127,11 @@ case "$1 ${2-}" in
     answer "$(cat "$stub_directory/record.json")"
     exit 0
     ;;
+  "pr checks")
+    case " $* " in *" --required "*) echo "no required checks reported on the 'feature' branch" >&2; exit 1 ;; esac
+    answer "$(cat "$stub_directory/checks.json")"
+    exit 0
+    ;;
   "pr ready")
     # The draft flip after a posted status; a case plants ready-fails to make
     # it refuse.
@@ -134,15 +141,31 @@ case "$1 ${2-}" in
   "api "*)
     case " $* " in
       *" -X POST "*) exit 0 ;;
+      *"/rules/branches/"*)
+        [ ! -f "$stub_directory/rules-hang" ] || { sleep 4242; exit 1; }
+        [ ! -f "$stub_directory/rules-error" ] || { cat "$stub_directory/rules-error"; exit 1; }
+        answer '[]'
+        exit 0
+        ;;
       *" repos/"*"/branches/"*)
         [ -z "${GH_STUB_HANG_BRANCHES:-}" ] || { sleep 4242; exit 1; }
         [ -z "${GH_STUB_FAIL_BRANCHES:-}" ] || { echo 'gh stub: branches lookup failed' >&2; exit 1; }
+        # Branch protection, which the wait script reads from the same endpoint.
+        case "$jq_expression" in .protection*) answer '{"protection":{"enabled":false}}'; exit 0 ;; esac
         [ -z "${GH_STUB_BASE_TIP:-}" ] || { printf '%s\n' "$GH_STUB_BASE_TIP"; exit 0; }
         all_arguments="$*"
         branch_name="${all_arguments##*/branches/}"
         branch_name="${branch_name%% *}"
         git -C "$origin_directory" rev-parse "refs/heads/$branch_name"
         exit $?
+        ;;
+      *"/contents/.github/workflows/tests.yml "*)
+        cat "$stub_directory/tests.yml" 2>/dev/null || { echo 'gh: Not Found (HTTP 404)' >&2; exit 1; }
+        exit 0
+        ;;
+      *" repos/{owner}/{repo} "* | *" repos/test-owner/test-repo "*)
+        answer '{"full_name":"test-owner/test-repo","default_branch":"main"}'
+        exit 0
         ;;
     esac
     answer "$(cat "$stub_directory/statuses.json" 2>/dev/null || printf '[]')"
@@ -212,6 +235,22 @@ mgf_audit_record() {
       reason: (if $verdict == "clean" then "every finding fixed" else "the fix did not converge" end),
       route: "specialist", route_reason: "default", schema: 1, verdict: $verdict, written_at: "2026-12-07T00:00:00.000Z"}' > "$path"
   printf '%s\n' "$path"
+}
+
+# mgf_on_a_free_plan [<bucket>]: GitHub answers as it does for a private
+# repository on its free plan, for the open pull request mgf_record made. With
+# <bucket> the project has one of GAIA's CI jobs, in that state on the head;
+# without it the project has none of them.
+mgf_on_a_free_plan() {
+  printf '%s' '{"message":"Upgrade to GitHub Pro or make this repository public to enable this feature.","documentation_url":"https://docs.github.com/rest/repos/rules#get-rules-for-a-branch","status":"403"}' \
+    > "$MGF_STUB_DIRECTORY/rules-error"
+  jq -c '. + {state: "OPEN", mergeable: "MERGEABLE"}' "$MGF_STUB_DIRECTORY/record.json" > "$MGF_STUB_DIRECTORY/record.next"
+  mv "$MGF_STUB_DIRECTORY/record.next" "$MGF_STUB_DIRECTORY/record.json"
+  rm -f "$MGF_STUB_DIRECTORY/tests.yml"
+  printf '[{"name":"Lint","bucket":"fail"}]\n' > "$MGF_STUB_DIRECTORY/checks.json"
+  [ -n "${1:-}" ] || return 0
+  printf '%s\n' 'jobs:' '  one:' '    name: Vitest and Playwright' > "$MGF_STUB_DIRECTORY/tests.yml"
+  printf '[{"name":"Vitest and Playwright","bucket":"%s"},{"name":"Lint","bucket":"fail"}]\n' "$1" > "$MGF_STUB_DIRECTORY/checks.json"
 }
 
 # mgf_status_success [<description>]: make HEAD carry a GAIA-Audit success; the

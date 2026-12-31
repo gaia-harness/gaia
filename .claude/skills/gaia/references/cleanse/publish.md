@@ -27,6 +27,8 @@ Otherwise:
    Before the audit, clear that page's **CHANGELOG gate**: pruning alone usually needs no entry, a change to a rule or a concept page does. When a test in `.gaia/tests/` fails because it pinned a passage this run replaced, change the test to pin what the owner file still says, and never put the copy back.
    <!-- gaia:maintainer-only:end -->
 
+   On a pull request that takes no audit, run the wait in `wiki/concepts/PR Merge Workflow.md` `### 4. Merge` (**CI on a pull request that takes no audit**) first, and merge only on a verdict that allows it.
+
    Merge with this command, all its options included, in a Bash call of its own:
 
    ```bash

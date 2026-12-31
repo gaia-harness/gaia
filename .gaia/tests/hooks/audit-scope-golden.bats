@@ -53,8 +53,9 @@ golden_setup() {
   # A gh that answers the gate's fork query (`--json isCrossRepository`) with
   # `false`, and the pull-request record read with a record naming the
   # sandbox's head and carrying a complete PR review section (the gate denies
-  # an allow that has none), and fails everything else, so the table never
-  # reaches the developer's own gh.
+  # an allow that has none), answers the wait script's two reads as an open pull
+  # request into a branch with no rules, and fails everything else, so the table
+  # never reaches the developer's own gh.
   GOLDEN_GH_BIN="$GREPO.bin"
   PLANT_REVIEW_HELPER="$REPO_ROOT/.gaia/tests/helpers/plant-review-record.sh"
   export PLANT_REVIEW_HELPER
@@ -65,6 +66,10 @@ golden_repository="$GREPO"
 EOF
   cat >> "$GOLDEN_GH_BIN/gh" <<'EOF'
 case "$*" in *isCrossRepository*) printf 'false\n'; exit 0 ;; esac
+case "$*" in
+  *"--json state,mergeable,baseRefName"*) printf 'OPEN\tMERGEABLE\tmain\n'; exit 0 ;;
+  *"/rules/branches/"*) exit 0 ;;
+esac
 if [ "$1 ${2-}" = "pr view" ]; then
   . "$PLANT_REVIEW_HELPER"; plant_review_record feature 30 "$(git -C "$golden_repository" rev-parse HEAD)" "$golden_repository"
   jq -n --arg head "$(git -C "$golden_repository" rev-parse HEAD)" \

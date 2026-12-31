@@ -5,7 +5,8 @@
 # the --until-green verdict, and in every mode the checks GitHub never marked
 # finished and the workflows a ruleset requires, read by
 # pr-wait-merge-workflows-lib.sh, sourced below. required-ci-checks.sh
-# sources it for read_declared_required alone, with REPO set and no PR.
+# sources it for what a branch requires and whether GitHub offers rules at all,
+# with REPO set and no PR.
 # The audit sources it for what a branch requires and for the runs of required
 # workflows, with REPO empty and no PR.
 #
@@ -145,9 +146,10 @@ unlisted_requirement_failed() {
 
 # 0 when every declared required context is present and passed or skipped. A
 # missing or pending context and an unreadable answer keep the wait going, and
-# an empty declared set makes the parent end it at once as TIMEOUT, with
-# GREEN_BLOCKER saying which: green has to be proved, never reported when
-# nothing established it. The answer alone decides, not gh's exit status.
+# an empty declared set makes the parent end it at once as TIMEOUT, or as
+# NO_CHECKS under --where-unenforced, with GREEN_BLOCKER saying which: green has
+# to be proved, never reported when nothing established it. The answer alone
+# decides, not gh's exit status.
 required_checks_green() {
   local answer standard_error_file filter="$DECLARED_REQUIRED as \$declared | $GREEN_JQ"
   standard_error_file=$(mktemp "${TMPDIR:-/tmp}/pr-wait-merge.XXXXXX")

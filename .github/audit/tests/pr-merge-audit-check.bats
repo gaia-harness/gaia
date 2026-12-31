@@ -92,6 +92,11 @@ case "$args" in
   *isCrossRepository*)
     printf 'false\n'
     ;;
+  # The two reads of the wait script, in a repository where GitHub offers rules.
+  *"--json state,mergeable,baseRefName"*)
+    printf 'OPEN\tMERGEABLE\t%s\n' "$(cat "$base_reference_file")"
+    ;;
+  *"/rules/branches/"*) ;;
   "pr view "[0-9]*)
     git rev-parse HEAD
     ;;

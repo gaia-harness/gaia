@@ -76,6 +76,7 @@ catchup-merge|git merge --no-edit "origin/$default_branch"|merges the default br
 run-costs|gaia audit runs --pr <N>|reads one machine's own audit records
 specialist-question|gaia audit specialist-question --pr <N>|reads a live PR's base branch from github.com
 audit-run|gaia audit run --pr <N>|runs the audit driver against a live PR
+unenforced-ci-wait|--where-unenforced|waits on a live PR's CI jobs
 merge-and-poll|gh pr merge <N> --squash|merges a live PR
 merge-poll|pr-wait-merge.sh --pr <N>|waits on a live PR's merge state and required checks
 TABLE

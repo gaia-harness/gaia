@@ -73,12 +73,15 @@ const HELP_TEXT = `Usage: gaia wiki chain <begin|commit|finish|refresh-nudge> [a
                                review with no audit record of the head, or an
                                audit record of it that passes the merge check)
                                and exits 1 naming the gate line until it does
-                               (2 when the gate cannot run); the next run reuses
-                               the open PR. The merge wait and local cleanup
-                               follow the work lifecycle. Removes an empty wiki
-                               branch held in place, and leaves one in a linked
-                               worktree to the caller; no-op on any other
-                               branch.
+                               (2 when the gate cannot run). Where GitHub offers
+                               the repository no required checks, it also exits 1
+                               while CI is pending or failed (2 when the check
+                               cannot run), and names the wait to run first.
+                               The next run reuses the open PR. The merge wait
+                               and local cleanup follow the work lifecycle.
+                               Removes an empty wiki branch held in place, and
+                               leaves one in a linked worktree to the caller;
+                               no-op on any other branch.
   refresh-nudge                Recompute the main checkout's wiki drift and write
                                it into the statusline cache now, rather than on
                                the next background refresh. Run after cleanup.
