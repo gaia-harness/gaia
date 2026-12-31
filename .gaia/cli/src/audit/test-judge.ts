@@ -1,8 +1,9 @@
 /**
  * The test judge beside the first review. Its verdicts wait in the ledger: the
  * run's first fix round takes the weak tests among them (`weak-tests.ts`), and the
- * last pass (`worthiness-pass.ts`) records what is left. A judge that gives no
- * verdict costs the review nothing: its tests stay unjudged, never kept.
+ * last pass (`worthiness-pass.ts`) lists what is left. No later step of the run
+ * asks a judge. One that gives no verdict costs the review nothing: that pass
+ * records its tests as not judged, never as kept.
  */
 import {AuditStop} from './audit-stop.js';
 import {reviewCallSteps} from './run-review.js';
@@ -25,7 +26,7 @@ import type {Evaluated} from './worthiness.js';
 
 const STEP = 'test-judge';
 
-export const isEvaluatorTreeChange = (failure: unknown): boolean =>
+const isEvaluatorTreeChange = (failure: unknown): boolean =>
   failure instanceof AuditStop && failure.message === EVALUATOR_CHANGED_TREE;
 
 const recordJudgment = (
@@ -39,7 +40,7 @@ const recordJudgment = (
   if (stored === undefined) return;
 
   // With no new verdict the ledger still answers with the outdated one, so the
-  // test stays to be judged, and the last pass asks once more.
+  // test keeps its complaint, and the last pass counts it as not judged again.
   const unanswered = new Map(
     routed
       .filter(({complaint}) => recordExit !== 0 && complaint !== undefined)

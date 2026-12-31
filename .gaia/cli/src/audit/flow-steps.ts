@@ -3,7 +3,7 @@ import {waitForCi} from './ci.js';
 import {checkDirection} from './direction-check.js';
 import {repairFinalGate} from './fix-final-gate.js';
 import {runFix} from './fix.js';
-import {runOracles} from './gate.js';
+import {runOracles} from './gate-oracles.js';
 import {judgeFinding} from './judge.js';
 import {runPrReview} from './pr-review.js';
 import {recordPreexisting} from './preexisting-settle.js';

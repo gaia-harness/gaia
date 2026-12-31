@@ -18,11 +18,12 @@ import {
 } from './state.js';
 import {snapshotTree} from './tree-check.js';
 
-// Whether only the exception for a broken requirement gets `finding` a fix.
+// Whether only the exception for a broken requirement gets `finding` a fix, or
+// (`isBreak`) its claim tags the row of an audit's own break.
 const needsAdmission = (
   context: FlowContext,
   finding: Finding,
-  siblings: readonly Finding[]
+  {isBreak, siblings}: {isBreak: boolean; siblings: readonly Finding[]}
 ): boolean =>
   finding.outcome === 'open' &&
   finding.requirement !== undefined &&
@@ -32,7 +33,8 @@ const needsAdmission = (
   !isAcceptedFinding(settlingAccepts(context.state), finding) &&
   !isSecurityHeld(context, finding) &&
   (siblings.includes(finding) ||
-    (!isCriticalOrMajor(finding) && !isFixableMinor(context, finding)));
+    (!isCriticalOrMajor(finding) &&
+      (isBreak || !isFixableMinor(context, finding))));
 
 const admitOne = async (
   context: FlowContext,
@@ -47,8 +49,11 @@ const admitOne = async (
   const isAdmitted =
     reply !== undefined && briefVerdict(reply)?.keyword === 'BRIEF-REQUIRES';
 
+  finding.isRequirementUnchecked = false;
+
   if (isAdmitted) {
-    finding.admittedAs = 'requirement';
+    // A break stays one.
+    if (finding.admittedAs !== 'fix-break') finding.admittedAs = 'requirement';
 
     const files = repliedFixFiles(reply);
 
@@ -65,27 +70,55 @@ const admitOne = async (
   });
 };
 
+// The breaks whose claim no check has answered: one an earlier run left, unless
+// its record calls the claim admitted (`carriedRequirement` reads that as
+// checked), and one a re-report gave a claim since (`claimRequirement`).
+const uncheckedBreaks = (context: FlowContext): Finding[] => {
+  const {carriedBreaks = [], findings} = context.state;
+
+  return findings.filter(
+    (finding) =>
+      finding.admittedAs === 'fix-break' &&
+      finding.outcome === 'open' &&
+      finding.requirement !== undefined &&
+      (finding.isRequirementUnchecked === true ||
+        (finding.isRequirementUnchecked === undefined &&
+          carriedBreaks.some(({id}) => id === finding.id))) &&
+      !isCriticalOrMajor(finding) &&
+      !isSecurityHeld(context, finding)
+  );
+};
+
 /**
  * Admits to the fix each open finding whose stated requirement a second reading
  * of the brief agrees it breaks. Any other answer, and a call that failed,
- * takes the claim back, so the finding is handled as one that made none.
+ * takes the claim back, so the finding is handled as one that made none. A call
+ * that stops the run leaves the claim marked unchecked.
+ * With `isBreak`, `findings` are Minors the audit's own fix broke.
  */
 export const admitRequirementBreaks = async (
   context: FlowContext,
-  findings: readonly Finding[]
+  findings: readonly Finding[],
+  {isBreak = false}: {isBreak?: boolean} = {}
 ): Promise<void> => {
   const claiming = findings.filter(
     ({requirement}) => requirement !== undefined
   );
 
-  if (claiming.length === 0) return;
-
-  const siblings = unchangedSiblings(context, claiming);
-  const asked = claiming.filter((finding) =>
-    needsAdmission(context, finding, siblings)
-  );
+  const siblings =
+    claiming.length === 0 ? [] : unchangedSiblings(context, claiming);
+  const asked = [
+    ...new Set([
+      ...claiming.filter((finding) =>
+        needsAdmission(context, finding, {isBreak, siblings})
+      ),
+      ...uncheckedBreaks(context),
+    ]),
+  ];
 
   if (asked.length === 0) return;
+
+  for (const finding of asked) finding.isRequirementUnchecked = true;
 
   const treeBefore = snapshotTree(context.effects, context.root);
   const [failure] = await settleEach(asked, async (finding) =>

@@ -32,6 +32,7 @@ import {runUntilSignal, tracked} from './session.js';
 import type {AuditState, ModelCallRecord, RecordVerdict} from './state.js';
 import {appendEvent, emptyAuditState} from './state.js';
 import {setAsideNote} from './tree-check.js';
+import {restoreRepairedWeakTests} from './weak-test-report.js';
 import {refreshTestRows, seedTestRows} from './worthiness-recorded.js';
 
 /**
@@ -204,6 +205,9 @@ export const auditInRoot = async (
     await progress.stop();
     removeChildSettings(effects, preflight.auditFolder);
   }
+
+  // A run can park before `settleLeftovers`, where this otherwise runs.
+  restoreRepairedWeakTests(session.state);
 
   // A finished run still owes its verdict, with the rows as they stand.
   try {

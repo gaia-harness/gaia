@@ -1,12 +1,67 @@
-/** The final tier of the gate with its repairs, each a fix of its own. */
+/**
+ * The final tier of the gate with its repairs, each a fix of its own, and
+ * Playwright when a run owes it at its end.
+ */
+import path from 'node:path';
 import {AuditStop} from './audit-stop.js';
 import {MAX_GATE_REPAIRS} from './fix-gate-repairs.js';
 import type {FixOutcome} from './fix.js';
 import {runFix} from './fix.js';
-import {runGate} from './gate.js';
+import {recordPlaywrightPass} from './gate-changes.js';
+import {runSteps} from './gate-steps.js';
+import {e2eStep, runGate} from './gate.js';
+import {isPlaywrightOwed} from './left-to-ci.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
+import {timeStage} from './state.js';
 import {gitText} from './step-helpers.js';
+
+/**
+ * Runs Playwright before the run ends when it is owed (`isPlaywrightOwed`);
+ * parks when it fails. A later run's final tier runs it with no record of that.
+ */
+export const runOwedPlaywright = async (
+  context: FlowContext
+): Promise<void> => {
+  if (!isPlaywrightOwed(context)) return;
+
+  context.stage?.('Checks');
+
+  const {failedStep, isPassing} = await timeStage(context, 'Checks', async () =>
+    runSteps(context, {
+      label: 'owed-e2e',
+      logFile: path.join(context.auditFolder, 'gate-owed-e2e.log'),
+      steps: [e2eStep],
+      tier: 'final',
+    })
+  );
+
+  if (!isPassing) {
+    throw new AuditStop('parked', `final gate: ${failedStep ?? 'unknown'}`);
+  }
+
+  recordPlaywrightPass(context);
+};
+
+/**
+ * Runs `flow`. A park while Playwright is still owed says not every stage ran,
+ * so that an accept of it reruns the later stages, the final gate among them,
+ * rather than ending the next run.
+ */
+export const runKeepingPlaywrightOwed = async (
+  context: FlowContext,
+  flow: (context: FlowContext) => Promise<void>
+): Promise<void> => {
+  try {
+    await flow(context);
+  } catch (error) {
+    if (context.state.isEveryStageRun && isPlaywrightOwed(context)) {
+      context.state.isEveryStageRun = false;
+    }
+
+    throw error;
+  }
+};
 
 /**
  * Runs the final tier; a failing step gets one repair (`maximumRepairs` in

@@ -111,18 +111,28 @@ export const brokenRequirementTag = (
  * fix the run may not make (a protected path, past its scope budget, a file no
  * fixer may edit), or that sits outside the lines the pull request wrote, needs its own issue; any
  * other one only a further fix and audit run would settle. One that breaks a
- * stated requirement says so, with why it was not fixed.
+ * stated requirement says so, with why it was not fixed, unless no check has
+ * answered on that claim.
  */
 export const leftStandingTag = <
   Standing extends Pick<
     Finding,
-    'notes' | 'outcome' | 'recordedTag' | 'requirement'
+    | 'isRequirementUnchecked'
+    | 'notes'
+    | 'outcome'
+    | 'recordedTag'
+    | 'requirement'
   >,
 >(
   finding: Standing,
   isAuthored: (finding: Standing) => boolean
 ): ReasonTag => {
-  if (finding.requirement !== undefined) return brokenRequirementTag(finding);
+  if (
+    finding.requirement !== undefined &&
+    finding.isRequirementUnchecked !== true
+  ) {
+    return brokenRequirementTag(finding);
+  }
 
   if (finding.recordedTag !== undefined) return finding.recordedTag;
 

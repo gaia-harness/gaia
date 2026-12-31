@@ -213,6 +213,26 @@ describe('settleDispute', () => {
     expect(target.requirement).toEqual(requirement);
   });
 
+  test.each([
+    {isKept: true, isRequirementUnchecked: false, state: 'confirmed'},
+    {isKept: false, isRequirementUnchecked: true, state: 'never answered'},
+  ])(
+    "a break's claim that a check $state is kept after a dispute with no verdict: $isKept",
+    async ({isKept, isRequirementUnchecked}) => {
+      const requirement = {id: 'Q2', text: 'Reject empty names.'};
+      const target = finding('r#1', 'Minor', {
+        admittedAs: 'fix-break',
+        isRequirementUnchecked,
+        requirement,
+      });
+
+      await dispute('no idea', target);
+
+      expect(target.requirement).toEqual(isKept ? requirement : undefined);
+      expect(target.isRequirementRejected).toBe(isKept ? undefined : true);
+    }
+  );
+
   test("a break an audit's own fix made stays marked when the brief is silent on it", async () => {
     const target = finding('r#1', 'Minor', {admittedAs: 'fix-break'});
 

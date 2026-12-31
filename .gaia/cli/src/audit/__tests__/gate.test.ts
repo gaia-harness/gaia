@@ -1,7 +1,8 @@
 import {describe, expect, test} from 'vitest';
 import {readFileSync} from 'node:fs';
+import {runOracles} from '../gate-oracles.js';
 import {GATE_PATH_PATTERN} from '../gate-path-pattern.js';
-import {lintStep, runFixGate, runGate, runOracles} from '../gate.js';
+import {lintStep, runFixGate, runGate} from '../gate.js';
 import {argvOf, ok} from './fake-effects.js';
 import {AUDIT, ranGateSteps} from './fix-world.js';
 import {readEvents} from './gate-events.js';

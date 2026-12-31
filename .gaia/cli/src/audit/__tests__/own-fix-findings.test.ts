@@ -1,9 +1,12 @@
+// gaia-line-limit: exempt until this file is split
 import {describe, expect, test} from 'vitest';
 import {readFileSync, rmSync} from 'node:fs';
 import path from 'node:path';
+import {runAudit} from '../index.js';
 import {TEST_VALUE_SOURCE} from '../state.js';
 import {PROTECTED_CODE} from './fix-review-world.js';
 import {write} from './gate-manifest-repo.js';
+import {captureOutput, OPTIONS, passingEffects} from './index-harness.js';
 import {
   broken,
   byText,
@@ -12,6 +15,8 @@ import {
   parkedOn,
   reported,
 } from './own-fix-world.js';
+
+captureOutput();
 
 describe("the default audit's review of its own fix", () => {
   test('hands the reviewer the finding and the commit, never what the fixer said', async () => {
@@ -89,7 +94,7 @@ describe("the default audit's review of its own fix", () => {
       summary: 'Weak test: saves a row',
     };
 
-    test('is told of the fix, and leaves a report that it did not hold to the test judge', async () => {
+    test('is told of the fix, and lists the test as still weak when it reports that it did not hold', async () => {
       const run = ownFixRun({
         findings: [{severity: 'Minor'}, weak],
         reviews: [[reported({id: weak.id, worked_before: false})]],
@@ -108,7 +113,10 @@ describe("the default audit's review of its own fix", () => {
       expect(handed).toContain(weak.summary);
       expect(fixesOf(run)).toHaveLength(1);
       expect(run.context.state.findings).toHaveLength(2);
-      expect(byText(run, weak.summary)?.outcome).toBe('fixed');
+      expect(byText(run, weak.summary)?.outcome).toBe('recorded');
+      expect(run.context.state.leftovers).toMatchObject([
+        {impact: 'the list loses its last row', summary: weak.summary},
+      ]);
     });
 
     test('keeps a report that a required case is still unproven', async () => {
@@ -168,6 +176,257 @@ describe("the default audit's review of its own fix", () => {
       expect(byText(run, 'the last row is gone')).toBeDefined();
     });
 
+    test.each([
+      [
+        'names a requirement',
+        {requirement: {id: 'Q1', text: 'A refused save is shown.'}},
+      ],
+      ['grades it above Minor', {severity: 'Major'}],
+    ])(
+      'lists the test as still weak beside its own finding when the report %s',
+      async (_name, overrides) => {
+        const run = ownFixRun({
+          findings: [{severity: 'Minor'}, weak],
+          reviews: [
+            [reported({...overrides, id: weak.id, worked_before: false})],
+            [],
+          ],
+        });
+
+        await run.run();
+
+        expect(byText(run, weak.summary)?.outcome).toBe('recorded');
+        expect(byText(run, 'the last row is gone')).toBeDefined();
+      }
+    );
+
+    test('lists the test as fixed once a later round repairs the finding raised beside it', async () => {
+      const run = ownFixRun({
+        findings: [{severity: 'Minor'}, weak],
+        reviews: [[reported({id: weak.id, severity: 'Major'})], []],
+      });
+
+      await run.run();
+
+      expect(byText(run, 'the last row is gone')?.outcome).toBe('fixed');
+      expect(byText(run, weak.summary)?.outcome).toBe('fixed');
+      expect(run.context.state.leftovers).toEqual([]);
+    });
+
+    test('lists the test as fixed when the run parks after that repair', async () => {
+      const run = ownFixRun({
+        ci: [{kind: 'green'}, {kind: 'parks'}],
+        findings: [{severity: 'Minor'}, weak],
+        reviews: [[reported({id: weak.id, severity: 'Major'})], []],
+      });
+
+      await runAudit(passingEffects(), OPTIONS, async ({state}) => {
+        try {
+          await run.run();
+        } finally {
+          state.findings.push(...run.context.state.findings);
+        }
+      });
+
+      expect(byText(run, 'the last row is gone')?.outcome).toBe('fixed');
+      expect(byText(run, weak.summary)?.outcome).toBe('fixed');
+    });
+
+    const laterReason = 'a refused save is still not asserted';
+
+    test.each([
+      [
+        'the later reason after a finding of its own, then a plain report',
+        {severity: 'Major'},
+        {},
+        laterReason,
+      ],
+      [
+        'the later reason after a security report, then a plain report',
+        {security: true},
+        {},
+        laterReason,
+      ],
+      [
+        'the later reason after a finding of its own, then a Major one',
+        {severity: 'Major'},
+        {severity: 'Major'},
+        laterReason,
+      ],
+      [
+        'the later reason after a finding of its own, then one naming a requirement',
+        {severity: 'Major'},
+        {requirement: {id: 'Q1', text: 'A refused save is shown.'}},
+        laterReason,
+      ],
+      [
+        'the earlier reason after a finding of its own, then a security report',
+        {severity: 'Major'},
+        {security: true},
+        'the list loses its last row',
+      ],
+    ])(
+      'shows %s, on a test two reviews report as weak',
+      async (_name, earlier, later, reason) => {
+        const run = ownFixRun({
+          findings: [
+            {severity: 'Minor'},
+            {...weak, failureScenario: 'asserts nothing'},
+          ],
+          reviews: [
+            // Naming no `worked_before`, so a repair and a second review follow.
+            [reported({...earlier, id: weak.id})],
+            [
+              reported({
+                failure_scenario: laterReason,
+                id: weak.id,
+                line: 9,
+                summary: 'the save is not asserted',
+                worked_before: false,
+                ...later,
+              }),
+            ],
+          ],
+        });
+
+        // A finding of its own that no repair is left for can park the run.
+        await run.run().catch(() => undefined);
+
+        expect(byText(run, weak.summary)).toMatchObject({
+          failureScenario: reason,
+          outcome: 'recorded',
+        });
+      }
+    );
+
+    test.each([
+      [
+        'a plain report follows in the same answer',
+        [
+          [
+            reported({id: weak.id, severity: 'Major'}),
+            reported({id: weak.id, worked_before: false}),
+          ],
+          [],
+        ],
+      ],
+      [
+        'a plain report comes first in the same answer',
+        [
+          [
+            reported({id: weak.id, worked_before: false}),
+            reported({id: weak.id, severity: 'Major'}),
+          ],
+          [],
+        ],
+      ],
+      [
+        'a later review files another finding under it',
+        [
+          [reported({id: weak.id, severity: 'Major'})],
+          [
+            reported({
+              id: weak.id,
+              line: 9,
+              requirement: {id: 'Q1', text: 'keeps the order'},
+              severity: 'Minor',
+              summary: 'the order is wrong',
+              worked_before: false,
+            }),
+          ],
+        ],
+      ],
+    ])(
+      'keeps the test listed as still weak when %s',
+      async (_name, reviews) => {
+        const run = ownFixRun({findings: [{severity: 'Minor'}, weak], reviews});
+
+        await run.run();
+
+        expect(byText(run, 'the last row is gone')?.outcome).toBe('fixed');
+        expect(byText(run, weak.summary)?.outcome).toBe('recorded');
+      }
+    );
+
+    test("shows a plain report's reason over that of a finding later in the same answer", async () => {
+      const plainReason = 'a refused save is still not asserted';
+      const run = ownFixRun({
+        findings: [{severity: 'Minor'}, weak],
+        reviews: [
+          [
+            reported({
+              failure_scenario: plainReason,
+              id: weak.id,
+              worked_before: false,
+            }),
+            reported({id: weak.id, severity: 'Major'}),
+          ],
+          [],
+        ],
+      });
+
+      await run.run();
+
+      expect(byText(run, weak.summary)).toMatchObject({
+        failureScenario: plainReason,
+        outcome: 'recorded',
+      });
+    });
+
+    const secret = 'any visitor can read the admin token';
+
+    test.each([
+      ['flagged security', {failure_scenario: secret, security: true}],
+      [
+        'in the security category',
+        {category: ' Security', failure_scenario: secret},
+      ],
+      [
+        'flagged security, with its words in the summary alone',
+        {failure_scenario: '', security: true, summary: secret},
+      ],
+      [
+        'in the security category, with its words in the summary alone',
+        {category: 'security', failure_scenario: '', summary: secret},
+      ],
+    ])(
+      "copies no words of a security report into the weak test's row when the report is %s",
+      async (_name, overrides) => {
+        const run = ownFixRun({
+          findings: [
+            {severity: 'Minor'},
+            {...weak, failureScenario: 'asserts nothing'},
+          ],
+          reviews: [
+            [reported({...overrides, id: weak.id, worked_before: false})],
+            [],
+          ],
+        });
+
+        await run.run();
+
+        // The run did read the report: its own finding holds the words.
+        expect(JSON.stringify(run.context.state.findings)).toContain(secret);
+
+        // A run turned security publishes no rows, so the finding the row is
+        // built from is checked too.
+        const weakFinding = byText(run, weak.summary);
+
+        expect(weakFinding).toMatchObject({
+          failureScenario: 'asserts nothing',
+          outcome: 'recorded',
+        });
+        expect(JSON.stringify(weakFinding)).not.toContain(secret);
+        expect(
+          JSON.stringify(
+            run.context.state.leftovers.filter(
+              ({summary}) => summary === weak.summary
+            )
+          )
+        ).not.toContain(secret);
+      }
+    );
+
     test('repairs what it broke, as a finding of its own', async () => {
       const run = ownFixRun({
         findings: [{severity: 'Minor'}, weak],
@@ -215,7 +474,7 @@ describe("the default audit's review of its own fix", () => {
     expect(fixesOf(run)).toHaveLength(1);
   });
 
-  test('parks on a break reported for a finding an earlier answer called harmless', async () => {
+  test('counts as a break one reported for a finding an earlier answer called harmless, and lists it', async () => {
     const again = {id: 'first-review#1', summary: 'still wrong'};
     const run = ownFixRun({
       reviews: [
@@ -224,9 +483,15 @@ describe("the default audit's review of its own fix", () => {
       ],
     });
 
-    await expect(run.run()).rejects.toMatchObject(
-      parkedOn(/still broken: .*first-review#1/)
-    );
+    await run.run();
+
+    expect(run.context.state.findings).toEqual([
+      expect.objectContaining({
+        admittedAs: 'fix-break',
+        id: 'first-review#1',
+        outcome: 'recorded',
+      }),
+    ]);
   });
 
   test('ends clean when the second review calls a break rare and harmless', async () => {

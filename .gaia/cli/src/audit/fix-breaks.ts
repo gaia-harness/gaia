@@ -2,8 +2,8 @@
  * What the audit's own fix broke: which findings of a fix review name a break,
  * and the one rule both audits settle such a Minor by when it is not held as
  * security. One that no user would notice, or that is rare and harmless, is
- * recorded. Any other is repaired while a repair is left, and parks the run when
- * none is (`parkOnFixBreaks`).
+ * recorded. Any other is repaired while a repair is left, and listed when none
+ * is (`settleLeftovers`).
  */
 import {recordedAccepts, settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
@@ -11,6 +11,7 @@ import {hunksBetween, lineAt} from './line-shift.js';
 import {isSecurityHeld} from './minor-rubric.js';
 import {REASON_TAGS} from './reason-tags.js';
 import type {ReasonTag} from './reason-tags.js';
+import {isAdmittedClaim} from './requirement-claim.js';
 import {
   findingFile,
   holdsSecurity,
@@ -35,6 +36,18 @@ export const recordReviewed = (
 
   // An earlier review's break mark would park the run on what is now recorded.
   if (finding.admittedAs === 'fix-break') delete finding.admittedAs;
+};
+
+/**
+ * Marks `finding` as a break of an audit's fix. Its claim stays marked
+ * unchecked, so nothing publishes it, unless a check of the brief admitted it.
+ */
+export const markFixBreak = (finding: Finding): void => {
+  if (finding.requirement !== undefined) {
+    finding.isRequirementUnchecked = !isAdmittedClaim(finding);
+  }
+
+  finding.admittedAs = 'fix-break';
 };
 
 /**
@@ -296,8 +309,15 @@ const settleBreak = (
   );
 
   // No check of the brief has read what this review claims a new finding
-  // breaks, unless the challenge step admitted it.
-  if (isNew && finding.admittedAs !== 'requirement') {
+  // breaks, unless one admitted it. A finding already marked a break keeps its
+  // claim and that claim's mark. One whose check never answered is kept for the
+  // next run to ask.
+  if (
+    isNew &&
+    finding.admittedAs !== 'requirement' &&
+    finding.admittedAs !== 'fix-break' &&
+    finding.isRequirementUnchecked !== true
+  ) {
     delete finding.requirement;
   }
 
@@ -312,8 +332,22 @@ const settleBreak = (
   ) {
     recordReviewed(finding, {note, tag: REASON_TAGS.unnoticed});
   } else if (isHarmless(finding)) recordHarmlessBreak(finding);
-  else finding.admittedAs = 'fix-break';
+  else markFixBreak(finding);
 };
+
+/**
+ * The breaks whose hold has ended, which `settleHeldBreaks` settles next. A
+ * held break got no check of the brief, and settling drops or hides a claim no
+ * check was asked about, so the caller checks these first.
+ */
+export const releasedBreaksToCheck = (context: FlowContext): Finding[] =>
+  context.state.findings.filter(
+    (finding) =>
+      heldBreaks.has(finding) &&
+      isUnsettledMinor(context, finding) &&
+      !isSecurityHeld(context, finding) &&
+      !isHarmless(finding)
+  );
 
 /** Settles each break held as security that nothing holds any longer. */
 export const settleHeldBreaks = (context: FlowContext): void => {
@@ -330,6 +364,33 @@ export const settleHeldBreaks = (context: FlowContext): void => {
   }
 };
 
+const minorBreaks = (
+  context: FlowContext,
+  {found, ...answer}: FixReviewAnswer
+): Finding[] => {
+  const {earlier, repairs} = answer;
+
+  return answeredFindings(found, earlier).filter((finding) => {
+    const isKept = !earlier.has(finding) && keepsUnnoticed(finding, repairs);
+
+    return (
+      !isKept &&
+      isUnsettledMinor(context, finding) &&
+      isMinorBreak(finding, answer)
+    );
+  });
+};
+
+/**
+ * The breaks `settleMinorBreaks` would list or repair, whose stated requirement
+ * the brief has to confirm before it settles them.
+ */
+export const minorBreaksToCheck = (
+  context: FlowContext,
+  answer: FixReviewAnswer
+): Finding[] =>
+  minorBreaks(context, answer).filter((finding) => !isHarmless(finding));
+
 /**
  * Settles each open Minor a fix review of the specialist audit says the fix
  * broke, by the rule at the top of this file. Its Critical and Major breaks take
@@ -338,26 +399,18 @@ export const settleHeldBreaks = (context: FlowContext): void => {
  */
 export const settleMinorBreaks = (
   context: FlowContext,
-  {found, ...answer}: FixReviewAnswer
+  answer: FixReviewAnswer
 ): void => {
   const {earlier, repairs} = answer;
 
-  for (const finding of answeredFindings(found, earlier)) {
+  for (const finding of minorBreaks(context, answer)) {
     const isNew = !earlier.has(finding);
-    const isKept = isNew && keepsUnnoticed(finding, repairs);
+    const answered = {
+      isMissed: isNew && isMissedRepair(finding, repairs),
+      isNew,
+    };
 
-    if (
-      !isKept &&
-      isUnsettledMinor(context, finding) &&
-      isMinorBreak(finding, answer)
-    ) {
-      const answered = {
-        isMissed: isNew && isMissedRepair(finding, repairs),
-        isNew,
-      };
-
-      if (isSecurityHeld(context, finding)) heldBreaks.set(finding, answered);
-      else settleBreak(context, finding, answered);
-    }
+    if (isSecurityHeld(context, finding)) heldBreaks.set(finding, answered);
+    else settleBreak(context, finding, answered);
   }
 };

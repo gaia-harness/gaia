@@ -67,7 +67,9 @@ describe.each(['default', 'specialist'] as const)('in the %s audit', (flow) => {
     });
 
     expect(stop).toBeUndefined();
-    expect(asked).toContain('worthiness');
+    expect(asked.filter((step) => !step.startsWith('fix'))).toEqual([
+      'test-judge',
+    ]);
     expect(outcomes(context)).toEqual(['src/d.ts fixed']);
     expect(rows(context)).toEqual([]);
     expect(context.state.testValue).toEqual({

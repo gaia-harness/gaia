@@ -350,13 +350,13 @@ describe('renderComment', () => {
     expect(text).toContain('<!-- gaia-audit-diverted: 1 -->');
   });
 
-  test('tests the evaluator gave no verdict for are reported as not judged', () => {
+  test('tests with no verdict are reported as not judged', () => {
     const text = renderComment(
       summary({testValue: {checked: 0, recorded: 0, unjudged: 4}})
     );
 
     expect(text).toContain(
-      'Test value check: 4 changed tests not judged, because the evaluator gave no verdict.'
+      'Test value check: 4 changed tests not judged, because the test judge gave no verdict or a later fix changed the test.'
     );
   });
 

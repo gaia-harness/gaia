@@ -2,6 +2,7 @@ import {describe, expect, test, vi} from 'vitest';
 /** The record of an owed full test suite, the suite step itself, and the end of a run that finds one owed. */
 import {auditFlow} from '../audit-flow.js';
 import {runFix} from '../fix.js';
+import {isSuiteLeftToCi} from '../left-to-ci.js';
 import {emptyAuditState} from '../state.js';
 import {
   owedCommit,
@@ -27,6 +28,17 @@ vi.mock(import('../default-flow.js'), async (importOriginal) => ({
   ...(await importOriginal()),
   runDefaultFlow: async () => {},
 }));
+
+vi.mock(import('../left-to-ci.js'), async (importOriginal) => {
+  const original = await importOriginal();
+
+  return {
+    ...original,
+    isSuiteLeftToCi: vi.fn<typeof original.isSuiteLeftToCi>(
+      original.isSuiteLeftToCi
+    ),
+  };
+});
 
 const owedFileOf = (pr: number): string => owedFile({mainRoot: '/main', pr});
 
@@ -84,6 +96,23 @@ describe('the record of an owed suite', () => {
     const {context} = await pushedFix(overrides, {hasSuiteState: true});
 
     expect(owedCommit(context)).toBeUndefined();
+  });
+
+  test('a fix whose suite CI runs owes none, not even as it is pushed', async () => {
+    vi.mocked(isSuiteLeftToCi).mockReturnValue(true);
+
+    try {
+      const {atPush, context, effects} = await pushedFix(
+        {},
+        {hasSuiteState: true}
+      );
+
+      expect(effects.runs.some(({args}) => args.includes('push'))).toBe(true);
+      expect(atPush).toBeUndefined();
+      expect(owedCommit(context)).toBeUndefined();
+    } finally {
+      vi.mocked(isSuiteLeftToCi).mockReset();
+    }
   });
 
   test('a flow with no fix review to run it beside runs the suite before the commit and owes none', async () => {

@@ -48,7 +48,7 @@ export const UNREAD_TEST_SOURCE = 'unread-test';
 export const isSettledByCheck = ({source}: Pick<Finding, 'source'>): boolean =>
   source === SUITE_SOURCE || source === UNREAD_TEST_SOURCE;
 
-/** Whether `finding` is a weak test: only the test judge says whether its fix holds. */
+/** Whether `finding` is a weak test. */
 export const isWeakTest = ({source}: Pick<Finding, 'source'>): boolean =>
   source === TEST_VALUE_SOURCE;
 
@@ -129,7 +129,11 @@ export type Finding = {
   isAuthored?: boolean;
   /** Carried from an earlier run whose challenger ruled on it. */
   isCarriedChallenged?: boolean;
-  /** Taken from an earlier run's record, so the run table does not count this run as raising it. */
+  /**
+   * This run took it straight from an earlier run's record, so the run table
+   * does not count it as raised. One that came in only because a review of this
+   * run reported it again under its id is not marked, and counts.
+   */
   isCarriedIn?: boolean;
   /** A challenger ruled on it this run; a `challenger` the driver set is no ruling. */
   isChallenged?: boolean;
@@ -157,6 +161,8 @@ export type Finding = {
   isRareAndHarmless?: boolean;
   /** A check of the brief did not confirm the requirement it claimed (a failed call included), so a later raise cannot give it one back. */
   isRequirementRejected?: boolean;
+  /** True while a check of `requirement` has not answered, as when a rate limit stopped it; false once one has. */
+  isRequirementUnchecked?: boolean;
   /** A diverted security finding: its detail stays in the local record. */
   isSecurity: boolean;
   /** Only another finding's words mark it security, not its own flag or its file; set with the mark. */
@@ -197,6 +203,11 @@ export type Finding = {
   unnoticedNote?: string;
   /** The `unsettled` line a carried finding's record kept. */
   unsettled?: string;
+  /**
+   * The weak test a fix review listed as still weak when it raised this finding,
+   * with that test's scenario from before (`weak-test-report.ts`).
+   */
+  weakTestBehind?: {failureScenario: string; id: string};
   /** What the review of an audit's fix says: whether this worked before that fix. */
   workedBefore?: boolean;
 };
@@ -287,7 +298,11 @@ export type AuditState = {
   /** Every accept recorded on this pull request, on any head; absent when none can count. */
   everyAccept?: Acceptance[];
   findings: Finding[];
-  /** The route made before the run's first model call, for the first review's test judge. */
+  /**
+   * The route made before the run's first model call, for the first review's
+   * test judge, and for the first fix round's weak tests when no judge ran
+   * before it.
+   */
   firstRoute?: readonly RouteElement[];
   fixes: FixRecord[];
   /** This run's PR review finished, whether or not its head could be read. */
@@ -320,7 +335,8 @@ export type AuditState = {
    * review of a fix is left (`parkOnSpentReviews`), and on another standing
    * finding beside a red check (`parkBeforeCiFix`). The specialist audit's
    * parks on what its fix broke, in `ciPath`, set it too.
-   * Unset when HEAD moved during the run (`withMovedHead`).
+   * Unset when HEAD moved during the run (`withMovedHead`), and by a park while
+   * Playwright is still owed (`runKeepingPlaywrightOwed`).
    */
   isEveryStageRun: boolean;
   /**
@@ -444,10 +460,10 @@ export type StepCall = (
 export type TestValueRecord =
   | {
       checked: number;
-      /** Tests asked about again whose only verdict is still the earlier one; absent when there are none. */
+      /** Tests whose only verdict is out of date; absent when there are none. */
       notJudgedAgain?: number;
       recorded: number;
-      /** Tests the evaluator gave no verdict for; absent when there are none. */
+      /** Tests recorded as not judged: the evaluator gave no verdict, or none has read them since they last changed; absent when there are none. */
       unjudged?: number;
     }
   | {failure: string};
@@ -524,7 +540,8 @@ export type FlowContext = {
   /**
    * Set in a flow that runs the full test suite beside its fix reviews. A fix's
    * gate then runs the suite only when the fix it checks tightens a weak test;
-   * absent runs it before each commit.
+   * absent runs it before each commit. A suite left to CI (`left-to-ci.ts`)
+   * runs in neither place.
    */
   suite?: SuiteState;
   /**

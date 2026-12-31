@@ -2,8 +2,8 @@
  * The default audit: one review against the brief with the test judge beside it,
  * one fix round on what the review raised, the weak tests that judge found beside
  * it (`weak-tests.ts`), then the final gate with at most one
- * repair. The last worthiness pass, one review of what the audit itself
- * committed and the CI wait then run side by side, and what the last two find is
+ * repair. After the last worthiness pass, one review of what the audit itself
+ * committed and the CI wait run side by side, and what they find is
  * fixed as `settleHead` says. No PR review.
  * After the first fix, a challenger takes one look at each non-security Major
  * still open on a protected path; a refute or downgrade removes only that
@@ -34,11 +34,12 @@ import {describedReview} from './description-review.js';
 import {checkDirection} from './direction-check.js';
 import {parkOnDiscardedTest} from './discarded-test.js';
 import {isProtectedPath} from './fix-commit.js';
-import {repairFinalGate} from './fix-final-gate.js';
+import {repairFinalGate, runOwedPlaywright} from './fix-final-gate.js';
 import type {FixOutcome} from './fix.js';
 import {runFix} from './fix.js';
 import {flowSteps} from './flow-steps.js';
 import {
+  blockingBreaks,
   parkOnFixBreaks,
   parkOnLeftovers,
   parkOnStanding,
@@ -63,8 +64,7 @@ import {specialistAuditSignal} from './signal.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {gitText} from './step-helpers.js';
-import {isEvaluatorTreeChange, reviewWithTestJudge} from './test-judge.js';
-import {snapshotTree} from './tree-check.js';
+import {reviewWithTestJudge} from './test-judge.js';
 import {unreadTestFindings} from './unread-tests.js';
 import {runWorthiness} from './worthiness-pass.js';
 
@@ -131,9 +131,9 @@ const isParking = (context: FlowContext): boolean => {
   }
 };
 
-// The last test check, the review of what the audit committed and the CI wait,
-// side by side: both what a repair takes and what CI found are known before one
-// fix takes them all.
+// The last test check, then the review of what the audit committed and the CI
+// wait, side by side: both what a repair takes and what CI found are known before
+// one fix takes them all.
 const checkHead = async (
   context: FlowContext,
   steps: DefaultFlowSteps,
@@ -144,31 +144,22 @@ const checkHead = async (
   isCiSkipped: boolean;
   toRepair: readonly Finding[];
 }> => {
+  if (fix === undefined) await steps.runWorthiness(context);
+  // The pass before a fix has not seen a test that fix changed.
+  else if (fix.isCommitted) {
+    await steps.runWorthiness(context, {isAfterLaterFix: true});
+  }
+
   await steps.recordPreexisting(context, context.state.findings);
 
-  // A break already left unrepaired, as by the fix of one an earlier run left,
-  // parks the run unless a repair takes it.
+  // A blocking break already left unrepaired, as by the fix of one an earlier run
+  // left, parks the run unless a repair takes it.
   const isBreakLeft =
-    unrepairedBreaks(context.state.findings, context.state).length > 0;
+    blockingBreaks(context.state.findings, context.state).length > 0;
   const isStanding = isParking(context);
   const isCiSkipped = isBreakLeft || isStanding;
-  const treeBefore = snapshotTree(context.effects, context.root);
-  // The pass before a fix has not read a test that fix changed.
-  const judging =
-    fix === undefined ? steps.runWorthiness(context)
-    : fix.isCommitted ? steps.runWorthiness(context, {isAfterLaterFix: true})
-    : Promise.resolve();
-  const reading: FlowContext = {
-    ...context,
-    beside: {
-      isOwnTreeChange: isEvaluatorTreeChange,
-      settled: judging,
-      treeBefore,
-    },
-  };
-  const [judged, reviewed, beside] = await Promise.allSettled([
-    judging,
-    reviewOwnFixes({context, reading, steps}, reviews),
+  const [reviewed, beside] = await Promise.allSettled([
+    reviewOwnFixes({context, steps}, reviews),
     isCiSkipped ? undefined : steps.waitForCi(context),
   ]);
   // Only a left break held the wait back, and a repair now takes that break, so
@@ -176,7 +167,6 @@ const checkHead = async (
   const isLateWait =
     isBreakLeft &&
     !isStanding &&
-    judged.status === 'fulfilled' &&
     reviewed.status === 'fulfilled' &&
     reviewed.value.length > 0 &&
     !areReviewsSpent(reviews);
@@ -185,7 +175,6 @@ const checkHead = async (
       await Promise.allSettled([steps.waitForCi(context)])
     : [beside];
   const isWaitParked =
-    judged.status === 'fulfilled' &&
     reviewed.status === 'fulfilled' &&
     waited.status === 'rejected' &&
     waited.reason instanceof AuditStop &&
@@ -205,11 +194,7 @@ const checkHead = async (
     }
   }
 
-  const [, toRepair, ci] = fulfilledOrThrow(context, [
-    judged,
-    reviewed,
-    ciResult,
-  ]);
+  const [toRepair, ci] = fulfilledOrThrow(context, [reviewed, ciResult]);
 
   return {
     failures: ci?.kind === 'new-failures' ? ci.findings : [],
@@ -221,7 +206,8 @@ const checkHead = async (
 
 // What the one repair takes. It also takes a CI failure an earlier fix left
 // open, and a break left unrepaired (as by the first fix of one an earlier run
-// left), which would else park the run before the second review read the repair.
+// left): a blocking one would else park the run before the second review read the
+// repair, and a Minor would go unrepaired.
 const repairTargets = (
   context: FlowContext,
   {
@@ -241,8 +227,8 @@ const repairTargets = (
 // Checks the head until nothing is left to fix. What the first review of the
 // audit's own commits and CI found takes one fix. A check red on a commit the
 // audit pushed gets up to `MAXIMUM_CI_FIXES`, whatever reviews are spent:
-// `reviewOwnFixes` reads each fix, and once the reviews are spent a break it does
-// not record parks the run. A CI fix that commits nothing on a head whose check
+// `reviewOwnFixes` reads each fix, and once the reviews are spent a blocking
+// break (`blockingBreaks`) parks the run. A CI fix that commits nothing on a head whose check
 // was not seen to pass ends the run.
 const settleHead = async (
   context: FlowContext,
@@ -386,6 +372,7 @@ export const runDefaultFlow = async (
   await steps.runProseCheck(context, context.preAuditHead);
   parkOnDiscardedTest(context);
   await settleHead(context, steps);
+  await runOwedPlaywright(context);
   await steps.recordPreexisting(context, context.state.findings);
   settleLeftovers(context);
 };
