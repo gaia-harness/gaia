@@ -31,11 +31,10 @@
 # words; the single-character token `*` matches exactly one word at that
 # position. An empty spec turns the tokenizer arm off.
 #
-# <text> is what the caller matches against, which for one consumer is not the
-# raw command: it joins backslash-newline pairs first, and the view has to be
-# derived from the text actually matched.
+# <text> is the command as written: a verb continued over lines with a backslash
+# arms like its one-line form, so no caller joins the lines first.
 #
-# THREE PASSES, in this order, because the order is what makes the cost
+# FOUR PASSES, in this order, because the order is what makes the cost
 # affordable:
 #
 #   1. The raw match, which is what every consumer paid before there was a
@@ -53,13 +52,16 @@
 #   3. The first-command tokenizer, behind a cheap leading-character
 #      pre-filter. Never subject to the data proof: it reads the invocation
 #      itself, so there is no data span for it to be confused by.
+#   4. Passes 1 and 2 again over the text with its continued lines joined
+#      (gaia_verb_arm_unwrap), only when a backslash continues a line.
 #
 # WHAT EVERY CALL SETS, armed or not:
 #
 #   GAIA_VERB_ARM_KIND         start | sep | first-command | ""
 #   GAIA_VERB_ARM_MATCH        array copy of BASH_REMATCH from the deciding
 #                              match, against VIEW with gh's repository flag
-#                              blanked (same length, so offsets agree); empty
+#                              blanked and, in pass 4, its lines joined (same
+#                              length, so offsets agree); empty
 #                              for first-command and for not armed
 #   GAIA_VERB_ARM_VIEW         the text the deciding match ran against, before
 #                              that flag is blanked (a consumer that reads the
@@ -81,7 +83,8 @@
 # FAIL DIRECTIONS. If the walker cannot be sourced, the raw match stands and
 # the view is the identity, which is precisely the answer every consumer gave
 # before this decision was shared: a missing walker degrades to the old
-# behaviour rather than to silence. If THIS file cannot be sourced, the answer
+# behaviour rather than to silence. If the join cannot be sourced, continued
+# lines stay apart. If THIS file cannot be sourced, the answer
 # is the consumer's to give, and it differs by consumer: a deny-capable
 # consumer denies, naming the missing file, unless its own published contract
 # is fail-open, in which case it exits 0.
@@ -123,6 +126,8 @@ GAIA_VERB_ARM_SUPPRESSED=0
 GAIA_VERB_ARM_LIVE=""
 # The match text, written by gaia_verb_arm_mask.
 GAIA_VERB_ARM_MASKED=""
+# The joined text, written by gaia_verb_arm_unwrap.
+GAIA_VERB_ARM_UNWRAPPED=""
 
 # 0 not tried, 1 loaded, 2 unavailable.
 _gaia_va_walk=0
@@ -216,38 +221,46 @@ _gaia_va_words_match() {
   return 1
 }
 
+# Sources <file> from this library's OWN on-disk location, never cwd: the suites
+# run the hooks by absolute path from a sandbox cwd that has no .claude/, so a
+# cwd-relative source would leave a pass silently dead exactly where the tests
+# believe they are exercising it. The caller type-checks what it needed, which
+# is what degrades when the file is absent or unparseable.
+#
+# Errexit is suspended across the load, then WHAT WAS THERE is restored. Under
+# errexit an unparseable copy abandons the shell before the caller's type check
+# can degrade, from a condition context too (measured on 3.2.57), and in the
+# errexit consumers that exit is 2, the deny code; no consumer can guard it from
+# outside, because `bash -n` does not recurse into what a file sources. The
+# restore is conditional rather than a bare `set -e` because several consumers
+# deliberately run WITHOUT errexit, and several are PreToolUse deny gates where a
+# stray non-zero exit is a verdict. Nothing returns between the suspend and the
+# restore, so no path leaks it.
+_gaia_va_source() {
+  local directory errexit_was=0
+  directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
+  [ -n "$directory" ] && [ -f "$directory/$1" ] || return 0
+  case $- in *e*) errexit_was=1 ;; esac
+  set +e
+  # shellcheck source=/dev/null
+  . "$directory/$1" 2>/dev/null
+  if [ "$errexit_was" = 1 ]; then set -e; fi
+  return 0
+}
+
 # Pass 3. It asks the shared scanner for WORDS rather than for a modelled
 # invocation, and the difference is load-bearing: a function that abstains on
 # an unmodelled flag shape is right for a relaxation deciding whether to permit
 # and wrong here, because arming must be strictly broader than clearing.
 _gaia_va_first_command() {
-  local words_spec="$1" text="$2" directory errexit_was
+  local words_spec="$1" text="$2"
   [ -n "$words_spec" ] || return 1
   _gaia_va_build_lead_regex "$words_spec"
   if [ -n "$_gaia_va_lead_regex" ]; then
     [[ "$text" =~ $_gaia_va_lead_regex ]] || return 1
   fi
-  # From this library's OWN on-disk location, never cwd: the suites run the
-  # hooks by absolute path from a sandbox cwd that has no .claude/, so a
-  # cwd-relative source would leave this pass silently dead exactly where the
-  # tests believe they are exercising it.
   if ! type gaia_scan_first_command >/dev/null 2>&1; then
-    directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
-    [ -n "$directory" ] && [ -f "$directory/repo-scope.sh" ] || return 1
-    # Suspend errexit across the load, then RESTORE WHAT WAS THERE. Under errexit
-    # an unparseable copy abandons the shell here before the type check below can
-    # degrade, and in the errexit consumers that exit is 2, the deny code; no
-    # consumer can guard it from outside, because `bash -n` does not recurse into
-    # what a file sources. The restore is conditional rather than a bare `set -e`
-    # because several consumers deliberately run WITHOUT errexit, and
-    # several are PreToolUse deny gates where a stray non-zero exit is a verdict.
-    # Nothing returns between the suspend and the restore, so no path leaks it.
-    errexit_was=0
-    case $- in *e*) errexit_was=1 ;; esac
-    set +e
-    # shellcheck source=/dev/null
-    . "$directory/repo-scope.sh" 2>/dev/null
-    if [ "$errexit_was" = 1 ]; then set -e; fi
+    _gaia_va_source repo-scope.sh
     type gaia_scan_first_command >/dev/null 2>&1 || return 1
   fi
   gaia_scan_first_command "${text:0:$GAIA_VERB_ARM_SCAN_PREFIX}" || return 1
@@ -257,24 +270,10 @@ _gaia_va_first_command() {
 # Loads the walker at most once per process, from this library's own
 # directory. Both views below fall back to the identity when it cannot.
 _gaia_va_load_walk() {
-  local directory errexit_was
   if [ "$_gaia_va_walk" = 0 ]; then
     _gaia_va_walk=2
-    directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
-    if [ -n "$directory" ] && [ -f "$directory/verb-arming-walk.sh" ]; then
-      # Same state-preserving bracket as the repo-scope load above, and for the
-      # same reason. The `if . X; then` this replaced did NOT cover it: a parse
-      # error abandons the shell from a condition context too, measured on
-      # 3.2.57. The type check below is what degrades, leaving _gaia_va_walk at
-      # 2 (the identity view), exactly as an absent walker already did.
-      errexit_was=0
-      case $- in *e*) errexit_was=1 ;; esac
-      set +e
-      # shellcheck source=/dev/null
-      . "$directory/verb-arming-walk.sh" 2>/dev/null
-      if [ "$errexit_was" = 1 ]; then set -e; fi
-      if type gaia_verb_arm_view >/dev/null 2>&1; then _gaia_va_walk=1; fi
-    fi
+    _gaia_va_source verb-arming-walk.sh
+    if type gaia_verb_arm_view >/dev/null 2>&1; then _gaia_va_walk=1; fi
   fi
 }
 
@@ -288,13 +287,39 @@ _gaia_va_view() {
   fi
 }
 
-# gaia_verb_arm_mask <text>: sets GAIA_VERB_ARM_MASKED to the text every match
-# runs against, <text> with gh's repository flag ahead of the subcommand
-# blanked (the walker file's mask), so `gh -R o/r pr merge` arms like `gh pr
-# merge -R o/r`. <text> and GAIA_VERB_ARM_VIEW keep the flag for a consumer
-# that must read it. The glob keeps the walker unloaded for every text
-# that cannot hold one; the identity stands when the walker cannot load.
+# gaia_verb_arm_unwrap <text>: sets GAIA_VERB_ARM_UNWRAPPED to <text> with each
+# line a backslash continues joined to the next, the backslash and the newline
+# each a space, so the length and every offset hold. A line whose comment ends in
+# a backslash stays apart, as in bash. A consumer that reads a number or a flag
+# with a regex reads this text; one that checks a title, a body or a commit
+# message reads the original, whose line breaks are the author's. The identity
+# without a continuation, without `gh` or `git` in the text, or when the join
+# cannot load. Known limit: a verb split in the middle of a word.
+gaia_verb_arm_unwrap() {
+  local joined
+  GAIA_VERB_ARM_UNWRAPPED="$1"
+  case "$1" in *$'\\\n'*) ;; *) return 0 ;; esac
+  case "$1" in *gh* | *git*) ;; *) return 0 ;; esac
+  type gaia_safe_join_wrapped_lines >/dev/null 2>&1 || _gaia_va_source safe-read.sh
+  type gaia_safe_join_wrapped_lines >/dev/null 2>&1 || return 0
+  # The final character keeps a trailing newline through the substitution.
+  joined="$(gaia_safe_join_wrapped_lines "$1." '  ')" || return 0
+  [ "${#joined}" -eq "$((${#1} + 1))" ] || return 0
+  GAIA_VERB_ARM_UNWRAPPED="${joined%.}"
+}
+
+# gaia_verb_arm_mask <text>: sets GAIA_VERB_ARM_MASKED to <text> unwrapped, with
+# gh's repository flag ahead of the subcommand blanked (the walker file's mask),
+# so `gh -R o/r pr merge` arms like `gh pr merge -R o/r`. Same length as <text>.
+# <text> and GAIA_VERB_ARM_VIEW keep the flag for a consumer that must read it.
 gaia_verb_arm_mask() {
+  gaia_verb_arm_unwrap "$1"
+  _gaia_va_blank_repository_flag "$GAIA_VERB_ARM_UNWRAPPED"
+}
+
+# The blanking alone. The glob keeps the walker unloaded for every text that
+# cannot hold a flag; the identity stands when the walker cannot load.
+_gaia_va_blank_repository_flag() {
   GAIA_VERB_ARM_MASKED="$1"
   case "$1" in *gh[[:space:]]*-R* | *gh[[:space:]]*--repo*) ;; *) return 0 ;; esac
   _gaia_va_load_walk
@@ -314,10 +339,66 @@ _gaia_va_live() {
   fi
 }
 
+# Passes 1 and 2 over one form of the text. <form> is the function that writes
+# the match text: _gaia_va_blank_repository_flag for the text as written,
+# gaia_verb_arm_mask for it unwrapped. The views always come from the text as
+# written. Reads gaia_verb_armed's locals.
+_gaia_va_match() {
+  local form="$1" raw matched_text matched_view
+  "$form" "$text"
+  matched_text="$GAIA_VERB_ARM_MASKED"
+  raw=0
+  if [[ "$matched_text" =~ $start_regex ]]; then
+    raw=1
+  elif [[ "$matched_text" =~ $separator_regex ]]; then
+    raw=1
+  fi
+
+  if [ "$raw" = 1 ]; then
+    _gaia_va_view "$text"
+    # shellcheck disable=SC2034
+    [ "$GAIA_VERB_ARM_VIEW" = "$text" ] || GAIA_VERB_ARM_SUPPRESSED=1
+    "$form" "$GAIA_VERB_ARM_VIEW"
+    matched_view="$GAIA_VERB_ARM_MASKED"
+    if [[ "$matched_view" =~ $start_regex ]]; then
+      GAIA_VERB_ARM_KIND=start
+      GAIA_VERB_ARM_MATCH=(${BASH_REMATCH[@]+"${BASH_REMATCH[@]}"})
+      return 0
+    fi
+    if [[ "$matched_view" =~ $separator_regex ]]; then
+      # A leftmost command start is the leftmost list match too, so only an
+      # opener needs the liveness view, which arms where it still carries a
+      # live one. The two views are asked separately rather than composed, so
+      # an opener live in each but at different places arms: that direction
+      # over-arms and never under-arms.
+      case "${BASH_REMATCH[1]}" in
+        "\$(" | $'\140' | '<(' | '>(')
+          _gaia_va_live "$text"
+          "$form" "$GAIA_VERB_ARM_LIVE"
+          if [[ "$GAIA_VERB_ARM_MASKED" =~ $opener_regex ]]; then
+            GAIA_VERB_ARM_KIND=sep
+            GAIA_VERB_ARM_MATCH=(${BASH_REMATCH[@]+"${BASH_REMATCH[@]}"})
+            GAIA_VERB_ARM_VIEW="$GAIA_VERB_ARM_LIVE"
+            GAIA_VERB_ARM_SUPPRESSED=0
+            # shellcheck disable=SC2034
+            [ "$GAIA_VERB_ARM_VIEW" = "$text" ] || GAIA_VERB_ARM_SUPPRESSED=1
+            return 0
+          fi
+          ;;
+      esac
+      if [[ "$matched_view" =~ $list_regex ]]; then
+        GAIA_VERB_ARM_KIND=sep
+        GAIA_VERB_ARM_MATCH=(${BASH_REMATCH[@]+"${BASH_REMATCH[@]}"})
+        return 0
+      fi
+    fi
+  fi
+  return 1
+}
+
 gaia_verb_armed() {
   local verb_pattern="$1" words_spec="$2" text="$3"
-  local start_regex separator_regex list_regex opener_regex raw command_starts keyword_starts
-  local matched_text matched_view
+  local start_regex separator_regex list_regex opener_regex command_starts keyword_starts
 
   GAIA_VERB_ARM_KIND=""
   GAIA_VERB_ARM_MATCH=()
@@ -341,61 +422,19 @@ gaia_verb_armed() {
   list_regex="(${command_starts})[[:space:](]*${verb_pattern}"
   opener_regex=$'(\\$\\(|\140|<\\(|>\\()[[:space:](]*'"$verb_pattern"
 
-  gaia_verb_arm_mask "$text"
-  matched_text="$GAIA_VERB_ARM_MASKED"
-  raw=0
-  if [[ "$matched_text" =~ $start_regex ]]; then
-    raw=1
-  elif [[ "$matched_text" =~ $separator_regex ]]; then
-    raw=1
-  fi
+  _gaia_va_match _gaia_va_blank_repository_flag && return 0
 
-  if [ "$raw" = 1 ]; then
-    _gaia_va_view "$text"
-    # shellcheck disable=SC2034
-    [ "$GAIA_VERB_ARM_VIEW" = "$text" ] || GAIA_VERB_ARM_SUPPRESSED=1
-    gaia_verb_arm_mask "$GAIA_VERB_ARM_VIEW"
-    matched_view="$GAIA_VERB_ARM_MASKED"
-    if [[ "$matched_view" =~ $start_regex ]]; then
-      GAIA_VERB_ARM_KIND=start
-      GAIA_VERB_ARM_MATCH=(${BASH_REMATCH[@]+"${BASH_REMATCH[@]}"})
-      return 0
-    fi
-    if [[ "$matched_view" =~ $separator_regex ]]; then
-      # A leftmost command start is the leftmost list match too, so only an
-      # opener needs the liveness view, which arms where it still carries a
-      # live one. The two views are asked separately rather than composed, so
-      # an opener live in each but at different places arms: that direction
-      # over-arms and never under-arms.
-      case "${BASH_REMATCH[1]}" in
-        "\$(" | $'\140' | '<(' | '>(')
-          _gaia_va_live "$text"
-          gaia_verb_arm_mask "$GAIA_VERB_ARM_LIVE"
-          if [[ "$GAIA_VERB_ARM_MASKED" =~ $opener_regex ]]; then
-            GAIA_VERB_ARM_KIND=sep
-            GAIA_VERB_ARM_MATCH=(${BASH_REMATCH[@]+"${BASH_REMATCH[@]}"})
-            GAIA_VERB_ARM_VIEW="$GAIA_VERB_ARM_LIVE"
-            GAIA_VERB_ARM_SUPPRESSED=0
-            # shellcheck disable=SC2034
-            [ "$GAIA_VERB_ARM_VIEW" = "$text" ] || GAIA_VERB_ARM_SUPPRESSED=1
-            return 0
-          fi
-          ;;
-      esac
-      if [[ "$matched_view" =~ $list_regex ]]; then
-        GAIA_VERB_ARM_KIND=sep
-        GAIA_VERB_ARM_MATCH=(${BASH_REMATCH[@]+"${BASH_REMATCH[@]}"})
-        return 0
-      fi
-    fi
-  fi
-
-  if _gaia_va_first_command "$words_spec" "$matched_text"; then
+  _gaia_va_blank_repository_flag "$text"
+  if _gaia_va_first_command "$words_spec" "$GAIA_VERB_ARM_MASKED"; then
     # shellcheck disable=SC2034
     GAIA_VERB_ARM_KIND=first-command
     # shellcheck disable=SC2034
     GAIA_VERB_ARM_MATCH=()
     return 0
   fi
-  return 1
+
+  # Last, so a call that arms as written keeps its KIND, MATCH and VIEW.
+  gaia_verb_arm_unwrap "$text"
+  [ "$GAIA_VERB_ARM_UNWRAPPED" != "$text" ] || return 1
+  _gaia_va_match gaia_verb_arm_mask
 }

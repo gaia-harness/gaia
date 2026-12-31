@@ -203,3 +203,10 @@ run_nojq() {
   [ "$status" -eq 0 ]
   lacks "[run cost]"
 }
+
+@test "the rerun line names the number of a merge split over two lines" {
+  stub_usage_merge 3
+  run_hook_split $'true && gh pr \\\nmerge \\\n7 --squash'
+  [ "$status" -eq 0 ]
+  grep -qF -- 'rerun: bash .gaia/scripts/usage.sh pr 7' <<<"$output"
+}

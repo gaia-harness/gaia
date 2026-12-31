@@ -257,6 +257,9 @@ if type _gaia_gh_collapse_heredocs >/dev/null 2>&1 && [ "$_gh_other_seen$_gh_cre
   _gaia_gh_collapse_heredocs "$command_view" text-flags
   command_view="$_gaia_gh_collapsed"
 fi
+# Joined, so a gh command continued over lines counts like its one-line form.
+gaia_verb_arm_unwrap "$command_view"
+command_view="$GAIA_VERB_ARM_UNWRAPPED"
 
 # Which pull request URL is the create's. A create prints its URL alone on a
 # line, and another command's output can mention any other, so one URL alone on

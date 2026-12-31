@@ -1176,3 +1176,43 @@ write_conflicted_library() {
   ' _ "$LIBRARY_FILE" "$MERGE_FRAGMENT" "$MERGE_WORDS" 'echo x && gh -R o/r pr merge 12'
   [ "$status" -eq 0 ]
 }
+
+# `@@` marks the backslash and newline that split the command.
+@test "a verb split over two lines arms like its one-line form, wherever it stands, and a split mention in data does not" {
+  local continuation=$'\\\n' command
+  for command in 'true && gh pr @@merge 5' 'true && gh @@pr merge 5' 'true; gh pr@@ merge 5' \
+    'x=$(gh pr @@merge 5)' 'true && gh -R o/r pr @@merge 5' 'true && gh @@-R o/r pr merge 5' \
+    'true # note @@gh pr merge 5' 'true # note @@gh pr @@merge 5' 'true && gh pr merge @@5' 'gh pr @@merge 5'; do
+    echo "case: $command"
+    arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "${command//@@/$continuation}"
+    assert_armed
+    assert_length_matches
+  done
+  arm "$CREATE_FRAGMENT" "$CREATE_WORDS" "true && gh pr ${continuation}create --title x"
+  assert_armed
+  arm "$GIT_FRAGMENT" "$GIT_WORDS" "true && git ${continuation}push origin x"
+  assert_armed
+
+  echo "case: another verb, split"
+  arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "true && gh pr ${continuation}view 5"
+  assert_not_armed
+  echo "case: a split merge in a heredoc body"
+  arm "$MERGE_FRAGMENT" "$MERGE_WORDS" "cat > notes.txt <<'EOF'${NEWLINE}true && gh pr ${continuation}merge 5${NEWLINE}EOF"
+  assert_not_armed
+}
+
+# Callers slice the original text by offsets found in the joined one.
+@test "the joined text keeps every offset, trailing newlines and multibyte characters included" {
+  run bash -c '
+    . "$1" || exit 9
+    text="$2"
+    gaia_verb_arm_unwrap "$text"
+    [ "${#GAIA_VERB_ARM_UNWRAPPED}" -eq "${#text}" ] || exit 1
+    LC_ALL=C
+    [ "${#GAIA_VERB_ARM_UNWRAPPED}" -eq "${#text}" ] || exit 2
+    before="${GAIA_VERB_ARM_UNWRAPPED%%merge*}"
+    printf "%s" "${text:${#before}:7}"
+  ' _ "$LIBRARY_FILE" "echo é && gh pr \\${NEWLINE}  merge 5${NEWLINE}${NEWLINE}"
+  [ "$status" -eq 0 ]
+  [ "$output" = "merge 5" ]
+}

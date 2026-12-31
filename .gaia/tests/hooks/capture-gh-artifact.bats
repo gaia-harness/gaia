@@ -803,3 +803,17 @@ CASES
   [ "$status" -eq 0 ]
   [ -f "$(breadcrumb_path feat/x)" ]
 }
+
+# The view prints a link too, so the create's own URL is not known and no edge is
+# written, on one line and split alike.
+@test "another gh command split over two lines still counts beside a create in a substitution" {
+  local pull=https://github.com/gaia-react/gaia/pull command
+  start_edge_case feat/split-view
+  for command in 'url=$(gh pr create --fill); x=$(gh pr view 5)' \
+    $'url=$(gh pr create --fill); x=$(gh \\\npr view 5)'; do
+    run_hook "$command" "$pull/5"
+    check_no_pr_edge "$command"
+  done
+  run_hook $'true && gh pr \\\ncreate --fill' "$pull/9"
+  check_edge split-create pr:9
+}

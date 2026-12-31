@@ -160,6 +160,22 @@ LOOP_KEYWORD_RE=$'(^|[;&|({\n]|[[:space:]](then|do|else))[[:space:]]*(until|whil
 # poll in a second loop is still reached, its text being inside that tail too.
 tail_after_loop="${command#*"${BASH_REMATCH[0]}"}"
 
+# A `gh pr` read continued over lines with a backslash is spliced as bash splices
+# it. The state read below matches anywhere in the tail, so a comment's last line
+# folded into the next hides nothing.
+case "$tail_after_loop" in
+  *$'\\\n'*)
+    # shellcheck source=lib/safe-read.sh
+    [ -n "$_jq_library_directory" ] && [ -f "$_jq_library_directory/safe-read.sh" ] && . "$_jq_library_directory/safe-read.sh" 2>/dev/null
+    if ! type gaia_safe_splice_continuations >/dev/null 2>&1; then
+      printf 'BLOCKED: block-handrolled-pr-poll.sh cannot load lib/safe-read.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
+      exit 2
+    fi
+    gaia_safe_splice_continuations "$tail_after_loop"
+    tail_after_loop=$GAIA_SAFE_STRIPPED
+    ;;
+esac
+
 DONE_RE='(^|[[:space:];&(])done([[:space:]]|[;)]|$)'
 [[ "$command" =~ $DONE_RE ]] || exit 0
 
