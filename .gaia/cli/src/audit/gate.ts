@@ -3,10 +3,10 @@
  * tier once before worthiness. The steps and the
  * skip logic follow `wiki/decisions/Quality Gate.md`, with two exceptions for
  * files its Quick check skips: a fix to a data file still runs the steps that
- * run code, and a final tier that already passed runs again for any later
- * change that could affect the build (`isGateAffecting`). A check CI runs on
- * the pushed commit is left to it (`left-to-ci.ts`). This module owns
- * which steps each audit tier runs.
+ * run code, and a final tier rerun after a pass runs its steps for any later
+ * change that could affect the build (`isGateAffecting`). `left-to-ci.ts` says
+ * when the full unit suite and Playwright are left to CI. This module owns which
+ * steps each audit tier runs.
  */
 import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';

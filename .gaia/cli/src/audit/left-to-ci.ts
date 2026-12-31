@@ -158,18 +158,25 @@ const readCommands = (context: FlowContext): string[] => {
       );
 };
 
-// What CI runs does not change within a run: no fix of the audit's may edit a
-// workflow, and a branch that does leaves nothing to CI.
-const commandsOfRun = new WeakMap<FlowContext['state'], readonly string[]>();
+// Kept for one head only: a fix of the audit's can edit a workflow, and from its
+// commit on nothing is left to CI.
+const commandsAtHead = new WeakMap<
+  FlowContext['state'],
+  {commands: readonly string[]; head: string}
+>();
 
 const ciCommands = (context: FlowContext): readonly string[] => {
-  const known = commandsOfRun.get(context.state);
+  const {exitCode, stdout: head} = git(context, 'rev-parse', 'HEAD');
 
-  if (known !== undefined) return known;
+  if (exitCode !== 0) return [];
+
+  const known = commandsAtHead.get(context.state);
+
+  if (known?.head === head) return known.commands;
 
   const commands = readCommands(context);
 
-  commandsOfRun.set(context.state, commands);
+  commandsAtHead.set(context.state, {commands, head});
 
   return commands;
 };

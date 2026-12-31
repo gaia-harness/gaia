@@ -35137,12 +35137,14 @@ var readCommands = (context) => {
     (file2) => requiredCommands(showAt(context, "HEAD", file2) ?? "", required2)
   );
 };
-var commandsOfRun = /* @__PURE__ */ new WeakMap();
+var commandsAtHead = /* @__PURE__ */ new WeakMap();
 var ciCommands = (context) => {
-  const known = commandsOfRun.get(context.state);
-  if (known !== void 0) return known;
+  const { exitCode, stdout: head } = git(context, "rev-parse", "HEAD");
+  if (exitCode !== 0) return [];
+  const known = commandsAtHead.get(context.state);
+  if (known?.head === head) return known.commands;
   const commands = readCommands(context);
-  commandsOfRun.set(context.state, commands);
+  commandsAtHead.set(context.state, { commands, head });
   return commands;
 };
 var isRunFor = (paths) => paths !== void 0 && paths.every((file2) => MEMBER_FOLDER.test(file2)) && paths.some((file2) => !MANIFEST2.test(file2));

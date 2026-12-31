@@ -281,6 +281,19 @@ describe(
       expect(isSuiteLeftToCi(setup(options).context)).toBe(false);
     });
 
+    test('is no longer the suite once a fix of this run has edited a workflow', () => {
+      const {context} = setup();
+      const {root} = context;
+
+      expect(isSuiteLeftToCi(context)).toBe(true);
+
+      write(root, WORKFLOW, SPLIT.replace('run: pnpm test:ci', 'run: pnpm x'));
+      git(root, 'commit', '-q', '-a', '-m', 'fix');
+      write(root, APP_FILE, 'export const one = 4;\n');
+
+      expect(isSuiteLeftToCi(context)).toBe(false);
+    });
+
     test('is still the suite when the fix also edits docs elsewhere', () => {
       const {context} = setup({fixFiles: {'wiki/page.md': 'Text.\n'}});
 
