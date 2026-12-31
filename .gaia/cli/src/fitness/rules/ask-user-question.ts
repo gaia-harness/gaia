@@ -94,7 +94,7 @@ export const ASK_USER_QUESTION_RULES: readonly RuleDefinition[] = [
         ];
       }),
     detection:
-      'An AskUserQuestion site with a header marks fewer options (Recommended) than it has headers and does not say in words which to recommend when, or marks more; an option block with no header marks none and does not say which to recommend when.',
+      'Unless it says it recommends nothing: an AskUserQuestion site with a header marks more options (Recommended) than it has headers, or marks fewer and does not say in words which to recommend when; an option block with no header marks none and does not say which to recommend when.',
     ruleId: 'authoring.ask-user-question.recommendation',
     severity: 'warning',
   },
