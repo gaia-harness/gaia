@@ -196,7 +196,8 @@ export const reviewOwnFixes = async (
   const isRecordedHarmless = ({recordedTag}: Finding): boolean =>
     recordedTag === REASON_TAGS.rareAndHarmless;
   const harmlessBeforeCheck = new Set(judged.filter(isRecordedHarmless));
-  // What the brief's check settles just now has no repair left for it.
+  // The loop below would record or repair again a break that the brief's check
+  // has just recorded as harmless.
   const isLeftToSettle = (finding: Finding): boolean =>
     !isRecordedHarmless(finding) || harmlessBeforeCheck.has(finding);
 
