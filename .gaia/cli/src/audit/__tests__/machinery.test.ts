@@ -861,7 +861,7 @@ describe('a write-shaped child that edits what the driver alone writes', () => {
     'pr-comment.md',
     'calls/guard-denials.jsonl',
     'test-judge/route.json',
-    'worthiness/route.json',
+    'unjudged/verdicts.json',
     // The merge base copies, including a hook only the settings register.
     ...trustedMachineryPaths.map(
       (trusted) => `machinery/${probePath(trusted)}`

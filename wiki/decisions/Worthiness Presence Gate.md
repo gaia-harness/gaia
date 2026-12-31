@@ -57,8 +57,7 @@ each invariant once, at its owning gate: this gate owns presence.
 ## Per-verdict artifact
 
 Each non-keep verdict carries a machine-checkable `artifact` on its ledger line
-(the cited sibling for a redundancy delete, the unreachable or missing assertion
-for a fix), enforced by the ledger writer
+([[Worthiness Audit#Audit ledger]]), enforced by the ledger writer
 `.gaia/scripts/audit-ledger/append-worthiness.mjs`. An all-keep run with no
 artifacts is therefore a shape the human PR rollup can scrutinize: a real audit
 that found nothing to fix or delete is plausible, but it is also what a scripted

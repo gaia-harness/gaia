@@ -238,7 +238,7 @@ export const isSuiteLeftToCi = (context: FlowContext): boolean => {
 
 const PLAYWRIGHT_SCRIPT = /^pnpm -C (?<folder>\S+) pw$/;
 
-/** Whether the final tier leaves Playwright to CI, which runs it without the root `pw` script's Storybook lock. */
+/** Whether the final tier leaves Playwright to CI. */
 export const isPlaywrightLeftToCi = (context: FlowContext): boolean => {
   const paths = tierPaths(context, 'final');
 

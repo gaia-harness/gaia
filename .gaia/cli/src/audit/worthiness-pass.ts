@@ -2,7 +2,7 @@
  * The last worthiness pass, after the final gate, and again after each later
  * fix. It asks no model: the test judge beside the first review
  * (`test-judge.ts`) gives the run's only verdicts. This pass lists a `fix` or
- * `delete` among them as a leftover for `/gaia-residue`, and records each test
+ * `delete` in the ledger as a leftover for `/gaia-residue`, and records each test
  * with no verdict at its current content as `unjudged`, so the summary counts it
  * and the next audit's test judge takes it. It edits nothing. When no fix round
  * has run yet, the next one can still tighten a test the judge found weak
@@ -154,7 +154,7 @@ const recordUnjudged = (
   // The step comes from the merge base, and one from before this verdict refuses it.
   if (exitCode !== 0) {
     state.tests.push(
-      `${plural(toRecord.length, 'changed test')} could not be recorded as not judged: the record step exited ${exitCode}. The merge refuses until the default branch is merged in and the audit runs again.`
+      `${plural(toRecord.length, 'changed test')} could not be recorded as not judged: the record step exited ${exitCode}. The merge refuses until each has a verdict, by .claude/skills/gaia/references/worthiness-step.md.`
     );
   }
 };

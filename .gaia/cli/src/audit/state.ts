@@ -452,7 +452,7 @@ export type StepCall = (
 export type TestValueRecord =
   | {
       checked: number;
-      /** Tests asked about again whose only verdict is still the earlier one; absent when there are none. */
+      /** Tests whose only verdict is out of date; absent when there are none. */
       notJudgedAgain?: number;
       recorded: number;
       /** Tests recorded as not judged: the evaluator gave no verdict, or none has read them since they last changed; absent when there are none. */

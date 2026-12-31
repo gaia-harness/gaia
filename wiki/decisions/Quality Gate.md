@@ -99,7 +99,7 @@ The audit does not repeat the two slowest checks when CI runs them. A fix then r
 
 - A required check of the pull request, or a job that check needs, has a workflow step whose whole `run` is that command: `pnpm test:ci` for the suite, and `pnpm pw` or the app's own `playwright test` for Playwright.
 - The pull request changes nothing under `.github/`, and that workflow has no path filter on `pull_request`.
-- Every code change is inside a folder under `apps/` or `packages/`. For the suite this is the fix, for Playwright the whole pull request.
+- Every code change is inside a folder under `apps/` or `packages/`, and at least one is not a package manifest. For the suite this is the fix, for Playwright the whole pull request.
 - For the suite, each package with a `test:ci` script also has a `test:lint-staged` script that runs the same tests for the changed files only.
 
 See [[Pre-commit Hooks]], [[Stories as Tests]], [[PR Merge Workflow]].

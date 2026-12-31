@@ -7,7 +7,7 @@ export type RouteElement = {
   artifact: null | string;
   /** The pull request wrote a line of it. */
   authored?: boolean;
-  /** The artifact of the earlier verdict, on a test asked about again. */
+  /** The artifact of a stored verdict that is out of date. */
   complaint?: string;
   file: string;
   firstLine: number;

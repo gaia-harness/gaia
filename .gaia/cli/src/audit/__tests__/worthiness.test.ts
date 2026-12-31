@@ -147,7 +147,7 @@ describe('runWorthiness', () => {
     await runWorthiness(context);
 
     expect(context.state.tests).toEqual([
-      '1 changed test could not be recorded as not judged: the record step exited 3. The merge refuses until the default branch is merged in and the audit runs again.',
+      '1 changed test could not be recorded as not judged: the record step exited 3. The merge refuses until each has a verdict, by .claude/skills/gaia/references/worthiness-step.md.',
     ]);
     expect(context.state.testValue).toMatchObject({unjudged: 1});
   });

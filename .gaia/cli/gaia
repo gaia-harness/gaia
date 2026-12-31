@@ -36071,7 +36071,7 @@ var DRIVER_OWNED_FILES = [
   "pr-comment.md",
   "read-only-settings.json",
   "test-judge/route.json",
-  "worthiness/route.json",
+  "unjudged/verdicts.json",
   "write-settings.json"
 ];
 var UNREADABLE_BY_CHILDREN = "calls/**";
@@ -46031,7 +46031,7 @@ var recordUnjudged = (context, elements) => {
   });
   if (exitCode !== 0) {
     state.tests.push(
-      `${plural2(toRecord.length, "changed test")} could not be recorded as not judged: the record step exited ${exitCode}. The merge refuses until the default branch is merged in and the audit runs again.`
+      `${plural2(toRecord.length, "changed test")} could not be recorded as not judged: the record step exited ${exitCode}. The merge refuses until each has a verdict, by .claude/skills/gaia/references/worthiness-step.md.`
     );
   }
 };
