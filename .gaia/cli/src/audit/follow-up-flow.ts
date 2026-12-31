@@ -232,7 +232,9 @@ export const settleByFollowUp = async (
 // put back is reviewed too. The diff from the ancestor stays: only it shows what
 // the base branch brought into a file the branch changes.
 const fromOwnMerge = (context: FlowContext, plan: NarrowPlan): TierPlan => {
-  const ownMergeDiff = ownMergeDiffSince(context, plan.ancestor, plan.paths);
+  const ownMergeDiff = ownMergeDiffSince(context, plan.ancestor, {
+    shown: plan.paths,
+  });
 
   if (ownMergeDiff === undefined) {
     return widenedPlan('the catch-up merge could not be read');

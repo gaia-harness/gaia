@@ -5,6 +5,7 @@ import {MANIFEST_CLI} from './gate-manifest.js';
 import {CLI_BUNDLE_CHECK} from './machinery.js';
 import {logEvent} from './state.js';
 import type {FlowContext} from './state.js';
+import {git} from './step-helpers.js';
 
 /** The CLI bundles this repository commits. */
 export const CLI_BUNDLES: readonly string[] = ['.gaia/cli/gaia', MANIFEST_CLI];
@@ -21,12 +22,7 @@ const NO_INSTALL_ENVIRONMENT = {
   pnpm_config_verify_deps_before_run: 'error',
 };
 
-/**
- * Whether rebuilding the CLI from HEAD's source gives exactly the committed
- * bundles, by the merge base's copy of the check. A merge base without the
- * check, as every adopter's is, cannot say so.
- */
-export const isBundleRebuilt = (context: FlowContext): boolean => {
+const rebuild = (context: FlowContext): boolean => {
   const script = path.join(context.machineryRoot, CLI_BUNDLE_CHECK);
 
   if (context.effects.readFile(script) === undefined) return false;
@@ -45,4 +41,33 @@ export const isBundleRebuilt = (context: FlowContext): boolean => {
   });
 
   return false;
+};
+
+// Keyed on the run's state: the follow-up plan and the rerun it hands the run
+// to both ask about one commit.
+const answers = new WeakMap<
+  FlowContext['state'],
+  {head: string; isRebuilt: boolean}
+>();
+
+/**
+ * Whether rebuilding the CLI from HEAD's source gives exactly the committed
+ * bundles, by the merge base's copy of the check, run once per run and HEAD. A
+ * merge base without the check, as every adopter's is, cannot say so.
+ */
+export const isBundleRebuilt = (context: FlowContext): boolean => {
+  const asked = git(context, 'rev-parse', 'HEAD');
+  const head = asked.exitCode === 0 ? asked.stdout.trim() : '';
+
+  if (head === '') return rebuild(context);
+
+  const kept = answers.get(context.state);
+
+  if (kept?.head === head) return kept.isRebuilt;
+
+  const isRebuilt = rebuild(context);
+
+  answers.set(context.state, {head, isRebuilt});
+
+  return isRebuilt;
 };

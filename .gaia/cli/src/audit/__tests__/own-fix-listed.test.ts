@@ -72,6 +72,38 @@ describe('a new Minor that names a stated requirement, which the fix did not bre
     expect(run.context.state.leftovers).toEqual([]);
   });
 
+  test.each([
+    ['a new Major the fix did not break', {severity: 'Major'}],
+    [
+      'a rare and harmless Minor the fix broke',
+      {rare_and_harmless: true, worked_before: true},
+    ],
+  ])('is repaired as well for %s', async (_name, overrides) => {
+    const run = ownFixRun({reviews: [[older(overrides)], []]});
+    const asked = briefAnswers(run, REQUIRES);
+
+    await run.run();
+
+    expect(asked).toHaveLength(1);
+    expect(fixesOf(run)).toEqual([
+      FIRST_FIX,
+      'fix fix-review own-fix-review-1#1',
+    ]);
+    expect(byText(run, SUMMARY)?.outcome).toBe('fixed');
+  });
+
+  test('loses the claim an earlier finding gained when the brief does not require it', async () => {
+    const run = ownFixRun({
+      reviews: [[broken()], [older({id: 'first-review#1'})]],
+    });
+    const asked = briefAnswers(run, 'BRIEF-SILENT');
+
+    await run.run();
+
+    expect(asked).toHaveLength(1);
+    expect(run.context.state.findings[0]?.requirement).toBeUndefined();
+  });
+
   test('is only listed, with no claim, when the brief does not require it', async () => {
     const run = ownFixRun({reviews: [[older()]]});
 

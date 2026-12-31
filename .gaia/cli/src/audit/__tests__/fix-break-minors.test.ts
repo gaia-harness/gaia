@@ -75,6 +75,8 @@ describe('the specialist audit', () => {
       },
     });
 
+    run.context.call = async () => callResult({result: 'BRIEF-SILENT'});
+
     expect(await stopOf(run)).toBeUndefined();
 
     const recorded = byId(run.context, 'fix-review-1#1');
@@ -101,6 +103,26 @@ describe('the specialist audit', () => {
       id: 'R1',
       text,
     });
+  });
+
+  test('has the claim of a new Minor the fix did not break checked', async () => {
+    const text = 'the list keeps every row';
+    const run = harness({
+      reviews: {
+        'fix-review-1': [
+          {...MINOR, requirement: {id: 'R1', text}, workedBefore: false},
+        ],
+        review: [MAJOR],
+      },
+    });
+
+    run.context.state.requirements = [{id: 'R1', source: 'issue #1', text}];
+    run.context.isUnacceptedAuthored = () => true;
+    run.context.call = async () => callResult({result: 'BRIEF-SILENT'});
+
+    await stopOf(run);
+
+    expect(byId(run.context, 'fix-review-1#1')?.requirement).toBeUndefined();
   });
 
   test('has the claim of an earlier finding it broke checked, and marks it unchecked until then', () => {

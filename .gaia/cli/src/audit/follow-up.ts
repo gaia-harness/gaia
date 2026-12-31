@@ -230,15 +230,16 @@ export const whyCatchUpUnseen = (
 };
 
 /**
- * The branch's own changes since `head`, less `CHANGELOG.md`: the paths that
- * differ from git's own merge of it and the base branch, `from`, which is `head`
- * itself when nothing came in. A file a later commit put back to what it was
- * before the catch-up differs from that merge and not from `head`. Undefined when
- * git cannot say.
+ * The branch's own changes since `head`, less `CHANGELOG.md` unless
+ * `isChangelogKept`: the paths that differ from git's own merge of it and the
+ * base branch, `from`, which is `head` itself when nothing came in. A file a
+ * later commit put back to what it was before the catch-up differs from that
+ * merge and not from `head`. Undefined when git cannot say.
  */
 const ownChangesSince = (
   context: FlowContext,
-  head: string
+  head: string,
+  {isChangelogKept = false}: {isChangelogKept?: boolean} = {}
 ): undefined | {from: string; paths: string[]} => {
   const caughtUp = catchUp(context, head);
 
@@ -249,7 +250,7 @@ const ownChangesSince = (
   return changed === undefined ? undefined : (
       {
         from: caughtUp.tree,
-        paths: changed.filter((file) => file !== CHANGELOG),
+        paths: changed.filter((file) => isChangelogKept || file !== CHANGELOG),
       }
     );
 };
@@ -263,9 +264,12 @@ const ownChangesSince = (
 export const ownMergeDiffSince = (
   context: FlowContext,
   head: string,
-  shown: readonly string[]
+  {
+    isChangelogKept,
+    shown,
+  }: {isChangelogKept?: boolean; shown: readonly string[]}
 ): undefined | {from: string; paths: string[]} => {
-  const own = ownChangesSince(context, head);
+  const own = ownChangesSince(context, head, {isChangelogKept});
 
   if (own === undefined) return undefined;
   if (own.from === head) return {from: head, paths: []};

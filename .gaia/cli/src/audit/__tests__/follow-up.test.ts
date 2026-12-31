@@ -1,9 +1,13 @@
+// gaia-line-limit: exempt until this file is split
 import {afterAll, beforeAll, describe, expect, test} from 'vitest';
-import {chmodSync, rmSync} from 'node:fs';
+import {chmodSync, readFileSync, rmSync} from 'node:fs';
 import path from 'node:path';
+import {isBundleRebuilt} from '../bundle-check.js';
 import {CLI_BUNDLE_CHECK} from '../machinery.js';
+import {emptyAuditState} from '../state.js';
+import type {FlowContext} from '../state.js';
 import type {TierPlan} from '../tier.js';
-import {APP, PAGE, WIKI_STATE} from './exempt-world.js';
+import {APP, effects, exemptWorld, PAGE, WIKI_STATE} from './exempt-world.js';
 import {
   CODE,
   COMMENT,
@@ -249,6 +253,30 @@ describe('a catch-up after which both sides changed the CLI and its bundle', () 
   ])('refuses when %s', (_name, change, expected) => {
     expect(outcome({...since, ...change})).toContain(expected);
   });
+});
+
+test('the rebuild check runs once for two questions about one commit', () => {
+  const tree = exemptWorld();
+
+  try {
+    const runs = path.join(tree.root, '..', 'runs');
+
+    tree.put(CLI_BUNDLE_CHECK, `echo run >> '${runs}'\n`);
+    tree.commit();
+
+    const context = {
+      effects,
+      machineryRoot: tree.root,
+      root: tree.root,
+      state: emptyAuditState(),
+    } as unknown as FlowContext;
+
+    expect(isBundleRebuilt(context)).toBe(true);
+    expect(isBundleRebuilt(context)).toBe(true);
+    expect(readFileSync(runs, 'utf8')).toBe('run\n');
+  } finally {
+    tree.remove();
+  }
 });
 
 const twoValues = (first: number, last: number): string =>

@@ -12,6 +12,7 @@ import {
   isHarmless,
   keepsUnnoticed,
   markFixBreak,
+  mayBreakRequirement,
   recordHarmlessBreak,
   recordReviewed,
   unnamedRepairs,
@@ -125,10 +126,11 @@ const isSeriousFixCode = (finding: Finding): boolean =>
  * Reviews what the audit committed since `reviews.reviewedTo`, and returns the
  * findings a repair takes: what the commits broke, faulty code they wrote that
  * is Critical, Major or security, the earlier findings they did not repair, and
- * any other new Minor that a check of the brief agrees breaks a stated
+ * any other new finding that a check of the brief agrees breaks a stated
  * requirement. It records any other defect, such as an older one or a weak test
- * the commits added, and an `isHarmless` break that is not kept as a note
- * (`note-finding.ts`); one no user would notice was recorded as it was raised.
+ * the commits added, and an `isHarmless` break that breaks no such requirement
+ * and is not kept as a note (`note-finding.ts`); one no user would notice was
+ * recorded as it was raised.
  * It makes no call when they changed only comments and docs, or when the merge
  * base has no prompt for this review.
  */
@@ -192,12 +194,11 @@ export const reviewOwnFixes = async (
   try {
     await admitRequirementBreaks(
       context,
+      // A Critical or Major the fix broke is repaired whatever it claims.
       judged.filter(
         (finding) =>
-          !isCriticalOrMajor(finding) &&
-          (isBrokenByFix(finding) ?
-            !isHarmless(finding)
-          : !earlier.has(finding))
+          !isCriticalOrMajor(finding) ||
+          (!earlier.has(finding) && !isBrokenByFix(finding))
       ),
       {isOwnFixReview: true}
     );
@@ -216,7 +217,7 @@ export const reviewOwnFixes = async (
         delete finding.requirement;
       }
 
-      if (isBroken && isHarmless(finding)) {
+      if (isBroken && isHarmless(finding) && !mayBreakRequirement(finding)) {
         recordHarmlessBreak(finding);
       } else if (isBroken) {
         markFixBreak(finding);

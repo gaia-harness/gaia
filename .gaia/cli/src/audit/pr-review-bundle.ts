@@ -46,7 +46,11 @@ const narrowToDelta = (
 
   if (sincePaths === undefined) return;
 
-  const also = ownMergeDiffSince(context, since, sincePaths);
+  // This reviewer judges the changelog, which a review of code need not read.
+  const also = ownMergeDiffSince(context, since, {
+    isChangelogKept: true,
+    shown: sincePaths,
+  });
 
   if (also === undefined) return;
 
@@ -59,7 +63,9 @@ const narrowToDelta = (
     also,
     from: since,
     label: 'pr-review',
-    paths: sincePaths,
+    // A file in both is diffed from git's own merge alone: the diff from
+    // `since` holds the branch's hunks there as well.
+    paths: sincePaths.filter((file) => !also.paths.includes(file)),
     priorFindings: [
       ...recheckRunFindings(context.state.findings),
       // Only this reviewer can see the body the seed's findings are about.
@@ -96,7 +102,7 @@ const narrowToDelta = (
     `\ndiff.patch and changed-files.txt start at ${head}, not at the merge base above.${
       also.paths.length === 0 ?
         ''
-      : ` diff.patch also shows these files against git's own merge of ${head} and the base branch: ${also.paths.map((file) => JSON.stringify(file)).join(', ')}.`
+      : ` For these files diff.patch starts at git's own merge of ${head} and the base branch instead, and only names a generated one: ${also.paths.map((file) => JSON.stringify(file)).join(', ')}.`
     }\n`
   );
   context.effects.appendFile(

@@ -36,8 +36,8 @@ const needsAdmission = (
   !isAcceptedFinding(settlingAccepts(context.state), finding) &&
   !isSecurityHeld(context, finding) &&
   (siblings.includes(finding) ||
-    (!isCriticalOrMajor(finding) &&
-      (isOwnFixReview || !isFixableMinor(context, finding))));
+    isOwnFixReview ||
+    (!isCriticalOrMajor(finding) && !isFixableMinor(context, finding)));
 
 const admitOne = async (
   context: FlowContext,
@@ -97,8 +97,9 @@ const uncheckedBreaks = (context: FlowContext): Finding[] => {
  * of the brief agrees it breaks. Any other answer, and a call that failed,
  * takes the claim back, so the finding is handled as one that made none. A call
  * that stops the run leaves the claim marked unchecked.
- * With `isOwnFixReview`, `findings` are Minors a review of the audit's own fix
- * raised, and each claim is checked, also on a Minor a fix takes anyway.
+ * With `isOwnFixReview`, `findings` are ones a review of the audit's own fix
+ * answered about, and each unchecked claim is checked, also on a finding a fix
+ * takes anyway.
  */
 export const admitRequirementBreaks = async (
   context: FlowContext,

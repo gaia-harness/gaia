@@ -1,3 +1,4 @@
+// gaia-line-limit: exempt until this file is split
 import {beforeEach, describe, expect, test, vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
@@ -294,6 +295,86 @@ describe('a narrow run', () => {
       );
       expect(diff).toMatch(/^-.*Bye/m);
       expect(diff.match(/^\+export const feature = 2;/gm)).toHaveLength(1);
+    } finally {
+      world.remove();
+    }
+  });
+
+  test('shows once the branch hunk in a file the base branch changed too', async () => {
+    const world = exemptWorld();
+
+    try {
+      const file = 'apps/web/app/values.ts';
+      const values = (first: number, last: number): string =>
+        `export const first = ${first};\n// a\n// b\n// c\n// d\nexport const last = ${last};\n`;
+
+      world.put(file, values(0, 0));
+
+      const reviewed = world.commit();
+
+      world.put(file, values(3, 0));
+
+      const base = world.commit();
+
+      world.git('checkout', '-qf', '--detach', reviewed);
+      world.put('apps/web/app/feature.ts', 'export const feature = 1;\n');
+      world.commit();
+      world.git('merge', '-q', '--no-edit', base);
+      world.put(file, values(3, 4));
+      world.commit();
+
+      const {context, effects} = setup({
+        git: ({args, command}) => realGit.run(command, args),
+      });
+
+      Object.assign(context, {base, root: world.root});
+      context.state.tier = {...narrowPlan, prReviewedHead: reviewed};
+      await runPrReview(context);
+
+      expect(
+        effects.files
+          .get(`${TEMP}/bundle/diff.patch`)
+          ?.match(/^\+export const last = 4;/gm)
+      ).toHaveLength(1);
+    } finally {
+      world.remove();
+    }
+  });
+
+  test('shows a changelog entry the catch-up merge lost', async () => {
+    const world = exemptWorld();
+
+    try {
+      world.put('CHANGELOG.md', '# Changelog\n\nOurs\n');
+
+      const reviewed = world.commit();
+
+      world.startOver();
+      world.put('CHANGELOG.md', '# Changelog\n\nTheirs\n');
+
+      const base = world.commit();
+
+      world.git('checkout', '-qf', '--detach', reviewed);
+      expect(() => world.git('merge', '-q', '--no-edit', base)).toThrow(
+        'Command failed'
+      );
+      world.put('CHANGELOG.md', '# Changelog\n\nOurs\n');
+      world.commit();
+
+      const {context, effects} = setup({
+        git: ({args, command}) => realGit.run(command, args),
+      });
+
+      Object.assign(context, {base, root: world.root});
+      context.state.tier = {...narrowPlan, prReviewedHead: reviewed};
+      await runPrReview(context);
+
+      expect(effects.files.get(`${TEMP}/bundle/changed-files.txt`)).toBe(
+        'CHANGELOG.md\n'
+      );
+      expect(effects.files.get(`${TEMP}/bundle/diff.patch`)).toMatch(
+        /^-Theirs/m
+      );
     } finally {
       world.remove();
     }

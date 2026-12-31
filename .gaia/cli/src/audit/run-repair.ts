@@ -358,7 +358,10 @@ export const reviewFix = async (
     try {
       await admitRequirementBreaks(
         context,
-        minorBreaksToCheck(context, answer),
+        [
+          ...minorBreaksToCheck(context, answer),
+          ...found.filter((finding) => !isCriticalOrMajor(finding)),
+        ],
         {isOwnFixReview: true}
       );
     } finally {
