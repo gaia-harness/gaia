@@ -65,8 +65,7 @@
 #     `typescript`, a crash, an unreadable file) -> deny, naming the cause.
 #     Skipping could empty the scan and allow a merge nothing checked.
 #   - the load, classifier and extractor failures deny through
-#     deny_with_reason below; the verb-arming deny and the missing-ledger-line
-#     deny build their own jq block. The SCOPE paragraph above covers what is in scope.
+#     deny_with_reason below. The SCOPE paragraph above covers what is in scope.
 #
 # The signal covers the test's comment-free content, so a comment reword
 # leaves it unchanged and a matching line still counts. Stale-signal lines (a
@@ -79,7 +78,11 @@
 # All error-prone commands are individually guarded (|| true, 2>/dev/null).
 set -uo pipefail
 
-input=$(cat)
+# A read that fails is not an empty payload, which the reader below lets through.
+input=$(cat) || {
+  printf 'BLOCKED: worthiness-presence-check.sh cannot read its input, so this call cannot be checked. Retry the call.\n' >&2
+  exit 2
+}
 
 # jq-availability arm: refuse loudly rather than fail open when the interpreter
 # this hook reads its payload with is absent. What that buys, and the contract
@@ -117,6 +120,22 @@ tool_name=$GAIA_HOOK_TOOL_NAME
 
 command=$GAIA_HOOK_COMMAND
 
+# deny_with_reason <reason>: print the deny decision and exit. When jq cannot
+# print it, exit 2 refuses the call: empty output with exit 0 is an allow.
+deny_with_reason() {
+  jq -n --arg r "$1" '{
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: $r
+    }
+  }' || {
+    printf 'BLOCKED: %s\n' "$1" >&2
+    exit 2
+  }
+  exit 0
+}
+
 # Arm the gate when this tool call carries a `gh pr merge`, through the shared
 # arming decision (.claude/hooks/lib/verb-arming.sh): the same raw start/sep
 # match this hook always paid, re-tested against a same-length view that masks
@@ -142,14 +161,7 @@ if [ -n "$_hook_library_directory" ] && [ -f "$_hook_library_directory/verb-armi
   fi
 fi
 if [ "$_verb_arming_ok" -ne 1 ]; then
-  jq -n --arg r "Worthiness presence gate: cannot load the shared verb-arming decision (.claude/hooks/lib/verb-arming.sh must exist, be readable, and define gaia_verb_armed). This check runs before the gate knows whether the tool call is a gh pr merge at all, so it denies every Bash tool call rather than merge attempts alone. Restore .claude/hooks/lib/verb-arming.sh (it ships with the framework; a missing or corrupted checkout is the usual cause) and retry." '{
-    hookSpecificOutput: {
-      hookEventName: "PreToolUse",
-      permissionDecision: "deny",
-      permissionDecisionReason: $r
-    }
-  }'
-  exit 0
+  deny_with_reason "Worthiness presence gate: cannot load the shared verb-arming decision (.claude/hooks/lib/verb-arming.sh must exist, be readable, and define gaia_verb_armed). This check runs before the gate knows whether the tool call is a gh pr merge at all, so it denies every Bash tool call rather than merge attempts alone. Restore .claude/hooks/lib/verb-arming.sh (it ships with the framework; a missing or corrupted checkout is the usual cause) and retry."
 fi
 
 gate_verb_fragment='gh[[:space:]]+pr[[:space:]]+merge([[:space:]]|$)'
@@ -247,16 +259,6 @@ ledger="$(worthiness_ledger_path "$tree_root")" || exit 0
 # test) through the library rooted at this hook's own location. A missing
 # library or an unusable registry denies: an empty glob would let every
 # test through unjudged.
-deny_with_reason() {
-  jq -n --arg r "$1" '{
-    hookSpecificOutput: {
-      hookEventName: "PreToolUse",
-      permissionDecision: "deny",
-      permissionDecisionReason: $r
-    }
-  }'
-  exit 0
-}
 [ -n "$_hook_library_directory" ] && [ -f "$_hook_library_directory/gaia-packages.sh" ] && . "$_hook_library_directory/gaia-packages.sh"
 if ! type gaia_packages_load >/dev/null 2>&1; then
   deny_with_reason "Worthiness presence gate: cannot load .claude/hooks/lib/gaia-packages.sh, so the test globs are unknown and this merge cannot be checked. Next step: restore .claude/hooks/lib/gaia-packages.sh from the GAIA release and retry."
@@ -379,13 +381,4 @@ To unblock:
 
 See wiki/decisions/Worthiness Presence Gate.md for the full contract."
 
-# --arg safely escapes $reason; never interpolate dynamic values into the JSON.
-jq -n --arg r "$reason" '{
-  hookSpecificOutput: {
-    hookEventName: "PreToolUse",
-    permissionDecision: "deny",
-    permissionDecisionReason: $r
-  }
-}'
-
-exit 0
+deny_with_reason "$reason"

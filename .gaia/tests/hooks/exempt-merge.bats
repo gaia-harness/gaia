@@ -7,6 +7,9 @@
 # (.claude/hooks/worthiness-presence-check.sh), through
 # .claude/hooks/lib/audit-exempt.sh.
 #
+# Also here, since they need the same two hooks: what each does when it breaks
+# before it can refuse.
+#
 # What `gaia audit exempt` accepts is its own suite's. A stub bundle stands in
 # for its answer here, except in the last cases, where this checkout's real one
 # shows that the hooks and the command agree on arguments and output.
@@ -135,6 +138,84 @@ auto-names-no-head|must name the head this bypass cleared'
     [ "$(mgf_post_count)" -eq 0 ] || { echo "case $state: a status was posted"; return 1; }
   done <<<"$EXEMPT_DENY_CASES"
   [ "$cases" -gt 0 ] && [ "$cases" -eq "$(grep -c . <<<"$EXEMPT_DENY_CASES")" ]
+}
+
+# fail_tool <tool> <arguments pattern> <which>: put a <tool> first on PATH that
+# fails on calls whose arguments match <pattern>: every one, or only the first.
+fail_tool() {
+  local directory="$BATS_TEST_TMPDIR/failing-$1" real
+  real="$(type -P "$1")"
+  mkdir -p "$directory"
+  cat > "$directory/$1" <<EOF
+#!/bin/bash
+if [[ "\$*" == $2 ]] && { [ "$3" = every ] || [ ! -e "$directory/failed" ]; }; then
+  : > "$directory/failed"
+  exit 1
+fi
+exec "$real" "\$@"
+EOF
+  chmod +x "$directory/$1"
+  FAILING_PATH="$directory:$PATH"
+}
+
+# run_refused <hook>: run <hook> with the failing tool on its PATH alone, and
+# require that it refuses the merge, by exit 2 or a printed deny.
+run_refused() {
+  local payload='{"tool_name":"Bash","tool_input":{"command":"gh pr merge 12 --squash"}}'
+  # shellcheck disable=SC2016 # the inner bash expands its own positionals
+  run --separate-stderr bash -c 'cd "$1" && printf %s "$2" | PATH="$4" bash "$3"' _ "$REPO" "$payload" "$1" "$FAILING_PATH"
+  [ -e "${FAILING_PATH%%:*}/failed" ] || { echo "the tool never failed"; return 1; }
+  [ "$status" -ne 2 ] || return 0
+  [ "$status" -eq 0 ] && [ -n "$(deny_reason)" ] && return 0
+  echo "exit $status, output: $output"
+  return 1
+}
+
+# bats test_tags=protected
+@test "neither gate allows a merge it owes a deny when it cannot read its input or jq cannot print the deny (case table)" {
+  local tool pattern which cases=0
+  link_signal_helper "$REPO"
+  exempt_pull_request
+  mgf_commit "$TEST_PATH" "$(test_source 'a label' 2)"
+  while read -r tool pattern which; do
+    cases=$((cases + 1))
+    fail_tool "$tool" "$pattern" "$which"
+    run_refused "$MGF_HOOK" || { echo "case $tool $which: merge gate"; return 1; }
+    plant_exempt_bundle "$REPO" not-exempt
+    rm "${FAILING_PATH%%:*}/failed"
+    run_refused "$WORTHINESS_HOOK" || { echo "case $tool $which: worthiness gate"; return 1; }
+    plant_exempt_bundle "$REPO" exempt
+    rm "${FAILING_PATH%%:*}/failed"
+  done <<'EOF'
+jq *permissionDecisionReason* first
+jq *permissionDecisionReason* every
+cat '' every
+EOF
+  [ "$cases" -eq 3 ]
+}
+
+# bats test_tags=protected
+@test "the merge gate refuses when it dies before a decision, attended or unattended" {
+  local payload='{"tool_name":"Bash","tool_input":{"command":"gh pr merge 12 --squash"}}' run_kind
+  exempt_pull_request
+  # Sourced by the hook's bash: once the gate has set its trap, the next file it
+  # loads ends the shell the way bash ends when it cannot start a process.
+  cat > "$BATS_TEST_TMPDIR/die-after-trap.sh" <<'EOF'
+trap() { builtin trap "$@"; case "$1" in "$DIE_AFTER"*) .() { exit 128; } ;; esac; }
+EOF
+  for run_kind in attended unattended; do
+    DIE_AFTER=_gate_refuse_broken_exit
+    if [ "$run_kind" = unattended ]; then
+      mkdir -p "$REPO/.gaia/local/protected"
+      jq -n '{enabled: true, expires_at: (now + 3600 | floor | todate), may_merge: true}' > "$REPO/.gaia/local/protected/autonomy.json"
+      DIE_AFTER=_gate_log_unattended_merge
+    fi
+    # shellcheck disable=SC2016 # the inner bash expands its own positionals
+    run --separate-stderr env BASH_ENV="$BATS_TEST_TMPDIR/die-after-trap.sh" DIE_AFTER="$DIE_AFTER" \
+      bash -c 'cd "$1" && printf %s "$2" | bash "$3"' _ "$REPO" "$payload" "$MGF_HOOK"
+    [ "$status" -eq 2 ] || { echo "case $run_kind: exit $status, output: $output"; return 1; }
+    grep -qF -- 'stopped (exit 128) before it reached a decision' <<<"$stderr" || { echo "case $run_kind: $stderr"; return 1; }
+  done
 }
 
 @test "an exempt pull request whose head already carries a success status is allowed with no POST" {
