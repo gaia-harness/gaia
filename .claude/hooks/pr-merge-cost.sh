@@ -46,7 +46,8 @@ case "$hook_script_path" in */*) hook_directory="${hook_script_path%/*}" ;; *) h
 gaia_hook_payload_read "$payload" || exit 0
 [ "$GAIA_HOOK_TOOL_NAME" = "Bash" ] || exit 0
 
-# A quoted verb inside prose still arms here, fail-closed, with no safe narrowing.
+# The header of .claude/hooks/lib/verb-arming.sh says which quoted prose still
+# arms it.
 merge_verb_pattern='gh[[:space:]]+pr[[:space:]]+merge([[:space:]]|$)'
 if gaia_verb_armed "$merge_verb_pattern" 'gh pr merge' "$GAIA_HOOK_COMMAND"; then
   :
