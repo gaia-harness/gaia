@@ -4,10 +4,17 @@ import type {RequestHandler} from 'express';
 import express from 'express';
 import morgan from 'morgan';
 import path from 'node:path';
+import packageJson from './package.json' with {type: 'json'};
 
-// The production server that `pnpm start` runs.
+// The production server that `pnpm start` and the Docker image run.
 
 process.env.NODE_ENV ??= 'production';
+// `pnpm start` sets this; the image starts Node directly, so a stop signal
+// reaches this process.
+process.env.npm_package_version ??= packageJson.version;
+
+// Docker kills a container 10 seconds after it asks it to stop.
+const STOP_LIMIT_IN_MILLISECONDS = 5000;
 
 // Read before the build is imported: the build loads `.env`, and the port comes
 // from the real environment only.
@@ -85,6 +92,8 @@ const server =
 
 for (const signal of ['SIGTERM', 'SIGINT']) {
   process.once(signal, () => {
-    server.close();
+    // Requests in progress finish; the timer ends any that take too long.
+    server.close(() => process.exit());
+    setTimeout(() => process.exit(), STOP_LIMIT_IN_MILLISECONDS);
   });
 }

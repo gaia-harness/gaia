@@ -19,7 +19,8 @@
 #      finds none.
 #   5. The production server that `pnpm start` runs accepts the app's own form
 #      post over plain HTTP and behind a proxy that ends TLS, and refuses one
-#      from another site.
+#      from another site. The server the Docker image starts finishes a request
+#      in progress after SIGTERM, takes no new connection, and exits.
 #
 # Layer 0: needs host pnpm and network access for the install and Chromium.
 set -euo pipefail
@@ -133,6 +134,10 @@ assert_post 200 "over plain HTTP" -H 'Origin: http://example.com'
 assert_post 200 "behind a proxy that ends TLS" -H 'Origin: https://example.com' -H 'X-Forwarded-Proto: https'
 assert_post 400 "from another site" -H 'Origin: https://www.example.org' -H 'X-Forwarded-Proto: https'
 stop_production_server
+
+log "production server stop"
+run_logged "production server stop" "$WORK/stop.log" \
+  node "$HERE/fixtures/production-server/check-stop.mjs" "$FRONTEND" "$(free_port)"
 
 # Its own step: the specs below do not use Storybook, so `pnpm pw` skips it.
 run_pnpm_steps fresh- "fresh project" build-storybook

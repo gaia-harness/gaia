@@ -21,7 +21,7 @@ The full-stack web framework GAIA is built on. Provides SSR, file-based routing,
 
 The `/update-deps` command upgrades all of these together when react-router is selected.
 
-`apps/web/server.ts` is the production server that `pnpm start` runs, on Express through `@react-router/express`.
+`apps/web/server.ts` is the production server that `pnpm start` and the Docker image run, on Express through `@react-router/express`.
 
 ## Used by
 

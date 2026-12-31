@@ -6,7 +6,7 @@
 # make them possible.
 #
 #   - apps/web/Dockerfile builds from the repo root, installs from the root
-#     lockfile, deploys the frontend package, and keeps `pnpm start`.
+#     lockfile, deploys the frontend package, and starts Node directly.
 #   - apps/web/Dockerfile.dockerignore keeps every dotenv file out of the
 #     context. The ignore rules are evaluated with git's matcher
 #     (`git check-ignore --no-index` over a temp repo whose .gitignore is a
@@ -40,8 +40,8 @@ copies_whole_context() {
   grep -qE '^COPY (--[a-z]+=[^ ]+ )*\. '
 }
 
-@test "Dockerfile deploys the web package from the root frozen install, ends with CMD pnpm start in /app, never copies the whole context into the final stage, never runs corepack, and installs pnpm only after the sha512 check" {
-  local instructions last_cmd last_workdir last_line final_stage before_install
+@test "Dockerfile deploys the web package from the root frozen install, ends with a CMD that starts server.ts with Node in /app, never copies the whole context into the final stage, never runs corepack, and installs pnpm only after the sha512 check" {
+  local instructions last_workdir last_line final_stage before_install
   instructions="$(dockerfile_instructions)"
   [[ "$instructions" == *"pnpm deploy --filter web"* ]] || { echo "no pnpm deploy --filter web"; return 1; }
   [[ "$instructions" == *"pnpm-lock.yaml"* ]] || { echo "no pnpm-lock.yaml copy"; return 1; }
@@ -49,16 +49,15 @@ copies_whole_context() {
   [[ "$instructions" == *"pnpm install --frozen-lockfile"* ]] || { echo "no frozen install"; return 1; }
 
   last_line="$(printf '%s\n' "$instructions" | grep -vE '^[[:space:]]*$' | tail -n 1)"
-  [ "$last_line" = 'CMD ["pnpm", "start"]' ] || { echo "last line: $last_line"; return 1; }
-  last_cmd="$(printf '%s\n' "$instructions" | grep -E '^CMD ' | tail -n 1)"
-  [ "$last_cmd" = 'CMD ["pnpm", "start"]' ] || { echo "last CMD: $last_cmd"; return 1; }
+  # Not `pnpm start`, which does not pass a stop signal on to the server.
+  [ "$last_line" = 'CMD ["node", "--enable-source-maps", "./server.ts"]' ] || { echo "last line: $last_line"; return 1; }
   last_workdir="$(printf '%s\n' "$instructions" | grep -E '^WORKDIR ' | tail -n 1)"
   [ "$last_workdir" = "WORKDIR /app" ] || { echo "last WORKDIR: $last_workdir"; return 1; }
 
   final_stage="$(printf '%s\n' "$instructions" | awk '/^FROM /{buf=""} {buf = buf $0 "\n"} END{printf "%s", buf}')"
   [[ "$final_stage" == "FROM "* ]] || { echo "final stage does not start at FROM"; return 1; }
   copies_whole_context <<<"$final_stage" && { echo "final stage copies the whole context"; return 1; }
-  [[ "$final_stage" == *"apps/web/server.ts ./server.ts"* ]] || { echo "final stage does not copy server.ts, which pnpm start runs"; return 1; }
+  [[ "$final_stage" == *"apps/web/server.ts ./server.ts"* ]] || { echo "final stage does not copy server.ts, which the CMD runs"; return 1; }
 
   grep -qi 'corepack' <<<"$instructions" && { echo "Dockerfile runs corepack"; return 1; }
 
@@ -97,8 +96,8 @@ manifest_version() {
   sed -nE 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p' "$1" | head -n 1
 }
 
-# The app reads npm_package_version, which pnpm sets only from the running
-# package's own manifest, so the frontend manifest must carry the root version.
+# The app reads npm_package_version, which pnpm or server.ts sets from the
+# running package's own manifest, so the frontend manifest must carry the root version.
 @test "apps/web/package.json carries a non-empty version equal to the root version" {
   local root_version frontend_version
   root_version="$(manifest_version "$REPO_ROOT/package.json")"
