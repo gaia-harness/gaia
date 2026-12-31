@@ -121,7 +121,7 @@ workflow_request=(-H 'Accept: application/vnd.github.raw' "repos/$owner/$reposit
 [ -z "$pull_request_base" ] || workflow_request+=(--method GET -f "ref=$pull_request_base")
 if [ "$local_jobs" = yes ]; then
   workflow="$(cat "$workflow_path" 2>/dev/null)" || workflow=''
-elif ! workflow="$(gh api "${workflow_request[@]}" 2>&1)"; then
+elif ! workflow="$(gh api ${workflow_request[@]+"${workflow_request[@]}"} 2>&1)"; then
   # A branch without the workflow has none of the jobs; any other
   # failure leaves the jobs unknown.
   if ! grep -qF '(HTTP 404)' <<<"$workflow"; then

@@ -325,13 +325,14 @@ fi
 
 # Collect missing-line offenders as "file\tfullName" lines.
 offenders=""
+unreadable_test_path=""
 
 while IFS=$'\t' read -r relative_path line; do
   [ -n "$line" ] || continue
   if ! full=$(printf '%s' "$line" | jq -r '.fullName // empty' 2>/dev/null) \
      || ! signal=$(printf '%s' "$line" | jq -r '.signal // empty' 2>/dev/null); then
-    rm -f "$records_file"
-    refuse_unchecked_tests "cannot read the name or signal of a test in $relative_path"
+    unreadable_test_path="$relative_path"
+    break
   fi
   [ -n "$full" ] && [ -n "$signal" ] || continue
 
@@ -358,6 +359,8 @@ while IFS=$'\t' read -r relative_path line; do
   fi
 done <"$records_file"
 rm -f "$records_file"
+[ -z "$unreadable_test_path" ] \
+  || refuse_unchecked_tests "cannot read the name or signal of a test in $unreadable_test_path"
 
 # ---------------------------------------------------------------------------
 # Decision: allow when no offenders; otherwise deny.
