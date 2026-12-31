@@ -39,6 +39,9 @@ export const checkPullRequestCi = (
   const wait = `.gaia/scripts/pr-wait-merge.sh --pr ${prNumber} --where-unenforced --attempts`;
   const result = runner('bash', [...wait.split(' '), '1'], {
     cwd,
+    // The script traps TERM, and bash defers a trap until its running `gh`
+    // returns, so the default signal would not end a stalled call.
+    killSignal: 'SIGKILL',
     timeout: NETWORK_TIMEOUT_MILLISECONDS,
   });
   const status = result.error === undefined ? result.status : null;

@@ -6,8 +6,10 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import type {SpawnSyncReturns} from 'node:child_process';
 import {readFileSync} from 'node:fs';
+import {defaultRunner} from './branch.js';
 import type {CommandRunner} from './branch.js';
 import {PATH_CLASSES_REFUSALS} from './land.js';
+import {checkPullRequestCi} from './pr-ci-check.js';
 import {queueAutoMerge} from './pr-landing.js';
 
 const [PATH_CLASSES_KEY_REFUSAL] = PATH_CLASSES_REFUSALS;
@@ -64,6 +66,14 @@ const land = (runner: CommandRunner): ReturnType<typeof queueAutoMerge> =>
     prTitle: 'title',
     repoRoot: '/repo',
     runner,
+  });
+
+/** The wait script's shape when its `gh` call never answers. */
+const stalledRunner: CommandRunner = (_command, _args, options) =>
+  defaultRunner('bash', ['-c', "trap 'exit 143' TERM; sleep 3; :"], {
+    ...options,
+    cwd: process.cwd(),
+    timeout: 200,
   });
 
 const runWithCiAnswer = (
@@ -235,6 +245,19 @@ describe('landing out-of-scope stamp', () => {
       expect(printed.includes('stays open')).toBe(isOpen);
     }
   );
+
+  test('a stalled CI check that traps TERM still ends at its time bound', () => {
+    const startedAt = Date.now();
+
+    const checked = checkPullRequestCi({
+      cwd: '/repo',
+      prNumber: 42,
+      runner: stalledRunner,
+    });
+
+    expect(Date.now() - startedAt).toBeLessThan(2000);
+    expect(checked).toMatchObject({isUnavailable: true});
+  });
 
   test('a project with none of the CI jobs lands as before', () => {
     expect(runWithCiAnswer({status: 8, stdout: 'NO_CHECKS\n'})).toStrictEqual({

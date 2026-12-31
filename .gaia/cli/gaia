@@ -77123,6 +77123,7 @@ import { spawnSync as spawnSync6 } from "node:child_process";
 var defaultRunner = (command, args, options) => spawnSync6(command, args, {
   cwd: options.cwd,
   encoding: "utf8",
+  killSignal: options.killSignal,
   stdio: ["ignore", "pipe", "pipe"],
   timeout: options.timeout
 });
@@ -77185,6 +77186,9 @@ var checkPullRequestCi = (options) => {
   const wait = `.gaia/scripts/pr-wait-merge.sh --pr ${prNumber} --where-unenforced --attempts`;
   const result = runner("bash", [...wait.split(" "), "1"], {
     cwd,
+    // The script traps TERM, and bash defers a trap until its running `gh`
+    // returns, so the default signal would not end a stalled call.
+    killSignal: "SIGKILL",
     timeout: NETWORK_TIMEOUT_MILLISECONDS
   });
   const status = result.error === void 0 ? result.status : null;
