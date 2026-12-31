@@ -21,6 +21,10 @@ A release change that requires the adopter to act, run a command or hand-migrate
 - **Updating your main checkout no longer fails when two sessions fetch at once:** the cleanup after a merge could stop with `Cannot fast-forward to multiple branches`, and `/update-gaia` could read the wrong commit when it brings a checkout up to date. Both now go to the default branch on `origin`, whatever another session fetches (#4688).
 - **The statusline is right again after an update that keeps the version number:** after you synced a local GAIA build of the version you already had, or moved from one to its release, the statusline could show old values for up to 6 hours. It now refreshes once the update is in your main checkout (#4708).
 
+### Added
+
+- **`/update-deps` tries to fix your code before it gives up minor and patch updates:** one update that broke the Quality Gate used to drop every other minor and patch update of the run, security fixes included. Claude now finds the package that caused it, makes one round of code fixes, and, when that is not enough, puts back that package with the ones that move with it and keeps the rest; it still drops them all when the failure cannot be narrowed to one such group. A pull request whose code changed gets the full audit (#4623).
+
 ## [2.4.7] - 2026-12-30
 
 ### Changed
