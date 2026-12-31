@@ -81,8 +81,9 @@ checkout_fragment='gh[[:space:]]+pr[[:space:]]+checkout([[:space:]]|$)'
 fetch_fragment='git([[:space:]]+-C[[:space:]]+[^[:space:]]+)?[[:space:]]+fetch([[:space:]]|$)'
 pull_reference_pattern='pull/[0-9]+/(head|merge)'
 
-# Arming. With the shared decision loaded, a verb only cited in data (a heredoc
-# body, a commit message) does not arm. Without it the raw match decides, which
+# Arming. With the shared decision loaded, a verb cited only in a heredoc body
+# it proves is data does not arm; the header of .claude/hooks/lib/verb-arming.sh
+# says which quoted prose still does. Without it the raw match decides, which
 # over-arms: a library that cannot load must deny an armed call rather than let
 # it through, and the raw match is the widest reading available.
 verb_arming_loaded=0

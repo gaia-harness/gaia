@@ -37,8 +37,8 @@ gaia_hook_payload_read "$input" || exit 0
 # Avoid the name `command`: it would shadow bash's `command` builtin.
 tool_command=$GAIA_HOOK_COMMAND
 
-# Shared arming decision; see .claude/hooks/lib/verb-arming.sh. A quoted verb
-# inside prose still arms here, fail-closed, with no safe narrowing.
+# Shared arming decision; the header of .claude/hooks/lib/verb-arming.sh says
+# which quoted prose still arms it.
 # shellcheck source=/dev/null
 [ -n "${_hook_library_directory:-}" ] && [ -f "$_hook_library_directory/verb-arming.sh" ] && . "$_hook_library_directory/verb-arming.sh"
 type gaia_verb_armed >/dev/null 2>&1 || exit 0
