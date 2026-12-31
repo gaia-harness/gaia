@@ -512,7 +512,8 @@ run_lifecycle_cleanup() {
   git -C "$directory" checkout --quiet main
   git -C "$directory" branch --quiet -D "$branch"
   git -C "$directory" fetch --quiet --prune origin
-  git -C "$directory" pull --quiet --ff-only origin main
+  git -C "$directory" fetch --quiet origin +refs/heads/main:refs/remotes/origin/main
+  git -C "$directory" merge --quiet --ff-only refs/remotes/origin/main
 }
 
 run_refresh_nudge() {

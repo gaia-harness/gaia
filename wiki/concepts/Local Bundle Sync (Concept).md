@@ -19,7 +19,7 @@ The local path is reached only through the explicit `--local` argument. Without 
 
 ## Build identity
 
-A local bundle is identified by its build id, `dev.<sha>`: the first twelve hex characters of the commit it was built from. The project's version file keeps a plain `x.y.z` release version, because many readers of that file parse it strictly and several fail silently on a suffix. The build is recorded instead in a committed sidecar, the `VERSION-dev` file in the project's `.gaia` folder, which only `/update-gaia` reads. Wherever the updater needs a tag (the update cache key, the run's target tag, the update branch prefix, a deferred item's baseline tag), a local build uses the prerelease-shaped tag `v<core>-dev.<sha>`, where `<core>` is the bundle's plain release version. That tag never reaches the version file.
+A local bundle is identified by its build id, `dev.<sha>`: the first twelve hex characters of the commit it was built from. The project's version file keeps a plain `x.y.z` release version, because many readers of that file parse it strictly and several fail silently on a suffix. The build is recorded instead in a committed sidecar, the `VERSION-dev` file in the project's `.gaia` folder. Wherever the updater needs a tag (the update cache key, the run's target tag, the update branch prefix, a deferred item's baseline tag), a local build uses the prerelease-shaped tag `v<core>-dev.<sha>`, where `<core>` is the bundle's plain release version. That tag never reaches the version file.
 
 The build record is adopter-owned: the release manifest never lists it, the merge walk never overwrites or flags it, and the release manifest build refuses a GAIA source tree that tracks it, because a release tarball is staged from tracked files.
 
