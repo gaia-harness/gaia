@@ -10,6 +10,10 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+### Changed
+
+- **Pull request CI runs Vitest and Playwright at the same time:** the `Vitest and Playwright` check waits for the slower of the two instead of both in turn. It keeps its name and needs both to pass, at the cost of slightly more GitHub Actions minutes, because each part sets up its own job (#4726).
+
 ### Fixed
 
 - **The cleanup after a merge no longer deletes the folder Claude is working in:** when you started Claude inside an existing worktree, the cleanup removed that worktree under it, and its next commands failed. Claude now keeps the worktree, finishes the rest of the run, and gives you the cleanup command to run from the main checkout after you close the session (#4713).
