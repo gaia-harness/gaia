@@ -402,6 +402,25 @@ test('starts no repair of a rare and harmless carried break whose claim the brie
   ]);
 });
 
+test('repairs a rare and harmless carried break whose brief check failed to run', async () => {
+  const text = 'the list keeps every row';
+  const run = ownFixRun({findings: [], reviews: [[]]});
+  const review = run.context.call;
+
+  run.context.state.requirements = [{id: 'R1', source: 'issue #1', text}];
+  run.context.call = async (spec) =>
+    spec.kind === 'dispute' ? callResult({isOk: false}) : review(spec);
+  recordAt(run, run.context.preAuditHead, {
+    findings: [
+      {...BROKEN, rare_and_harmless: true, requirement: {id: 'R1', text}},
+    ],
+  });
+  carryFixBreaks(run.context);
+  await run.run();
+
+  expect(fixesOf(run)).toEqual(['fix review own-fix-review-1#1']);
+});
+
 test('carries a Minor break a clean run listed into the next run', () => {
   const run = ownFixRun({});
 

@@ -193,6 +193,13 @@ export const reviewOwnFixes = async (
     ].includes(true);
   };
 
+  const isRecordedHarmless = ({recordedTag}: Finding): boolean =>
+    recordedTag === REASON_TAGS.rareAndHarmless;
+  const harmlessBeforeCheck = new Set(judged.filter(isRecordedHarmless));
+  // What the brief's check settles just now has no repair left for it.
+  const isLeftToSettle = (finding: Finding): boolean =>
+    !isRecordedHarmless(finding) || harmlessBeforeCheck.has(finding);
+
   // The marks go on even when a check stops the run, since its record is how a
   // later run learns of the breaks.
   try {
@@ -211,7 +218,7 @@ export const reviewOwnFixes = async (
       {isOwnFixReview: true}
     );
   } finally {
-    for (const finding of judged) {
+    for (const finding of judged.filter(isLeftToSettle)) {
       const isNew = !earlier.has(finding);
       const isBroken = isBrokenByFix(finding);
 

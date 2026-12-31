@@ -39906,7 +39906,8 @@ var admitOne = async (context, finding, treeBefore) => {
     delete finding.requirement;
     finding.isRequirementRejected = true;
     if (finding.admittedAs === "fix-break" && isHarmless(finding)) {
-      recordHarmlessBreak(finding);
+      if (reply2 === void 0) delete finding.isRareAndHarmless;
+      else recordHarmlessBreak(finding);
     }
   }
   logEvent(context, {
@@ -45392,6 +45393,9 @@ var reviewOwnFixes = async ({
       isSeriousFixCode(finding)
     ].includes(true);
   };
+  const isRecordedHarmless = ({ recordedTag }) => recordedTag === REASON_TAGS.rareAndHarmless;
+  const harmlessBeforeCheck = new Set(judged.filter(isRecordedHarmless));
+  const isLeftToSettle = (finding) => !isRecordedHarmless(finding) || harmlessBeforeCheck.has(finding);
   try {
     await admitRequirementBreaks(
       context,
@@ -45406,7 +45410,7 @@ var reviewOwnFixes = async ({
       { isOwnFixReview: true }
     );
   } finally {
-    for (const finding of judged) {
+    for (const finding of judged.filter(isLeftToSettle)) {
       const isNew = !earlier.has(finding);
       const isBroken = isBrokenByFix(finding);
       if (isNew && finding.admittedAs !== "requirement" && finding.isRequirementUnchecked !== true) {

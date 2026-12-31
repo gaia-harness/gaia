@@ -69,7 +69,10 @@ const admitOne = async (
     // Only a break an earlier run left, or one that gained its claim since, is
     // asked here with its mark already on.
     if (finding.admittedAs === 'fix-break' && isHarmless(finding)) {
-      recordHarmlessBreak(finding);
+      // Nobody read the brief when the call failed, so the mark comes off and
+      // neither this check nor the caller's settling records the break.
+      if (reply === undefined) delete finding.isRareAndHarmless;
+      else recordHarmlessBreak(finding);
     }
   }
 
@@ -120,8 +123,9 @@ export const trackGainedClaims = ({
 /**
  * Admits to the fix each open finding whose stated requirement a second reading
  * of the brief agrees it breaks. Any other answer, and a call that failed,
- * takes the claim back, so the finding is handled as one that made none. A call
- * that stops the run leaves the claim marked unchecked.
+ * takes the claim back. A rare and harmless break is then recorded when the
+ * check answered, and loses that mark when its call failed, so a fix takes it.
+ * A call that stops the run leaves the claim marked unchecked.
  * With `isOwnFixReview`, `findings` are ones a review of the audit's own fix
  * answered about, and each unchecked claim is checked, also on a finding a fix
  * takes anyway.
