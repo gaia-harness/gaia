@@ -94,7 +94,7 @@ export const ASK_USER_QUESTION_RULES: readonly RuleDefinition[] = [
         ];
       }),
     detection:
-      'Unless it says it recommends nothing: an AskUserQuestion site with a header marks more options (Recommended) than it has headers, or marks fewer and states no case; an option block with no header marks none and states no case. A case is stated only by “recommend” opening a sentence or clause, before a quoted or bold label or “the …”, with “when”, “if” or “otherwise” in the sentence (“Recommend `Hold` when a leftover waits.”), or by cases listed under “Recommend:”.',
+      'Unless it says it recommends nothing: an AskUserQuestion site with a header marks more options (Recommended) than it has headers, or marks fewer and states no case; an option block with no header marks none and states no case. A case is stated only by “recommend” opening a sentence or clause, before a quoted or bold label or “the …”, with “when”, “if” or “otherwise” in the sentence (“Recommend `Hold` when a leftover waits.”), or by a bullet with one of those words under “Recommend:”.',
     ruleId: 'authoring.ask-user-question.recommendation',
     severity: 'warning',
   },

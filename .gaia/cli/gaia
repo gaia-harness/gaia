@@ -54780,7 +54780,7 @@ var ASK_USER_QUESTION_RULES = [
         ...unheaded.flatMap((site) => unheadedFindings(file2, site))
       ];
     }),
-    detection: "Unless it says it recommends nothing: an AskUserQuestion site with a header marks more options (Recommended) than it has headers, or marks fewer and states no case; an option block with no header marks none and states no case. A case is stated only by \u201Crecommend\u201D opening a sentence or clause, before a quoted or bold label or \u201Cthe \u2026\u201D, with \u201Cwhen\u201D, \u201Cif\u201D or \u201Cotherwise\u201D in the sentence (\u201CRecommend `Hold` when a leftover waits.\u201D), or by cases listed under \u201CRecommend:\u201D.",
+    detection: "Unless it says it recommends nothing: an AskUserQuestion site with a header marks more options (Recommended) than it has headers, or marks fewer and states no case; an option block with no header marks none and states no case. A case is stated only by \u201Crecommend\u201D opening a sentence or clause, before a quoted or bold label or \u201Cthe \u2026\u201D, with \u201Cwhen\u201D, \u201Cif\u201D or \u201Cotherwise\u201D in the sentence (\u201CRecommend `Hold` when a leftover waits.\u201D), or by a bullet with one of those words under \u201CRecommend:\u201D.",
     ruleId: "authoring.ask-user-question.recommendation",
     severity: "warning"
   },

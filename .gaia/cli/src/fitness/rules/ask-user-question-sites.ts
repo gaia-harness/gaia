@@ -53,8 +53,8 @@ const NEUTRAL =
   /recommends? nothing|no recommendation|no option is|no option marked|neither marked|never carries the recommended mark/i;
 // The one written form of a recommendation that depends on the case: an
 // imperative "recommend" opening a sentence or clause, before a quoted or bold
-// label or "the", with a case word in the sentence; or cases listed under
-// "Recommend:". Any other phrasing is warned about on purpose, since matching
+// label or "the", with a case word in the sentence; or a bullet with a case word
+// under "Recommend:". Any other phrasing is warned about on purpose, since matching
 // free wording passes sites that recommend nothing.
 const SENTENCE_END = /[!.;?](?=\s|$)|\n(?=[\t ]*[*-] )/;
 const LIST_ITEM = /^\s*[*-] /;
@@ -92,7 +92,7 @@ export type Site = {
   isNeutral: boolean;
   /** The distinct option labels the site marks `(Recommended)`; one option restated in a lead-in counts once. */
   recommendedLabels: ReadonlySet<string>;
-  /** True when a sentence says in words which option to recommend in which case. */
+  /** True when the block states a case-dependent recommendation in the accepted written form. */
   statesCase: boolean;
 };
 
