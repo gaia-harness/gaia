@@ -395,6 +395,8 @@ assert_held_for_ci() {
     mgf_on_a_free_plan pending
     mgf_run_merge
     assert_held_for_ci 'not yet present and passed: Vitest and Playwright' || { echo "case $kind: pending"; return 1; }
+    # The wait script's words about a queued merge would mislead here: none is.
+    ! grep -qF -- 'merge queued' <<<"$output" || { echo "case $kind: the deny speaks of a queued merge"; return 1; }
     mgf_on_a_free_plan fail
     mgf_run_merge
     assert_held_for_ci 'CHECK_FAILED' || { echo "case $kind: failed"; return 1; }
