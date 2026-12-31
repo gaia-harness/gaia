@@ -16,39 +16,45 @@ concurrency:
 permissions: {}
 
 jobs:
-  # The `pinned` leg runs every check on the Node that .node-version pins. The
-  # job below this one carries the required check name and reads this result.
+  # Vitest and Playwright run as separate legs, so they run at the same time.
+  # The typecheck, lint and Knip steps run in the Playwright leg: it is the
+  # shorter one, so they do not lengthen the run. `pinned` is the Node that
+  # .node-version pins. The job below this one carries the required check name
+  # and reads this result.
   # gaia:maintainer-only:start
-  # A second leg, `26`, runs the Vitest suite alone: one leg per end of the
-  # supported Node range (engines.node is `^24.15.0 || >=26.0.0`).
+  # A further Vitest leg runs on `26`: one leg per end of the supported Node
+  # range (engines.node is `^24.15.0 || >=26.0.0`).
   # gaia:maintainer-only:end
   tests:
-    name: App suite (Node ${{ matrix.node }})
+    name: App suite (${{ matrix.suite }}, Node ${{ matrix.node }})
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     strategy:
-      # gaia:maintainer-only:start
-      # Each leg reports in full, so one failure does not hide the other's.
+      # Each leg reports in full, so one failure does not hide another's.
       fail-fast: false
-      # gaia:maintainer-only:end
       matrix:
-        node:
-          - pinned
+        include:
+          - suite: vitest
+            node: pinned
           # gaia:maintainer-only:start
-          - '26'
+          - suite: vitest
+            node: '26'
           # gaia:maintainer-only:end
+          - suite: playwright
+            node: pinned
     # Set by the leg whose key it is, once every step of that leg passed or had
     # nothing to test; a leg that skipped the suite for a dependency bump sets
     # nothing.
     outputs:
-      tested_pinned: ${{ steps.tested.outputs.tested_pinned }}
+      tested_vitest_pinned: ${{ steps.tested.outputs.tested_vitest_pinned }}
+      tested_playwright_pinned: ${{ steps.tested.outputs.tested_playwright_pinned }}
       # gaia:maintainer-only:start
-      tested_26: ${{ steps.tested.outputs.tested_26 }}
+      tested_vitest_26: ${{ steps.tested.outputs.tested_vitest_26 }}
       # gaia:maintainer-only:end
     # 30 minutes bounds execution: a job that hits the cap is cancelled and
-    # reports an ordinary red check to re-run rather than hanging. A full run
-    # here is a few minutes: typecheck, lint, Vitest (whose storybook and
-    # storybook-dark projects run the a11y scan over every story in light and
-    # dark), the Storybook build and Playwright (one worker per core). The cap
+    # reports an ordinary red check to re-run rather than hanging. A full leg
+    # here is a few minutes: Vitest (whose storybook and storybook-dark projects
+    # run the a11y scan over every story in light and dark), or the static
+    # checks, the Storybook build and Playwright (one worker per core). The cap
     # leaves room for failures to report in full even when the
     # system-dependency install below spends most of its own 10-minute bound on
     # a slow apt mirror. The browser install below fetches one engine rather
@@ -211,11 +217,11 @@ jobs:
           set -euo pipefail
           version="$(jq -er .version package.json)"
           echo "current-version=${version}" >> "$GITHUB_OUTPUT"
-      - if: matrix.node == 'pinned' && steps.chore-deps.outputs.skip == 'false' && steps.filter.outputs.code == 'true'
+      - if: matrix.suite == 'playwright' && steps.chore-deps.outputs.skip == 'false' && steps.filter.outputs.code == 'true'
         name: Typecheck
         run: pnpm typecheck
       # Lints the delta since the last green base; the script's header says why.
-      - if: matrix.node == 'pinned' && steps.chore-deps.outputs.skip == 'false' && steps.filter.outputs.code == 'true'
+      - if: matrix.suite == 'playwright' && steps.chore-deps.outputs.skip == 'false' && steps.filter.outputs.code == 'true'
         name: Lint
         env:
           CHECK_BASE: ${{ steps.base.outputs.base }}
@@ -223,13 +229,13 @@ jobs:
       # Unused files, exports and dependencies. It runs here rather than in
       # pre-commit because work in progress has exports nothing imports yet,
       # while a pull request is the finished state.
-      - if: matrix.node == 'pinned' && steps.chore-deps.outputs.skip == 'false' && steps.filter.outputs.code == 'true'
+      - if: matrix.suite == 'playwright' && steps.chore-deps.outputs.skip == 'false' && steps.filter.outputs.code == 'true'
         name: Knip
         run: pnpm knip
       # Only the engine the suites run. Vitest's browser, storybook and
       # storybook-dark projects and the Playwright specs all launch Chromium, so
-      # this one install serves the Vitest and Playwright steps and must precede
-      # both. `playwright install` resolves its browser set from its arguments
+      # both kinds of leg install it here, ahead of their suite.
+      # `playwright install` resolves its browser set from its arguments
       # alone and reads nothing from playwright.config.ts,
       # so with none named it adds firefox and webkit on top of what this suite
       # needs, for a config whose CI project list is chromium alone (its
@@ -295,7 +301,7 @@ jobs:
       - if: steps.chore-deps.outputs.skip == 'false' && steps.filter.outputs.code == 'true'
         name: Install Playwright Browsers
         run: pnpm -C apps/web exec playwright install chromium
-      - if: steps.chore-deps.outputs.skip == 'false' && steps.filter.outputs.code == 'true'
+      - if: matrix.suite == 'vitest' && steps.chore-deps.outputs.skip == 'false' && steps.filter.outputs.code == 'true'
         name: Run Vitest tests
         run: pnpm test:ci
         env:
@@ -303,16 +309,16 @@ jobs:
           npm_package_version: ${{ steps.package-version.outputs.current-version}}
       # The story a11y scan serves this build (`storybook-static/`) and fails,
       # never skips, when it is absent.
-      - if: matrix.node == 'pinned' && steps.chore-deps.outputs.skip == 'false' && steps.filter.outputs.code == 'true'
+      - if: matrix.suite == 'playwright' && steps.chore-deps.outputs.skip == 'false' && steps.filter.outputs.code == 'true'
         name: Build Storybook
         run: pnpm -C apps/web build-storybook
-      - if: matrix.node == 'pinned' && steps.chore-deps.outputs.skip == 'false' && steps.filter.outputs.code == 'true'
+      - if: matrix.suite == 'playwright' && steps.chore-deps.outputs.skip == 'false' && steps.filter.outputs.code == 'true'
         name: Run Playwright tests
         run: pnpm -C apps/web exec playwright test --pass-with-no-tests
         env:
           COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           npm_package_version: ${{ steps.package-version.outputs.current-version}}
-      - if: ${{ (failure() || cancelled()) && matrix.node == 'pinned' && steps.chore-deps.outputs.skip == 'false' && steps.filter.outputs.code == 'true' }}
+      - if: ${{ (failure() || cancelled()) && matrix.suite == 'playwright' && steps.chore-deps.outputs.skip == 'false' && steps.filter.outputs.code == 'true' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         name: Upload Playwright failed test traces
         with:
@@ -325,7 +331,8 @@ jobs:
         id: tested
         env:
           NODE_LEG: ${{ matrix.node }}
-        run: echo "tested_${NODE_LEG}=true" >> "$GITHUB_OUTPUT"
+          SUITE_LEG: ${{ matrix.suite }}
+        run: echo "tested_${SUITE_LEG}_${NODE_LEG}=true" >> "$GITHUB_OUTPUT"
 
   # The required check. `always()` keeps it from being skipped when the suite
   # fails, and anything but `success` from the suite, `skipped` and `cancelled`
@@ -361,15 +368,17 @@ jobs:
       - name: Record the tested commit
         env:
           TESTED_COMMIT: ${{ github.sha }}
-          TESTED_PINNED: ${{ needs.tests.outputs.tested_pinned }}
+          TESTED_VITEST_PINNED: ${{ needs.tests.outputs.tested_vitest_pinned }}
+          TESTED_PLAYWRIGHT_PINNED: ${{ needs.tests.outputs.tested_playwright_pinned }}
           # gaia:maintainer-only:start
-          TESTED_26: ${{ needs.tests.outputs.tested_26 }}
+          TESTED_VITEST_26: ${{ needs.tests.outputs.tested_vitest_26 }}
           # gaia:maintainer-only:end
         run: |
           set -eu
-          [ "$TESTED_PINNED" = true ] || exit 0
+          [ "$TESTED_VITEST_PINNED" = true ] || exit 0
+          [ "$TESTED_PLAYWRIGHT_PINNED" = true ] || exit 0
           # gaia:maintainer-only:start
-          [ "$TESTED_26" = true ] || exit 0
+          [ "$TESTED_VITEST_26" = true ] || exit 0
           # gaia:maintainer-only:end
           echo "::notice title=Tested commit::${TESTED_COMMIT}"
 
