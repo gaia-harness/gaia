@@ -99,7 +99,7 @@ free_port() {
 }
 
 START_PORT="$(free_port)"
-# `exec`, so START_PID is pnpm itself and its child is the server.
+# `exec`, so START_PID is pnpm itself and not a subshell around it.
 (cd "$FRONTEND" && exec env -i PATH="$PATH" HOME="$HOME" DOTENV_CONFIG_PATH=/dev/null \
   PORT="$START_PORT" HOST=127.0.0.1 API_URL=http://localhost/ SITE_URL=https://example.com \
   SESSION_SECRET=0123456789abcdef0123456789abcdef \
