@@ -9,7 +9,8 @@ import {carriedFindings} from './finding-numbers.js';
 import {addFixFiles} from './fix-files.js';
 import {deferralCriterionText, isFixableMinor} from './minor-rubric.js';
 import {namedSeverity} from './named-severity.js';
-import type {RecordFinding} from './record.js';
+import {CHECKED_CLAIM} from './record.js';
+import type {CarriedClaim, RecordFinding} from './record.js';
 import {repoRelative, trackedPath} from './repo-relative.js';
 import type {TrackedIndex} from './repo-relative.js';
 import {claimRequirement, withCarriedRequirement} from './requirement-claim.js';
@@ -173,11 +174,12 @@ export const citedLine = (line: unknown): number | undefined =>
 /** The requirement a record says its finding breaks, and whether a check agreed. */
 export const carriedRequirement = ({
   requirement,
-}: RecordFinding): Pick<Finding, 'admittedAs' | 'requirement'> =>
+}: RecordFinding): CarriedClaim =>
   requirement === undefined ?
     {}
   : {
-      ...(requirement.admitted === true ? {admittedAs: 'requirement'} : {}),
+      // Its flag outlives its `admittedAs`, which a break's own mark replaces.
+      ...(requirement.admitted === true ? CHECKED_CLAIM : {}),
       requirement: {id: requirement.id, text: requirement.text},
     };
 

@@ -393,6 +393,9 @@ const hasRelatedTests = (
   return tested.length > 0 && tested.every(isSubsetOfSuite);
 };
 
+// The runs in which a fix left the suite to CI.
+const suiteLeft = new WeakSet<FlowContext['state']>();
+
 /**
  * Whether the uncommitted fix leaves the full test suite to CI, so its gate runs
  * the related tests only. The answer is the same from the gate to the commit.
@@ -403,11 +406,29 @@ export const isSuiteLeftToCi = (context: FlowContext): boolean => {
   if (changed === undefined) return false;
 
   const paths = selectCodeChanges(context, changed, {since: 'HEAD'});
-
-  return (
+  const isLeft =
     isRunFor(paths) &&
     hasRelatedTests(context, paths) &&
-    ciCommands(context).includes('pnpm test:ci')
+    ciCommands(context).includes('pnpm test:ci');
+
+  if (isLeft) suiteLeft.add(context.state);
+
+  return isLeft;
+};
+
+/**
+ * Whether the suite was left to CI and the branch has since edited `.github/`,
+ * with no passing run of it beside a review on this head.
+ */
+export const isSuiteOwedHere = (context: FlowContext): boolean => {
+  if (!suiteLeft.has(context.state) || !editsGithubFolder(context))
+    return false;
+
+  const last = context.suite?.last;
+
+  return !(
+    last?.isPassing === true &&
+    last.head === git(context, 'rev-parse', 'HEAD').stdout.trim()
   );
 };
 

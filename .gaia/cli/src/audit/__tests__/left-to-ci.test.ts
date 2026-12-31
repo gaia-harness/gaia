@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import type {Effects} from '../effects.js';
 import {realEffects} from '../effects.js';
-import {runOwedPlaywright} from '../fix-final-gate.js';
+import {runOwedChecks} from '../fix-final-gate.js';
 import {runGate} from '../gate.js';
 import {isSuiteLeftToCi, requiredCommands} from '../left-to-ci.js';
 import type {FlowContext} from '../state.js';
@@ -449,15 +449,33 @@ describe(
       const {root} = context;
 
       await runGate(context, 'final', 'final-1');
-      await runOwedPlaywright(context);
+      await runOwedChecks(context);
 
       expect(hasRun(ran, 'pnpm pw')).toBe(false);
 
       write(root, WORKFLOW, SPLIT.replace(PLAYWRIGHT, 'pnpm x'));
       git(root, 'commit', '-q', '-a', '-m', 'fix');
-      await runOwedPlaywright(context);
+      await runOwedChecks(context);
 
       expect(hasRun(ran, 'pnpm pw')).toBe(true);
+    });
+
+    test('is the suite owed again, and run, once a later fix edits only a shell file under .github', async () => {
+      const {context, ran} = setup();
+      const {root} = context;
+
+      await runGate(context, 'fix', 'fix-1-1');
+      git(root, 'commit', '-q', '-a', '-m', 'fix');
+      await runOwedChecks(context);
+
+      expect(hasRun(ran, 'pnpm test:ci')).toBe(false);
+
+      write(root, '.github/audit/check.sh', 'exit 0\n');
+      git(root, 'add', '-A');
+      git(root, 'commit', '-q', '-m', 'second fix');
+      await runOwedChecks(context);
+
+      expect(hasRun(ran, 'pnpm test:ci')).toBe(true);
     });
 
     test('is owed again, and run, once a later fix changes code outside the app folders', async () => {
@@ -468,7 +486,7 @@ describe(
       write(root, 'tools/build.ts', 'export {};\n');
       git(root, 'add', '-A');
       git(root, 'commit', '-q', '-m', 'fix');
-      await runOwedPlaywright(context);
+      await runOwedChecks(context);
 
       expect(hasRun(ran, 'pnpm pw')).toBe(true);
     });

@@ -70,8 +70,9 @@ const admitOne = async (
   });
 };
 
-// The breaks an earlier run left whose claim its record does not call admitted:
-// a check that never answered may be why, so each is asked.
+// The breaks an earlier run left whose claim its record does not call admitted
+// (`carriedRequirement` reads that as checked): a check that never answered may
+// be why, so each is asked.
 const uncheckedCarriedBreaks = (context: FlowContext): Finding[] => {
   const {carriedBreaks = [], findings} = context.state;
 

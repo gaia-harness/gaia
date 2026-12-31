@@ -275,9 +275,17 @@ export const writeWholeRangeScope = (
   isWholeRange: true,
 });
 
+// A break keeps its own mark, so only the check's answer says one admitted its
+// claim.
+const isAdmittedClaim = ({
+  admittedAs,
+  isRequirementUnchecked,
+}: Finding): boolean =>
+  admittedAs === 'requirement' ||
+  (admittedAs === 'fix-break' && isRequirementUnchecked === false);
+
 const toRecordFinding = (held: Finding): RecordFinding => {
   const {
-    admittedAs,
     category,
     challenger,
     deferral,
@@ -334,7 +342,7 @@ const toRecordFinding = (held: Finding): RecordFinding => {
       {}
     : {
         requirement: {
-          ...(admittedAs === 'requirement' ? {admitted: true} : {}),
+          ...(isAdmittedClaim(held) ? {admitted: true} : {}),
           ...requirement,
         },
       }),

@@ -2,7 +2,10 @@
 import {describe, expect, test} from 'vitest';
 import {AuditStop} from '../audit-stop.js';
 import {carryFixBreaks} from '../carried-breaks.js';
+import {findingRow} from '../comment-finding-row.js';
 import {startOwnFixReviews, takeLaterReview} from '../own-fix-review.js';
+import {leftStandingTag, REASON_TAGS} from '../reason-tags.js';
+import {heldRunFindings} from '../review-scope.js';
 import {callResult} from './challenge-fixtures.js';
 import {write} from './gate-manifest-repo.js';
 import type {OwnFixRun, Route} from './own-fix-world.js';
@@ -217,11 +220,14 @@ describe.each<Route>(['default', 'light'])(
       await expect(stopped.run()).rejects.toMatchObject({
         verdict: 'interrupted',
       });
-      expect(
-        stopped.context.state.findings.find(
-          ({admittedAs}) => admittedAs === 'fix-break'
-        )?.requirement
-      ).toEqual({id: 'R1', text});
+      const kept = stopped.context.state.findings.find(
+        ({admittedAs}) => admittedAs === 'fix-break'
+      )!;
+
+      expect(kept.requirement).toEqual({id: 'R1', text});
+      // The summary states no claim that no check confirmed.
+      expect(leftStandingTag(kept, () => true)).toBe(REASON_TAGS.anotherRun);
+      expect(findingRow({}, kept).join('\n')).not.toContain(text);
 
       const next = ownFixRun({
         leaves: {review: {outcome: 'open'}},
@@ -248,6 +254,58 @@ describe.each<Route>(['default', 'light'])(
       await next.run();
 
       expect(asked).toEqual([expect.stringContaining('Requirement check')]);
+      expect(
+        next.context.state.findings.find(({id}) => id === BROKEN.id)
+      ).toMatchObject({admittedAs: 'fix-break', requirement: {text}});
+    });
+
+    test('records that the check confirmed the claim of a break, and the next run does not ask again', async () => {
+      const text = 'the list keeps every row';
+      const confirmed = ownFixRun({
+        reviews: [[broken({requirement: {id: 'R1', text}})], []],
+        route,
+      });
+      const asked: string[] = [];
+
+      const answerWith = (run: OwnFixRun): void => {
+        const review = run.context.call;
+
+        run.context.state.requirements = [{id: 'R1', source: 'issue #1', text}];
+
+        run.context.call = async (spec) => {
+          if (spec.kind !== 'dispute') return review(spec);
+
+          asked.push(spec.label);
+
+          return callResult({result: `BRIEF-REQUIRES: "${text}"`});
+        };
+      };
+
+      answerWith(confirmed);
+      await confirmed.run();
+
+      const held = heldRunFindings(confirmed.context.state.findings).find(
+        ({fix_break: isFixBreak}) => isFixBreak === true
+      );
+
+      expect(held?.requirement).toEqual({admitted: true, id: 'R1', text});
+
+      asked.length = 0;
+
+      const next = ownFixRun({
+        leaves: {review: {outcome: 'open'}},
+        reviews: [[]],
+        route,
+      });
+
+      answerWith(next);
+      recordAt(next, next.context.preAuditHead, {
+        findings: [{...BROKEN, requirement: held?.requirement}],
+      });
+      carryFixBreaks(next.context);
+      await next.run();
+
+      expect(asked).toEqual([]);
       expect(
         next.context.state.findings.find(({id}) => id === BROKEN.id)
       ).toMatchObject({admittedAs: 'fix-break', requirement: {text}});

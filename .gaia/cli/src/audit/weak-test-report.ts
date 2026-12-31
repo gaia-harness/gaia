@@ -26,6 +26,9 @@ const isWeakTestReport = (entry: Record<string, unknown>): boolean =>
 const NOT_HELD_NOTE =
   "the review of the audit's fix says it did not hold: recorded, not repaired";
 
+/** What a finding made of an entry keeps of the weak test that entry reports on. */
+export type WeakTestMarks = Map<object, Pick<Finding, 'weakTestBehind'>>;
+
 /**
  * Lists the weak test `entry` reports on as still weak, with the review's reason.
  * Returns what a finding `entry` becomes keeps, so that repairing it can take the
@@ -33,7 +36,7 @@ const NOT_HELD_NOTE =
  */
 const recordStillWeak = (
   {findings}: Pick<AuditState, 'findings'>,
-  entry: Record<string, unknown>
+  {entry, marks}: {entry: Record<string, unknown>; marks: WeakTestMarks}
 ): Finding['weakTestBehind'] => {
   const finding = findings.find(
     ({id, source}) => id === entry.id && isWeakTest({source})
@@ -42,13 +45,19 @@ const recordStillWeak = (
   if (finding === undefined) return undefined;
 
   // This one says the test itself is still weak, which no other repair answers.
+  // `marks` holds those of this answer's entries, not yet in `findings`.
   if (isWeakTestReport(entry)) {
-    for (const other of findings) {
+    for (const other of [...findings, ...marks.values()]) {
       if (other.weakTestBehind?.id === finding.id) delete other.weakTestBehind;
     }
   }
 
-  if (finding.outcome !== 'fixed') return undefined;
+  // An earlier report moved it, so what this one becomes has to be fixed too.
+  if (finding.outcome !== 'fixed') {
+    return [...findings, ...marks.values()].find(
+      ({weakTestBehind}) => weakTestBehind?.id === finding.id
+    )?.weakTestBehind;
+  }
 
   const behind = {
     failureScenario: finding.failureScenario,
@@ -68,9 +77,6 @@ const recordStillWeak = (
   return behind;
 };
 
-/** What a finding made of an entry keeps of the weak test that entry reports on. */
-export type WeakTestMarks = Map<object, Pick<Finding, 'weakTestBehind'>>;
-
 /**
  * Takes what a fix review's `entry` says of a weak test, and returns whether
  * the entry is also a finding of its own.
@@ -82,7 +88,7 @@ export const takeWeakTestReport = (
   // Whatever else it names, one that does not say the fix worked says the weak
   // test it is filed under is still weak.
   if (entry.worked_before !== true) {
-    const behind = recordStillWeak(state, entry);
+    const behind = recordStillWeak(state, {entry, marks});
 
     if (behind !== undefined) marks.set(entry, {weakTestBehind: behind});
   }
@@ -91,21 +97,26 @@ export const takeWeakTestReport = (
 };
 
 /**
- * Sets back to fixed each weak test listed as still weak beside a finding of its
- * own that a later fix repaired.
+ * Sets back to fixed each weak test listed as still weak beside findings of its
+ * own that later fixes repaired, every one of them.
  */
 export const restoreRepairedWeakTests = ({
   findings,
 }: Pick<AuditState, 'findings'>): void => {
-  for (const {outcome, weakTestBehind} of findings) {
-    const weak = findings.find(
-      ({id, source}) => id === weakTestBehind?.id && isWeakTest({source})
+  for (const weak of findings) {
+    const beside = findings.filter(
+      ({weakTestBehind}) => weakTestBehind?.id === weak.id
     );
 
-    if (outcome === 'fixed' && weak?.outcome === 'recorded') {
+    if (
+      isWeakTest(weak) &&
+      weak.outcome === 'recorded' &&
+      beside.length > 0 &&
+      beside.every(({outcome}) => outcome === 'fixed')
+    ) {
       weak.outcome = 'fixed';
       weak.failureScenario =
-        weakTestBehind?.failureScenario ?? weak.failureScenario;
+        beside[0]?.weakTestBehind?.failureScenario ?? weak.failureScenario;
       weak.notes = weak.notes.filter((note) => note !== NOT_HELD_NOTE);
       delete weak.recordedTag;
     }

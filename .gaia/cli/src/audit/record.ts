@@ -82,7 +82,19 @@ const recordFindingSchema = z.strictObject({
   unsettled: z.string().optional(),
 });
 
+/** What a run takes from a record of the requirement its finding breaks. */
+export type CarriedClaim = Pick<
+  Finding,
+  'admittedAs' | 'isRequirementUnchecked' | 'requirement'
+>;
+
 export type RecordFinding = z.infer<typeof recordFindingSchema>;
+
+/** The marks of a claim that a record says a check of the brief agreed with. */
+export const CHECKED_CLAIM = {
+  admittedAs: 'requirement',
+  isRequirementUnchecked: false,
+} as const satisfies CarriedClaim;
 
 /** What a record keeps of a finding's break mark and of the reason a review recorded it. */
 export const ownFixRecordFields = ({

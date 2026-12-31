@@ -209,6 +209,45 @@ describe("the default audit's review of its own fix", () => {
       expect(run.context.state.leftovers).toEqual([]);
     });
 
+    test.each([
+      [
+        'a plain report follows in the same answer',
+        [
+          [
+            reported({id: weak.id, severity: 'Major'}),
+            reported({id: weak.id, worked_before: false}),
+          ],
+          [],
+        ],
+      ],
+      [
+        'a later review files another finding under it',
+        [
+          [reported({id: weak.id, severity: 'Major'})],
+          [
+            reported({
+              id: weak.id,
+              line: 9,
+              requirement: {id: 'Q1', text: 'keeps the order'},
+              severity: 'Minor',
+              summary: 'the order is wrong',
+              worked_before: false,
+            }),
+          ],
+        ],
+      ],
+    ])(
+      'keeps the test listed as still weak when %s',
+      async (_name, reviews) => {
+        const run = ownFixRun({findings: [{severity: 'Minor'}, weak], reviews});
+
+        await run.run();
+
+        expect(byText(run, 'the last row is gone')?.outcome).toBe('fixed');
+        expect(byText(run, weak.summary)?.outcome).toBe('recorded');
+      }
+    );
+
     const secret = 'any visitor can read the admin token';
 
     test.each([

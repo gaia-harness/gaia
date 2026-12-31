@@ -1,6 +1,6 @@
 /**
  * The final tier of the gate with its repairs, each a fix of its own, and the
- * Playwright run a run can owe at its end.
+ * checks left to CI that a run can owe at its end.
  */
 import path from 'node:path';
 import {AuditStop} from './audit-stop.js';
@@ -8,34 +8,39 @@ import {MAX_GATE_REPAIRS} from './fix-gate-repairs.js';
 import type {FixOutcome} from './fix.js';
 import {runFix} from './fix.js';
 import {runSteps} from './gate-steps.js';
-import {e2eStep, runGate} from './gate.js';
-import {isPlaywrightOwed} from './left-to-ci.js';
+import {e2eStep, runGate, unitStep} from './gate.js';
+import {isPlaywrightOwed, isSuiteOwedHere} from './left-to-ci.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
 import {timeStage} from './state.js';
 import {gitText} from './step-helpers.js';
 
 /**
- * Runs, before the run ends, a Playwright run that was left to CI and is owed
- * again (`isPlaywrightOwed`); parks when it fails.
+ * Runs, before the run ends, the checks that were left to CI and are owed again
+ * (`isSuiteOwedHere`, `isPlaywrightOwed`); parks when one fails.
  */
-export const runOwedPlaywright = async (
-  context: FlowContext
-): Promise<void> => {
-  if (!isPlaywrightOwed(context)) return;
+export const runOwedChecks = async (context: FlowContext): Promise<void> => {
+  const steps = [
+    ...(isSuiteOwedHere(context) ? [unitStep] : []),
+    ...(isPlaywrightOwed(context) ? [e2eStep] : []),
+  ];
+
+  if (steps.length === 0) return;
 
   context.stage?.('Checks');
 
-  const {isPassing} = await timeStage(context, 'Checks', async () =>
+  const {failedStep, isPassing} = await timeStage(context, 'Checks', async () =>
     runSteps(context, {
-      label: 'owed-e2e',
-      logFile: path.join(context.auditFolder, 'gate-owed-e2e.log'),
-      steps: [e2eStep],
+      label: 'owed-checks',
+      logFile: path.join(context.auditFolder, 'gate-owed-checks.log'),
+      steps,
       tier: 'final',
     })
   );
 
-  if (!isPassing) throw new AuditStop('parked', 'final gate: e2e');
+  if (!isPassing) {
+    throw new AuditStop('parked', `final gate: ${failedStep ?? 'unknown'}`);
+  }
 };
 
 /**

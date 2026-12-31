@@ -24002,7 +24002,9 @@ var brokenRequirementTag = (finding) => {
   return finding.outcome === "open" ? REASON_TAGS.requirementNotTried : REASON_TAGS.requirementLate;
 };
 var leftStandingTag = (finding, isAuthored) => {
-  if (finding.requirement !== void 0) return brokenRequirementTag(finding);
+  if (finding.requirement !== void 0 && finding.isRequirementUnchecked !== true) {
+    return brokenRequirementTag(finding);
+  }
   if (finding.recordedTag !== void 0) return finding.recordedTag;
   return finding.outcome === "scope-exceeded" || mayNotEdit(finding) || !isAuthored(finding) ? REASON_TAGS.outOfScope : REASON_TAGS.anotherRun;
 };
@@ -24136,6 +24138,10 @@ var recordFindingSchema = external_exports.strictObject({
   /** The driver's line on a `recorded` finding left unsettled with no `question`; kept apart because the summary lists a `question` as one somebody must answer. */
   unsettled: external_exports.string().optional()
 });
+var CHECKED_CLAIM = {
+  admittedAs: "requirement",
+  isRequirementUnchecked: false
+};
 var ownFixRecordFields = ({
   admittedAs,
   recordedTag
@@ -32422,7 +32428,8 @@ var citedLine = (line) => typeof line === "number" && Number.isInteger(line) && 
 var carriedRequirement = ({
   requirement
 }) => requirement === void 0 ? {} : {
-  ...requirement.admitted === true ? { admittedAs: "requirement" } : {},
+  // Its flag outlives its `admittedAs`, which a break's own mark replaces.
+  ...requirement.admitted === true ? CHECKED_CLAIM : {},
   requirement: { id: requirement.id, text: requirement.text }
 };
 var carriedFields = (prior) => ({
@@ -34079,9 +34086,12 @@ var writeWholeRangeScope = (context, {
   }),
   isWholeRange: true
 });
+var isAdmittedClaim = ({
+  admittedAs,
+  isRequirementUnchecked
+}) => admittedAs === "requirement" || admittedAs === "fix-break" && isRequirementUnchecked === false;
 var toRecordFinding = (held) => {
   const {
-    admittedAs,
     category,
     challenger,
     deferral,
@@ -34125,7 +34135,7 @@ var toRecordFinding = (held) => {
     ...raisedAt === void 0 ? {} : { raised_at: raisedAt },
     ...requirement === void 0 ? {} : {
       requirement: {
-        ...admittedAs === "requirement" ? { admitted: true } : {},
+        ...isAdmittedClaim(held) ? { admitted: true } : {},
         ...requirement
       }
     },
@@ -35250,11 +35260,20 @@ var hasRelatedTests = (context, paths) => {
   const tested = [...folders].map((folder) => scriptsOf(context, folder)).filter((scripts) => scripts["test:ci"] !== void 0);
   return tested.length > 0 && tested.every(isSubsetOfSuite);
 };
+var suiteLeft = /* @__PURE__ */ new WeakSet();
 var isSuiteLeftToCi = (context) => {
   const changed2 = changedPaths3(context, "fix");
   if (changed2 === void 0) return false;
   const paths = selectCodeChanges(context, changed2, { since: "HEAD" });
-  return isRunFor(paths) && hasRelatedTests(context, paths) && ciCommands(context).includes("pnpm test:ci");
+  const isLeft = isRunFor(paths) && hasRelatedTests(context, paths) && ciCommands(context).includes("pnpm test:ci");
+  if (isLeft) suiteLeft.add(context.state);
+  return isLeft;
+};
+var isSuiteOwedHere = (context) => {
+  if (!suiteLeft.has(context.state) || !editsGithubFolder(context))
+    return false;
+  const last = context.suite?.last;
+  return !(last?.isPassing === true && last.head === git(context, "rev-parse", "HEAD").stdout.trim());
 };
 var PLAYWRIGHT_SCRIPT = /^pnpm -C (?<folder>\S+) pw$/;
 var playwrightLeft = /* @__PURE__ */ new WeakSet();
@@ -37473,17 +37492,21 @@ var settleMinorBreaks = (context, answer) => {
 // src/audit/weak-test-report.ts
 var isWeakTestReport = (entry) => typeof entry.id === "string" && entry.id.startsWith(`${TEST_VALUE_SOURCE}#`) && entry.worked_before !== true && entry.security !== true && !isSecurityCategory(entry) && (entry.requirement === void 0 || entry.requirement === null) && (isGradedNote(entry) || namedSeverity(entry.severity) === "Minor");
 var NOT_HELD_NOTE = "the review of the audit's fix says it did not hold: recorded, not repaired";
-var recordStillWeak = ({ findings }, entry) => {
+var recordStillWeak = ({ findings }, { entry, marks }) => {
   const finding = findings.find(
     ({ id, source }) => id === entry.id && isWeakTest({ source })
   );
   if (finding === void 0) return void 0;
   if (isWeakTestReport(entry)) {
-    for (const other of findings) {
+    for (const other of [...findings, ...marks.values()]) {
       if (other.weakTestBehind?.id === finding.id) delete other.weakTestBehind;
     }
   }
-  if (finding.outcome !== "fixed") return void 0;
+  if (finding.outcome !== "fixed") {
+    return [...findings, ...marks.values()].find(
+      ({ weakTestBehind }) => weakTestBehind?.id === finding.id
+    )?.weakTestBehind;
+  }
   const behind = {
     failureScenario: finding.failureScenario,
     id: finding.id
@@ -37496,7 +37519,7 @@ var recordStillWeak = ({ findings }, entry) => {
 };
 var takeWeakTestReport = (state, { entry, marks }) => {
   if (entry.worked_before !== true) {
-    const behind = recordStillWeak(state, entry);
+    const behind = recordStillWeak(state, { entry, marks });
     if (behind !== void 0) marks.set(entry, { weakTestBehind: behind });
   }
   return !isWeakTestReport(entry);
@@ -37504,13 +37527,13 @@ var takeWeakTestReport = (state, { entry, marks }) => {
 var restoreRepairedWeakTests = ({
   findings
 }) => {
-  for (const { outcome, weakTestBehind } of findings) {
-    const weak = findings.find(
-      ({ id, source }) => id === weakTestBehind?.id && isWeakTest({ source })
+  for (const weak of findings) {
+    const beside = findings.filter(
+      ({ weakTestBehind }) => weakTestBehind?.id === weak.id
     );
-    if (outcome === "fixed" && weak?.outcome === "recorded") {
+    if (isWeakTest(weak) && weak.outcome === "recorded" && beside.length > 0 && beside.every(({ outcome }) => outcome === "fixed")) {
       weak.outcome = "fixed";
-      weak.failureScenario = weakTestBehind?.failureScenario ?? weak.failureScenario;
+      weak.failureScenario = beside[0]?.weakTestBehind?.failureScenario ?? weak.failureScenario;
       weak.notes = weak.notes.filter((note) => note !== NOT_HELD_NOTE);
       delete weak.recordedTag;
     }
@@ -45656,20 +45679,26 @@ var specialistRounds = async (flow, { found, prReview, unchallenged }) => {
 
 // src/audit/fix-final-gate.ts
 import path89 from "node:path";
-var runOwedPlaywright = async (context) => {
-  if (!isPlaywrightOwed(context)) return;
+var runOwedChecks = async (context) => {
+  const steps = [
+    ...isSuiteOwedHere(context) ? [unitStep] : [],
+    ...isPlaywrightOwed(context) ? [e2eStep] : []
+  ];
+  if (steps.length === 0) return;
   context.stage?.("Checks");
-  const { isPassing } = await timeStage(
+  const { failedStep, isPassing } = await timeStage(
     context,
     "Checks",
     async () => runSteps(context, {
-      label: "owed-e2e",
-      logFile: path89.join(context.auditFolder, "gate-owed-e2e.log"),
-      steps: [e2eStep],
+      label: "owed-checks",
+      logFile: path89.join(context.auditFolder, "gate-owed-checks.log"),
+      steps,
       tier: "final"
     })
   );
-  if (!isPassing) throw new AuditStop("parked", "final gate: e2e");
+  if (!isPassing) {
+    throw new AuditStop("parked", `final gate: ${failedStep ?? "unknown"}`);
+  }
 };
 var repairFinalGate = async (context, maximumRepairs = MAX_GATE_REPAIRS) => {
   const before = gitText(context, "rev-parse", "HEAD");
@@ -46527,7 +46556,7 @@ var ciPath = async (flow) => {
   if (waited.kind === "new-failures") {
     throw park2(`CI red: ${waited.findings[0]?.summary ?? "a required check"}`);
   }
-  await runOwedPlaywright(context);
+  await runOwedChecks(context);
 };
 var finishFlow = async (flow) => {
   const { context, ownFixReviews, steps } = flow;
@@ -47829,7 +47858,7 @@ var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
   await steps.runProseCheck(context, context.preAuditHead);
   parkOnDiscardedTest(context);
   await settleHead(context, steps);
-  await runOwedPlaywright(context);
+  await runOwedChecks(context);
   await steps.recordPreexisting(context, context.state.findings);
   settleLeftovers(context);
 };
@@ -49083,7 +49112,8 @@ var findingRow = (summary, finding, extra = {}) => {
       ...label === void 0 ? {} : { label },
       lines: [finding.line ?? 0],
       ...finding.raisedAt === void 0 ? {} : { raisedAt: finding.raisedAt },
-      ...finding.requirement === void 0 ? {} : { requirement: finding.requirement.text },
+      // A claim no check answered on is for the record only.
+      ...finding.requirement === void 0 || finding.isRequirementUnchecked === true ? {} : { requirement: finding.requirement.text },
       severity: finding.severity,
       summary: finding.summary,
       ...extra
