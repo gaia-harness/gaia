@@ -301,6 +301,25 @@ checks() {
   [ "$(sort -u "$STUB_DIRECTORY/argv.log" | grep -cvE '^pr view |/rules/branches/|^api repositories/')" -eq 0 ]
 }
 
+@test "--where-unenforced answers NOT_NEEDED when the rules are first read late in an attempt" {
+  printf '[]\n' >"$STUB_DIRECTORY/rules.json"
+  printf '{}\n' >"$STUB_DIRECTORY/protection.json"
+  # The first read of the rules fails, and each later one answers.
+  mv "$STUB_DIRECTORY/bin/gh" "$STUB_DIRECTORY/gh-answering"
+  cat >"$STUB_DIRECTORY/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  *'/rules/branches/'*)
+    [ -f "$STUB_DIRECTORY/failed-once" ] || { : >"$STUB_DIRECTORY/failed-once"; exit 1; }
+    ;;
+esac
+exec "$STUB_DIRECTORY/gh-answering" "$@"
+STUB
+  chmod +x "$STUB_DIRECTORY/bin/gh"
+  expect 'nothing required' 0 NOT_NEEDED NOT_NEEDED --where-unenforced || return 1
+  [ -f "$STUB_DIRECTORY/failed-once" ]
+}
+
 # bats test_tags=protected
 @test "--where-unenforced holds while the rules cannot be read" {
   gaia_jobs

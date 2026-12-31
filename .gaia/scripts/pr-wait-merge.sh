@@ -381,7 +381,12 @@ while [ "$attempt" -lt "$ATTEMPTS" ]; do
 
   # Read once and held, so a branch that requires nothing can never turn green.
   if [ "$DECLARED_REQUIRED" = "[]" ] && [ -z "$REQUIRED_WORKFLOWS" ]; then
-    [ "$WHERE_UNENFORCED" -eq 0 ] || verdict="NO_CHECKS"
+    if [ "$WHERE_UNENFORCED" -eq 1 ]; then
+      # The rules may have been read only after the test at the top of this
+      # attempt failed, and rules that are offered leave nothing to stand in for.
+      verdict="NO_CHECKS"
+      [ "$RULES_ARE_UNAVAILABLE" = yes ] || verdict="NOT_NEEDED"
+    fi
     break
   fi
 
