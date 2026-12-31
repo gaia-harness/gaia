@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 # audit-exempt.sh: asks the audit CLI whether a pull request changes only
-# comments, docs or class names, for the two hooks that gate `gh pr merge`.
+# comments, docs or class names, for the two hooks that gate `gh pr merge` and
+# for .gaia/scripts/pr-review-gate.sh.
 # Sourced, never executed. The caller has sourced .gaia/scripts/main-root-lib.sh.
 #
 # Bash 3.2 compatible (macOS-default bash).

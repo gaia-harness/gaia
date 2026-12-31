@@ -39,9 +39,9 @@
 # They need only read access to the repository, so they answer a non-admin too.
 # Run it with the working directory at the project root. It writes nothing.
 #
-# Exit codes: 0 answered; 1 the feature list or GitHub could not be read, or a
-# wanted job is only in this checkout (`jobs` and `missing`), with the reason on
-# stderr, or the workflow's triggers could not be understood; 2 usage error.
+# Exit codes: 0 answered; 1 the feature list or GitHub could not be read, or, for
+# `jobs` and `missing`, a wanted job is only in this checkout or the workflow's
+# triggers could not be understood, with the reason on stderr; 2 usage error.
 #
 # Bash 3.2 compatible. Never `cd`.
 set -uo pipefail

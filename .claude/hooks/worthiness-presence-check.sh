@@ -66,8 +66,6 @@
 #     Skipping could empty the scan and allow a merge nothing checked.
 #   - no temporary file for the tests in scope, or a jq that cannot read one of
 #     them -> exit 2.
-#   - the load, classifier and extractor failures deny through
-#     deny_with_reason below. The SCOPE paragraph above covers what is in scope.
 #
 # The signal covers the test's comment-free content, so a comment reword
 # leaves it unchanged and a matching line still counts. Stale-signal lines (a

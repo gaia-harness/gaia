@@ -159,11 +159,11 @@ add_worktree() {
 @test "each denial states its reason and the repair it names" {
   local row branch command present_one present_two absent
   local rows=(
-    "main|git commit -m \"x\"|Work reaches 'main' only through a pull request, where the audit gate reviews it before it merges.||"
-    'main|git push|It lands local commits on the shared branch without the pull request and audit every change passes through.||'
+    "main|git commit -m \"x\"|Work reaches 'main' only through a pull request, where the merge gate checks it before it merges.||"
+    'main|git push|It lands local commits on the shared branch without the pull request every change passes through.||'
     'feature|git push --force origin main|Its history is shared, so rewriting it pulls commits out from under every clone and branch built on it.|Fix conflicts with a merge or rebase on the feature branch, then open a PR.|'
     'feature|git push origin HEAD|refspec names main, master or HEAD||Create a feature branch and open a PR'
-    'feature|git push origin HEAD|without the pull request and audit every change passes through|git push -u origin <branch-name>|'
+    'feature|git push origin HEAD|without the pull request every change passes through|git push -u origin <branch-name>|'
     'main|git push|Create a feature branch and open a PR||'
     'main|git push origin main|Create a feature branch and open a PR||refspec names main, master or HEAD'
     'second|git reset --hard HEAD~1|any commit the branch holds after it is dropped|Ask the user to run it themselves|'

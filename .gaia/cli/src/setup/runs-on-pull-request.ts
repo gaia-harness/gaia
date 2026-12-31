@@ -3,8 +3,8 @@
  *
  * Reads a GitHub Actions workflow on stdin and says whether GitHub starts it
  * for a pull request into <branch>. `required-ci-checks.sh` asks before a merge
- * waits for that workflow's jobs, because a job that never starts would hold
- * the merge forever.
+ * waits for that workflow's jobs or /setup-gaia requires them, because a job
+ * that never starts would hold the merge forever.
  *
  * It reads the event and its branch filters only. A `paths` filter counts as a
  * workflow that runs: whether it does depends on the pull request's files, and

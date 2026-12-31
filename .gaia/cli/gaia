@@ -29561,6 +29561,7 @@ var optionalMachineryPaths = [
   ".gaia/setup-features.json"
 ];
 var CLI_BUNDLE_CHECK = ".gaia/scripts/verify-cli-bundle-fresh.sh";
+var CLI_BUNDLE = ".gaia/cli/gaia";
 var machineryArchivePathspecs = () => [
   ...new Set(
     trustedMachineryPaths.map(
@@ -29683,7 +29684,12 @@ var materializeMachinery = (effects, input2) => {
       ok: false
     };
   }
-  const nested = [...tree.filter(isNestedConventionFile), ...descriptors];
+  const nested = [
+    ...tree.filter(
+      (file2) => isNestedConventionFile(file2) || file2 === CLI_BUNDLE
+    ),
+    ...descriptors
+  ];
   effects.mkdir(machineryRoot);
   const extracted = effects.run(
     "bash",

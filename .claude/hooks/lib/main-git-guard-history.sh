@@ -422,7 +422,7 @@ history_rule_reason() {
       if _history_has_option --mirror; then
         history_reason="'git push --mirror' makes the remote an exact copy of this clone: it overwrites main and deletes every remote branch this clone lacks (wiki/concepts/Git Workflow.md). Push the feature branch by its own name, 'git push -u origin <branch-name>', and open a PR."
       elif _history_has_option --all --branches; then
-        history_reason="'git push --all' pushes every local branch, main included, so local commits on main reach the remote without the pull request and audit every change passes through (wiki/concepts/Git Workflow.md). Push the feature branch by its own name, 'git push -u origin <branch-name>'."
+        history_reason="'git push --all' pushes every local branch, main included, so local commits on main reach the remote without the pull request every change passes through (wiki/concepts/Git Workflow.md). Push the feature branch by its own name, 'git push -u origin <branch-name>'."
       fi
       ;;
     clean)
