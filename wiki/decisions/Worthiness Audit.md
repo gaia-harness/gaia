@@ -111,8 +111,7 @@ Each verdict, `unjudged` included, appends one line to an append-only ledger, pe
   `.claude/doctrine/testing-react.md` (the discriminator, composition,
   and platform rules).
 - `.gaia/scripts/audit-ledger/append-worthiness.mjs`: the ledger writer;
-  its header lists the arguments and the refusals. Recomputes the signal via the
-  test-signals helper and appends one JSONL line.
+  its header lists the arguments and the refusals.
 
 ## Consumers
 
