@@ -1,6 +1,6 @@
 import {afterAll, beforeAll, describe, expect, test} from 'vitest';
 import {emptyAuditState} from '../state.js';
-import {APP, COMMENTED, PAGE} from './exempt-world.js';
+import {APP, COMMENTED, PAGE, WIKI_STATE} from './exempt-world.js';
 import type {FollowUpWorld, Since} from './follow-up-world.js';
 import {FEATURE, followUpWorld, HOOK, writing} from './follow-up-world.js';
 
@@ -54,6 +54,16 @@ describe('a commit after a clean run that needs no review', () => {
       'a docs page',
       {own: writing('docs/guide.md', 'New\n')},
       'settled docs/guide.md',
+    ],
+    [
+      'a bump of the wiki state',
+      {
+        own: writing(
+          'wiki/.state.json',
+          JSON.stringify({...WIKI_STATE, last_evaluated_sha: 'c'.repeat(40)})
+        ),
+      },
+      'settled wiki/.state.json',
     ],
     ['a changelog entry', {own: writing('CHANGELOG.md', 'New\n')}, 'settled'],
     [
@@ -153,6 +163,27 @@ describe('what leaves the run to the normal rerun', () => {
       'a clean run a person accepted',
       {own: COMMENT, record: {accepted: [{id: 'review#1', reason: 'fine'}]}},
       'a person accepting',
+    ],
+    [
+      'a pull request that ever had a security finding',
+      {own: COMMENT, seenSecurity: true},
+      'security',
+    ],
+    [
+      'a newer record that may hide a break',
+      {
+        incoming: writing('docs/data.json', '{}\n'),
+        later: ({merged}) => [
+          {
+            head: merged,
+            replaced_break_unread: true,
+            tier: 'settled',
+            verdict: 'parked',
+          },
+        ],
+        own: COMMENT,
+      },
+      'may hide a break',
     ],
     ['the head the clean run left', {}, 'did not end clean'],
     [

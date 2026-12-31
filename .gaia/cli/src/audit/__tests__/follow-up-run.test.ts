@@ -1,8 +1,11 @@
 import {beforeEach, expect, test, vi} from 'vitest';
 import {auditFlow} from '../audit-flow.js';
+import {carryBreaksOnce} from '../follow-up-run.js';
 import type {FollowUp} from '../follow-up.js';
 import {emptyAuditState} from '../state.js';
 import {fakeEffects, ok} from './fake-effects.js';
+import {finding} from './fix-world.js';
+import {ownFixRun, recordAt} from './own-fix-world.js';
 import {FOLDER, HEAD, isGh} from './publish-world.js';
 
 const CLEAN = 'a'.repeat(40);
@@ -125,3 +128,23 @@ test.each(['review', 'settled'] as const)(
     expect(events.split('brief-sources')).toHaveLength(2);
   }
 );
+
+test('the breaks an earlier fix left are carried in once, beside a CI failure the check left', () => {
+  const run = ownFixRun({findings: []});
+  const {context} = run;
+  const carried = (): string[] =>
+    context.state.findings.map(
+      ({id, isCarriedIn = false}) => `${id} ${isCarriedIn}`
+    );
+
+  recordAt(run, context.preAuditHead);
+  context.state.findings.push(finding({id: 'ci#1', source: 'ci'}));
+  carryBreaksOnce(context);
+
+  const once = ['ci#1 false', 'own-fix-review-1#1 true'];
+
+  expect(carried()).toEqual(once);
+  context.state.findings.push(finding({id: 'ci#2', source: 'ci'}));
+  carryBreaksOnce(context);
+  expect(carried()).toEqual([...once, 'ci#2 false']);
+});

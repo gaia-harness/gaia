@@ -1,5 +1,7 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import type {CiResult} from '../ci.js';
+import {runOwedPlaywright} from '../fix-final-gate.js';
 import {openFollowUpFindings} from '../follow-up-findings.js';
 import {
   followUpPlan,
@@ -8,12 +10,13 @@ import {
 } from '../follow-up-flow.js';
 import type {FollowUpSteps} from '../follow-up-flow.js';
 import type {FollowUp} from '../follow-up.js';
+import {runGate} from '../gate.js';
 import {carriedFindings} from '../record-tier-fields.js';
 import type {AuditRecord} from '../record.js';
 import {isCodeReviewed} from '../record.js';
 import type {Finding, FlowContext} from '../state.js';
 import {summary} from './comment-fixtures.js';
-import {fakeEffects, ok} from './fake-effects.js';
+import {argvOf, fail, fakeEffects, ok} from './fake-effects.js';
 import {finding, flowContext} from './fix-world.js';
 
 const CLEAN = 'a'.repeat(40);
@@ -51,19 +54,31 @@ type Script = {
   ci?: CiResult;
   gateFails?: boolean;
   kind: FollowUp['kind'];
+  /** The exit of each Playwright run. */
+  playwrightExit?: number;
   raised?: Partial<Finding>[];
+  /** Real steps in place of the fakes. */
+  real?: Partial<FollowUpSteps>;
 };
 
-const run = async ({
+const start = ({
   changed = [['app/a.ts'], ['app/a.ts']],
   ci = {kind: 'green'},
   gateFails = false,
   kind,
+  playwrightExit = 0,
   raised = [],
+  real = {},
 }: Script) => {
   const log: string[] = [];
   const effects = fakeEffects({
-    onRun: ({args}) => {
+    onRun: (call) => {
+      const {args} = call;
+
+      if (argvOf(call).join(' ') === 'pnpm pw') {
+        return fail('no', playwrightExit);
+      }
+
       if (args.includes('rev-parse')) return ok(`${'f'.repeat(40)}\n`);
       if (!args.includes('--name-only')) return undefined;
 
@@ -124,13 +139,22 @@ const run = async ({
 
       return ci;
     },
+    ...real,
   };
 
   context.state.tier = followUpPlan(context, followUp);
 
-  const isSettled = await settleByFollowUp(context, followUp, steps);
+  return {
+    context,
+    log,
+    settle: async () => settleByFollowUp(context, followUp, steps),
+  };
+};
 
-  return {context, isSettled, log};
+const run = async (script: Script) => {
+  const {context, log, settle} = start(script);
+
+  return {context, isSettled: await settle(), log};
 };
 
 describe('a run settled without a review', () => {
@@ -255,5 +279,50 @@ describe('a check that cannot settle the run', () => {
     expect(widenedForFollowUp(context, prose).tier).toBe('full');
     context.state.findings.splice(0);
     expect(widenedForFollowUp(context, prose)).toBe(prose);
+  });
+});
+
+describe('a check that parks', () => {
+  test('Playwright owed at the end parks when it fails', async () => {
+    const {log, settle} = start({
+      kind: 'settled',
+      playwrightExit: 1,
+      real: {runOwedPlaywright},
+    });
+
+    await expect(settle()).rejects.toThrow('final gate: e2e');
+    expect(log).toEqual(['gate final follow-up', 'ci']);
+  });
+
+  test('a gate step another run holds up parks, with no normal rerun', async () => {
+    const {log, settle} = start({
+      kind: 'settled',
+      playwrightExit: 75,
+      real: {runGate},
+    });
+
+    await expect(settle()).rejects.toThrow('e2e was refused');
+    expect(log).toEqual([]);
+  });
+
+  test('a park in the CI wait keeps what the next run starts from', async () => {
+    const {context, settle} = start({
+      kind: 'settled',
+      real: {
+        waitForCi: async () => {
+          throw new AuditStop('parked', 'CI has not finished');
+        },
+      },
+    });
+
+    await expect(settle()).rejects.toThrow('CI has not finished');
+    expect(context.state).toMatchObject({
+      earlierLeftovers: [{summary: 'unread'}],
+      reviewedHead: READ,
+      tier: {ancestor: CLEAN, tier: 'settled'},
+    });
+    expect(carriedFindings(summary({tier: context.state.tier}))).toEqual([
+      STANDING,
+    ]);
   });
 });

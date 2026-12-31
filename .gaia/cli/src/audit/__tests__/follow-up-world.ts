@@ -4,6 +4,7 @@ import path from 'node:path';
 import {planFollowUp} from '../follow-up.js';
 import type {AuditRecord} from '../record.js';
 import {recordDirectory} from '../record.js';
+import {securitySeenName} from '../security-seen.js';
 import {emptyAuditState} from '../state.js';
 import type {FlowContext} from '../state.js';
 import type {RunRoute} from '../tier.js';
@@ -34,6 +35,8 @@ export type Since = {
   /** Settles a merge git cannot make by itself. */
   resolve?: Edit;
   route?: RunRoute;
+  /** Leaves the mark of a security finding on the pull request. */
+  seenSecurity?: boolean;
   /** Another file of the branch, there before the clean run. */
   work?: Edit;
 };
@@ -61,6 +64,7 @@ export const followUpWorld = (): FollowUpWorld => {
     record = {},
     resolve,
     route = 'default',
+    seenSecurity = false,
     work,
   }: Since): ReturnType<typeof planFollowUp> => {
     rmSync(mainRoot, {force: true, recursive: true});
@@ -127,6 +131,10 @@ export const followUpWorld = (): FollowUpWorld => {
         path.join(records, `record-${entry.head}.json`),
         JSON.stringify(entry)
       );
+    }
+
+    if (seenSecurity) {
+      writeFileSync(path.join(records, securitySeenName(7)), '');
     }
 
     return planFollowUp(
