@@ -74,7 +74,8 @@ const noteOnce = ({notes}: Finding, text: string): void => {
 };
 
 // Whether a raised severity puts a settled finding back to work. A protected
-// one already parks at Critical or Major, a PR body finding is only recorded,
+// one does so only at Major, the state `applyCannotFix` leaves a protected Major
+// in: a protected Critical parks as it is. A PR body finding is only recorded,
 // and a ruling by the requirements or the judge takes more than a new severity
 // to overturn.
 const REOPENABLE_OUTCOMES = new Set<Finding['outcome']>([
@@ -84,8 +85,14 @@ const REOPENABLE_OUTCOMES = new Set<Finding['outcome']>([
   'refuted',
 ]);
 
-const isReopenable = ({file, outcome, refutation}: Finding): boolean =>
-  REOPENABLE_OUTCOMES.has(outcome) &&
+const isReopenable = ({
+  file,
+  outcome,
+  refutation,
+  severity,
+}: Finding): boolean =>
+  (REOPENABLE_OUTCOMES.has(outcome) ||
+    (outcome === 'protected' && severity === 'Major')) &&
   file !== PR_BODY_FILE &&
   refutation?.by !== 'Judge' &&
   refutation?.by !== 'Requirements';

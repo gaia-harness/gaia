@@ -26,7 +26,7 @@ const checkAndSettleHeldBreaks = async (
 ): Promise<void> => {
   try {
     await admitRequirementBreaks(context, releasedBreaksToCheck(context), {
-      isBreak: true,
+      isOwnFixReview: true,
     });
   } finally {
     settleHeldBreaks(context);

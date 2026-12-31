@@ -19,11 +19,14 @@ import {
 import {snapshotTree} from './tree-check.js';
 
 // Whether only the exception for a broken requirement gets `finding` a fix, or
-// (`isBreak`) its claim tags the row of an audit's own break.
+// (`isOwnFixReview`) no check has read a claim its row or its repair rests on.
 const needsAdmission = (
   context: FlowContext,
   finding: Finding,
-  {isBreak, siblings}: {isBreak: boolean; siblings: readonly Finding[]}
+  {
+    isOwnFixReview,
+    siblings,
+  }: {isOwnFixReview: boolean; siblings: readonly Finding[]}
 ): boolean =>
   finding.outcome === 'open' &&
   finding.requirement !== undefined &&
@@ -34,7 +37,7 @@ const needsAdmission = (
   !isSecurityHeld(context, finding) &&
   (siblings.includes(finding) ||
     (!isCriticalOrMajor(finding) &&
-      (isBreak || !isFixableMinor(context, finding))));
+      (isOwnFixReview || !isFixableMinor(context, finding))));
 
 const admitOne = async (
   context: FlowContext,
@@ -94,12 +97,13 @@ const uncheckedBreaks = (context: FlowContext): Finding[] => {
  * of the brief agrees it breaks. Any other answer, and a call that failed,
  * takes the claim back, so the finding is handled as one that made none. A call
  * that stops the run leaves the claim marked unchecked.
- * With `isBreak`, `findings` are Minors the audit's own fix broke.
+ * With `isOwnFixReview`, `findings` are Minors a review of the audit's own fix
+ * raised, and each claim is checked, also on a Minor a fix takes anyway.
  */
 export const admitRequirementBreaks = async (
   context: FlowContext,
   findings: readonly Finding[],
-  {isBreak = false}: {isBreak?: boolean} = {}
+  {isOwnFixReview = false}: {isOwnFixReview?: boolean} = {}
 ): Promise<void> => {
   const claiming = findings.filter(
     ({requirement}) => requirement !== undefined
@@ -110,7 +114,7 @@ export const admitRequirementBreaks = async (
   const asked = [
     ...new Set([
       ...claiming.filter((finding) =>
-        needsAdmission(context, finding, {isBreak, siblings})
+        needsAdmission(context, finding, {isOwnFixReview, siblings})
       ),
       ...uncheckedBreaks(context),
     ]),

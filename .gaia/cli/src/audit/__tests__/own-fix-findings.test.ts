@@ -508,23 +508,6 @@ describe("the default audit's review of its own fix", () => {
     expect(byText(run, 'the last row is gone')?.outcome).toBe('recorded');
   });
 
-  test('publishes no requirement claim that no check of the brief read', async () => {
-    const text = 'The list shows every row the person saved.';
-    const run = ownFixRun({
-      reviews: [
-        [reported({requirement: {id: 'Q1', text}, worked_before: false})],
-      ],
-    });
-
-    run.context.state.requirements = [{id: 'Q1', source: 'message', text}];
-    await run.run();
-
-    expect(run.context.state.leftovers).toMatchObject([
-      {summary: 'the last row is gone'},
-    ]);
-    expect(run.context.state.leftovers[0]?.requirement).toBeUndefined();
-  });
-
   test('repairs what claims to be rare and harmless but is a Major', async () => {
     const run = ownFixRun({
       reviews: [[broken({rare_and_harmless: true, severity: 'Major'})], []],

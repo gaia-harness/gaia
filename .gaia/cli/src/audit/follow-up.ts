@@ -200,9 +200,11 @@ const conflictedSince = (
 /**
  * Why a review of the changes since `head` can miss part of a catch-up: a
  * conflict resolved to the branch's side drops what the base branch changed
- * there, and the diff from `head` does not show it. The changelog and the CLI
- * bundles do not count: no review has to read the one, and the others are
- * rebuilt from source files whose own conflicts count.
+ * there. The diff from `head` does not show it, and git's own merge
+ * (`ownChangesSince`) is no clean text to diff from there: it holds conflict
+ * markers, or one side alone. The changelog and the CLI bundles do not count: no
+ * review has to read the one, and the others are rebuilt from source files whose
+ * own conflicts count.
  */
 export const whyCatchUpUnseen = (
   context: FlowContext,
@@ -228,10 +230,11 @@ export const whyCatchUpUnseen = (
 };
 
 /**
- * The branch's own changes since `head`: the paths that differ from git's own
- * merge of it and the base branch, `from`, which is `head` itself when nothing
- * came in. A file a later commit put back to what it was before the catch-up
- * differs from that merge and not from `head`. Undefined when git cannot say.
+ * The branch's own changes since `head`, less `CHANGELOG.md`: the paths that
+ * differ from git's own merge of it and the base branch, `from`, which is `head`
+ * itself when nothing came in. A file a later commit put back to what it was
+ * before the catch-up differs from that merge and not from `head`. Undefined when
+ * git cannot say.
  */
 export const ownChangesSince = (
   context: FlowContext,
@@ -249,6 +252,37 @@ export const ownChangesSince = (
         paths: changed.filter((file) => file !== CHANGELOG),
       }
     );
+};
+
+/**
+ * What a review handed the diff of `shown` from `head` has to be shown as well:
+ * `ownChangesSince`, less each file whose diff from git's own merge would repeat
+ * the one from `head`. No paths when nothing came in; undefined when git cannot
+ * say.
+ */
+export const ownMergeDiffSince = (
+  context: FlowContext,
+  head: string,
+  shown: readonly string[]
+): undefined | {from: string; paths: string[]} => {
+  const own = ownChangesSince(context, head);
+
+  if (own === undefined) return undefined;
+  if (own.from === head) return {from: head, paths: []};
+
+  const mergeChanged = changedPaths(context, `${head}..${own.from}`);
+
+  if (mergeChanged === undefined) return undefined;
+
+  // Git's own merge holds what `head` does in each of these.
+  const shownTwice = new Set(
+    shown.filter((file) => !mergeChanged.includes(file))
+  );
+
+  return {
+    from: own.from,
+    paths: own.paths.filter((file) => !shownTwice.has(file)),
+  };
 };
 
 /** The paths both the branch and what the base branch brought in since `cleanHead` change; undefined when git cannot list them. */

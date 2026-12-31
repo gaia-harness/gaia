@@ -8,7 +8,7 @@
 import {waitForCi} from './ci.js';
 import {runOwedPlaywright} from './fix-final-gate.js';
 import {openFollowUpFindings} from './follow-up-findings.js';
-import {ownChangesSince, whyCatchUpUnseen} from './follow-up.js';
+import {ownMergeDiffSince, whyCatchUpUnseen} from './follow-up.js';
 import type {FollowUp} from './follow-up.js';
 import {
   changedPaths,
@@ -18,7 +18,6 @@ import {
 } from './gate-changes.js';
 import {runGate} from './gate.js';
 import {settleLeftovers} from './leftover-settle.js';
-import {changedPaths as changedInRange} from './path-classes.js';
 import {settleStandingPriors} from './prose-tier.js';
 import {admitRequirementBreaks} from './requirement-admit.js';
 import {runReview} from './run-review.js';
@@ -233,40 +232,26 @@ export const settleByFollowUp = async (
 // put back is reviewed too. The diff from the ancestor stays: only it shows what
 // the base branch brought into a file the branch changes.
 const fromOwnMerge = (context: FlowContext, plan: NarrowPlan): TierPlan => {
-  const own = ownChangesSince(context, plan.ancestor);
+  const ownMergeDiff = ownMergeDiffSince(context, plan.ancestor, plan.paths);
 
-  if (own === undefined) {
+  if (ownMergeDiff === undefined) {
     return widenedPlan('the catch-up merge could not be read');
   }
 
-  if (own.from === plan.ancestor) return plan;
+  if (ownMergeDiff.from === plan.ancestor) return plan;
 
-  const mergeChanged = changedInRange(context, `${plan.ancestor}..${own.from}`);
-
-  if (mergeChanged === undefined) {
-    return widenedPlan('the catch-up merge could not be read');
-  }
-
-  const putBack = own.paths.filter((file) => !plan.paths.includes(file));
+  const putBack = ownMergeDiff.paths.filter(
+    (file) => !plan.paths.includes(file)
+  );
 
   // A rebuilt bundle equal to the ancestor's is among these after a conflict in
   // it, so they are judged as any rerun's paths are. The plan's own review
   // stands for the whole-branch one that check asks for.
   const reason = whyRerunNeedsFullAudit(context, {
-    ancestor: own.from,
+    ancestor: ownMergeDiff.from,
     hasFullReview: () => true,
     needs: fullAuditNeeds(context, putBack),
   });
-
-  // Where git's own merge holds what the ancestor does, the second diff would
-  // repeat the first one's.
-  const shownTwice = new Set(
-    plan.paths.filter((file) => !mergeChanged.includes(file))
-  );
-  const ownMergeDiff = {
-    from: own.from,
-    paths: own.paths.filter((file) => !shownTwice.has(file)),
-  };
 
   return reason === undefined ?
       {...plan, ownMergeDiff, paths: [...plan.paths, ...putBack]}

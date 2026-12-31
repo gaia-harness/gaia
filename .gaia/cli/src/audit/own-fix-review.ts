@@ -124,9 +124,10 @@ const isSeriousFixCode = (finding: Finding): boolean =>
 /**
  * Reviews what the audit committed since `reviews.reviewedTo`, and returns the
  * findings a repair takes: what the commits broke, faulty code they wrote that
- * is Critical, Major or security, and the earlier findings they did not repair.
- * It records any other defect, such as an older one or a weak test the commits
- * added, and an `isHarmless` break that is not kept as a note
+ * is Critical, Major or security, the earlier findings they did not repair, and
+ * any other new Minor that a check of the brief agrees breaks a stated
+ * requirement. It records any other defect, such as an older one or a weak test
+ * the commits added, and an `isHarmless` break that is not kept as a note
  * (`note-finding.ts`); one no user would notice was recorded as it was raised.
  * It makes no call when they changed only comments and docs, or when the merge
  * base has no prompt for this review.
@@ -193,11 +194,12 @@ export const reviewOwnFixes = async (
       context,
       judged.filter(
         (finding) =>
-          isBrokenByFix(finding) &&
-          !isHarmless(finding) &&
-          !isCriticalOrMajor(finding)
+          !isCriticalOrMajor(finding) &&
+          (isBrokenByFix(finding) ?
+            !isHarmless(finding)
+          : !earlier.has(finding))
       ),
-      {isBreak: true}
+      {isOwnFixReview: true}
     );
   } finally {
     for (const finding of judged) {
@@ -221,6 +223,7 @@ export const reviewOwnFixes = async (
         toRepair.push(finding);
       } else if (
         isNew &&
+        finding.requirement === undefined &&
         (finding.isFromFix === true || !mayBeMissedRepair(finding))
       ) {
         recordReviewed(finding, unrepairedReason(finding));

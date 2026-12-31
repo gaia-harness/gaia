@@ -58,7 +58,7 @@
 # unresolved line; it never reads the current branch's pull request.
 #
 # Honest limits: the operand scan reads the first `gh pr merge` statement as
-# raw text and stops at `;`, `&`, `|`, and a newline.
+# raw text and stops at `;`, `&`, `|`, and a newline no backslash continues.
 #
 # GAIA_USAGE_HOOKS_DISABLE=1 makes this do nothing. It is a test seam for the
 # suites that run the real merge hook and must not drive ledger writes.

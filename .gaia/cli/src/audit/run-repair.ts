@@ -359,7 +359,7 @@ export const reviewFix = async (
       await admitRequirementBreaks(
         context,
         minorBreaksToCheck(context, answer),
-        {isBreak: true}
+        {isOwnFixReview: true}
       );
     } finally {
       settleMinorBreaks(context, answer);

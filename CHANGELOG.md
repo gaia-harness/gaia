@@ -17,7 +17,10 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Fixed
 
-- **GAIA's checks now read a command that is split over lines with a backslash:** a force push to main, a hard reset or a commit that skips the hooks was refused on one line and let through when it was split. A `gh pr merge` split after another command also got past the audit check, and split pull request commands got past the title, draft and fork checks (#4760, #4764).
+- **GAIA's checks now read a command that is split over lines with a backslash:** a force push to main, a hard reset or a commit that skips the hooks was refused on one line and let through when it was split. A `gh pr merge` split after another command also got past the audit check, and split pull request commands got past the title, draft and fork checks (#4760, #4764). `git stash pop` or `drop` of your branch's own entry is no longer refused because another part of the same command is split that way.
+- **The audit repairs a requirement it finds broken while it checks its own fixes:** such a Minor was only listed, with no word that it breaks a stated requirement. `gaia audit run` now checks the claim against the brief and repairs the Minor while it has a repair left, and otherwise lists it with the requirement it breaks (#4723).
+- **An unattended audit no longer ends clean on a Major in a protected file:** when a later review raised a Minor there to Major, the run listed it. It now stops for a person, as for any other Major it may not fix (#4712).
+- **A narrow specialist rerun shows its pull request review every change your branch made:** a commit that put a file back to its state before a catch-up merge, which undoes the base branch's change, was left out of that review (#4767).
 
 ## [2.4.8] - 2026-12-31
 

@@ -251,6 +251,56 @@ test('an added file or a changed mode leaves another comment-only file proven', 
   }
 });
 
+test.each([
+  ['its rebuilt text is no code', [], []],
+  ['a deleted bundle is code', ['rm', '-q', '-f'], ['.gaia/cli/gaia']],
+  [
+    'a bundle with another mode is code',
+    ['update-index', '--chmod=+x'],
+    ['.gaia/cli/gaia'],
+  ],
+])(
+  'beside a comment-only change of its source, %s',
+  (_name, change, expected) => {
+    const root = mkdtempSync(path.join(tmpdir(), 'gate-changes-'));
+    const bundle = '.gaia/cli/gaia';
+    const source = '.gaia/cli/src/a.ts';
+
+    try {
+      git(root, 'init', '-q');
+      git(root, 'config', 'user.email', 't@example.com');
+      git(root, 'config', 'user.name', 't');
+      git(root, 'config', 'commit.gpgsign', 'false');
+      write(root, '.gitattributes', `${bundle} linguist-generated\n`);
+      write(root, source, '// Adds one\nadd(1);\n');
+      write(root, bundle, '// Adds one\nadd(1);\n');
+      git(root, 'add', '-A');
+      git(root, 'commit', '-qm', 'base');
+      git(root, 'tag', 'since');
+      write(root, source, 'add(1);\n');
+      write(root, bundle, 'add(1);\n');
+      git(root, 'add', '-A');
+      if (change.length > 0) git(root, ...change, bundle);
+      git(root, 'commit', '-qm', 'change');
+
+      const context = flowContext(
+        worldEffects(newWorld()),
+        scriptedCalls([]).call,
+        {effects: realEffects, root}
+      );
+
+      expect(
+        selectCodeChanges(context, [bundle, source], {
+          since: 'since',
+          until: 'HEAD',
+        })
+      ).toEqual(expected);
+    } finally {
+      rmSync(root, {force: true, recursive: true});
+    }
+  }
+);
+
 test('a fix that changed only a comment owes no suite', async () => {
   const world = newWorld({fixChanged: ['src/a.ts']});
   const effects = worldEffects(world);

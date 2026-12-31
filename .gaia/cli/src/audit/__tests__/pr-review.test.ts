@@ -6,6 +6,7 @@ import type {CallResult, CallSpec} from '../model.js';
 import {runPrReview} from '../pr-review.js';
 import type {FlowContext} from '../state.js';
 import {emptyAuditState} from '../state.js';
+import {APP, exemptWorld, PAGE, effects as realGit} from './exempt-world.js';
 import type {FakeEffects, RunCall} from './fake-effects.js';
 import {fail, fakeEffects, ok} from './fake-effects.js';
 
@@ -255,6 +256,47 @@ describe('a narrow run', () => {
       `only the changes since ${SINCE.slice(0, 9)}`
     );
     expect(context.state.prReviewedHead).toBe(HEAD);
+  });
+
+  test('shows a file a branch commit put back after a catch-up merge, and shows no hunk twice', async () => {
+    const world = exemptWorld();
+
+    try {
+      const feature = 'apps/web/app/feature.ts';
+
+      world.put(feature, 'export const feature = 1;\n');
+
+      const reviewed = world.commit();
+
+      world.startOver();
+      world.put(APP, PAGE.replace('Hi', 'Bye'));
+
+      const base = world.commit();
+
+      world.git('checkout', '-qf', '--detach', reviewed);
+      world.git('merge', '-q', '--no-edit', base);
+      world.put(APP, PAGE);
+      world.put(feature, 'export const feature = 2;\n');
+      world.commit();
+
+      const {context, effects} = setup({
+        git: ({args, command}) => realGit.run(command, args),
+      });
+
+      Object.assign(context, {base, root: world.root});
+      context.state.tier = {...narrowPlan, prReviewedHead: reviewed};
+      await runPrReview(context);
+
+      const diff = effects.files.get(`${TEMP}/bundle/diff.patch`) ?? '';
+
+      expect(effects.files.get(`${TEMP}/bundle/changed-files.txt`)).toBe(
+        `${feature}\n${APP}\n`
+      );
+      expect(diff).toMatch(/^-.*Bye/m);
+      expect(diff.match(/^\+export const feature = 2;/gm)).toHaveLength(1);
+    } finally {
+      world.remove();
+    }
   });
 
   test('tells the bundle index its diff and file list start at the earlier review', async () => {
