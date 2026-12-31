@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Assertions on what the merge gate posted for a bypass, a stub bundle that
 # answers the exempt check, and a fresh sandbox per case-table row, for the
-# suites over the gate's bypasses. Source it from `setup()`, after merge-gate-fixture.sh and package-fixture.sh.
+# suites over the gate's bypasses. Source it from `setup()`, after
+# merge-gate-fixture.sh and package-fixture.sh.
 #
 # `status` and `output` are set by bats' own `run`, which the linter cannot see.
 # shellcheck disable=SC2154

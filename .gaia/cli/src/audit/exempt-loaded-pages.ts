@@ -1,7 +1,7 @@
 /**
  * The pages `gaia audit exempt` never counts as docs because another file at
  * the merge base brings them in: an import may load one as instructions, and
- * a link may give one an agent file's name.
+ * a symlink may give one an agent file's name.
  */
 import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';

@@ -175,7 +175,7 @@ const whyPathIsCode = (
   return undefined;
 };
 
-/** Why the merge base's lists, imports or links make a changed Markdown file more than docs. */
+/** Why the merge base's lists, imports or symlinks make a changed Markdown file more than docs. */
 const whyListedIsCode = (
   context: SignalPathContext,
   files: readonly string[]
@@ -207,7 +207,7 @@ const whyListedIsCode = (
 
   return loaded === undefined ?
       fullAuditNeeds(context, files)[0]?.reason
-    : `${loaded} is a page that another file imports or links to`;
+    : `${loaded} is a page that another file imports or a symlink points to`;
 };
 
 /** Runs `check` with a temp folder that goes away with it. */
@@ -284,7 +284,7 @@ const whyNotExempt = (tree: Tree): string | undefined => {
       showAt(tree, head, WIKI_STATE_FILE)
     )
   ) {
-    return `${WIKI_STATE_FILE} changes more than the last commits and dates it records`;
+    return `${WIKI_STATE_FILE} is added or deleted, does not parse, or changes more than the last commits and dates it records`;
   }
 
   const code = whyScriptIsCode(

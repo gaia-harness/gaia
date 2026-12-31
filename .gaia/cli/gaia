@@ -51934,7 +51934,7 @@ var whyListedIsCode = (context, files) => {
     return `${listedFile} is an instruction, an executed page or an audited file`;
   }
   const loaded = files.find((file2) => isImported(file2) || isLinked(file2));
-  return loaded === void 0 ? fullAuditNeeds(context, files)[0]?.reason : `${loaded} is a page that another file imports or links to`;
+  return loaded === void 0 ? fullAuditNeeds(context, files)[0]?.reason : `${loaded} is a page that another file imports or a symlink points to`;
 };
 var withTemporaryFolder = (effects, check2) => {
   const releaseSignals = effects.onSignal(() => {
@@ -51985,7 +51985,7 @@ var whyNotExempt = (tree) => {
     showAt(tree, base, STATE_FILE),
     showAt(tree, head, STATE_FILE)
   )) {
-    return `${STATE_FILE} changes more than the last commits and dates it records`;
+    return `${STATE_FILE} is added or deleted, does not parse, or changes more than the last commits and dates it records`;
   }
   const code = whyScriptIsCode(
     tree,

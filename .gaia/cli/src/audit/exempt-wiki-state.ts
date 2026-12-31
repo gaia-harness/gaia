@@ -1,6 +1,6 @@
 /**
- * The proof `gaia audit exempt` has for the wiki's state file, which every
- * completed wiki sync or consolidate changes beside its pages.
+ * The proof `gaia audit exempt` has for the wiki's state file, which a
+ * `/gaia-wiki` run changes beside its pages.
  */
 import {COMMIT_ID} from './arguments.js';
 import {isRecord, parseJson} from './step-helpers.js';
