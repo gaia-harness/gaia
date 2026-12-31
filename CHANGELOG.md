@@ -10,6 +10,8 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+## [2.4.8] - 2026-12-31
+
 ### Changed
 
 - **Pull request CI runs Vitest and Playwright at the same time:** the `Vitest and Playwright` check waits for the slower of the two instead of both in turn. It keeps its name and needs both to pass, at the cost of slightly more GitHub Actions minutes, because each part sets up its own job (#4726).
@@ -1315,7 +1317,8 @@ GAIA v1.0.0 is the inaugural public release of the GAIA React workflow, a Claude
 - **Quality gate.** Mandatory pre-commit pipeline: simplify, localization check, typecheck, lint, unit tests, E2E tests, dev smoke test, build. Zero warnings tolerated.
 - **Release tooling.** Tag-triggered `release.yml` builds a scrubbed tarball; `create-gaia` bootstrapper consumes it via `npx create-gaia@latest my-app`.
 
-[Unreleased]: https://github.com/gaia-harness/gaia/compare/v2.4.7...HEAD
+[Unreleased]: https://github.com/gaia-harness/gaia/compare/v2.4.8...HEAD
+[2.4.8]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.8
 [2.4.7]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.7
 [2.4.6]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.6
 [2.4.5]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.5
