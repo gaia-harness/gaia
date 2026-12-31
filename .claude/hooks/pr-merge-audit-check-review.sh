@@ -14,8 +14,7 @@
 
 # gate_require_pr_review: deny unless the pull request's review record is
 # complete (.claude/hooks/lib/pr-review-verdict.sh). Called on the out-of-scope and
-# chore(deps) allows, before the bypass stamp, so an unreviewed pull request never gets
-# one: the stamp is a GAIA-Audit success, which reads as a reviewed head.
+# chore(deps) allows, before the bypass stamp.
 # The record lives under the main
 # checkout's run folder, found through the PR's head branch name. Only
 # presence and completeness are read, never a finding's content. The verdict
@@ -55,7 +54,7 @@ gate_require_pr_review() {
   if ! review_reason="$(pr_review_verdict "$review_record" "$pr_record_number" "$pr_record_body" 1 "$tree_root" "$pr_record_head" "$base_tip")"; then
     case "$review_reason" in
       "no review record for PR #"*)
-        gate_emit_deny "BLOCKED: PR review: no review record for PR #${pr_record_number}. A pull request that bypasses the audit still owes one independent review: run it (.claude/skills/gaia/references/pr-review.md), dispose every finding, then retry gh pr merge."
+        gate_emit_deny "BLOCKED: PR review: no review record for PR #${pr_record_number}. This pull request needs no audit, but it owes one independent review: run it (.claude/skills/gaia/references/pr-review.md), dispose every finding, then retry gh pr merge."
         ;;
       "commits after the review on PR #"*)
         gate_emit_deny "BLOCKED: PR review: ${review_reason}. The review covers only the head it ran on. Run the audit on this head, \`<main checkout>/.gaia/cli/gaia audit run --pr ${pr_record_number}\` (wiki/concepts/PR Merge Workflow.md, ## Run the audit): its clean record clears the merge in place of the review."

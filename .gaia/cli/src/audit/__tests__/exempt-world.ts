@@ -154,7 +154,6 @@ export const exemptWorld = (): ExemptWorld => {
     return {code, output};
   };
 
-  /** The answer for a branch that makes one commit of `edit`. */
   const answerFor = (
     edit: () => void
   ): {code: number; head: string; output: string} => {

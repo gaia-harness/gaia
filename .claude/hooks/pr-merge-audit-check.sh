@@ -310,7 +310,7 @@ root="$(gaia_resolve_main_root 2>/dev/null)" || root=""
 tree_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 
 # 2. The exempt bypass needs neither the path classes nor the labels: its command
-# reads the merge base's own. It owes no pull request review.
+# reads the merge base's own.
 if check_exempt_pr; then
   gate_deny_unclean_bypass_record
   resolve_pr_record

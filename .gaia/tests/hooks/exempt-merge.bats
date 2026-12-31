@@ -38,8 +38,6 @@ setup() {
   WORTHINESS_HOOK="$MGF_REPO_ROOT/.claude/hooks/worthiness-presence-check.sh"
 }
 
-# --- the merge gate, with a stub bundle ---
-
 EXEMPT_DESCRIPTION='skipped: comments, docs or class names only'
 
 # plant_exempt_bundle <directory> <answer>: a stub bundle in <directory> that
@@ -270,8 +268,6 @@ EOF
   grep -qF -- "/statuses/${worktree_head} " <<<"$(mgf_post_lines)"
 }
 
-# --- the review gate of `gaia wiki chain finish`, with a stub bundle ---
-
 # Columns: state, exit status, what the check has to print.
 REVIEW_GATE_CASES='exempt|0|
 not-exempt|1|PR review: no review record for PR #12
@@ -301,8 +297,6 @@ parked-audit|1|ended parked'
   done <<<"$REVIEW_GATE_CASES"
   [ "$cases" -gt 0 ] && [ "$cases" -eq "$(grep -c . <<<"$REVIEW_GATE_CASES")" ]
 }
-
-# --- the worthiness gate, with a stub bundle ---
 
 # test_source <comment> <number>
 test_source() {
@@ -346,8 +340,6 @@ link_signal_helper() {
   grep -qF -- 'renders a label' <<<"$(deny_reason)" || { echo "case worktree-bundle: $output"; return 1; }
   [ ! -e "$worktree/.gaia/cli/calls.log" ]
 }
-
-# --- both gates, with the real bundle ---
 
 # edit_test_on_branch <comment> <number>: a pull request that edits a test its
 # base branch already holds, in a repository whose bundle is this checkout's.
