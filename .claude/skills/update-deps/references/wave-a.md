@@ -8,7 +8,7 @@ You are given the entries to install: `name`, `current`, `latest`, `is_pinned`. 
 <!-- gaia:maintainer-only:end -->
 2. Run `pnpm ls 2>&1` and look for peer-dependency errors. On one, try one targeted fix in `overrides:` in `pnpm-workspace.yaml` (such as `parent>child`), then `pnpm dedupe`. Still failing: put those packages back to their earlier version and log them as **skipped** with the reason.
 3. Run the quality gate in `override-audit.md`, unless an install or `pnpm dedupe` failed in step 1 or 2: then go straight to item 1. If the gate fails:
-   1. When you installed a batch, revert all of it, run no further gate, and return the failure. Each key Phase 0 removed is now **retained (quality gate failed)**, or **retained (batch install failed)** when that is what failed: the orchestrating session's revert puts them back.
+   1. When you installed a batch, revert all of it, run no further gate, and return the failure. Each key Phase 0 removed is now **retained (quality gate failed)**, or **retained (batch install failed)** when an install or `pnpm dedupe` failed: the orchestrating session's revert puts them back.
    2. When you installed nothing and Phase 0 removed keys, restore every one of them, run `pnpm dedupe` and run the gate once more. Each of those keys is now **retained (quality gate failed)**. If the gate still fails, its result is `fails with every override back`, never `red before this run`: the dedupe may have moved the lockfile.
    3. When you installed nothing and Phase 0 removed no key, the result is `fails after the override audit` if Phase 0 ran `pnpm dedupe`, else `red before this run`.
 
