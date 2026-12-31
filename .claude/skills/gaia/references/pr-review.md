@@ -141,7 +141,7 @@ bash .gaia/scripts/pr-review-gate.sh publish --root <ROOT> --pr <N>
 bash .gaia/scripts/pr-review-gate.sh check --root <ROOT> --pr <N> --out-of-scope
 ```
 
-Exit 0 ends the review: the pull request may merge. Exit 1 prints what is missing: do the step it belongs to, run a `git fetch` it names and check again, or tell the user and do not merge.
+Exit 0 ends the review: go back to the step that sent you here or, when none did, to `wiki/concepts/PR Merge Workflow.md` `### 4. Merge`. Exit 1 prints what is missing: do the step it belongs to, run a `git fetch` it names and check again, or tell the user and do not merge.
 
 ## Stop for a human
 

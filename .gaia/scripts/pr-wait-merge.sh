@@ -7,7 +7,7 @@
 # spelling below assumes a shell at the checkout root:
 #   bash .gaia/scripts/pr-wait-merge.sh --pr <N> [--repo <[HOST/]OWNER/REPO>]
 #                                       [--attempts <N>] [--interval <seconds>]
-#                                       [--until-green]
+#                                       [--until-green | --where-unenforced]
 #
 # --until-green, for a repository with auto-merge off: GREEN means CI is green
 # and the caller merges. Every required check the base branch declares (branch
@@ -18,10 +18,19 @@
 # jobs on the default branch stand in for them on a pull request into it, and a
 # GREEN there says so on stderr.
 #
+# --where-unenforced, before the merge of a pull request that no audit waits
+# for: --until-green where GitHub offers the repository no required checks and
+# so holds no merge, and NOT_NEEDED at once everywhere else, whatever state the
+# pull request is in. NO_CHECKS says that nothing there stands in for the
+# required checks, so CI was not read.
+#
 # Exit codes, one per verdict, so a caller branches on the status rather than
 # parsing prose. The verdict token is also printed to stdout on its own line.
 #   0   MERGED        the merge landed
-#   0   GREEN         --until-green only: required checks passed, ready to merge
+#   0   GREEN         --until-green and --where-unenforced only: required checks
+#                     passed, ready to merge
+#   0   NOT_NEEDED    --where-unenforced only: GitHub offers required checks here,
+#                     so it holds the merge for whatever the branch requires
 #   3   CONFLICTING   the base branch conflicts with the pull request
 #   4   CHECK_FAILED  a REQUIRED check or workflow failed or was cancelled
 #   5   TIMEOUT       the attempt bound was spent with the pull request still open,
@@ -32,6 +41,8 @@
 #   7   STALE_CHECK   GitHub still lists a required check as running although its
 #                     Actions run has ended; stderr gives the command that
 #                     starts the job again, which this script never runs itself
+#   8   NO_CHECKS     --where-unenforced only: GitHub offers no required checks and
+#                     none of GAIA's CI jobs stands in. It says nothing about CI
 #   2   a refusal rather than a verdict: a usage error, no gh on PATH, or a gh
 #       that never answered across the whole bound (see $reads_ok below)
 #   130 / 143         a SIGINT or SIGTERM interrupted the wait
@@ -105,7 +116,7 @@ usage() {
   cat <<EOF
 Usage: bash .gaia/scripts/$PROGRAM_NAME --pr <number> [--repo <[HOST/]OWNER/REPO>]
                                 [--attempts <n>] [--interval <seconds>]
-                                [--until-green]
+                                [--until-green | --where-unenforced]
 
   --pr        the pull request number to wait on. Required.
   --repo      the repository holding it, in gh's own [HOST/]OWNER/REPO
@@ -124,10 +135,17 @@ Usage: bash .gaia/scripts/$PROGRAM_NAME --pr <number> [--repo <[HOST/]OWNER/REPO
               on a pull request into the default branch.
               An absent GAIA-Audit is left to the merge gate, and other checks
               are ignored. The caller then runs gh pr merge.
+  --where-unenforced
+              --until-green where GitHub offers the repository no required
+              checks, as in a private repository on its free plan. Everywhere
+              else return NOT_NEEDED at once. Run it before the merge of a pull
+              request that takes no audit.
 
 Prints one verdict token on stdout and exits:
-  MERGED (0), GREEN (0, --until-green only), CONFLICTING (3), CHECK_FAILED (4),
-  TIMEOUT (5), CLOSED (6), STALE_CHECK (7).
+  MERGED (0), GREEN (0, --until-green and --where-unenforced only),
+  NOT_NEEDED (0, --where-unenforced only), CONFLICTING (3), CHECK_FAILED (4),
+  TIMEOUT (5), CLOSED (6), STALE_CHECK (7), NO_CHECKS (8, --where-unenforced
+  only).
 Exit 2 is a refusal rather than a verdict: a usage error, no gh, or a gh that
 never answered.
 EOF
@@ -138,6 +156,7 @@ REPO=""
 ATTEMPTS="$DEFAULT_ATTEMPTS"
 INTERVAL="$DEFAULT_INTERVAL"
 UNTIL_GREEN=0
+WHERE_UNENFORCED=0
 
 # A non-negative integer, and nothing else. Rejecting a bad value loudly
 # matters more here than in most argument parsing: a bound that silently
@@ -175,6 +194,11 @@ while [ "$#" -gt 0 ]; do
       ;;
     --until-green)
       UNTIL_GREEN=1
+      shift
+      ;;
+    --where-unenforced)
+      UNTIL_GREEN=1
+      WHERE_UNENFORCED=1
       shift
       ;;
     -h | --help)
@@ -309,7 +333,16 @@ while [ "$attempt" -lt "$ATTEMPTS" ]; do
   fi
   [ -n "$state" ] && reads_ok=$((reads_ok + 1))
 
-  # MERGED is tested before every other arm, and that order is load-bearing.
+  # Ahead of every verdict: where GitHub holds the merge, a conflict or a failed
+  # check is GitHub's to act on and must not stop the caller. Rules that could
+  # not be read go on below, where they never turn green.
+  if [ "$WHERE_UNENFORCED" -eq 1 ] && read_branch_rules "$base_branch" &&
+    [ "$RULES_ARE_UNAVAILABLE" = no ]; then
+    verdict="NOT_NEEDED"
+    break
+  fi
+
+  # MERGED is tested before every arm below, and that order is load-bearing.
   # GitHub can leave a stale `mergeable` on a pull request that has already
   # merged, so reading the conflict first would report a failure on a landed
   # merge and the caller would skip its cleanup.
@@ -348,6 +381,12 @@ while [ "$attempt" -lt "$ATTEMPTS" ]; do
 
   # Read once and held, so a branch that requires nothing can never turn green.
   if [ "$DECLARED_REQUIRED" = "[]" ] && [ -z "$REQUIRED_WORKFLOWS" ]; then
+    if [ "$WHERE_UNENFORCED" -eq 1 ]; then
+      # The rules may have been read only after the test at the top of this
+      # attempt failed, and rules that are offered leave nothing to stand in for.
+      verdict="NO_CHECKS"
+      [ "$RULES_ARE_UNAVAILABLE" = yes ] || verdict="NOT_NEEDED"
+    fi
     break
   fi
 
@@ -393,6 +432,9 @@ case "$verdict" in
   MERGED)
     exit 0
     ;;
+  NOT_NEEDED)
+    exit 0
+    ;;
   GREEN)
     [ "$CHECKS_STAND_IN" != yes ] ||
       printf "%s: GAIA's own CI jobs stood in for the required checks.\n" "$PROGRAM_NAME" >&2
@@ -416,6 +458,11 @@ case "$verdict" in
   STALE_CHECK)
     printf '%s: %s\n' "$PROGRAM_NAME" "$(explain_stale_checks)" >&2
     exit 7
+    ;;
+  NO_CHECKS)
+    printf '%s: GitHub offers this repository no required checks, and none of the CI jobs\n' "$PROGRAM_NAME" >&2
+    printf 'GAIA waits for runs on PR #%s. This says nothing about CI: read gh pr checks %s.\n' "$PR" "$PR" >&2
+    exit 8
     ;;
   *)
     printf '%s: PR #%s was still open after %s attempt(s) %s second(s) apart.\n' \
