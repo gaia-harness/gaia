@@ -27,7 +27,7 @@ After a clean run, a later run is a **follow-up check** when it safely can be. I
 - A Critical, Major or security finding, a failing final gate step or a red required check turns it into the normal later run above, in the same run. So does a changed protected or enforcement path, unless only the base branch changed it, and a clean verdict that rested on accepted findings.
 
 <!-- gaia:maintainer-only:start -->
-The kinds of protected path that a normal later run may still review narrowly are `narrowableKinds` in `.gaia/cli/src/audit/tier-paths.ts`. Score a new kind on the [[Audit Reliability Floor]] before you add it. `planFollowUp` in `.gaia/cli/src/audit/follow-up.ts` holds every condition of a follow-up check.
+The kinds of protected path that a normal later run may still review narrowly are `narrowableKinds` in `.gaia/cli/src/audit/tier-paths.ts`. Score a new kind on the [[Audit Reliability Floor]] before you add it. For what starts a follow-up check and what ends one, read `follow-up.ts` and `follow-up-flow.ts` in `.gaia/cli/src/audit/`.
 <!-- gaia:maintainer-only:end -->
 
 ## What counts as a requirement
