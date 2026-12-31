@@ -161,11 +161,13 @@ add_worktree() {
   # With no refspec the push targets the checked-out branch.
   for branch in main master; do
     git -C "$REPO" checkout --quiet -B "$branch"
-    for flag in --force-with-lease "--force-with-lease=$branch" "--force-with-lease=$branch:abc123"; do
-      echo "case: on $branch, $flag"
-      run_hook "git push $flag"
-      assert_denied_by_json
-      grep -qF "Plain 'git push' from main/master is forbidden" <<<"$output"
+    for flag in --force -f --force-with-lease "--force-with-lease=$branch" "--force-with-lease=$branch:abc123"; do
+      for arguments in "$flag" "$flag origin"; do
+        echo "case: on $branch, $arguments"
+        run_hook "git push $arguments"
+        assert_denied_by_json
+        grep -qF "Plain 'git push' from main/master is forbidden" <<<"$output"
+      done
     done
   done
 }
