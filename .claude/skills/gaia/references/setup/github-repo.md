@@ -358,6 +358,6 @@ fi
 true
 ```
 
-A missing protection rule or check is not recorded, except on a plan without required checks: the next run repairs it in Phase 3.
+A missing protection rule or check is not recorded here: the next run repairs it in Phase 3.
 
 Then, when `MAY_RECORD_PROJECT` is `admin`: run `## Push protection` when `push-protection` is owed, and the owed items of `## Remaining defaults`.

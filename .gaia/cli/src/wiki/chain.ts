@@ -75,8 +75,8 @@ const HELP_TEXT = `Usage: gaia wiki chain <begin|commit|finish|refresh-nudge> [a
                                and exits 1 naming the gate line until it does
                                (2 when the gate cannot run). Where GitHub offers
                                the repository no required checks, it also exits 1
-                               while CI is pending, failed or unread, and names
-                               the wait to run first. The next run reuses
+                               while CI is pending or failed (2 when the check
+                               cannot run), and names the wait to run first. The next run reuses
                                the open PR. The merge wait and local cleanup
                                follow the work lifecycle. Removes an empty wiki
                                branch held in place, and leaves one in a linked

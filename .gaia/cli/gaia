@@ -77196,7 +77196,7 @@ var checkPullRequestCi = (options) => {
   return {
     isUnavailable: !isHeld2,
     line: `CI on PR #${prNumber}: ${verdict} (${detail}).
-The pull request stays open and nothing was merged. Wait with \`bash ${wait} 20\` until it prints GREEN or NOT_NEEDED, then run gaia wiki chain finish again.`
+The pull request stays open and nothing was merged. Wait with \`bash ${wait} 20\` until it prints GREEN, NOT_NEEDED or NO_CHECKS, then run gaia wiki chain finish again.`
   };
 };
 
@@ -77920,8 +77920,8 @@ var HELP_TEXT68 = `Usage: gaia wiki chain <begin|commit|finish|refresh-nudge> [a
                                and exits 1 naming the gate line until it does
                                (2 when the gate cannot run). Where GitHub offers
                                the repository no required checks, it also exits 1
-                               while CI is pending, failed or unread, and names
-                               the wait to run first. The next run reuses
+                               while CI is pending or failed (2 when the check
+                               cannot run), and names the wait to run first. The next run reuses
                                the open PR. The merge wait and local cleanup
                                follow the work lifecycle. Removes an empty wiki
                                branch held in place, and leaves one in a linked

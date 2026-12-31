@@ -48,13 +48,13 @@ export const checkPullRequestCi = (
   const reason =
     safeOutput(result.stderr).trim() ||
     (result.error?.message ?? 'no reason given');
-  // On TIMEOUT the lines above the last are about a merge already queued.
+  // On TIMEOUT only the last line says what stood in the way of GREEN.
   const detail = status === 5 ? reason.split('\n').slice(-1).join('') : reason;
   const verdict =
     isHeld ? safeOutput(result.stdout).trim() : 'could not be checked';
 
   return {
     isUnavailable: !isHeld,
-    line: `CI on PR #${prNumber}: ${verdict} (${detail}).\nThe pull request stays open and nothing was merged. Wait with \`bash ${wait} 20\` until it prints GREEN or NOT_NEEDED, then run gaia wiki chain finish again.`,
+    line: `CI on PR #${prNumber}: ${verdict} (${detail}).\nThe pull request stays open and nothing was merged. Wait with \`bash ${wait} 20\` until it prints GREEN, NOT_NEEDED or NO_CHECKS, then run gaia wiki chain finish again.`,
   };
 };

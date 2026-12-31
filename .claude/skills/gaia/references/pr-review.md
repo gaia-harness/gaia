@@ -34,7 +34,7 @@ When it lists no check, run `gh pr checks <N>` and treat GAIA's own CI jobs ther
 bash .gaia/scripts/required-ci-checks.sh jobs --owner <owner> --repo <repo> --default-branch-only
 ```
 
-A failing required check is handled first: read its log, run a flake again, repair a defect. A pending check does not hold the review: dispatch without waiting for it. The wait right before the merge comes back to it (`wiki/concepts/PR Merge Workflow.md` `### 4. Merge`).
+A failing required check is handled first: read its log, run a flake again, repair a defect. A pending check does not hold the review: dispatch without waiting for it.
 
 ## 3. Build the bundle and open the record
 
@@ -141,7 +141,7 @@ bash .gaia/scripts/pr-review-gate.sh publish --root <ROOT> --pr <N>
 bash .gaia/scripts/pr-review-gate.sh check --root <ROOT> --pr <N> --out-of-scope
 ```
 
-Exit 0 ends the review: go to `wiki/concepts/PR Merge Workflow.md` `### 4. Merge`. Exit 1 prints what is missing: do the step it belongs to, run a `git fetch` it names and check again, or tell the user and do not merge.
+Exit 0 ends the review: go back to the step that sent you here or, when none did, to `wiki/concepts/PR Merge Workflow.md` `### 4. Merge`. Exit 1 prints what is missing: do the step it belongs to, run a `git fetch` it names and check again, or tell the user and do not merge.
 
 ## Stop for a human
 

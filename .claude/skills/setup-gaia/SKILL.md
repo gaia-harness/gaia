@@ -144,7 +144,7 @@ Read `.claude/skills/gaia/references/setup/sandbox.md` now and run the part the 
 
 ### Recommended defaults
 
-`github-repo.md` sends you here once the repository exists. Run Phase 1's `detect-remote`, repository, `offered` and `check-admin` calls again and remember their values, then `## Who records project decisions` again.
+`github-repo.md` sends you here once the repository exists. Run Phase 1's `detect-remote`, repository and `check-admin` calls again, then `offered`, and remember their values, then `## Who records project decisions` again.
 
 Unless `ADMIN` is `true` and `AUTH_STATUS` is `ok`, print this and go to Phase 3.5:
 

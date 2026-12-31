@@ -106,7 +106,7 @@ gate_require_ci_where_unenforced() {
   rm -f "${output_file:-}" "${error_file:-}"
   case "$run_status" in
     0 | 8) return 0 ;;
-    # The lines above the last one are about a merge that is already queued.
+    # Only the last line says what stood in the way of GREEN.
     5) reason="${reason##*$'\n'}" ;;
     124) reason="The check did not finish in time. $(gate_gh_failure_hint)" ;;
   esac
@@ -116,5 +116,5 @@ gate_require_ci_where_unenforced() {
   esac
   gate_emit_deny "PR merge gate: pull request ${number} takes no audit, and this gate could not confirm that its CI lets it merge${verdict:+ (${verdict})}. ${reason:-The check gave no reason (exit ${run_status}).}
 
-To unblock: ${next_step} with \`${wait_command}\`. Retry the merge when that prints GREEN or NOT_NEEDED."
+To unblock: ${next_step} with \`${wait_command}\`. Retry the merge when that prints GREEN, NOT_NEEDED or NO_CHECKS."
 }
