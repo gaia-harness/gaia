@@ -19,9 +19,10 @@
 #      finds none.
 #   5. The production server that `pnpm start` runs accepts the app's own form
 #      post over plain HTTP and behind a proxy that ends TLS, and refuses one
-#      from another site and an https one with no X-Forwarded-Proto. The server
-#      the Docker image starts finishes a request in progress after SIGTERM,
-#      takes no new connection, and exits.
+#      from another site and an https one with no X-Forwarded-Proto. It refuses
+#      a direct post from another site to a route without a component. The
+#      server the Docker image starts finishes a request in progress after
+#      SIGTERM, takes no new connection, and exits.
 #
 # Layer 0: needs host pnpm and network access for the install and Chromium.
 set -euo pipefail
@@ -126,23 +127,25 @@ for _ in $(seq 1 60); do
   sleep 0.5
 done
 
-# assert_post <expected status> <label> <curl header arguments...>
+# assert_post <expected status> <path> <label> <curl header arguments...>
 assert_post() {
-  local expected="$1" label="$2" status
-  shift 2
+  local expected="$1" path="$2" label="$3" status
+  shift 3
   status="$(curl -s -m 10 -o /dev/null -w '%{http_code}' -d theme=dark -H 'Host: example.com' "$@" \
-    "http://127.0.0.1:$START_PORT/resources/theme-switch.data" || true)"
+    "http://127.0.0.1:$START_PORT$path" || true)"
   if [ "$status" != "$expected" ]; then
     tail -n 40 "$WORK/start.log" >&2
-    fail "production server: a post $label answered $status, expected $expected"
+    fail "production server: a post to $path $label answered $status, expected $expected"
     exit 1
   fi
 }
 log "production server"
-assert_post 200 "over plain HTTP" -H 'Origin: http://example.com'
-assert_post 200 "behind a proxy that ends TLS" -H 'Origin: https://example.com' -H 'X-Forwarded-Proto: https'
-assert_post 400 "from another site" -H 'Origin: https://www.example.org' -H 'X-Forwarded-Proto: https'
-assert_post 400 "from an https page when the proxy sends no X-Forwarded-Proto" -H 'Origin: https://example.com'
+FORM_POST=/resources/theme-switch.data
+assert_post 200 "$FORM_POST" "over plain HTTP" -H 'Origin: http://example.com'
+assert_post 200 "$FORM_POST" "behind a proxy that ends TLS" -H 'Origin: https://example.com' -H 'X-Forwarded-Proto: https'
+assert_post 400 "$FORM_POST" "from another site" -H 'Origin: https://www.example.org' -H 'X-Forwarded-Proto: https'
+assert_post 400 "$FORM_POST" "from an https page when the proxy sends no X-Forwarded-Proto" -H 'Origin: https://example.com'
+assert_post 403 /resources/theme-switch "from another site" -H 'Origin: https://www.example.org' -H 'X-Forwarded-Proto: https'
 stop_production_server
 for _ in $(seq 1 20); do
   curl -s -o /dev/null -m 2 "http://127.0.0.1:$START_PORT/" || break
