@@ -227,7 +227,7 @@ main_copy="$main_root/.gaia/scripts/$PROGRAM_NAME"
 if { [ "$run_from_inside_tree" = true ] || [ "$copy_is_in_tree" = true ]; } && [ ! -f "$main_copy" ]; then
   # A pull moves whatever branch is checked out, which may be a peer's.
   if [ "$(git -C "$main_root" rev-parse --abbrev-ref HEAD 2>/dev/null)" = "$default_branch" ]; then
-    next_step="run $pull_steps, then, from the main checkout, bash $(printf '%q' "$main_copy") --pr $pull_request."
+    next_step="run $pull_steps, then, from the main checkout, bash $(printf '%q' "$main_copy") --pr $pull_request"
   else
     next_step="delete nothing and report that the cleanup is still to do: the main checkout is not on $default_branch, so do not pull it."
   fi

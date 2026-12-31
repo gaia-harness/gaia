@@ -55,6 +55,6 @@ export const checkPullRequestCi = (
 
   return {
     isUnavailable: !isHeld,
-    line: `CI on PR #${prNumber}: ${verdict} (${detail}).\nThe pull request stays open and nothing was merged. Wait with \`bash ${wait} 20\` until it prints GREEN or NOT_NEEDED, then run gaia wiki chain finish again. On NO_CHECKS, first do what wiki/concepts/PR Merge Workflow.md (### 4. Merge) says for it.`,
+    line: `CI on PR #${prNumber}: ${verdict} (${detail}).\nThe pull request stays open and nothing was merged. Wait with \`bash ${wait} 20\` until it prints GREEN or NOT_NEEDED, then run gaia wiki chain finish again. On NO_CHECKS, first wait as wiki/concepts/PR Merge Workflow.md (### 4. Merge) says for it, then run gaia wiki chain finish.`,
   };
 };
