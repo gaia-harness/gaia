@@ -3,6 +3,7 @@ import compression from 'compression';
 import type {RequestHandler} from 'express';
 import express from 'express';
 import morgan from 'morgan';
+import type {ServerResponse} from 'node:http';
 import path from 'node:path';
 import packageJson from './package.json' with {type: 'json'};
 
@@ -54,9 +55,26 @@ const useForwardedProtocol: RequestHandler = (request, _response, next) => {
   next();
 };
 
+const responsesInProgress = new Set<ServerResponse>();
+let isStopping = false;
+
+// Without this a client keeps its connection, and can send a request on it that
+// the stop limit then cuts off.
+const closeAfterResponse = (response: ServerResponse) => {
+  if (!response.headersSent) response.setHeader('Connection', 'close');
+};
+
+const trackResponse: RequestHandler = (_request, response, next) => {
+  if (isStopping) closeAfterResponse(response);
+  responsesInProgress.add(response);
+  response.once('close', () => responsesInProgress.delete(response));
+  next();
+};
+
 const app = express();
 
 app.disable('x-powered-by');
+app.use(trackResponse);
 app.use(compression());
 
 // The build puts a hash in the name of every file in `assets`.
@@ -90,8 +108,17 @@ const server =
     app.listen(port, process.env.HOST, handleListen)
   : app.listen(port, handleListen);
 
+const closeConnections = () => {
+  isStopping = true;
+
+  for (const response of responsesInProgress) {
+    closeAfterResponse(response);
+  }
+};
+
 for (const signal of ['SIGTERM', 'SIGINT']) {
   process.once(signal, () => {
+    closeConnections();
     // Requests in progress finish; the timer ends any that take too long.
     server.close(() => process.exit());
     setTimeout(() => process.exit(), STOP_LIMIT_IN_MILLISECONDS);

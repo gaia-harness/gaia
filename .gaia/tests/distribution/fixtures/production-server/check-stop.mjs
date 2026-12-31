@@ -1,6 +1,6 @@
 // Sends SIGTERM to the production server while a request is in progress. The
-// request has to finish, a new connection has to be refused, and the server has
-// to exit with 0 before Docker would kill it.
+// request has to finish and close its connection, a new connection has to be
+// refused, and the server has to exit with 0 before Docker would kill it.
 //
 //   node check-stop.mjs <web app directory> <free port>
 //
@@ -84,6 +84,11 @@ const [code, signal] = await Promise.race([
   }),
 ]);
 assert.match(response, /^HTTP\/1\.1 200 /, 'the request in progress was cut off');
+assert.match(
+  response,
+  /\r\nConnection: close\r\n/i,
+  'the server left the connection open for another request'
+);
 assert.deepEqual({code, signal}, {code: 0, signal: null});
 console.log(`stopped ${Date.now() - stoppedAt} ms after SIGTERM`);
 process.exit(0);

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 18-fresh-apps-web.sh
 # distribution-runner: exclusive
-# distribution-runner: paths .gaia/cli/src/util/** .gaia/cli/src/setup/** pnpm-workspace.yaml pnpm-lock.yaml apps/web/package.json apps/web/vite.config.ts apps/web/vitest.config.ts apps/web/server.ts .gaia/release-exclude .gaia/tests/distribution/lib/**
+# distribution-runner: paths .gaia/cli/src/util/** .gaia/cli/src/setup/** pnpm-workspace.yaml pnpm-lock.yaml apps/web/package.json apps/web/vite.config.ts apps/web/vitest.config.ts apps/web/server.ts .gaia/release-exclude .gaia/tests/distribution/lib/** .gaia/tests/distribution/fixtures/production-server/**
 #
 # A fresh project from the staged bundle, as an adopter's first run sees it:
 # the maintainer-only CLI member stripped and packages/ holding only .gitkeep.
@@ -19,8 +19,9 @@
 #      finds none.
 #   5. The production server that `pnpm start` runs accepts the app's own form
 #      post over plain HTTP and behind a proxy that ends TLS, and refuses one
-#      from another site. The server the Docker image starts finishes a request
-#      in progress after SIGTERM, takes no new connection, and exits.
+#      from another site and an https one with no X-Forwarded-Proto. The server
+#      the Docker image starts finishes a request in progress after SIGTERM,
+#      takes no new connection, and exits.
 #
 # Layer 0: needs host pnpm and network access for the install and Chromium.
 set -euo pipefail
@@ -105,9 +106,17 @@ START_PORT="$(free_port)"
   pnpm start) >"$WORK/start.log" 2>&1 &
 START_PID=$!
 # pnpm does not pass a signal on, so stopping it alone leaves the server running.
+# A pnpm that switches to the version `packageManager` pins puts the server more
+# than one level down.
+kill_process_tree() {
+  local child
+  for child in $(pgrep -P "$1" 2>/dev/null); do
+    kill_process_tree "$child"
+  done
+  kill "$1" 2>/dev/null || true
+}
 stop_production_server() {
-  pkill -P "$START_PID" 2>/dev/null || true
-  kill "$START_PID" 2>/dev/null || true
+  kill_process_tree "$START_PID"
   wait "$START_PID" 2>/dev/null || true
 }
 trap 'stop_production_server; rm -rf "$STAGING" "$SCAFFOLD" "$WORK"' EXIT
@@ -133,7 +142,16 @@ log "production server"
 assert_post 200 "over plain HTTP" -H 'Origin: http://example.com'
 assert_post 200 "behind a proxy that ends TLS" -H 'Origin: https://example.com' -H 'X-Forwarded-Proto: https'
 assert_post 400 "from another site" -H 'Origin: https://www.example.org' -H 'X-Forwarded-Proto: https'
+assert_post 400 "from an https page when the proxy sends no X-Forwarded-Proto" -H 'Origin: https://example.com'
 stop_production_server
+for _ in $(seq 1 20); do
+  curl -s -o /dev/null -m 2 "http://127.0.0.1:$START_PORT/" || break
+  sleep 0.5
+done
+if curl -s -o /dev/null -m 2 "http://127.0.0.1:$START_PORT/"; then
+  fail "the production server still answers on its port after it was stopped"
+  exit 1
+fi
 
 log "production server stop"
 run_logged "production server stop" "$WORK/stop.log" \
