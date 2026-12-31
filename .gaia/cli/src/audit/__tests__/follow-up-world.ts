@@ -1,10 +1,11 @@
 /** A branch with a clean record, in a real repository, and what changed since. */
-import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
-import {widenedRerun} from '../follow-up-flow.js';
+import {followUpPlan, widenedRerun} from '../follow-up-flow.js';
 import {planFollowUp} from '../follow-up.js';
 import type {AuditRecord} from '../record.js';
 import {recordDirectory} from '../record.js';
+import {firstReviewRange} from '../scoped-review.js';
 import {securitySeenName} from '../security-seen.js';
 import {emptyAuditState} from '../state.js';
 import type {FlowContext} from '../state.js';
@@ -24,6 +25,8 @@ export type FollowUpWorld = {
   remove: () => void;
   /** The normal rerun: as planned, then as the run takes it. */
   rerun: (since: Since) => {planned: TierPlan; taken: TierPlan};
+  /** The diff the first review is handed, by the follow-up check or the rerun. */
+  shown: (since: Since, by: 'follow-up' | 'rerun') => string;
   world: ExemptWorld;
 };
 
@@ -43,6 +46,8 @@ export type Since = {
   route?: RunRoute;
   /** Leaves the mark of a security finding on the pull request. */
   seenSecurity?: boolean;
+  /** A commit both the branch and the base branch start from. */
+  shared?: Edit;
   /** Another file of the branch, there before the clean run. */
   work?: Edit;
 };
@@ -54,6 +59,23 @@ export const writing =
   (world) => {
     world.put(file, text);
   };
+
+/** The plan the first review runs under, by the follow-up check or the rerun. */
+const planReview = (
+  by: 'follow-up' | 'rerun',
+  context: FlowContext,
+  options: PlanOptions
+): TierPlan => {
+  if (by === 'rerun') {
+    return widenedRerun(context, planTier(context, options));
+  }
+
+  const planned = planFollowUp(context, options);
+
+  if (!planned.ok) throw new Error(planned.why);
+
+  return followUpPlan(context, planned.followUp);
+};
 
 export const followUpWorld = (): FollowUpWorld => {
   const world = exemptWorld();
@@ -72,12 +94,17 @@ export const followUpWorld = (): FollowUpWorld => {
     resolve,
     route = 'default',
     seenSecurity = false,
+    shared,
     work,
   }: Since): [FlowContext, PlanOptions] => {
     rmSync(mainRoot, {force: true, recursive: true});
     mkdirSync(records, {recursive: true});
     mkdirSync(runFolder, {recursive: true});
     world.startOver();
+    shared?.(world);
+
+    const start = shared === undefined ? firstBase : world.commit();
+
     world.put(FEATURE, 'export const feature = 1;\n');
     work?.(world);
 
@@ -91,7 +118,7 @@ export const followUpWorld = (): FollowUpWorld => {
     }
 
     if (incoming !== undefined) {
-      world.startOver();
+      world.git('checkout', '-qf', '--detach', start);
       incoming(world);
       base = world.commit();
       world.git('checkout', '-qf', '--detach', tip);
@@ -184,10 +211,21 @@ export const followUpWorld = (): FollowUpWorld => {
     return {planned, taken: widenedRerun(context, planned)};
   };
 
+  const shown = (since: Since, by: 'follow-up' | 'rerun'): string => {
+    const [context, options] = prepare(since);
+
+    context.state.tier = planReview(by, context, options);
+
+    const {scope} = firstReviewRange(context, {isSpecialist: false});
+
+    return readFileSync(scope?.contextFile ?? '', 'utf8');
+  };
+
   return {
     follow: (since) => planFollowUp(...prepare(since)),
     remove,
     rerun,
+    shown,
     world,
   };
 };

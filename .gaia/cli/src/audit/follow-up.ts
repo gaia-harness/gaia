@@ -33,6 +33,8 @@ export type FollowUp = {
   kind: 'review' | 'settled';
   /** The paths the branch itself changed since. */
   paths: string[];
+  /** What a review of those changes diffs from (`ownChangesSince`). */
+  reviewFrom: string;
   seed: AuditRecord;
 };
 
@@ -122,9 +124,15 @@ const mergeAlone = (
   // The tree, then each conflicted path. Exit 1 is a conflict.
   const [tree = '', ...conflicted] = splitZStream(merged.stdout);
 
-  return merged.exitCode > 1 || !/^[0-9a-f]{40,64}$/.test(tree) ?
-      undefined
-    : {conflicted, tree};
+  if (merged.exitCode > 1 || !/^[0-9a-f]{40,64}$/.test(tree)) return undefined;
+
+  // A directory rename split conflicts with no path listed: the empty name
+  // stands for it, so no exemption covers it.
+  return {
+    conflicted:
+      merged.exitCode === 1 && conflicted.length === 0 ? [''] : conflicted,
+    tree,
+  };
 };
 
 /** What git alone makes of `head` and the merge base. */
@@ -193,6 +201,30 @@ export const whyCatchUpUnseen = (
     ) ?
       'the branch had a conflict with its base branch'
     : undefined;
+};
+
+/**
+ * The branch's own changes since `head`: the paths that differ from git's own
+ * merge of it and the base branch, `from`, which is `head` itself when nothing
+ * came in. A file a later commit put back to what it was before the catch-up
+ * differs from that merge and not from `head`. Undefined when git cannot say.
+ */
+export const ownChangesSince = (
+  context: FlowContext,
+  head: string
+): undefined | {from: string; paths: string[]} => {
+  const caughtUp = catchUp(context, head);
+
+  if (caughtUp === undefined) return undefined;
+
+  const changed = changedPaths(context, `${caughtUp.tree}..HEAD`);
+
+  return changed === undefined ? undefined : (
+      {
+        from: caughtUp.tree,
+        paths: changed.filter((file) => file !== CHANGELOG),
+      }
+    );
 };
 
 /** The paths both the branch and what the base branch brought in since `cleanHead` change; undefined when git cannot list them. */
@@ -281,18 +313,14 @@ export const planFollowUp = (
     return refused('the pull request has another base than the clean run read');
   }
 
-  const caughtUp = catchUp(context, cleanHead);
-  const changed =
-    caughtUp === undefined ? undefined : (
-      changedPaths(context, `${caughtUp.tree}..HEAD`)
-    );
+  const own = ownChangesSince(context, cleanHead);
   const shared = changedByBoth(context, cleanHead);
 
-  if (caughtUp === undefined || changed === undefined || shared === undefined) {
+  if (own === undefined || shared === undefined) {
     return refused('the changes since the clean run could not be read');
   }
 
-  const paths = changed.filter((file) => file !== CHANGELOG);
+  const {from: reviewFrom, paths} = own;
   const [need] = fullAuditNeeds(context, [
     ...new Set([...paths, ...shared.filter((file) => file !== CHANGELOG)]),
   ]);
@@ -313,11 +341,11 @@ export const planFollowUp = (
     );
   }
 
-  const kind = isProven(context, caughtUp.tree, paths) ? 'settled' : 'review';
+  const kind = isProven(context, reviewFrom, paths) ? 'settled' : 'review';
 
   if (kind === 'review' && route === 'specialist') {
     return refused('a specialist audit reads the new changes itself');
   }
 
-  return {followUp: {cleanHead, kind, paths, seed}, ok: true};
+  return {followUp: {cleanHead, kind, paths, reviewFrom, seed}, ok: true};
 };

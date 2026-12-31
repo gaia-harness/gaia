@@ -2,11 +2,16 @@ import {afterAll, beforeAll, describe, expect, test} from 'vitest';
 import {rmSync} from 'node:fs';
 import path from 'node:path';
 import {CLI_BUNDLE_CHECK} from '../machinery.js';
-import {emptyAuditState} from '../state.js';
 import type {TierPlan} from '../tier.js';
-import {APP, COMMENTED, PAGE, WIKI_STATE} from './exempt-world.js';
+import {APP, PAGE, WIKI_STATE} from './exempt-world.js';
+import {
+  CODE,
+  COMMENT,
+  HOOK_CHANGE,
+  normalRerunCases,
+} from './follow-up-cases.js';
 import type {FollowUpWorld, Since} from './follow-up-world.js';
-import {FEATURE, followUpWorld, HOOK, writing} from './follow-up-world.js';
+import {FEATURE, followUpWorld, writing} from './follow-up-world.js';
 
 let world: FollowUpWorld;
 
@@ -17,11 +22,6 @@ beforeAll(() => {
 afterAll(() => {
   world.remove();
 });
-
-const CODE = writing(FEATURE, 'export const feature = 2;\n');
-const COMMENT = writing(APP, COMMENTED);
-const HOOK_CHANGE = writing(HOOK, '#!/bin/bash\nexit 0\n');
-const STANDING = {file: 'x.ts', severity: 'Minor', summary: 'left'} as const;
 
 /** The kind and own paths of the check, or why there is none. */
 const outcome = (since: Since): string => {
@@ -119,193 +119,7 @@ describe('a commit after a clean run that takes one review', () => {
 });
 
 describe('what leaves the run to the normal rerun', () => {
-  test.each<[string, Since, string]>([
-    ['its own protected path', {own: HOOK_CHANGE}, `${HOOK} is`],
-    [
-      'a conflict resolved by hand',
-      {
-        incoming: writing(FEATURE, 'export const feature = 3;\n'),
-        resolve: writing(FEATURE, 'export const feature = 4;\n'),
-      },
-      'a conflict with its base branch',
-    ],
-    [
-      "a conflict resolved to the branch's side",
-      {
-        incoming: writing(FEATURE, 'export const feature = 3;\n'),
-        resolve: writing(FEATURE, 'export const feature = 1;\n'),
-      },
-      'a conflict with its base branch',
-    ],
-    [
-      'a deletion resolved to the side git left',
-      {
-        incoming: writing(APP, PAGE.replace('Hi', 'Bye')),
-        resolve: writing(APP, PAGE.replace('Hi', 'Bye')),
-        work: (tree) => {
-          rmSync(path.join(tree.root, APP));
-        },
-      },
-      'a conflict with its base branch',
-    ],
-    [
-      'a protected path both sides changed',
-      {
-        incoming: HOOK_CHANGE,
-        resolve: HOOK_CHANGE,
-        work: writing(HOOK, '#!/bin/bash\nexit 1\n'),
-      },
-      `${HOOK} is`,
-    ],
-    [
-      'a last run that parked',
-      {own: COMMENT, record: {verdict: 'parked'}},
-      'did not end clean',
-    ],
-    [
-      'a park after the clean run',
-      {
-        incoming: writing('docs/data.json', '{}\n'),
-        later: ({merged}) => [{head: merged, verdict: 'parked'}],
-        own: COMMENT,
-      },
-      'did not end clean',
-    ],
-    [
-      'an interrupted run that left a finding',
-      {
-        incoming: writing('docs/data.json', '{}\n'),
-        later: ({merged}) => [
-          {findings: [STANDING], head: merged, verdict: 'interrupted'},
-        ],
-        own: COMMENT,
-      },
-      'leaves findings standing',
-    ],
-    [
-      'a clean run a person accepted',
-      {own: COMMENT, record: {accepted: [{id: 'review#1', reason: 'fine'}]}},
-      'a person accepting',
-    ],
-    [
-      'a clean run holding a finding an earlier head accepted',
-      {
-        context: {
-          state: {
-            ...emptyAuditState(),
-            everyAccept: [
-              {
-                finding: {
-                  file: 'x.ts',
-                  id: 'review#1',
-                  isScopeExceeded: true,
-                  isSecurity: false,
-                  number: 1,
-                  severity: 'Major',
-                  summary: 'too wide',
-                },
-                reason: 'fine',
-              },
-            ],
-          } as never,
-        },
-        own: COMMENT,
-        record: {
-          findings: [
-            {
-              file: 'x.ts',
-              id: 'review#1',
-              outcome: 'scope-exceeded',
-              severity: 'Major',
-              summary: 'too wide',
-            },
-          ],
-        },
-      },
-      'a person accepting',
-    ],
-    [
-      'a clean run whose record dropped an accepted finding',
-      {
-        context: {
-          state: {
-            ...emptyAuditState(),
-            everyAccept: [
-              {
-                finding: {
-                  file: 'x.ts',
-                  id: 'review#1',
-                  isSecurity: false,
-                  number: 1,
-                  severity: 'Major',
-                  summary: 'by design',
-                },
-                reason: 'fine',
-              },
-            ],
-          } as never,
-        },
-        own: COMMENT,
-        record: {findings: []},
-      },
-      'a person accepting',
-    ],
-    [
-      'a pull request that ever had a security finding',
-      {own: COMMENT, seenSecurity: true},
-      'security',
-    ],
-    [
-      'a newer record that may hide a break',
-      {
-        incoming: writing('docs/data.json', '{}\n'),
-        later: ({merged}) => [
-          {
-            head: merged,
-            replaced_break_unread: true,
-            tier: 'settled',
-            verdict: 'parked',
-          },
-        ],
-        own: COMMENT,
-      },
-      'may hide a break',
-    ],
-    ['the head the clean run left', {}, 'did not end clean'],
-    [
-      'another base branch',
-      {own: COMMENT, record: {base: 'd'.repeat(40)}},
-      'another base',
-    ],
-    [
-      'new code, for a specialist audit',
-      {own: CODE, record: {route: 'specialist'}, route: 'specialist'},
-      'reads the new changes itself',
-    ],
-    [
-      'a specialist audit after a default one',
-      {own: COMMENT, route: 'specialist'},
-      'was not a specialist audit',
-    ],
-    [
-      'a wording check',
-      {context: {isWordingAsked: true}, own: COMMENT},
-      'a wording check',
-    ],
-    [
-      'an unread story',
-      {
-        context: {
-          state: {
-            ...emptyAuditState(),
-            unreadTests: [{file: 'a.stories.tsx', reason: 'x'}],
-          } as never,
-        },
-        own: COMMENT,
-      },
-      'a story file cannot be read',
-    ],
-  ])('%s', (_name, since, expected) => {
+  test.each(normalRerunCases)('%s', (_name, since, expected) => {
     expect(outcome(since)).toContain(expected);
   });
 
@@ -325,8 +139,40 @@ const inOrder =
     for (const edit of edits) edit(tree);
   };
 
+describe("a commit that puts back the base branch's change", () => {
+  const incoming = writing(APP, PAGE.replace('Hi', 'Bye'));
+
+  test('is in what the follow-up review reads', () => {
+    const since: Since = {incoming, own: writing(APP, PAGE)};
+
+    expect(outcome(since)).toBe(`review ${APP}`);
+    expect(world.shown(since, 'follow-up')).toMatch(/^-.*Bye/m);
+  });
+
+  test('is in what the narrow rerun reads', () => {
+    const since: Since = {
+      incoming,
+      own: inOrder(writing(APP, PAGE), CODE),
+      record: {verdict: 'parked'},
+    };
+
+    expect(world.rerun(since).taken.tier).toBe('delta');
+    expect(world.shown(since, 'rerun')).toMatch(/^-.*Bye/m);
+  });
+});
+
 const twoValues = (first: number, last: number): string =>
   `export const first = ${first};\n// a\n// b\n// c\n// d\nexport const last = ${last};\n`;
+
+const SPLIT = 'apps/web/app/split';
+const ROWS = 'export const rows = [1, 2, 3, 4, 5, 6, 7, 8];\n';
+const COLUMNS = "export const columns = ['a', 'b', 'c', 'd', 'e'];\n";
+
+const remove =
+  (file: string): NonNullable<Since['own']> =>
+  (tree) => {
+    rmSync(path.join(tree.root, file));
+  };
 
 describe('the normal rerun after a catch-up that conflicted', () => {
   // A change elsewhere, so the plan has something to narrow to.
@@ -336,13 +182,7 @@ describe('the normal rerun after a catch-up that conflicted', () => {
   test.each<[string, Since, string]>([
     [
       'a file the base branch deleted and the branch keeps',
-      {
-        incoming: (tree) => {
-          rmSync(path.join(tree.root, APP));
-        },
-        resolve: COMMENT,
-        work: COMMENT,
-      },
+      {incoming: remove(APP), resolve: COMMENT, work: COMMENT},
       APP,
     ],
     [
@@ -371,6 +211,24 @@ describe('the normal rerun after a catch-up that conflicted', () => {
       },
       'Waves',
     ],
+    [
+      'a directory rename split, which lists no path',
+      {
+        incoming: writing(`${SPLIT}/added.ts`, 'export const added = 1;\n'),
+        resolve: remove(`${SPLIT}/added.ts`),
+        shared: inOrder(
+          writing(`${SPLIT}/rows.ts`, ROWS),
+          writing(`${SPLIT}/columns.ts`, COLUMNS)
+        ),
+        work: inOrder(
+          remove(`${SPLIT}/rows.ts`),
+          remove(`${SPLIT}/columns.ts`),
+          writing('apps/web/app/rows/rows.ts', ROWS),
+          writing('apps/web/app/columns/columns.ts', COLUMNS)
+        ),
+      },
+      'added',
+    ],
   ])('%s takes the full review', (_name, since, missed) => {
     const {planned, taken} = world.rerun({...since, own});
 
@@ -382,7 +240,8 @@ describe('the normal rerun after a catch-up that conflicted', () => {
         'HEAD',
         '--',
         APP,
-        FEATURE
+        FEATURE,
+        SPLIT
       )
     ).not.toContain(missed);
     expect(taken).toEqual({
@@ -423,12 +282,7 @@ describe('the normal rerun after a catch-up that conflicted', () => {
     const {planned, taken} = world.rerun({
       incoming: writing(PLAIN, 'Theirs\n'),
       resolve: writing(PLAIN, 'Ours\n'),
-      work: inOrder(
-        (tree) => {
-          rmSync(path.join(tree.root, FEATURE));
-        },
-        writing(PLAIN, 'Ours\n')
-      ),
+      work: inOrder(remove(FEATURE), writing(PLAIN, 'Ours\n')),
     });
 
     expect(planned).toMatchObject({isWholeBranch: true, tier: 'prose'});

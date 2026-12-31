@@ -100,6 +100,7 @@ const start = ({
     cleanHead: CLEAN,
     kind,
     paths: kind === 'review' ? ['app/a.ts'] : [],
+    reviewFrom: CLEAN,
     seed,
   };
   const steps: FollowUpSteps = {
@@ -284,6 +285,7 @@ describe('a check that cannot settle the run', () => {
         cleanHead: CLEAN,
         kind: 'settled',
         paths: [],
+        reviewFrom: CLEAN,
         seed,
       }),
       tier: 'prose',

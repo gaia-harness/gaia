@@ -44733,8 +44733,9 @@ var firstReviewRange = (context, { isSpecialist }) => {
   if (isSpecialist && !plan.isSpecialistSeed) {
     return widen(context, "the earlier record was not a specialist audit");
   }
+  const from = plan.reviewFrom ?? plan.ancestor;
   const scope = writeReviewScope(context, {
-    from: plan.ancestor,
+    from,
     label: "review",
     paths: plan.paths,
     // This reviewer cannot see the PR body; the PR review re-checks those.
@@ -44746,7 +44747,7 @@ var firstReviewRange = (context, { isSpecialist }) => {
   if (scope === void 0) {
     return widen(context, "the delta scope could not be read");
   }
-  return { range: `${plan.ancestor}..HEAD`, scope };
+  return { range: `${from}..HEAD`, scope };
 };
 var isParked = ({ state: { parkedIds: parkedIds2 = [] } }, { id }) => parkedIds2.includes(id);
 var isFixReviewScoped = (context) => hasDeltaPrompt(context) && !holdsSecurity(context.state.findings);
@@ -48337,7 +48338,11 @@ var mergeAlone = (context, ours, theirs) => {
     theirs
   );
   const [tree = "", ...conflicted] = splitZStream(merged.stdout);
-  return merged.exitCode > 1 || !/^[0-9a-f]{40,64}$/.test(tree) ? void 0 : { conflicted, tree };
+  if (merged.exitCode > 1 || !/^[0-9a-f]{40,64}$/.test(tree)) return void 0;
+  return {
+    conflicted: merged.exitCode === 1 && conflicted.length === 0 ? [""] : conflicted,
+    tree
+  };
 };
 var catchUp = (context, head) => isAncestorOf(context, context.base, head) ? { conflicted: [], tree: head } : mergeAlone(context, head, context.base);
 var conflictedSince = (context, head) => {
@@ -48370,6 +48375,15 @@ var whyCatchUpUnseen = (context, head) => {
   return [...caughtUp.conflicted, ...since].some(
     (file2) => file2 !== CHANGELOG2 && !CLI_BUNDLES.includes(file2)
   ) ? "the branch had a conflict with its base branch" : void 0;
+};
+var ownChangesSince = (context, head) => {
+  const caughtUp = catchUp(context, head);
+  if (caughtUp === void 0) return void 0;
+  const changed2 = changedPaths(context, `${caughtUp.tree}..HEAD`);
+  return changed2 === void 0 ? void 0 : {
+    from: caughtUp.tree,
+    paths: changed2.filter((file2) => file2 !== CHANGELOG2)
+  };
 };
 var changedByBoth = (context, cleanHead) => {
   const fork = git(context, "merge-base", cleanHead, context.base);
@@ -48424,13 +48438,12 @@ var planFollowUp = (context, { driver, route }) => {
   if (!isAncestorOf(context, seed.base, context.base)) {
     return refused2("the pull request has another base than the clean run read");
   }
-  const caughtUp = catchUp(context, cleanHead);
-  const changed2 = caughtUp === void 0 ? void 0 : changedPaths(context, `${caughtUp.tree}..HEAD`);
+  const own2 = ownChangesSince(context, cleanHead);
   const shared = changedByBoth(context, cleanHead);
-  if (caughtUp === void 0 || changed2 === void 0 || shared === void 0) {
+  if (own2 === void 0 || shared === void 0) {
     return refused2("the changes since the clean run could not be read");
   }
-  const paths = changed2.filter((file2) => file2 !== CHANGELOG2);
+  const { from: reviewFrom, paths } = own2;
   const [need] = fullAuditNeeds(context, [
     .../* @__PURE__ */ new Set([...paths, ...shared.filter((file2) => file2 !== CHANGELOG2)])
   ]);
@@ -48442,11 +48455,11 @@ var planFollowUp = (context, { driver, route }) => {
       "a new change is on a path that asks for a specialist audit"
     );
   }
-  const kind = isProven(context, caughtUp.tree, paths) ? "settled" : "review";
+  const kind = isProven(context, reviewFrom, paths) ? "settled" : "review";
   if (kind === "review" && route === "specialist") {
     return refused2("a specialist audit reads the new changes itself");
   }
-  return { followUp: { cleanHead, kind, paths, seed }, ok: true };
+  return { followUp: { cleanHead, kind, paths, reviewFrom, seed }, ok: true };
 };
 
 // src/audit/prose-tier.ts
@@ -48502,7 +48515,7 @@ var followUpSteps = {
   specialistAuditSignal,
   waitForCi
 };
-var followUpPlan = (context, { cleanHead, kind, paths, seed }) => {
+var followUpPlan = (context, { cleanHead, kind, paths, reviewFrom, seed }) => {
   const since = cleanHead.slice(0, 9);
   const plan = {
     ancestor: cleanHead,
@@ -48510,7 +48523,12 @@ var followUpPlan = (context, { cleanHead, kind, paths, seed }) => {
     ...seedFields(context, seed)
   };
   if (kind === "review") {
-    return { ...plan, reason: `own changes since clean ${since}`, tier: "delta" };
+    return {
+      ...plan,
+      reason: `own changes since clean ${since}`,
+      reviewFrom,
+      tier: "delta"
+    };
   }
   delete plan.isDescriptionChanged;
   return {
@@ -48594,13 +48612,24 @@ var settleByFollowUp = async (context, followUp, steps = followUpSteps) => {
   state.tier = void 0;
   return false;
 };
+var fromOwnMerge = (context, plan) => {
+  const own2 = ownChangesSince(context, plan.ancestor);
+  if (own2 === void 0) {
+    return widenedPlan("the catch-up merge could not be read");
+  }
+  if (own2.from === plan.ancestor) return plan;
+  const putBack = own2.paths.filter((file2) => !plan.paths.includes(file2));
+  const [need] = fullAuditNeeds(context, putBack);
+  return need === void 0 ? { ...plan, paths: [...plan.paths, ...putBack], reviewFrom: own2.from } : widenedPlan(need.reason);
+};
 var widenedRerun = (context, plan) => {
   if (plan.tier === "full") return plan;
   if (plan.tier === "prose" && (openFollowUpFindings(context).length > 0 || seriousFindings(context).length > 0)) {
     return widenedPlan("the follow-up review found more than Minors");
   }
   const unseen = whyCatchUpUnseen(context, plan.ancestor);
-  return unseen === void 0 ? plan : widenedPlan(unseen);
+  if (unseen !== void 0) return widenedPlan(unseen);
+  return plan.tier === "delta" ? fromOwnMerge(context, plan) : plan;
 };
 
 // src/audit/follow-up-run.ts

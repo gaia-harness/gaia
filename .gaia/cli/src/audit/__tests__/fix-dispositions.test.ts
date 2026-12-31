@@ -316,13 +316,19 @@ describe('the fixer dispositions', () => {
     );
   });
 
-  test.each([
+  test.each<[string, string, Finding['outcome'], Partial<Finding>?]>([
     ['confirmed', 'REPAIRED: src/a.ts:3 returns first', 'fixed'],
+    [
+      'confirmed for a Minor',
+      'REPAIRED: src/a.ts:3 returns first',
+      'fixed',
+      {severity: 'Minor', source: PROSE_SOURCE},
+    ],
     ['rejected', 'STILL-POSSIBLE: src/a.ts:3 still reads it', 'open'],
     ['unanswered', '', 'open'],
   ])(
     'an already-repaired dispute in the fixer result ends by its check: %s',
-    async (_name, reply, outcome) => {
+    async (_name, reply, outcome, overrides = {}) => {
       const actual = await vi.importActual<{
         settleDispute: typeof settleDispute;
       }>('../brief-dispute.js');
@@ -364,7 +370,7 @@ describe('the fixer dispositions', () => {
       effects.readFile = (file) =>
         readFile(file) ?? (file.endsWith('.md') ? 'Prompt.' : undefined);
 
-      const target = finding();
+      const target = finding(overrides);
 
       await runFix(context, 'round-1', [target]);
 

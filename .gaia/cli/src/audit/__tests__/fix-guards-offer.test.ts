@@ -5,13 +5,18 @@ import type {FlowContext} from '../state.js';
 import {
   commit,
   driverChanged,
+  ENFORCEMENT_PATH,
+  FIRED,
   git,
   MACHINERY_SCRIPT,
+  NOT_FIRED,
   OTHER_MACHINERY_SCRIPT,
   refusalOf,
   repository,
   rewrite,
   runLaterFix,
+  signalsByOutcome,
+  SPECIALIST_PATH,
   unoffered,
   useScratchRepository,
   write,
@@ -92,25 +97,6 @@ describe('the tree checks', () => {
       });
     }
   );
-
-  const ENFORCEMENT_PATH = '.claude/hooks/enforced.sh';
-  const SPECIALIST_PATH = 'app/sessions/cookie.ts';
-  const NOT_FIRED = 'the signal did not fire';
-  const FIRED = 'the signal fired';
-  const signalsByOutcome = {
-    [FIRED]: {
-      findingCounts: {critical: 0, major: 0, security: 1},
-      firedPaths: [],
-      isFired: true,
-      reasons: ['the review raised 1 security finding'],
-    },
-    [NOT_FIRED]: {
-      findingCounts: {critical: 0, major: 0, security: 0},
-      firedPaths: [],
-      isFired: false,
-      reasons: [],
-    },
-  };
 
   // [label, edited path, what the edit is, the signal's outcome, the edit]
   test.each<

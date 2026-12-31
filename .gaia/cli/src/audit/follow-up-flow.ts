@@ -8,7 +8,7 @@
 import {waitForCi} from './ci.js';
 import {runOwedPlaywright} from './fix-final-gate.js';
 import {openFollowUpFindings} from './follow-up-findings.js';
-import {whyCatchUpUnseen} from './follow-up.js';
+import {ownChangesSince, whyCatchUpUnseen} from './follow-up.js';
 import type {FollowUp} from './follow-up.js';
 import {
   changedPaths,
@@ -27,6 +27,7 @@ import {specialistAuditSignal} from './signal.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, logEvent} from './state.js';
 import {gitText} from './step-helpers.js';
+import {fullAuditNeeds} from './tier-paths.js';
 import {seedFields, widenedPlan} from './tier.js';
 import type {NarrowPlan, TierPlan} from './tier.js';
 import {runWorthiness} from './worthiness-pass.js';
@@ -56,7 +57,7 @@ const followUpSteps: FollowUpSteps = {
 /** The plan the run, its record and its summary take. */
 export const followUpPlan = (
   context: FlowContext,
-  {cleanHead, kind, paths, seed}: FollowUp
+  {cleanHead, kind, paths, reviewFrom, seed}: FollowUp
 ): NarrowPlan => {
   const since = cleanHead.slice(0, 9);
   const plan: Omit<NarrowPlan, 'reason' | 'tier'> = {
@@ -66,7 +67,12 @@ export const followUpPlan = (
   };
 
   if (kind === 'review') {
-    return {...plan, reason: `own changes since clean ${since}`, tier: 'delta'};
+    return {
+      ...plan,
+      reason: `own changes since clean ${since}`,
+      reviewFrom,
+      tier: 'delta',
+    };
   }
 
   // No brief was built, so the description was not read to compare it.
@@ -222,10 +228,31 @@ export const settleByFollowUp = async (
   return false;
 };
 
+// `plan`, diffing from git's own merge after a catch-up, so a file a commit put
+// back is reviewed too.
+const fromOwnMerge = (context: FlowContext, plan: NarrowPlan): TierPlan => {
+  const own = ownChangesSince(context, plan.ancestor);
+
+  if (own === undefined) {
+    return widenedPlan('the catch-up merge could not be read');
+  }
+
+  if (own.from === plan.ancestor) return plan;
+
+  const putBack = own.paths.filter((file) => !plan.paths.includes(file));
+
+  const [need] = fullAuditNeeds(context, putBack);
+
+  return need === undefined ?
+      {...plan, paths: [...plan.paths, ...putBack], reviewFrom: own.from}
+    : widenedPlan(need.reason);
+};
+
 /**
  * `plan`, or the full one: for a wording check, which fixes no finding, when a
  * follow-up check left some open or more than a Minor, and for any narrow plan
- * whose changes can miss part of a catch-up.
+ * whose changes can miss part of a catch-up. A `delta` plan is given what the
+ * diff from its ancestor does not show.
  */
 export const widenedRerun = (
   context: FlowContext,
@@ -243,5 +270,8 @@ export const widenedRerun = (
 
   const unseen = whyCatchUpUnseen(context, plan.ancestor);
 
-  return unseen === undefined ? plan : widenedPlan(unseen);
+  if (unseen !== undefined) return widenedPlan(unseen);
+
+  // No `prose` plan follows a catch-up: its proof refuses a merge commit.
+  return plan.tier === 'delta' ? fromOwnMerge(context, plan) : plan;
 };
