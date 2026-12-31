@@ -7,6 +7,7 @@
  * be read, which leaves the run `tier.ts` plans.
  */
 import {splitZStream} from '../util/git-z.js';
+import {CLI_BUNDLES} from './bundle-check.js';
 import {tryReadEnforcementPaths} from './fix-routing.js';
 import {changedPaths} from './path-classes.js';
 import type {AuditRecord} from './record.js';
@@ -99,18 +100,14 @@ const isAncestorOf = (
 ): boolean =>
   git(context, 'merge-base', '--is-ancestor', ancestor, head).exitCode === 0;
 
-/**
- * The tree git alone makes of `head` and the merge base, and whether it
- * conflicts on any path but the changelog. Undefined when git cannot make it.
- */
-const catchUp = (
-  context: FlowContext,
-  head: string
-): undefined | {isConflicted: boolean; tree: string} => {
-  if (isAncestorOf(context, context.base, head)) {
-    return {isConflicted: false, tree: head};
-  }
+type Merged = {conflicted: string[]; tree: string};
 
+/** The tree git alone makes of two commits, and the paths that conflict. Undefined when git cannot make it. */
+const mergeAlone = (
+  context: FlowContext,
+  ours: string,
+  theirs: string
+): Merged | undefined => {
   const merged = git(
     context,
     'merge-tree',
@@ -118,31 +115,78 @@ const catchUp = (
     '--name-only',
     '--no-messages',
     '-z',
-    head,
-    context.base
+    ours,
+    theirs
   );
   // The tree, then each conflicted path. Exit 1 is a conflict.
   const [tree = '', ...conflicted] = splitZStream(merged.stdout);
 
   return merged.exitCode > 1 || !/^[0-9a-f]{40,64}$/.test(tree) ?
       undefined
-    : {isConflicted: conflicted.some((file) => file !== CHANGELOG), tree};
+    : {conflicted, tree};
+};
+
+/** What git alone makes of `head` and the merge base. */
+const catchUp = (context: FlowContext, head: string): Merged | undefined =>
+  isAncestorOf(context, context.base, head) ?
+    {conflicted: [], tree: head}
+  : mergeAlone(context, head, context.base);
+
+/** The paths that conflicted in each merge the branch made since `head`; undefined when git cannot say. */
+const conflictedSince = (
+  context: FlowContext,
+  head: string
+): string[] | undefined => {
+  const listed = git(
+    context,
+    'rev-list',
+    '--merges',
+    '--parents',
+    'HEAD',
+    `^${head}`,
+    `^${context.base}`
+  );
+
+  if (listed.exitCode !== 0) return undefined;
+
+  const conflicted: string[] = [];
+
+  for (const line of listed.stdout.split('\n').filter(Boolean)) {
+    const [, ours = '', theirs = '', ...others] = line.split(' ');
+    const merged =
+      others.length > 0 ? undefined : mergeAlone(context, ours, theirs);
+
+    if (merged === undefined) return undefined;
+
+    conflicted.push(...merged.conflicted);
+  }
+
+  return conflicted;
 };
 
 /**
  * Why a review of the changes since `head` can miss part of a catch-up: a
- * conflict resolved to the text `head` had drops what the base branch changed
- * there, and the diff from `head` does not show it.
+ * conflict resolved to the branch's side drops what the base branch changed
+ * there, and the diff from `head` does not show it. The changelog and the CLI
+ * bundles do not count: no review has to read the one, and the others are
+ * rebuilt from source files whose own conflicts count.
  */
 export const whyCatchUpUnseen = (
   context: FlowContext,
   head: string
 ): string | undefined => {
   const caughtUp = catchUp(context, head);
+  const since = conflictedSince(context, head);
 
-  if (caughtUp === undefined) return 'the catch-up merge could not be read';
+  if (caughtUp === undefined || since === undefined) {
+    return 'the catch-up merge could not be read';
+  }
 
-  return caughtUp.isConflicted ?
+  return (
+      [...caughtUp.conflicted, ...since].some(
+        (file) => file !== CHANGELOG && !CLI_BUNDLES.includes(file)
+      )
+    ) ?
       'the branch had a conflict with its base branch'
     : undefined;
 };

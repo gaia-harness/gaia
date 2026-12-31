@@ -1,7 +1,9 @@
 import {afterAll, beforeAll, describe, expect, test} from 'vitest';
 import {rmSync} from 'node:fs';
 import path from 'node:path';
+import {CLI_BUNDLE_CHECK} from '../machinery.js';
 import {emptyAuditState} from '../state.js';
+import type {TierPlan} from '../tier.js';
 import {APP, COMMENTED, PAGE, WIKI_STATE} from './exempt-world.js';
 import type {FollowUpWorld, Since} from './follow-up-world.js';
 import {FEATURE, followUpWorld, HOOK, writing} from './follow-up-world.js';
@@ -314,5 +316,105 @@ describe('what leaves the run to the normal rerun', () => {
     expect(outcome({context: {isUnattendedAutonomy: true}, own})).toContain(
       'asks for a specialist audit'
     );
+  });
+});
+
+const inOrder =
+  (...edits: NonNullable<Since['own']>[]): NonNullable<Since['own']> =>
+  (tree) => {
+    for (const edit of edits) edit(tree);
+  };
+
+const twoValues = (first: number, last: number): string =>
+  `export const first = ${first};\n// a\n// b\n// c\n// d\nexport const last = ${last};\n`;
+
+describe('the normal rerun after a catch-up that conflicted', () => {
+  // A change elsewhere, so the plan has something to narrow to.
+  const own = writing('apps/web/app/other.ts', 'export const other = 1;\n');
+
+  // The last column is what the changes since the clean head do not show.
+  test.each<[string, Since, string]>([
+    [
+      'a file the base branch deleted and the branch keeps',
+      {
+        incoming: (tree) => {
+          rmSync(path.join(tree.root, APP));
+        },
+        resolve: COMMENT,
+        work: COMMENT,
+      },
+      APP,
+    ],
+    [
+      "a text conflict resolved to the branch's side",
+      {
+        incoming: writing(FEATURE, 'export const feature = 3;\n'),
+        resolve: writing(FEATURE, 'export const feature = 1;\n'),
+      },
+      FEATURE,
+    ],
+    [
+      "two conflicts in a file, one resolved to the branch's side",
+      {
+        incoming: writing(FEATURE, twoValues(3, 3)),
+        resolve: writing(FEATURE, twoValues(1, 3)),
+        work: writing(FEATURE, twoValues(1, 1)),
+      },
+      'first = 3',
+    ],
+    [
+      'a conflict with a commit made after the clean run',
+      {
+        early: COMMENT,
+        incoming: writing(APP, PAGE.replace('Greets', 'Waves')),
+        resolve: COMMENT,
+      },
+      'Waves',
+    ],
+  ])('%s takes the full review', (_name, since, missed) => {
+    const {planned, taken} = world.rerun({...since, own});
+
+    expect(planned.tier).toBe('delta');
+    expect(
+      world.world.git(
+        'diff',
+        (planned as {ancestor: string}).ancestor,
+        'HEAD',
+        '--',
+        APP,
+        FEATURE
+      )
+    ).not.toContain(missed);
+    expect(taken).toEqual({
+      reason: 'the branch had a conflict with its base branch',
+      tier: 'full',
+    });
+  });
+
+  test.each<[string, string, TierPlan['tier']]>([
+    ['on a source file takes the full review', FEATURE, 'full'],
+    ['only on a CLI bundle stays narrow', '.gaia/cli/gaia', 'delta'],
+  ])('after a park, one in the changelog and %s', (_name, file, tier) => {
+    const {planned, taken} = world.rerun({
+      incoming: inOrder(
+        writing('CHANGELOG.md', '# Changelog\n\nTheirs\n'),
+        writing(file, 'theirs();\n')
+      ),
+      own,
+      record: {verdict: 'parked'},
+      resolve: inOrder(
+        writing('CHANGELOG.md', '# Changelog\n\nTheirs\nOurs\n'),
+        writing(file, 'both();\n')
+      ),
+      work: inOrder(
+        // Stands in for the rebuild, which a changed bundle has to pass.
+        writing(CLI_BUNDLE_CHECK, 'exit 0\n'),
+        writing('CHANGELOG.md', '# Changelog\n\nOurs\n'),
+        writing(file, 'ours();\n')
+      ),
+    });
+
+    expect(planned).toMatchObject({tier: 'delta'});
+    expect(taken.tier).toBe(tier);
   });
 });

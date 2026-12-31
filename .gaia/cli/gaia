@@ -48325,10 +48325,7 @@ var cleanSeed = (context, { driver, records, route }) => {
   return why === void 0 ? { seed } : { why };
 };
 var isAncestorOf = (context, ancestor, head) => git(context, "merge-base", "--is-ancestor", ancestor, head).exitCode === 0;
-var catchUp = (context, head) => {
-  if (isAncestorOf(context, context.base, head)) {
-    return { isConflicted: false, tree: head };
-  }
+var mergeAlone = (context, ours, theirs) => {
   const merged = git(
     context,
     "merge-tree",
@@ -48336,16 +48333,42 @@ var catchUp = (context, head) => {
     "--name-only",
     "--no-messages",
     "-z",
-    head,
-    context.base
+    ours,
+    theirs
   );
   const [tree = "", ...conflicted] = splitZStream(merged.stdout);
-  return merged.exitCode > 1 || !/^[0-9a-f]{40,64}$/.test(tree) ? void 0 : { isConflicted: conflicted.some((file2) => file2 !== CHANGELOG2), tree };
+  return merged.exitCode > 1 || !/^[0-9a-f]{40,64}$/.test(tree) ? void 0 : { conflicted, tree };
+};
+var catchUp = (context, head) => isAncestorOf(context, context.base, head) ? { conflicted: [], tree: head } : mergeAlone(context, head, context.base);
+var conflictedSince = (context, head) => {
+  const listed2 = git(
+    context,
+    "rev-list",
+    "--merges",
+    "--parents",
+    "HEAD",
+    `^${head}`,
+    `^${context.base}`
+  );
+  if (listed2.exitCode !== 0) return void 0;
+  const conflicted = [];
+  for (const line of listed2.stdout.split("\n").filter(Boolean)) {
+    const [, ours = "", theirs = "", ...others] = line.split(" ");
+    const merged = others.length > 0 ? void 0 : mergeAlone(context, ours, theirs);
+    if (merged === void 0) return void 0;
+    conflicted.push(...merged.conflicted);
+  }
+  return conflicted;
 };
 var whyCatchUpUnseen = (context, head) => {
   const caughtUp = catchUp(context, head);
-  if (caughtUp === void 0) return "the catch-up merge could not be read";
-  return caughtUp.isConflicted ? "the branch had a conflict with its base branch" : void 0;
+  const since = conflictedSince(context, head);
+  if (caughtUp === void 0 || since === void 0) {
+    return "the catch-up merge could not be read";
+  }
+  return [...caughtUp.conflicted, ...since].some(
+    (file2) => file2 !== CHANGELOG2 && !CLI_BUNDLES.includes(file2)
+  ) ? "the branch had a conflict with its base branch" : void 0;
 };
 var changedByBoth = (context, cleanHead) => {
   const fork = git(context, "merge-base", cleanHead, context.base);

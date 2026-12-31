@@ -1,13 +1,15 @@
 /** A branch with a clean record, in a real repository, and what changed since. */
 import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
+import {widenedRerun} from '../follow-up-flow.js';
 import {planFollowUp} from '../follow-up.js';
 import type {AuditRecord} from '../record.js';
 import {recordDirectory} from '../record.js';
 import {securitySeenName} from '../security-seen.js';
 import {emptyAuditState} from '../state.js';
 import type {FlowContext} from '../state.js';
-import type {RunRoute} from '../tier.js';
+import {planTier} from '../tier.js';
+import type {PlanOptions, RunRoute, TierPlan} from '../tier.js';
 import {effects, exemptWorld} from './exempt-world.js';
 import type {ExemptWorld} from './exempt-world.js';
 
@@ -20,11 +22,15 @@ export const HOOK = '.claude/hooks/block-secrets-write.sh';
 export type FollowUpWorld = {
   follow: (since: Since) => ReturnType<typeof planFollowUp>;
   remove: () => void;
+  /** The normal rerun: as planned, then as the run takes it. */
+  rerun: (since: Since) => {planned: TierPlan; taken: TierPlan};
   world: ExemptWorld;
 };
 
 export type Since = {
   context?: Partial<FlowContext>;
+  /** A commit of the branch's own after the clean run, before the catch-up. */
+  early?: Edit;
   /** What the base branch brings in, merged into the branch. */
   incoming?: Edit;
   /** The records of the runs after the clean one, by the head each read. */
@@ -56,8 +62,9 @@ export const followUpWorld = (): FollowUpWorld => {
   const runFolder = path.join(mainRoot, 'run');
   const records = recordDirectory(mainRoot);
 
-  const follow = ({
+  const prepare = ({
     context = {},
+    early,
     incoming,
     later,
     own,
@@ -66,7 +73,7 @@ export const followUpWorld = (): FollowUpWorld => {
     route = 'default',
     seenSecurity = false,
     work,
-  }: Since): ReturnType<typeof planFollowUp> => {
+  }: Since): [FlowContext, PlanOptions] => {
     rmSync(mainRoot, {force: true, recursive: true});
     mkdirSync(records, {recursive: true});
     mkdirSync(runFolder, {recursive: true});
@@ -76,12 +83,18 @@ export const followUpWorld = (): FollowUpWorld => {
 
     const cleanHead = world.commit();
     let base = firstBase;
+    let tip = cleanHead;
+
+    if (early !== undefined) {
+      early(world);
+      tip = world.commit();
+    }
 
     if (incoming !== undefined) {
       world.startOver();
       incoming(world);
       base = world.commit();
-      world.git('checkout', '-qf', '--detach', cleanHead);
+      world.git('checkout', '-qf', '--detach', tip);
 
       try {
         world.git('merge', '-q', '--no-edit', base);
@@ -137,7 +150,7 @@ export const followUpWorld = (): FollowUpWorld => {
       writeFileSync(path.join(records, securitySeenName(7)), '');
     }
 
-    return planFollowUp(
+    return [
       {
         auditFolder: runFolder,
         base,
@@ -160,9 +173,21 @@ export const followUpWorld = (): FollowUpWorld => {
         temporaryRoot: runFolder,
         ...context,
       },
-      {driver: DRIVER, route}
-    );
+      {driver: DRIVER, route},
+    ];
   };
 
-  return {follow, remove, world};
+  const rerun = (since: Since): {planned: TierPlan; taken: TierPlan} => {
+    const [context, options] = prepare(since);
+    const planned = planTier(context, options);
+
+    return {planned, taken: widenedRerun(context, planned)};
+  };
+
+  return {
+    follow: (since) => planFollowUp(...prepare(since)),
+    remove,
+    rerun,
+    world,
+  };
 };
