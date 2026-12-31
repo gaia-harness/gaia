@@ -276,6 +276,44 @@ describe('the tree checks', () => {
     });
   });
 
+  // The branch changes `app/sessions/cookie.ts` and an existing test of it stays
+  // as it was when the signal read the branch.
+  const EXISTING_TEST = 'app/sessions/__tests__/cookie.test.ts';
+
+  test.each([
+    ['a test in the test folder', 'app/sessions/__tests__/new.test.ts', true],
+    ['a test beside the code', 'app/sessions/new.test.ts', true],
+    ['a file that is no test', 'app/sessions/new.ts', false],
+    ['a helper in the test folder', 'app/sessions/__tests__/world.ts', false],
+    [
+      'a test of code the branch did not change',
+      'app/sessions/admin/__tests__/new.test.ts',
+      false,
+    ],
+    ['an edit of an existing test', EXISTING_TEST, false],
+  ])(
+    'a default audit with no offer commits a fix of changed specialist code that adds only a new test of it: %s',
+    async (_kind, file, isCommitted) => {
+      commit(SPECIALIST_PATH, 'export const maxAge = 1;\n');
+      commit(EXISTING_TEST, 'test one\n');
+      git('branch', 'merge-base');
+      commit(SPECIALIST_PATH, 'export const maxAge = 2;\n');
+      git('branch', 'signal-read');
+
+      const {commits} = await runLaterFix(
+        unoffered('merge-base', 'signal-read'),
+        'ci',
+        () => {
+          write(file, 'test two\n');
+        },
+        {specialist: ['app/sessions/**']},
+        [finding({direction: `change ${file}`, file: SPECIALIST_PATH})]
+      );
+
+      expect(commits).toHaveLength(isCommitted ? 1 : 0);
+    }
+  );
+
   test.each([
     [
       'the specialist route',

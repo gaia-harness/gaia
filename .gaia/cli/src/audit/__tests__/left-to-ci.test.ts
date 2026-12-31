@@ -647,6 +647,36 @@ describe(
       }
     );
 
+    test.each([
+      ['app code', 'apps/web/app/b.ts', 1],
+      ['a harness file', '.claude/hooks/x.sh', 0],
+    ])(
+      'is run once a later fix changes %s, when the final tier had nothing to run and no required check runs it: %#',
+      async (_kind, file, runs) => {
+        const {context, ran} = setup({
+          branchFiles: {
+            [APP_FILE]: 'export const one = 1;\n',
+            'config/flags.json': '{}\n',
+          },
+          fixFiles: {[APP_FILE]: 'export const one = 1;\n'},
+          required: ['Another check'],
+        });
+        const {root} = context;
+
+        await runGate(context, 'final', 'final-1');
+        expect(ran).toEqual([]);
+
+        write(root, file, 'export {};\n');
+        git(root, 'add', '-A');
+        git(root, 'commit', '-q', '-m', 'fix');
+        await runOwedPlaywright(context);
+
+        expect(ran.filter((line) => line.endsWith('pnpm pw'))).toHaveLength(
+          runs
+        );
+      }
+    );
+
     test('is not owed again when only a harness file changes after it passed here', async () => {
       const {context, ran} = setup({required: ['Another check']});
       const {root} = context;

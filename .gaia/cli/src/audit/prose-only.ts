@@ -10,7 +10,12 @@
  * since a wrong "prose only" skips the code review of a change.
  */
 import {PAGE_RELATIVE_PATH as GENERATED_LABELS_PAGE} from '../labels/docs.js';
-import {codeLines, inlineCodeOf, isFenceLine} from './markdown-code.js';
+import {
+  codeLines,
+  inlineCodeOf,
+  isFenceLine,
+  readFenceLine,
+} from './markdown-code.js';
 
 /** Comment text a tool parses: changing it changes behavior. */
 export const DIRECTIVE =
@@ -67,14 +72,16 @@ type MarkdownDirectives = {
   words: string[];
 };
 
-// A fence line (its info string is not prose) and any line with no letter or
+// A fence line (its info string is not prose), in a blockquote or list item or
+// not, and any line with no letter or
 // digit, such as a rule or table separator, carry no word the alignment could
 // see move, so each is a marker the text around it may not cross.
 const isWordlessLine = (line: string): boolean => {
   const trimmed = line.trim();
 
   return (
-    trimmed !== '' && (isFenceLine(trimmed) || !/[\p{L}\p{N}]/u.test(trimmed))
+    trimmed !== '' &&
+    (isFenceLine(readFenceLine(line).trimmed) || !/[\p{L}\p{N}]/u.test(trimmed))
   );
 };
 

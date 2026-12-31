@@ -27,8 +27,7 @@
 #       tree-wide.
 #
 #   audit_github_pr_base_branch <root>
-#       The current branch's pull request base branch name, read through gh;
-#       the cache fill of audit_local_base_reference.
+#       The current branch's pull request base branch name, read through gh.
 #
 #   audit_local_base_reference <root>
 #       The fully-qualified local remote-tracking ref callers compute the

@@ -122,6 +122,8 @@ export type Finding = {
   /** The other files its reviewer says the fix has to change (`fix-files.ts`). */
   fixFiles?: string[];
   id: string;
+  /** A fixer said the code already held the repair, and a second model confirmed it (`settleDispute`): it is `fixed` with no `fixCommit`. */
+  isAlreadyRepaired?: true;
   /**
    * Whether it reads as on lines the pull request wrote, set on the carried
    * findings a flow settles.

@@ -138,14 +138,20 @@ export const recordPlaywrightPass = (context: FlowContext): void => {
 };
 
 /**
- * Whether Playwright was left to CI and has not passed here, or passed here
- * before a code change that can affect the final tier. A diff git cannot make
- * counts as such a change.
+ * Whether Playwright was left to CI and has not passed here, or a code change
+ * that can affect the final tier came after it passed here or, when it never
+ * had to run, after the final tier passed. A diff git cannot make counts as
+ * such a change.
  */
 export const isPlaywrightStillLeft = (context: FlowContext): boolean => {
-  const passed = playwrightPassedHead.get(context.state);
+  const {state} = context;
+  const playwrightPassed = playwrightPassedHead.get(state);
 
-  if (passed === undefined) return playwrightLeft.has(context.state);
+  if (playwrightPassed === undefined && playwrightLeft.has(state)) return true;
+
+  const passed = playwrightPassed ?? finalPassedHead.get(state);
+
+  if (passed === undefined) return false;
   if (git(context, 'rev-parse', 'HEAD').stdout.trim() === passed) return false;
 
   const diff = git(

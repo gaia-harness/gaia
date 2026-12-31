@@ -15,6 +15,7 @@ import {isMachinery, signalPathMatcher} from './signal.js';
 import type {Finding, FlowContext} from './state.js';
 import {isSpecialistRoute, logEvent} from './state.js';
 import {git, showAt} from './step-helpers.js';
+import {isTestFile} from './tier-prose.js';
 
 /** A check on the fix's uncommitted tree: the refusal, or undefined. */
 export type FixTreeCheck = (context: FlowContext) => FixAbandoned | undefined;
@@ -273,6 +274,17 @@ const unofferedMachinery = (why: string, publicDetail: string): FixAbandoned =>
     {kind: 'unoffered-machinery', publicDetail}
   );
 
+const TEST_FOLDERS = new Set(['__tests__', 'tests']);
+
+/** The folder of the code a test file covers: its own, or the one that holds its test folder. */
+const testedFolder = (file: string): string => {
+  const folder = path.posix.dirname(file);
+
+  return TEST_FOLDERS.has(path.posix.basename(folder)) ?
+      path.posix.dirname(folder)
+    : folder;
+};
+
 /**
  * The paths a fix may not change now, because no specialist audit was offered
  * for them: in a default audit after the specialist-audit signal, a path the
@@ -280,7 +292,8 @@ const unofferedMachinery = (why: string, publicDetail: string): FixAbandoned =>
  * that the branch had not changed when the signal read it. `unread` says why
  * that cannot be told; undefined means no offer limits the fix, since a
  * specialist run leaves none to protect and the signal reads what was fixed
- * before it.
+ * before it. A new test file beside code the branch had changed is allowed: it
+ * changes no shipped behavior, and the offer already covered the code it tests.
  */
 export const unofferedPaths = (
   context: FlowContext
@@ -293,10 +306,8 @@ export const unofferedPaths = (
 
   // The signal's own head, since HEAD holds the driver's later commits. It is
   // unset only where no signal was read.
-  const offered = changedPaths(
-    context,
-    `${context.base}...${signalHead ?? 'HEAD'}`
-  );
+  const offeredHead = signalHead ?? 'HEAD';
+  const offered = changedPaths(context, `${context.base}...${offeredHead}`);
 
   if (offered === undefined) {
     return {unread: 'the offered paths could not be read'};
@@ -311,8 +322,22 @@ export const unofferedPaths = (
 
   const isSignalPath = signalPathMatcher(context, enforcementPaths);
 
+  const changedFolders = new Set(
+    offered
+      .filter((file) => !isTestFile(file))
+      .map((file) => path.posix.dirname(file))
+  );
+
+  const isNewTestOfOffered = (file: string): boolean =>
+    isTestFile(file) &&
+    changedFolders.has(testedFolder(file)) &&
+    showAt(context, offeredHead, file) === undefined;
+
   return {
-    isUnoffered: (file) => isSignalPath(file) && !offered.includes(file),
+    isUnoffered: (file) =>
+      isSignalPath(file) &&
+      !offered.includes(file) &&
+      !isNewTestOfOffered(file),
   };
 };
 
