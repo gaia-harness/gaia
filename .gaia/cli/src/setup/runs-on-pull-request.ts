@@ -116,10 +116,7 @@ const passesBranchFilters = (
  * Whether GitHub starts the workflow for a pull request into `branch`. Throws
  * when the workflow does not say so in a form this understands.
  */
-export const runsOnPullRequestInto = (
-  workflow: string,
-  branch: string
-): boolean => {
+const runsOnPullRequestInto = (workflow: string, branch: string): boolean => {
   // Every scalar stays the text GitHub compares, so a branch named 1.0 does.
   const parsed = load(workflow, {schema: FAILSAFE_SCHEMA});
   const triggers = isRecord(parsed) ? parsed.on : undefined;
