@@ -318,6 +318,7 @@ if check_exempt_pr; then
   resolve_pr_record
   # shellcheck disable=SC2154  # set in pr-merge-audit-check-bypass.sh
   gate_merge_flags_bind_head "$pr_record_number" "$sha" 'the head this bypass cleared'
+  gate_require_ci_where_unenforced "$pr_record_number"
   github_status_cleared || gate_post_bypass_stamp 'skipped: comments, docs or class names only'
   exit 0
 fi
@@ -363,39 +364,9 @@ if [ "$scope_ready" -eq 1 ] && gate_resolve_labels; then
   fi
 fi
 
-# A bypass that qualified but did not bind says nothing about the pull
-# request the merge names, which may hold a clean record of its own (another
-# pull request merged from this checkout, or this one's moved head). The
-# record check decides first, in a subshell so its deny does not end the
-# hook: only the word `cleared` is its allow, never empty output. The unbound
-# or stale-head deny replaces only the no-record deny (its remedy, an audit, is
-# not owed) and the unreadable-target denies (the binding failure itself). Any
-# other record deny (parked, --auto naming no head, unfetched base) names its
-# own fix, so it stands.
-# shellcheck disable=SC2154  # set in pr-merge-audit-check-bypass.sh
-if [ "$exempt_unbound" -eq 1 ] || [ "$out_of_scope_unbound" -eq 1 ] || [ "$chore_deps_unbound" -eq 1 ] || [ "$bypass_head_unbound" -eq 1 ]; then
-  _gate_record_decision_exit=0
-  _gate_record_decision="$(gate_require_clean_record && printf cleared)" || _gate_record_decision_exit=$?
-  if [ "$_gate_record_decision_exit" -eq 0 ] && [ "$_gate_record_decision" = cleared ]; then
-    exit 0
-  fi
-  case "$_gate_record_decision" in
-    *' has no audit record for its head '* \
-      | *'cannot read the merge command well enough to tell which pull request it targets'* \
-      | *'not a pull request number, and this gate checks a record only'*) ;;
-    *) gate_relay_record_decision "$_gate_record_decision" "$_gate_record_decision_exit" ;;
-  esac
-  if [ "$exempt_unbound" -eq 1 ]; then
-    gate_deny_unbound_bypass 'it changes only comments, docs or class names'
-  fi
-  if [ "$out_of_scope_unbound" -eq 1 ]; then
-    gate_deny_unbound_bypass 'every path it changes is outside audit scope'
-  fi
-  if [ "$chore_deps_unbound" -eq 1 ]; then
-    gate_deny_unbound_bypass 'a chore(deps) pull request confined to dependency manifests'
-  fi
-  gate_deny_stale_head_bypass 'it changes only comments, docs or class names, is out of audit scope, or is a manifest-only chore(deps) bump'
-fi
+# A bypass that qualified but did not bind ends here, allowed on the named pull
+# request's own clean record or denied; with none unbound, the check below decides.
+gate_decide_unbound_bypass
 
 # 5. The record check: allows, or prints the deny and exits.
 gate_require_clean_record

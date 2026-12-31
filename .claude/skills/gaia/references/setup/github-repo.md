@@ -1,6 +1,6 @@
 # GitHub repository
 
-`/setup-gaia` Phase 3 runs `## Connect the repository`, and Phase 3.5 runs `## A plan without required checks` and `## Owed and recorded settings`.
+`/setup-gaia` Phase 3 runs `## Connect the repository`, and Phase 3.5 runs `## A plan without required checks` and `## Owed and recorded settings`. The `## Detect` of `required-ci-checks.md` also runs `## A plan without required checks`.
 
 Contents: Connect the repository; CODEOWNERS placeholder; Push protection; First CI run; Remaining defaults; A plan without required checks; Owed and recorded settings.
 

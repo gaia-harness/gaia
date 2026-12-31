@@ -80,7 +80,7 @@ gate_gh_failure_hint() {
 
 # gate_require_ci_where_unenforced <number>: deny while CI on the pull request
 # has not passed, where GitHub offers the repository no required checks and so
-# lets every merge through. Called on both bypass allows, before any stamp,
+# lets every merge through. Called on every bypass allow, before any stamp,
 # because an audited pull request had its CI read by the audit. The wait script
 # decides, and answers at once where GitHub offers required checks. Exit 8 says
 # that none of the CI jobs GAIA waits for runs there, and allows: a deny would

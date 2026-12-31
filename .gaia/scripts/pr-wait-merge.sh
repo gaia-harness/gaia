@@ -446,7 +446,7 @@ case "$verdict" in
     exit 6
     ;;
   CONFLICTING)
-    printf '%s: the base branch conflicts with PR #%s, so the queued merge cannot land.\n' "$PROGRAM_NAME" "$PR" >&2
+    printf '%s: the base branch conflicts with PR #%s, so it cannot merge.\n' "$PROGRAM_NAME" "$PR" >&2
     printf 'Repair it per wiki/concepts/PR Merge Workflow.md, "### Conflict found mid-wait",\n' >&2
     printf 'then run this wait again.\n' >&2
     exit 3

@@ -4,7 +4,8 @@
 # pr-merge-audit-check.sh sources it from its own directory; it is never run on
 # its own. It reads the parent's globals ($command_line, $sha, $root,
 # $gate_arm_note), the libraries the parent loaded, gate_gh_failure_hint from
-# the github sibling and resolve_pr_record from the bypass sibling. $root is
+# the github sibling, and resolve_pr_record, gate_deny_stale_head_bypass and the
+# *_unbound flags from the bypass sibling. $root is
 # the main checkout, which the parent derives through main-root-lib.sh
 # (gaia_resolve_main_root); the record lives there, never in the acting worktree.
 #
@@ -305,6 +306,42 @@ gate_relay_record_decision() {
     exit 0
   fi
   gate_emit_deny "PR merge gate: the audit record check for this merge failed (exit $2) before it reached a decision, so the gate denies rather than allow a merge nothing checked. Retry the merge; if this repeats, report it as a gate defect."
+}
+
+# gate_decide_unbound_bypass: decide a merge whose bypass qualified but did
+# not bind, and exit; return when no bypass is in that state. Such a bypass
+# says nothing about the pull request the merge names, which may hold a clean
+# record of its own (another pull request merged from this checkout, or this
+# one's moved head). The record check decides first, in a subshell so its deny
+# does not end the hook: only the word `cleared` is its allow, never empty
+# output. The unbound or stale-head deny replaces only the no-record deny (its
+# remedy, an audit, is not owed) and the unreadable-target denies (the binding
+# failure itself). Any other record deny (parked, --auto naming no head,
+# unfetched base) names its own fix, so it stands.
+gate_decide_unbound_bypass() {
+  if [ "$exempt_unbound" -eq 1 ] || [ "$out_of_scope_unbound" -eq 1 ] || [ "$chore_deps_unbound" -eq 1 ] || [ "$bypass_head_unbound" -eq 1 ]; then
+    _gate_record_decision_exit=0
+    _gate_record_decision="$(gate_require_clean_record && printf cleared)" || _gate_record_decision_exit=$?
+    if [ "$_gate_record_decision_exit" -eq 0 ] && [ "$_gate_record_decision" = cleared ]; then
+      exit 0
+    fi
+    case "$_gate_record_decision" in
+      *' has no audit record for its head '* \
+        | *'cannot read the merge command well enough to tell which pull request it targets'* \
+        | *'not a pull request number, and this gate checks a record only'*) ;;
+      *) gate_relay_record_decision "$_gate_record_decision" "$_gate_record_decision_exit" ;;
+    esac
+    if [ "$exempt_unbound" -eq 1 ]; then
+      gate_deny_unbound_bypass 'it changes only comments, docs or class names'
+    fi
+    if [ "$out_of_scope_unbound" -eq 1 ]; then
+      gate_deny_unbound_bypass 'every path it changes is outside audit scope'
+    fi
+    if [ "$chore_deps_unbound" -eq 1 ]; then
+      gate_deny_unbound_bypass 'a chore(deps) pull request confined to dependency manifests'
+    fi
+    gate_deny_stale_head_bypass 'it changes only comments, docs or class names, is out of audit scope, or is a manifest-only chore(deps) bump'
+  fi
 }
 
 # gate_deny_unclean_bypass_record: a bypass never stamps success over the

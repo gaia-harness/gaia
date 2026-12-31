@@ -93,6 +93,22 @@ deny_reason() {
 }
 
 # bats test_tags=protected
+@test "where GitHub offers no required checks, an exempt pull request is held while a CI job is pending or failed, and stamped once it passed" {
+  exempt_pull_request
+  local state
+  for state in pending fail; do
+    mgf_on_a_free_plan "$state"
+    mgf_run_merge "gh pr merge 12 --squash"
+    grep -qF -- 'could not confirm that its CI lets it merge' <<<"$(deny_reason)" || { echo "case $state: $output"; return 1; }
+    [ "$(mgf_post_count)" -eq 0 ] || { echo "case $state: a status was posted"; return 1; }
+  done
+  mgf_on_a_free_plan pass
+  mgf_run_merge "gh pr merge 12 --squash"
+  assert_allowed_silently
+  assert_one_post "$EXEMPT_DESCRIPTION"
+}
+
+# bats test_tags=protected
 @test "any answer but a proof for this very head leaves the merge denied for its missing audit record, with no POST (case table)" {
   local answer
   for answer in not-exempt exempt-with-exit-1 unknown-command another-head silent no-bundle; do

@@ -25,6 +25,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 - **Updating your main checkout no longer fails when two sessions fetch at once:** the cleanup after a merge could stop with `Cannot fast-forward to multiple branches`, and `/update-gaia` could read the wrong commit when it brings a checkout up to date. Both now go to the default branch on `origin`, whatever another session fetches (#4688).
 - **The statusline is right again after an update that keeps the version number:** after you synced a local GAIA build of the version you already had, or moved from one to its release, the statusline could show old values for up to 6 hours. It now refreshes once the update is in your main checkout (#4708).
 - **The merge check no longer lets a merge through when it cannot start a program it needs:** on an overloaded machine, for example, the check that holds a merge until its audit is clean could fail to print its refusal, and the merge went ahead. It now refuses the merge and says why (#4725).
+- **`/setup-gaia` no longer requires CI checks that never run on your default branch:** when that branch is not `main` and `.github/workflows/tests.yml` still names `main`, it offered to require jobs that could never report, which would block every pull request. It now requires none of them and tells you which line to change; after that change, run `/setup-gaia` again (#4725).
 
 ### Added
 

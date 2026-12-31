@@ -11,11 +11,13 @@
 #
 # `jobs` prints each wanted check that the tests workflow on GitHub's default
 # branch has as a job, one per line. A check with no job there never reports, so
-# requiring it would block every pull request.
+# requiring it would block every pull request. The same goes for a workflow that
+# does not run for pull requests into that branch: then `jobs` and `missing`
+# print no check, and stderr says which trigger to change.
 #
 # With `--pull-requests-into <branch>` it answers for a pull request into
-# <branch>: it reads the workflow there, and prints nothing when that workflow
-# does not run for such a pull request. It ignores the workflow in the working
+# <branch>: it reads the workflow there, and prints nothing at all when that
+# workflow does not run for such a pull request. It ignores the workflow in the working
 # directory and reads the feature list of this script's own checkout, so that a
 # wait for the checks of a pull request that adds a job gets an answer. Never
 # register a check from it.
@@ -129,14 +131,6 @@ elif ! workflow="$(gh api "${workflow_request[@]}" 2>&1)"; then
   workflow=''
 fi
 
-if [ -n "$pull_request_base" ] && [ -n "$workflow" ]; then
-  if ! runs_there="$("$script_directory/../cli/gaia" setup runs-on-pull-request --base "$pull_request_base" <<<"$workflow" 2>/dev/null)"; then
-    echo "could not tell whether $workflow_path on $pull_request_base runs for pull requests into it: ${runs_there#unknown: }" >&2
-    exit 1
-  fi
-  [ "$runs_there" = yes ] || workflow=''
-fi
-
 # print_jobs <workflow text>
 print_jobs() {
   local check
@@ -160,6 +154,21 @@ if [ "$local_jobs" = no ] && [ -z "$pull_request_base" ]; then
   if [ -n "$local_only_jobs" ]; then
     echo "this checkout has CI jobs in $workflow_path that $default_branch on GitHub lacks ($local_only_jobs): push or merge a job that is new, or update this checkout when the job was removed there, then run this again" >&2
     exit 1
+  fi
+fi
+
+# A job of a workflow that never starts never reports. Without the option, a
+# workflow with none of the jobs is a project's own, and its triggers are not
+# GAIA's to judge.
+if [ -n "$workflow" ] && { [ -n "$pull_request_base" ] || [ -n "$jobs" ]; }; then
+  if ! runs_there="$("$script_directory/../cli/gaia" setup runs-on-pull-request --base "$workflow_branch" <<<"$workflow" 2>/dev/null)"; then
+    echo "could not tell whether $workflow_path on $workflow_branch runs for pull requests into it: ${runs_there#unknown: }" >&2
+    exit 1
+  fi
+  if [ "$runs_there" != yes ]; then
+    jobs=''
+    [ -n "$pull_request_base" ] ||
+      echo "$workflow_path does not run for pull requests into $workflow_branch, so none of its jobs can be a required check there: set the \`branches:\` line under its \`pull_request:\` trigger to \`branches: [$workflow_branch]\`" >&2
   fi
 fi
 if [ "$mode" = jobs ]; then
