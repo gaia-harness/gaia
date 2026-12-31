@@ -35112,6 +35112,7 @@ var readJob = ([id, job], workflowFolder) => {
   const steps = (Array.isArray(job.steps) ? job.steps.filter(isRecord) : []).filter(isBlocking);
   const folder = defaultFolder(job) ?? workflowFolder;
   const isFollowing = typeof job.if === "string" && RUNS_AFTER_A_FAILURE.test(job.if);
+  const isSkippable = !isFollowing && asList(job.needs).length > 0;
   const read = JSON.stringify(steps);
   return [
     {
@@ -35121,7 +35122,9 @@ var readJob = ([id, job], workflowFolder) => {
       id,
       isBlocking: isBlocking(job),
       name: typeof job.name === "string" ? job.name : id,
-      runs: steps.filter((step) => isAtRoot(step["working-directory"] ?? folder)).map(({ run: run84 }) => typeof run84 === "string" ? run84.trim() : "").filter((run84) => run84 !== "")
+      runs: steps.filter((step) => isAtRoot(step["working-directory"] ?? folder)).map(({ run: run84 }) => typeof run84 === "string" ? run84.trim() : "").filter(
+        (run84) => run84 !== "" && !(isSkippable && run84.startsWith("pnpm "))
+      )
     }
   ];
 };

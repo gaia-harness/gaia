@@ -37,7 +37,8 @@ type Job = {
   name: string;
   /**
    * Each step's whole `run` text, for the steps that run at the repository root
-   * and whose failure fails the job.
+   * and whose failure fails the job. A job a failed needed job skips stands for
+   * no `pnpm` command, which every check left to CI is.
    */
   runs: readonly string[];
 };
@@ -127,6 +128,7 @@ const readJob = (
   const folder = defaultFolder(job) ?? workflowFolder;
   const isFollowing =
     typeof job.if === 'string' && RUNS_AFTER_A_FAILURE.test(job.if);
+  const isSkippable = !isFollowing && asList(job.needs).length > 0;
   const read = JSON.stringify(steps);
 
   return [
@@ -143,7 +145,9 @@ const readJob = (
       runs: steps
         .filter((step) => isAtRoot(step['working-directory'] ?? folder))
         .map(({run}) => (typeof run === 'string' ? run.trim() : ''))
-        .filter((run) => run !== ''),
+        .filter(
+          (run) => run !== '' && !(isSkippable && run.startsWith('pnpm '))
+        ),
     },
   ];
 };

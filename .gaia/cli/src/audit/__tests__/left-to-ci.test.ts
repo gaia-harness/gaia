@@ -147,6 +147,23 @@ describe('the commands a required check stands for', () => {
     }
   );
 
+  test('a required job that a failed needed job skips does not stand for its own suite', () => {
+    const text = `
+on: [pull_request]
+jobs:
+  lint:
+    steps:
+      - run: pnpm lint
+  test:
+    name: ${REQUIRED}
+    needs: [lint]
+    steps:
+      - run: pnpm test:ci
+`;
+
+    expect(requiredCommands(text, [REQUIRED])).toEqual([]);
+  });
+
   test('one required job that runs both suites itself stands for both', () => {
     const text = `
 on: [pull_request]
