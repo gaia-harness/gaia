@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-12-07
-updated: 2026-12-30
+updated: 2026-12-31
 tags: [concept, audit, review]
 ---
 
@@ -119,7 +119,7 @@ A failed or cut-off review is never read as one that found nothing: when a secon
 
 ## Finding threads
 
-Each run posts one GitHub review. Its body is the run's summary, and each new finding on a line of the diff has a line comment under it, which the audit answers and resolves itself. A finding on a line outside the diff, or found while fixing, is in the summary alone.
+Each run posts its findings as one GitHub review. Its body is the run's summary, and each new finding on a line of the diff has a line comment under it, which the audit answers and resolves itself. A finding on a line outside the diff, or found while fixing, is in the summary alone.
 
 - **A body marked `not final` is no verdict.** The run posts its review before the first fix, with the findings as they stand, and replaces that body with the summary when it ends. With no finding on a line of the diff, it posts the review only at the end.
 - **The newest summary is the one to read.** Each new run collapses your account's reviews and summary comments of earlier runs as outdated.

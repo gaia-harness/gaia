@@ -13,9 +13,11 @@ import {
 } from './finding-threads-api.js';
 import type {ThreadsGitHub} from './finding-threads-api.js';
 import {landedOf} from './finding-threads-resolve.js';
+import type {FindingThread} from './finding-threads-store.js';
 import {
   markerKey,
   PLAIN_MARKER,
+  repliesBody,
   THREAD_MARKER,
 } from './finding-threads-text.js';
 
@@ -177,6 +179,8 @@ export type ThreadReply = {
   body: string;
   /** Called when GitHub cannot say whether it took the review holding this reply, and does not delete it either. */
   onUnconfirmed?: (review: string) => void;
+  /** What the reply says, which the review's visible line counts. */
+  said: FindingThread['said'];
   threadId: string;
 };
 
@@ -216,12 +220,13 @@ const addReplies = async (
 // What became of the review once submitted; `unsent` leaves it to be deleted.
 const submitReview = async (
   github: ThreadsGitHub,
-  review: string
+  review: string,
+  body: string
 ): Promise<'sent' | 'unknown' | 'unsent'> => {
   const {data, reason} = await callGraphqlAsync(
     github,
-    'mutation($review:ID!){submitPullRequestReview(input:{pullRequestReviewId:$review,event:COMMENT}){pullRequestReview{id}}}',
-    {review}
+    'mutation($review:ID!,$body:String!){submitPullRequestReview(input:{pullRequestReviewId:$review,event:COMMENT,body:$body}){pullRequestReview{id}}}',
+    {body, review}
   );
 
   if (data.submitPullRequestReview != null) return 'sent';
@@ -290,7 +295,15 @@ export const sendReplies = async (
   }
 
   if (landed.size > 0) {
-    const state = await submitReview(github, review);
+    const state = await submitReview(
+      github,
+      review,
+      repliesBody(
+        replies
+          .filter(({threadId}) => landed.has(threadId))
+          .map(({said}) => said)
+      )
+    );
 
     if (state === 'sent') return landed;
 

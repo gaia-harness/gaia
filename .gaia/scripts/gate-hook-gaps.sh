@@ -20,8 +20,7 @@
 # The hook runs only the tests a change affects; CI runs the full suite.
 #
 # Exit: 0 with an answer, where no output means the hook covers every path; 1
-# when the registry cannot be read or stdin holds no path, which a caller never
-# reads as covered.
+# when it cannot work out the answer, which a caller never reads as covered.
 #
 # Bash 3.2 compatible; BSD and GNU tools.
 

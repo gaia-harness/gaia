@@ -49,6 +49,7 @@ const recommendationFindings = (
   if (site.isNeutral) return [];
 
   if (marked === questionCount) return [];
+  if (site.statesCase && marked < questionCount) return [];
 
   return [
     {
@@ -59,14 +60,14 @@ const recommendationFindings = (
           `The site asks ${questionCount} question(s) but marks ${marked} option(s) \`(Recommended)\`.`
         : `The site marks ${marked} options \`(Recommended)\` for ${questionCount} question(s); a question has exactly one.`,
       remediation:
-        'Mark exactly one option per question `(Recommended)`, the conservative one, or say in the site that it recommends nothing.',
+        'Mark exactly one option per question `(Recommended)`, the conservative one. When the choice depends on the case, mark none and write, in the same paragraph as the question, which to recommend as “Recommend `Hold` when …”. Or say that it recommends nothing.',
     },
   ];
 };
 
 /** An unheaded block may hold several questions, so only the no-recommendation case binds. */
 const unheadedFindings = (file: ProjectFile, site: Site): RawFinding[] =>
-  site.isNeutral || site.hasMarker ?
+  site.isNeutral || site.hasMarker || site.statesCase ?
     []
   : [
       {
@@ -75,7 +76,7 @@ const unheadedFindings = (file: ProjectFile, site: Site): RawFinding[] =>
         message:
           'The block offers options for an AskUserQuestion and marks none `(Recommended)`.',
         remediation:
-          'Mark the conservative option `(Recommended)`, or say the question recommends nothing.',
+          'Mark the conservative option `(Recommended)`, write, in the same paragraph as the question, which to recommend as “Recommend `Hold` when …”, or say the question recommends nothing.',
       },
     ];
 
@@ -93,7 +94,7 @@ export const ASK_USER_QUESTION_RULES: readonly RuleDefinition[] = [
         ];
       }),
     detection:
-      'An AskUserQuestion site with a header marks no option, or more options than it has headers, (Recommended); an option block with no header marks none.',
+      'Unless it says it recommends nothing: an AskUserQuestion site with a header marks more options (Recommended) than it has headers, or marks fewer and states no case; an option block with no header marks none and states no case. A case is stated only by “recommend” opening a sentence or clause, before a quoted or bold label or “the …”, with “when”, “if” or “otherwise” in the sentence (“Recommend `Hold` when a leftover waits.”), or by a bullet with one of those words under “Recommend:”.',
     ruleId: 'authoring.ask-user-question.recommendation',
     severity: 'warning',
   },

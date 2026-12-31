@@ -118,7 +118,7 @@ const reply = async (
         held.push(threadId);
       };
 
-      return body === undefined ? [] : [{body, onUnconfirmed, threadId}];
+      return body === undefined ? [] : [{body, onUnconfirmed, said, threadId}];
     });
   const landed = await sendReplies(github, run.context.pullRequestId, replies);
 
