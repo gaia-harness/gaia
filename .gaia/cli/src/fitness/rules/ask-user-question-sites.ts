@@ -51,10 +51,17 @@ const HEADER_WORD = /\bheader\b/gi;
 const HUMAN_ONLY = /human-only/i;
 const NEUTRAL =
   /recommends? nothing|no recommendation|no option is|no option marked|neither marked|never carries the recommended mark/i;
-// A recommendation that depends on the case, stated in words: the verb and the
-// case word in one sentence. "Recommended" alone names no option.
+// A recommendation that depends on the case, stated in words: what is
+// recommended and the case word in one sentence, a list item read with its
+// colon lead-in. "Recommended" alone, or the verb with no object, names no
+// option.
 const SENTENCE_END = /[!.;?](?=\s|$)|\n(?=[\t ]*[*-] )/;
-const RECOMMEND_VERB = /\brecommends?\b(?!\s+nothing)/i;
+const LIST_ITEM = /^\s*[*-] /;
+// Both read a sentence with each whitespace run collapsed to one space.
+const RECOMMEND_VERB =
+  /(?<!\b(?:never|nothing to) )\brecommends?\b(?! ?(?:[!),.;?]|$)| (?:nothing|one|an option)\b)/i;
+const STATED_RECOMMENDED =
+  /(?<!\bnothing )\bis (?:recommended|the recommended option)\b/i;
 const CASE_WORD = /\b(?:when|while|if|unless|otherwise)\b/i;
 const FREE_TEXT =
   /\b(?:plain chat (?:message|prompt|question)|plain[- ]text (?:message|prompt|question)|free[- ]text (?:question|prompt)|in plain chat|as a plain (?:chat )?(?:message|prompt|question))\b/i;
@@ -179,6 +186,19 @@ const headersOf = (text: string): string[] => {
   return values;
 };
 
+/** The sentences of `text`, each list item prefixed with the colon lead-in above it. */
+const sentencesOf = (text: string): string[] => {
+  let leadIn = '';
+
+  return text.split(SENTENCE_END).map((sentence) => {
+    if (LIST_ITEM.test(sentence)) return `${leadIn} ${sentence}`;
+
+    if (sentence.trimEnd().endsWith(':')) leadIn = sentence;
+
+    return sentence;
+  });
+};
+
 const siteOf = (block: Block): Site => {
   const labels = [...block.text.matchAll(MARKER)].map((match) =>
     labelBefore(block.text, match.index)
@@ -192,10 +212,13 @@ const siteOf = (block: Block): Site => {
     isHumanOnly: HUMAN_ONLY.test(block.text),
     isNeutral: NEUTRAL.test(block.text),
     recommendedLabels: new Set(labels.filter((label) => label !== '')),
-    statesCase: block.text
-      .split(SENTENCE_END)
+    statesCase: sentencesOf(block.text)
+      .map((sentence) => sentence.replaceAll(/\s+/g, ' '))
       .some(
-        (sentence) => RECOMMEND_VERB.test(sentence) && CASE_WORD.test(sentence)
+        (sentence) =>
+          (RECOMMEND_VERB.test(sentence) ||
+            STATED_RECOMMENDED.test(sentence)) &&
+          CASE_WORD.test(sentence)
       ),
   };
 };

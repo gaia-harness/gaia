@@ -58,6 +58,9 @@ describe('recommendation rule', () => {
     'Recommend the full run when a gate changed; otherwise recommend the quick one.',
     'When a leftover waits, recommend `Hold`.',
     'Recommend it only when such a row is Critical.',
+    '`Yes` is recommended when a leftover waits; otherwise `No` is.',
+    'When a gate changed, `Yes` is the recommended option.',
+    'Recommend:\n- `Yes` when a leftover waits\n- `No` otherwise.',
   ])('a headed site that says which to recommend when passes: %s', (words) => {
     expect(
       findingsFor(
@@ -70,6 +73,9 @@ describe('recommendation rule', () => {
     'The recommended option goes first.',
     'Give the recommended option first when you ask.',
     'Recommend one. When the person answers, go on.',
+    'When you ask, recommend one option.',
+    'If there is nothing to recommend, skip the question.',
+    'Never recommend `Yes` when unsure.',
   ])('a headed site that names no case fails: %s', (words) => {
     expect(
       findingsFor(
