@@ -3,8 +3,9 @@
  * which kind: `settled` makes no model call, because the branch's own new
  * changes are none, or only comments and docs; `review` takes one review of
  * them. A catch-up that git merged by itself is no change of the branch's own,
- * whatever it brings in. One that `whyCatchUpUnseen` names refuses, as do changes that cannot
- * be read, which leaves the run `tier.ts` plans.
+ * whatever it brings in. One for which `whyCatchUpUnseen` gives a reason
+ * refuses, as do changes that cannot be read, which leaves the run `tier.ts`
+ * plans.
  */
 import {splitZStream} from '../util/git-z.js';
 import {CLI_BUNDLES} from './bundle-check.js';
