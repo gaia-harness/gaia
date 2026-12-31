@@ -333,6 +333,7 @@ ADMIN_ON_MAIN=(FOUND=true HOST=github.com ADMIN=true AUTH_STATUS=ok DEFAULT_BRAN
 
 # checks_offered: the answer Phase 1 reads, from the real script.
 checks_offered() {
+  # gaia-lint-ignore whole-tree-mark-guard: the script's `offered` mode reads GitHub and does not list the tracked tree.
   (cd "$REPO_ROOT" && bash .gaia/scripts/required-ci-checks.sh offered --owner o --repo r 2>/dev/null)
 }
 
@@ -396,7 +397,7 @@ assert_plan_ids() {
 }
 
 @test "a refusal that is not the plan's leaves the protection steps as they are" {
-  run env GH_RULES_REFUSAL='Must have admin rights to Repository.' bash -c 'cd "$1" && bash .gaia/scripts/required-ci-checks.sh offered --owner o --repo r 2>/dev/null' _ "$REPO_ROOT"
+  GH_RULES_REFUSAL='Must have admin rights to Repository.' run checks_offered
   [ "$status" -eq 1 ]
   [ -z "$output" ]
 }

@@ -318,7 +318,7 @@ printf 'PLAN_NEWS=%s\n' "$PLAN_NEWS"
 On `yes`, tell the user this once. On `no`, an earlier run did:
 
 ```
-This GitHub plan has no branch protection for private repositories, so GitHub cannot require the GAIA audit or the CI checks. When you merge through Claude, GAIA still checks both. A pull request merged with the button on github.com skips them. After you move to a paid plan or make the repository public, run /setup-gaia again to turn the protection on.
+This GitHub plan has no branch protection for private repositories, so GitHub cannot require the GAIA audit or the CI checks. When you merge through Claude, GAIA still runs its audit or review, and waits for its own CI jobs where the project has them. A pull request merged with the button on github.com skips them. After you move to a paid plan or make the repository public, run /setup-gaia again to turn the protection on.
 ```
 
 ## Owed and recorded settings

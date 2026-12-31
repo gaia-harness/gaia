@@ -220,6 +220,22 @@ describe('landing out-of-scope stamp', () => {
     }
   );
 
+  test.each([
+    [3, 'CONFLICTING', true, true],
+    [4, 'CHECK_FAILED', true, true],
+    [5, 'TIMEOUT', false, true],
+    [6, 'CLOSED', true, false],
+  ])(
+    'exit %i (%s) says whether to fix first and whether the pull request is open',
+    (status, verdict, isFixFirst, isOpen) => {
+      runWithCiAnswer({status, stderr: 'why', stdout: `${verdict}\n`});
+
+      const printed = errors.join('');
+      expect(printed.includes('Fix what it names')).toBe(isFixFirst);
+      expect(printed.includes('stays open')).toBe(isOpen);
+    }
+  );
+
   test('a project with none of the CI jobs lands as before', () => {
     expect(runWithCiAnswer({status: 8, stdout: 'NO_CHECKS\n'})).toStrictEqual({
       failureCode: undefined,

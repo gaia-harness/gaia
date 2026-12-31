@@ -175,7 +175,7 @@ Without such a row, or with nobody present, merge if asked to; otherwise report 
 **CI on a pull request that takes no audit.** An audit waits for CI, and a review does not. On a private repository on GitHub's free plan GitHub holds no merge either, so run this right before each merge of a pull request that takes no audit:
 
 ```bash
-bash .gaia/scripts/pr-wait-merge.sh --pr <N> --where-unenforced --attempts 20
+bash .gaia/scripts/pr-wait-merge.sh --where-unenforced --pr <N> --attempts 20
 ```
 
 - `NOT_NEEDED` or `GREEN` (exit 0): merge.

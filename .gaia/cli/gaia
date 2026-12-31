@@ -77177,6 +77177,8 @@ var inspectWorkingTree = (cwd, runner = defaultRunner) => {
 var MAY_MERGE_EXIT = 0;
 var NO_CHECKS_EXIT = 8;
 var HOLDING_EXITS = /* @__PURE__ */ new Set([3, 4, 5, 6, 7]);
+var CLOSED_EXIT = 6;
+var FIX_FIRST_EXITS = /* @__PURE__ */ new Set([3, 4, CLOSED_EXIT]);
 var safeOutput4 = (value) => value ?? "";
 var checkPullRequestCi = (options) => {
   const { cwd, prNumber, runner } = options;
@@ -77193,10 +77195,12 @@ var checkPullRequestCi = (options) => {
   const reason = safeOutput4(result.stderr).trim() || (result.error?.message ?? "no reason given");
   const detail = status === 5 ? reason.split("\n").slice(-1).join("") : reason;
   const verdict = isHeld2 ? safeOutput4(result.stdout).trim() : "could not be checked";
+  const outcome = status === CLOSED_EXIT ? "Nothing was merged." : "The pull request stays open and nothing was merged.";
+  const nextStep = status !== null && FIX_FIRST_EXITS.has(status) ? "Fix what it names, then wait" : "Wait";
   return {
     isUnavailable: !isHeld2,
     line: `CI on PR #${prNumber}: ${verdict} (${detail}).
-The pull request stays open and nothing was merged. Wait with \`bash ${wait} 20\` until it prints GREEN or NOT_NEEDED, then run gaia wiki chain finish again. On NO_CHECKS, first wait as wiki/concepts/PR Merge Workflow.md (### 4. Merge) says for it, then run gaia wiki chain finish.`
+${outcome} ${nextStep} with \`bash ${wait} 20\` until it prints GREEN or NOT_NEEDED, then run gaia wiki chain finish again. On NO_CHECKS, first wait as wiki/concepts/PR Merge Workflow.md (### 4. Merge) says for it, then run gaia wiki chain finish.`
   };
 };
 

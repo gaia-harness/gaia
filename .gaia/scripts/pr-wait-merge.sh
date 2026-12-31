@@ -424,7 +424,10 @@ fi
 printf '%s\n' "$verdict"
 
 case "$verdict" in
-  MERGED | NOT_NEEDED)
+  MERGED)
+    exit 0
+    ;;
+  NOT_NEEDED)
     exit 0
     ;;
   GREEN)

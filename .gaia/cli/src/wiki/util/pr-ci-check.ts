@@ -19,6 +19,9 @@ const NO_CHECKS_EXIT = 8;
 // The verdicts that hold the merge: conflict, failed, not proved yet, closed and
 // a job GitHub lost track of.
 const HOLDING_EXITS = new Set([3, 4, 5, 6, 7]);
+// Waiting alone never clears a conflict, a failed job or a closed pull request.
+const CLOSED_EXIT = 6;
+const FIX_FIRST_EXITS = new Set([3, 4, CLOSED_EXIT]);
 
 // A spawn failure can leave stdout/stderr null at runtime despite their type.
 const safeOutput = (value: null | string | undefined): string => value ?? '';
@@ -53,8 +56,17 @@ export const checkPullRequestCi = (
   const verdict =
     isHeld ? safeOutput(result.stdout).trim() : 'could not be checked';
 
+  const outcome =
+    status === CLOSED_EXIT ?
+      'Nothing was merged.'
+    : 'The pull request stays open and nothing was merged.';
+  const nextStep =
+    status !== null && FIX_FIRST_EXITS.has(status) ?
+      'Fix what it names, then wait'
+    : 'Wait';
+
   return {
     isUnavailable: !isHeld,
-    line: `CI on PR #${prNumber}: ${verdict} (${detail}).\nThe pull request stays open and nothing was merged. Wait with \`bash ${wait} 20\` until it prints GREEN or NOT_NEEDED, then run gaia wiki chain finish again. On NO_CHECKS, first wait as wiki/concepts/PR Merge Workflow.md (### 4. Merge) says for it, then run gaia wiki chain finish.`,
+    line: `CI on PR #${prNumber}: ${verdict} (${detail}).\n${outcome} ${nextStep} with \`bash ${wait} 20\` until it prints GREEN or NOT_NEEDED, then run gaia wiki chain finish again. On NO_CHECKS, first wait as wiki/concepts/PR Merge Workflow.md (### 4. Merge) says for it, then run gaia wiki chain finish.`,
   };
 };
