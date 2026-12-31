@@ -7,6 +7,7 @@
 #
 #   bash .gaia/scripts/required-ci-checks.sh jobs --owner <owner> --repo <repo> [--default-branch-only]
 #   bash .gaia/scripts/required-ci-checks.sh missing --owner <owner> --repo <repo> [--local-jobs]
+#   bash .gaia/scripts/required-ci-checks.sh offered --owner <owner> --repo <repo>
 #
 # `jobs` prints each wanted check that the tests workflow on GitHub's default
 # branch has as a job, one per line. A check with no job there never reports, so
@@ -21,20 +22,27 @@
 # With `--local-jobs` it reads this checkout's workflow instead, to report a job
 # an unmerged update brings. Never register a check from that answer.
 #
-# Without either option, both stop when this checkout has a wanted job the
-# default branch lacks: the job is new here, or it was removed there.
+# Without either option, `jobs` and `missing` stop when this checkout has a
+# wanted job the default branch lacks: the job is new here, or it was removed
+# there.
 #
-# Both need only read access to the repository, so they answer a non-admin too.
+# `offered` prints `no` when the repository's GitHub plan has neither branch
+# protection nor rulesets for it, as the free plan has none for a private
+# repository, and `yes` otherwise. A refusal for any other reason, such as a
+# missing permission, is unread: exit 1.
+#
+# They need only read access to the repository, so they answer a non-admin too.
 # Run it with the working directory at the project root. It writes nothing.
 #
 # Exit codes: 0 answered; 1 the feature list or GitHub could not be read, or a
-# wanted job is only in this checkout, with the reason on stderr; 2 usage error.
+# wanted job is only in this checkout (`jobs` and `missing`), with the reason on
+# stderr; 2 usage error.
 #
 # Bash 3.2 compatible. Never `cd`.
 set -uo pipefail
 
 script_directory="${BASH_SOURCE[0]%/*}"
-usage_line="usage: required-ci-checks.sh jobs --owner <owner> --repo <repo> [--default-branch-only] | missing --owner <owner> --repo <repo> [--local-jobs]"
+usage_line="usage: required-ci-checks.sh jobs --owner <owner> --repo <repo> [--default-branch-only] | missing --owner <owner> --repo <repo> [--local-jobs] | offered --owner <owner> --repo <repo>"
 
 usage_error() {
   echo "$usage_line" >&2
@@ -70,19 +78,35 @@ while [ "$#" -gt 0 ]; do
   shift 2
 done
 case "$mode" in
-  jobs | missing) { [ -n "$owner" ] && [ -n "$repository" ]; } || usage_error ;;
+  jobs | missing | offered) { [ -n "$owner" ] && [ -n "$repository" ]; } || usage_error ;;
   *) usage_error ;;
 esac
+
+if ! default_branch="$(gh api "repos/$owner/$repository" --jq '.default_branch' 2>/dev/null)" || [ -z "$default_branch" ]; then
+  echo "could not read the default branch of $owner/$repository" >&2
+  exit 1
+fi
+
+# shellcheck disable=SC2034 # read by the sourced library
+REPO="$owner/$repository"
+DECLARED_REQUIRED=''
+GREEN_BLOCKER=''
+# shellcheck source=.gaia/scripts/pr-wait-merge-green-lib.sh
+. "$script_directory/pr-wait-merge-green-lib.sh"
+
+if [ "$mode" = offered ]; then
+  if ! read_branch_rules "$default_branch"; then
+    echo "could not read whether GitHub offers $owner/$repository required checks" >&2
+    exit 1
+  fi
+  if [ "$RULES_ARE_UNAVAILABLE" = yes ]; then echo no; else echo yes; fi
+  exit 0
+fi
 
 # An absent or empty array must fail, because an empty answer means nothing is
 # missing: jq -e exits non-zero when it prints nothing.
 if ! wanted_checks="$(jq -er '.features[] | select(.id == "required-ci-checks") | .checks[]' "$features_file" 2>/dev/null)"; then
   echo "could not read the required CI checks listed in .gaia/setup-features.json" >&2
-  exit 1
-fi
-
-if ! default_branch="$(gh api "repos/$owner/$repository" --jq '.default_branch' 2>/dev/null)" || [ -z "$default_branch" ]; then
-  echo "could not read the default branch of $owner/$repository" >&2
   exit 1
 fi
 
@@ -129,12 +153,6 @@ if [ "$mode" = jobs ]; then
   exit 0
 fi
 
-# shellcheck disable=SC2034 # read by the sourced library
-REPO="$owner/$repository"
-DECLARED_REQUIRED=''
-GREEN_BLOCKER=''
-# shellcheck source=.gaia/scripts/pr-wait-merge-green-lib.sh
-. "$script_directory/pr-wait-merge-green-lib.sh"
 if ! read_declared_required "$default_branch"; then
   echo "$GREEN_BLOCKER" >&2
   exit 1

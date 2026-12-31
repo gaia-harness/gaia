@@ -4,7 +4,7 @@ description: Runs the single post-init onboarding. Detects the situation and run
 disable-model-invocation: true
 ---
 
-Set up this machine, the GitHub repository and the team settings, doing only what this clone still owes. Any developer may run it at any time. A plain run with every decision recorded changes nothing, except that the label sync repairs GAIA's labels and an admin's run registers a missing `GAIA-Audit` check, asks about a listed CI check the default branch does not require, and decides again the `not-applicable` records made while the origin read as another host.
+Set up this machine, the GitHub repository and the team settings, doing only what this clone still owes. Any developer may run it at any time. A plain run with every decision recorded changes nothing, except that the label sync repairs GAIA's labels and an admin's run registers a missing `GAIA-Audit` check, asks about a listed CI check the default branch does not require, and decides again the `not-applicable` records made while the origin read as another host, or while the GitHub plan offered no required checks.
 
 Values in capitals (`OWNER`, `MAY_RECORD_PROJECT`) are yours to remember. Each Bash call is a new shell, so declare the ones a block uses in the same call. `<owner>`, `<repo>` and `<default-branch>` stand for the same values.
 
@@ -87,6 +87,12 @@ When the repository exists, remember `ADMIN` and `AUTH_STATUS` from:
 When `ADMIN` is `true` and `AUTH_STATUS` is `ok`:
 
 ```bash
+bash .gaia/scripts/required-ci-checks.sh offered --owner <owner> --repo <repo>
+```
+
+Remember the answer, `yes` or `no`, as `CHECKS_OFFERED`. On a non-zero exit it is empty: go on as for `yes`. On `no`, this GitHub plan has no branch protection for the repository, so the registration below is not owed: skip its read.
+
+```bash
 gh api "repos/<owner>/<repo>/branches/<default-branch>/protection/required_status_checks" --jq '.contexts[]' 2>/dev/null  # GAIA-Audit registered?
 ```
 
@@ -138,7 +144,7 @@ Read `.claude/skills/gaia/references/setup/sandbox.md` now and run the part the 
 
 ### Recommended defaults
 
-`github-repo.md` sends you here once the repository exists. Run Phase 1's `detect-remote`, repository and `check-admin` calls again and remember their values, then `## Who records project decisions` again.
+`github-repo.md` sends you here once the repository exists. Run Phase 1's `detect-remote`, repository, `offered` and `check-admin` calls again and remember their values, then `## Who records project decisions` again.
 
 Unless `ADMIN` is `true` and `AUTH_STATUS` is `ok`, print this and go to Phase 3.5:
 
@@ -146,7 +152,7 @@ Unless `ADMIN` is `true` and `AUTH_STATUS` is `ok`, print this and go to Phase 3
 GitHub provisioning needs repo-admin permission and an authenticated gh (yours: admin=<admin>, auth_status=<auth_status>). Skipping the admin-only steps (branch protection, the GAIA-Audit required-check registration, Dependabot alerts, delete-branch-on-merge, auto-merge, and squash-only merges). Per-machine setup still completes. Ask a repo admin to finish the GitHub side, or gain admin access and re-run /setup-gaia.
 ```
 
-Otherwise run these three in order.
+Otherwise run these three in order. When `CHECKS_OFFERED` is `no`, run only the third.
 
 #### Protect the default branch
 
@@ -197,6 +203,10 @@ Until GAIA-Audit is registered, GitHub does not require the audit: a pull reques
 Run `github-repo.md`'s `## Remaining defaults`.
 
 ## Phase 3.5: Team settings (every run)
+
+### A plan without required checks
+
+When `CHECKS_OFFERED` is `no`, read `github-repo.md` unless you have, and run its `## A plan without required checks`.
 
 ### Owed GitHub settings
 

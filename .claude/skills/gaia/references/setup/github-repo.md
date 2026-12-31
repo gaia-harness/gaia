@@ -1,8 +1,8 @@
 # GitHub repository
 
-`/setup-gaia` Phase 3 runs `## Connect the repository`, and Phase 3.5 runs `## Owed and recorded settings`.
+`/setup-gaia` Phase 3 runs `## Connect the repository`, and Phase 3.5 runs `## A plan without required checks` and `## Owed and recorded settings`.
 
-Contents: Connect the repository; CODEOWNERS placeholder; Push protection; First CI run; Remaining defaults; Owed and recorded settings.
+Contents: Connect the repository; CODEOWNERS placeholder; Push protection; First CI run; Remaining defaults; A plan without required checks; Owed and recorded settings.
 
 ## Connect the repository
 
@@ -297,6 +297,30 @@ On success, print `Dependabot security alerts are on. GAIA updates vulnerable pa
 
 On failure, record nothing, print `GAIA couldn't change the security settings on <owner>/<repo>. Someone with admin access can finish it with:`, each `manual_commands` entry, then `If your organization manages these settings, an organization admin needs to make this change.`, and continue.
 
+## A plan without required checks
+
+`CHECKS_OFFERED` is `no`: GitHub refuses branch protection and rulesets here because of the plan, whoever asks.
+
+```bash
+PLAN_NEWS=no
+if [ "$MAY_RECORD_PROJECT" = admin ]; then
+  for id in branch-protection gaia-audit-check required-ci-checks; do
+    # A `declined` stands: it also ends the offers after a change of plan.
+    jq -e --arg id "$id" '.setup_decisions[$id] | . == "not-applicable" or . == "declined"' .gaia/project.json >/dev/null 2>&1 && continue
+    .gaia/cli/gaia setup record "$id" not-applicable && PLAN_NEWS=yes
+  done
+else
+  PLAN_NEWS=yes
+fi
+printf 'PLAN_NEWS=%s\n' "$PLAN_NEWS"
+```
+
+On `yes`, tell the user this once. On `no`, an earlier run did:
+
+```
+This GitHub plan has no branch protection for private repositories, so GitHub cannot require the GAIA audit or the CI checks. When you merge through Claude, GAIA still checks both. A pull request merged with the button on github.com skips them. After you move to a paid plan or make the repository public, run /setup-gaia again to turn the protection on.
+```
+
 ## Owed and recorded settings
 
 Run both blocks. The first acts only when the origin is on another host, the second only for an admin on github.com:
@@ -334,6 +358,6 @@ fi
 true
 ```
 
-A missing protection rule or check is not recorded: the next run repairs it in Phase 3.
+A missing protection rule or check is not recorded, except on a plan without required checks: the next run repairs it in Phase 3.
 
 Then, when `MAY_RECORD_PROJECT` is `admin`: run `## Push protection` when `push-protection` is owed, and the owed items of `## Remaining defaults`.

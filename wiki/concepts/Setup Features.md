@@ -24,7 +24,7 @@ A setup feature is one decision `/setup-gaia` owns: a machine tool, a GitHub set
 
 ## Decisions
 
-A decision is `applied`, `declined` or `not-applicable`. `not-applicable` records a feature that cannot apply here: no global statusline, an incapable sandbox, an origin that is not on github.com.
+A decision is `applied`, `declined` or `not-applicable`. `not-applicable` records a feature that cannot apply here: no global statusline, an incapable sandbox, an origin that is not on github.com, a GitHub plan without required checks. `/setup-gaia` drops the records it made for that origin or that plan once the reason is gone, so those ids are owed again.
 
 Project-scope decisions live in `.gaia/project.json` under `setup_decisions` (see [[Project Config]]); machine-scope decisions live in `.gaia/local/setup-state.json` under `decisions` (see [[Local Working State]]).
 
@@ -35,7 +35,7 @@ Project-scope decisions live in `.gaia/project.json` under `setup_decisions` (se
 
 A release can add a check to `required-ci-checks`, and a recorded project is not undecided, so drift alone never reports it. `.gaia/scripts/required-ci-checks.sh missing` compares the list with what the default branch requires now, through branch protection or a ruleset, and names each listed check whose job is on the default branch but is not required. The update's drift step passes `--local-jobs`, so it also reports a job the update itself brings. No record of the settled checks is kept, because GitHub holds the answer.
 
-- Only an `applied` record is compared.
+- Only an `applied` record is compared, and `/setup-gaia` compares it only where the GitHub plan offers required checks.
 - `/setup-gaia` asks an admin on the default branch, on each run until the check is required or skipped. An admin may have removed a check on purpose, so a recorded project never gets one added without a question. Skipping records `declined`, which ends the offers for later checks too, and leaves the checks already required in place.
 - Registration writes to classic branch protection only. When an admin's run cannot read required status checks there (a classic rule without them, or no rule because `/setup-gaia` could not create one), the admin is told to add the check in the repository settings. On a branch only a ruleset protects, `/setup-gaia` first creates a classic rule, so it asks and registers there.
 - `/update-gaia` never asks about or registers these checks, for an undecided project either: it reports them and points to `/setup-gaia`. The new job reaches the default branch when the update merges, and requiring it earlier would block every other pull request.

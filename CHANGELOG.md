@@ -10,6 +10,11 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+### Fixed
+
+- **Claude no longer merges ahead of CI in a private repository on GitHub's free plan:** GitHub cannot require checks there, so a pull request that takes a review instead of an audit, such as an `/update-deps` bump or a documentation change, could merge with CI still running or red. Claude now waits for GAIA's own CI jobs, reports a failed one instead of merging, and holds the merge when it cannot read them (#4687).
+- **`/setup-gaia` understands GitHub's free plan:** in a private repository there, it tried to protect the default branch on every run, failed, and told an admin to get admin access. It now skips those steps and says once that GitHub cannot require the audit or CI on this plan, so a merge with the github.com button skips them. After you move to a paid plan or make the repository public, run `/setup-gaia` again to turn the protection on (#4680).
+
 ## [2.4.7] - 2026-12-30
 
 ### Changed

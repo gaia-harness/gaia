@@ -61,6 +61,9 @@ write_gh_stub() {
 printf '%s\n' "$*" >>"$GH_LOG"
 case "$*" in
   *"-X "*) printf 'MUTATION %s\n' "$*" >>"$GH_LOG"; cat >/dev/null; exit 0 ;;
+  "api repos/o/r --jq .default_branch") echo main ;;
+  "api repos/{owner}/{repo}/rules/branches/main?per_page=100 "*)
+    [ -z "${GH_RULES_REFUSAL:-}" ] || { printf '{"message":"%s","status":"403"}' "$GH_RULES_REFUSAL"; exit 1; } ;;
   "api repos/o/r/branches/main --jq .name") echo main ;;
   "api repos/o/r/branches/main/protection") echo '{}' ;;
   "api repos/o/r/branches/main/protection/required_status_checks --jq .contexts") echo '["GAIA-Audit", "Vitest"]' ;;
@@ -285,7 +288,7 @@ who_records() {
   local repo="$1"
   shift
   run_block "$repo" "$(block_under "${REFERENCES}/setup-decisions.md" '## Who records project decisions')" \
-    FOUND= HOST= ADMIN= AUTH_STATUS= DEFAULT_BRANCH= "$@"
+    FOUND= HOST= ADMIN= AUTH_STATUS= DEFAULT_BRANCH= CHECKS_OFFERED= "$@"
 }
 
 # bats test_tags=protected
@@ -319,6 +322,83 @@ who_records() {
   grep -qx 'MAY_RECORD_PROJECT=none' <<<"$output" || { echo "case admin on another branch: $output"; return 1; }
   run who_records "$repo" FOUND=true HOST=git.example.com
   grep -qx 'MAY_RECORD_PROJECT=none' <<<"$output" || { echo "case other host on another branch: $output"; return 1; }
+}
+
+# ---------------------------------------------------------------------------
+# A plan without required checks
+# ---------------------------------------------------------------------------
+
+PLAN_IDS=(branch-protection gaia-audit-check required-ci-checks)
+ADMIN_ON_MAIN=(FOUND=true HOST=github.com ADMIN=true AUTH_STATUS=ok DEFAULT_BRANCH=main)
+
+# checks_offered: the answer Phase 1 reads, from the real script.
+checks_offered() {
+  (cd "$REPO_ROOT" && bash .gaia/scripts/required-ci-checks.sh offered --owner o --repo r 2>/dev/null)
+}
+
+plan_block() {
+  block_under "${REFERENCES}/github-repo.md" '## A plan without required checks'
+}
+
+# assert_plan_ids <repo> <value>: all three records hold the value.
+assert_plan_ids() {
+  local id
+  for id in "${PLAN_IDS[@]}"; do
+    [ "$(decision "$1" "$id")" = "$2" ] || { echo "${id}: '$(decision "$1" "$id")', expected '$2'"; return 1; }
+  done
+}
+
+@test "a plan without required checks is recorded and told once, and a later offer brings the steps back" {
+  local repo id answer
+  repo="$(make_repo free-plan)"
+  # Applied before a move down to the free plan, so the record is overwritten.
+  in_repo "$repo" .gaia/cli/gaia setup record branch-protection applied >/dev/null
+  in_repo "$repo" .gaia/cli/gaia setup record squash-only not-applicable >/dev/null
+  answer="$(GH_RULES_REFUSAL='Upgrade to GitHub Pro or make this repository public to enable this feature.' checks_offered)"
+  [ "$answer" = no ]
+  # Someone who may not record is told each time, and nothing is written.
+  run run_block "$repo" "$(plan_block)" MAY_RECORD_PROJECT=none
+  grep -qx 'PLAN_NEWS=yes' <<<"$output" || { echo "none: $output"; return 1; }
+  [ -z "$(decision "$repo" gaia-audit-check)" ]
+  run run_block "$repo" "$(plan_block)" MAY_RECORD_PROJECT=admin
+  grep -qx 'PLAN_NEWS=yes' <<<"$output" || { echo "first run: $output"; return 1; }
+  assert_plan_ids "$repo" not-applicable
+  # Neither a later run on the plan nor an unread answer brings them back.
+  for answer in no ''; do
+    who_records "$repo" "${ADMIN_ON_MAIN[@]}" CHECKS_OFFERED="$answer" >/dev/null
+    assert_plan_ids "$repo" not-applicable
+  done
+  run run_block "$repo" "$(plan_block)" MAY_RECORD_PROJECT=admin
+  [ "$output" = 'PLAN_NEWS=no' ] || { echo "second run: $output"; return 1; }
+  answer="$(checks_offered)"
+  [ "$answer" = yes ]
+  who_records "$repo" "${ADMIN_ON_MAIN[@]}" ADMIN=false CHECKS_OFFERED="$answer" >/dev/null
+  assert_plan_ids "$repo" not-applicable
+  who_records "$repo" "${ADMIN_ON_MAIN[@]}" CHECKS_OFFERED="$answer" >/dev/null
+  assert_plan_ids "$repo" ''
+  [ "$(decision "$repo" squash-only)" = not-applicable ]
+  assert_no_mutation
+}
+
+@test "a plan without required checks keeps a declined record, and an offer drops no record made for another reason" {
+  local repo
+  repo="$(make_repo free-plan-declined)"
+  in_repo "$repo" .gaia/cli/gaia setup record required-ci-checks declined >/dev/null
+  run_block "$repo" "$(plan_block)" MAY_RECORD_PROJECT=admin >/dev/null
+  [ "$(decision "$repo" required-ci-checks)" = declined ]
+  who_records "$repo" "${ADMIN_ON_MAIN[@]}" CHECKS_OFFERED=yes >/dev/null
+  [ "$(decision "$repo" required-ci-checks)" = declined ]
+  # A project with none of the jobs, on a plan that offers required checks.
+  in_repo "$repo" .gaia/cli/gaia setup record branch-protection applied >/dev/null
+  in_repo "$repo" .gaia/cli/gaia setup record required-ci-checks not-applicable >/dev/null
+  who_records "$repo" "${ADMIN_ON_MAIN[@]}" CHECKS_OFFERED=yes >/dev/null
+  [ "$(decision "$repo" required-ci-checks)" = not-applicable ]
+}
+
+@test "a refusal that is not the plan's leaves the protection steps as they are" {
+  run env GH_RULES_REFUSAL='Must have admin rights to Repository.' bash -c 'cd "$1" && bash .gaia/scripts/required-ci-checks.sh offered --owner o --repo r 2>/dev/null' _ "$REPO_ROOT"
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
 }
 
 # ---------------------------------------------------------------------------
@@ -674,6 +754,7 @@ standalone_not_applicable_block() {
   block="$(block_under "${REFERENCES}/standalone-features.md" '## New required CI checks')"
   repo="$(make_repo new-required-checks)"
   cat >"${repo}/.gaia/scripts/required-ci-checks.sh" <<'STUB'
+[ "$*" != 'offered --owner o --repo r' ] || { [ -z "${CHECKS_FAIL:-}" ] || exit 1; echo "${OFFERED:-yes}"; exit 0; }
 [ "$*" = 'missing --owner o --repo r' ] || { echo "unexpected call: $*" >&2; exit 2; }
 [ -z "${CHECKS_FAIL:-}" ] || exit 1
 printf '%b' "${MISSING:-}"
@@ -688,6 +769,7 @@ STUB
   [ "$(run_block "$repo" "$block" "${missing_two[@]}" MAY_RECORD_PROJECT=none)" = 'CHECKS_OWED Vitest and Playwright,Value sets' ] || { echo "case non-admin"; return 1; }
   [ -z "$(run_block "$repo" "$block" HOST=github.com OWNER=o REPO=r MAY_RECORD_PROJECT=admin)" ] || { echo "case nothing missing"; return 1; }
   [ -z "$(run_block "$repo" "$block" "${missing_two[@]}" HOST=git.example.com MAY_RECORD_PROJECT=not-applicable-only)" ] || { echo "case other host"; return 1; }
+  [ -z "$(run_block "$repo" "$block" "${missing_two[@]}" OFFERED=no MAY_RECORD_PROJECT=none)" ] || { echo "case a plan without required checks"; return 1; }
   [ "$(run_block "$repo" "$block" "${missing_two[@]}" CHECKS_FAIL=1 MAY_RECORD_PROJECT=admin)" = CHECKS_UNREADABLE ] || { echo "case unreadable"; return 1; }
   [ "$(decision "$repo" required-ci-checks)" = applied ] || { echo "the comparison changed the record"; return 1; }
 }

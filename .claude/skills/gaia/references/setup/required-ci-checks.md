@@ -16,6 +16,12 @@
 
 `admin` is not `true`, or `auth_status` is not `"ok"`: record nothing, say `Making the CI checks required needs a repository admin: ask one to run /setup-gaia.`, and stop.
 
+```bash
+bash .gaia/scripts/required-ci-checks.sh offered --owner <owner> --repo <repo>
+```
+
+`no`: this GitHub plan has no required checks. Tell the user the message in `github-repo.md`'s `## A plan without required checks`, unless this run already did, record `not-applicable` and stop. A non-zero exit: show the error, record nothing and stop.
+
 List the jobs the default branch still has. Never require one it lacks: that would block every pull request.
 
 ```bash
