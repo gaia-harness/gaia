@@ -50,11 +50,12 @@
 #   Every bypass denies when the driver's record for local HEAD exists and is
 #   not clean, when the merge's `--match-head-commit` names a head other than
 #   local HEAD or it runs `--auto` without that flag, and, where GitHub offers
-#   the repository no required checks, while CI on the pull request is pending,
-#   failed or unread (pr-merge-audit-check-github.sh), all before it posts any
-#   stamp. Bypasses 3 and 4 also deny when the pull request's review record is
-#   incomplete (pr-merge-audit-check-review.sh). A clean record for local HEAD
-#   sends a bypass to the record check (5), with no review and no stamp.
+#   the repository no required checks, while a CI job GAIA waits for there is
+#   pending, failed or unread (pr-merge-audit-check-github.sh), all before it
+#   posts any stamp. Bypasses 3 and 4 also deny when the pull request's review
+#   record is incomplete (pr-merge-audit-check-review.sh). A clean record for
+#   local HEAD sends a bypass to the record check (5), with no review and no
+#   stamp.
 #
 #   5. The record check above. It also denies when the pull request's own copy
 #      of .gaia/audit/path-classes.json does not read.
