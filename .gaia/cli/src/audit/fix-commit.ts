@@ -69,7 +69,10 @@ type ProtectedPathStatus = 'not-protected' | 'protected' | 'unknown';
  * the read timed out, or it gave no answer for that file.
  */
 export const protectedPathStatuses = (
-  context: FlowContext,
+  context: Pick<
+    FlowContext,
+    'auditFolder' | 'effects' | 'machineryRoot' | 'root'
+  >,
   files: readonly string[],
   {alsoRoot = ''}: {alsoRoot?: string} = {}
 ): ReadonlyMap<string, ProtectedPathStatus> => {

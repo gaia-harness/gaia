@@ -52,7 +52,9 @@ const ENFORCEMENT_WRITE = /(?<![\w#${])ENFORCEMENT_PATHS\b/;
 // or another line writes the list: the branch may have changed the list before
 // the reviewed head, so a dropped entry would narrow the audit of a path it
 // lists.
-const headEnforcementPaths = (context: FlowContext): string[] | undefined => {
+const headEnforcementPaths = (
+  context: Pick<FlowContext, 'effects' | 'root'>
+): string[] | undefined => {
   const source = showAt(context, 'HEAD', ENFORCEMENT_LIST_PATH) ?? '';
   const lines = source.split('\n').map((line) => line.trim());
   const start = lines.indexOf('ENFORCEMENT_PATHS=(');
@@ -90,7 +92,10 @@ type FullAuditNeed = {
  * read.
  */
 export const fullAuditNeeds = (
-  context: FlowContext,
+  context: Pick<
+    FlowContext,
+    'auditFolder' | 'effects' | 'machineryRoot' | 'root'
+  >,
   files: readonly string[]
 ): FullAuditNeed[] => {
   // With no path there is nothing a list could name.
@@ -135,7 +140,7 @@ export const fullAuditNeeds = (
  * widens the class. Undefined when git cannot read them.
  */
 const instructionWikiMentions = (
-  context: FlowContext,
+  context: Pick<FlowContext, 'base' | 'effects' | 'root'>,
   instructionGlobs: readonly string[]
 ): string | undefined => {
   // Colour codes in the output would split a page path from its match.
@@ -176,7 +181,7 @@ const isNeverInstruction = (file: string): boolean =>
  * existed), make every file instruction prose, so none is proven prose only.
  */
 export const instructionProseFor = (
-  context: FlowContext,
+  context: Pick<FlowContext, 'base' | 'effects' | 'root'>,
   classes: PathClassesResult
 ): ((file: string) => boolean) => {
   if (!classes.ok) return () => true;
@@ -208,7 +213,7 @@ const LINK_MODES = new Set(['120000', '160000']);
  * either side. Undefined when git cannot list them.
  */
 export const unprovableModePaths = (
-  context: FlowContext,
+  context: Pick<FlowContext, 'effects' | 'root'>,
   range: string
 ): ReadonlySet<string> | undefined => {
   const diff = git(
