@@ -1,17 +1,17 @@
 ---
 type: meta
-title: 'Lint Report 2026-12-30'
-created: 2026-12-30
-updated: 2026-12-30
+title: 'Lint Report 2027-01-01'
+created: 2027-01-01
+updated: 2027-01-01
 tags: [meta, lint]
 status: developing
 ---
 
-# Lint Report: 2026-12-30
+# Lint Report: 2027-01-01
 
 ## #11: Wiki drift check
 
-✓ Wiki in sync with HEAD (597ccc2).
+✓ Wiki in sync with HEAD (8564b1c).
 
 ## #12: Dead repo-relative paths
 
@@ -36,7 +36,3 @@ status: developing
 ## #17: Broken wikilinks
 
 ✓ No broken wikilinks.
-
-## Summary
-
-Drift severity none, 0 commits behind HEAD. No findings in any check.

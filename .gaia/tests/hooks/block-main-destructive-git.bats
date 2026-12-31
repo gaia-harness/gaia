@@ -139,18 +139,73 @@ add_worktree() {
 }
 
 @test "a force push is refused for its target only when main or master is the whole ref name" {
-  local command
+  local command flag
   on_feature
-  for command in 'origin main' 'origin master' 'origin HEAD:main' 'origin +main' \
-    'origin refs/heads/main' 'origin feature:refs/heads/master' 'origin feature:heads/main'; do
-    echo "case: $command"
-    run_hook "git push --force $command"
-    assert_denied_by_json
-    grep -qF 'Force-push to main/master is forbidden' <<<"$output"
+  for flag in --force --force-with-lease --force-with-lease=main --force-with-lease=main:abc123; do
+    for command in 'origin main' 'origin master' 'origin HEAD:main' 'origin HEAD:master' \
+      'origin +main' 'origin +master' 'origin refs/heads/main' 'origin refs/heads/master' \
+      'origin feature:refs/heads/master' 'origin feature:heads/main'; do
+      for arguments in "$flag $command" "$command $flag"; do
+        echo "case: $arguments"
+        run_hook "git push $arguments"
+        assert_denied_by_json
+        grep -qF 'Force-push to main/master is forbidden' <<<"$output"
+      done
+    done
+    for command in fix-domain maintenance webmaster feature/main feature:fix-domain; do
+      echo "case: $flag $command"
+      run_row "allow|feature|||git push $flag origin $command"
+    done
   done
-  for command in fix-domain webmaster feature/main feature:fix-domain; do
-    echo "case: $command"
-    run_row "allow|feature|||git push --force origin $command"
+
+  # With no refspec the push targets the checked-out branch.
+  for branch in main master; do
+    git -C "$REPO" checkout --quiet -B "$branch"
+    for flag in --force -f --force-with-lease "--force-with-lease=$branch" "--force-with-lease=$branch:abc123"; do
+      for arguments in "$flag" "$flag origin"; do
+        echo "case: on $branch, $arguments"
+        run_hook "git push $arguments"
+        assert_denied_by_json
+        grep -qF "Plain 'git push' from main/master is forbidden" <<<"$output"
+      done
+    done
+  done
+}
+
+# Claude Code strips wrappers such as `timeout` and `nohup` before it matches a
+# rule, so these rules refuse a wrapped `git push --force-with-lease <remote>`
+# of `main`, `master` or `<source>:main`, which the hook does not read. They
+# miss other wrapped spellings, such as the flag after the branch,
+# `--force-with-lease=main`, `refs/heads/main` or `+main`.
+# bats test_tags=protected
+@test "the lease deny rules match main or master only as a whole branch name" {
+  REPO_ROOT=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)
+  . "$REPO_ROOT/.gaia/tests/helpers/gh-allow-list.sh"
+
+  local settings rule rules command branch is_denied
+  for settings in .claude/settings.json apps/web/.claude/settings.json; do
+    rules=$(jq -r '.permissions.deny[] | select(startswith("Bash(git push --force-with-lease ")) | .[5:-1]' "$REPO_ROOT/$settings")
+    [ -n "$rules" ]
+
+    for branch in main master; do
+      for command in "origin $branch" "origin $branch --no-verify" "origin HEAD:$branch" \
+        "origin HEAD:$branch --no-verify"; do
+        echo "case: $settings denies $command"
+        is_denied=no
+        while IFS= read -r rule; do
+          if gh_command_matches_rule "git push --force-with-lease $command" "$rule"; then is_denied=yes; fi
+        done <<<"$rules"
+        [ "$is_denied" = yes ]
+      done
+    done
+
+    for command in fix-domain maintenance webmaster main-nav master-list feature/main feature/master \
+      HEAD:fix-domain HEAD:main-nav; do
+      echo "case: $settings allows $command"
+      while IFS= read -r rule; do
+        if gh_command_matches_rule "git push --force-with-lease origin $command" "$rule"; then return 1; fi
+      done <<<"$rules"
+    done
   done
 }
 
