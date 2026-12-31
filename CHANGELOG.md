@@ -13,6 +13,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 ### Changed
 
 - **Pull request CI runs Vitest and Playwright at the same time:** the `Vitest and Playwright` check waits for the slower of the two instead of both in turn. It keeps its name and needs both to pass, at the cost of slightly more GitHub Actions minutes, because each part sets up its own job (#4726).
+- **Audits take less time and cost less:** when your pull request's CI runs the full test suite and Playwright, `gaia audit run` leaves both to CI, runs only the tests related to each fix, and takes a red CI check as a finding to fix; without such a CI check it still runs them itself. It also no longer asks a model again at the end about tests its fixes changed, and lists those it did not judge as not judged. A Minor that one of its own fixes broke and it could not repair is now listed instead of stopping the run, while a Critical, Major or security finding still stops it (#4727).
 
 ### Fixed
 
