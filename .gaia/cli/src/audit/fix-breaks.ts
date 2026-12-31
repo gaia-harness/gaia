@@ -320,6 +320,20 @@ const settleBreak = (
   else finding.admittedAs = 'fix-break';
 };
 
+/**
+ * The new breaks whose hold has ended, which `settleHeldBreaks` settles next. A
+ * held break got no check of the brief, and settling drops an unchecked claim,
+ * so the caller checks these first.
+ */
+export const releasedNewBreaks = (context: FlowContext): Finding[] =>
+  context.state.findings.filter(
+    (finding) =>
+      heldBreaks.get(finding)?.isNew === true &&
+      isUnsettledMinor(context, finding) &&
+      !isSecurityHeld(context, finding) &&
+      !isHarmless(finding)
+  );
+
 /** Settles each break held as security that nothing holds any longer. */
 export const settleHeldBreaks = (context: FlowContext): void => {
   for (const finding of context.state.findings) {

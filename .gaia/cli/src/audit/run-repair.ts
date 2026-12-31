@@ -355,10 +355,13 @@ export const reviewFix = async (
       repairs,
     };
 
-    await admitRequirementBreaks(context, newMinorBreaks(context, answer), {
-      isBreak: true,
-    });
-    settleMinorBreaks(context, answer);
+    try {
+      await admitRequirementBreaks(context, newMinorBreaks(context, answer), {
+        isBreak: true,
+      });
+    } finally {
+      settleMinorBreaks(context, answer);
+    }
   };
 
   // Before a challenger can stop the run, whose record then holds the marks, and

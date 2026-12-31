@@ -32,6 +32,7 @@ import {MAXIMUM_CI_FIXES} from './ci-verdict.js';
 import {describedReview} from './description-review.js';
 import {checkingWording} from './false-wording.js';
 import {excludeUntracked} from './fix-exclude.js';
+import {runOwedPlaywright} from './fix-final-gate.js';
 import {recordUnchangedSiblings} from './fix-siblings.js';
 import {flowSteps} from './flow-steps.js';
 import type {FlowSteps} from './flow-steps.js';
@@ -270,6 +271,8 @@ export const ciPath = async (flow: Flow): Promise<void> => {
   if (waited.kind === 'new-failures') {
     throw park(`CI red: ${waited.findings[0]?.summary ?? 'a required check'}`);
   }
+
+  await runOwedPlaywright(context);
 };
 
 /** The final gate, the prose check, the oracles, worthiness and CI. */

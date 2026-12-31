@@ -301,11 +301,11 @@ export const addFindings = (
     )
     .map(withSecurityMark)
     .filter((entry) => {
-      if (!isWeakTestReport(entry)) return true;
+      // Whatever else it names, one that does not say the fix worked says the
+      // weak test it is filed under is still weak.
+      if (entry.worked_before !== true) recordStillWeak(context.state, entry);
 
-      recordStillWeak(context.state, entry);
-
-      return false;
+      return !isWeakTestReport(entry);
     })
     .filter((entry) => {
       const reReport = absorbReReport(context, entry, tracked);

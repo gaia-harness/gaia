@@ -1,9 +1,11 @@
+// gaia-line-limit: exempt until this file is split
 import {afterEach, beforeEach, describe, expect, test} from 'vitest';
 import {mkdirSync, mkdtempSync, readFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import type {Effects} from '../effects.js';
 import {realEffects} from '../effects.js';
+import {runOwedPlaywright} from '../fix-final-gate.js';
 import {runGate} from '../gate.js';
 import {isSuiteLeftToCi, requiredCommands} from '../left-to-ci.js';
 import type {FlowContext} from '../state.js';
@@ -18,6 +20,7 @@ import {
 
 const REQUIRED = 'Vitest and Playwright';
 const PLAYWRIGHT = 'pnpm -C apps/web exec playwright test --pass-with-no-tests';
+const INTO_MAIN = {baseBranch: 'main'};
 const WORKFLOW = '.github/workflows/tests.yml';
 const APP_FILE = 'apps/web/app/a.ts';
 const RELATED =
@@ -90,6 +93,56 @@ describe('the commands a required check stands for', () => {
     ],
   ])('a workflow stands for nothing when %s', (_name, text, required) => {
     expect(requiredCommands(text, required)).toEqual([]);
+  });
+
+  test.each([
+    ['names another branch', 'branches: [release]'],
+    ['takes a branch back', "branches: ['**', '!main']"],
+    ['ignores branches', 'branches-ignore: [release]'],
+    ['leaves out later commits', 'types: [opened]'],
+  ])('a pull_request trigger that %s proves nothing', (_name, filter) => {
+    const text = SPLIT.replace('branches: [main]', filter);
+
+    expect(requiredCommands(text, [REQUIRED], INTO_MAIN)).toEqual([]);
+  });
+
+  test.each([
+    'branches: [main]',
+    'branches: ["**"]',
+    'types: [opened, synchronize, reopened]',
+  ])('a pull_request trigger with %s still starts', (filter) => {
+    const text = SPLIT.replace('branches: [main]', filter);
+
+    expect(requiredCommands(text, [REQUIRED], INTO_MAIN)).toContain(
+      'pnpm test:ci'
+    );
+  });
+
+  test.each([
+    "steps.filter.outputs.code != 'false'",
+    'steps.filter.outputs.code',
+  ])('a step gated on %s is taken as running', (condition) => {
+    const text = SPLIT.replace("matrix.suite == 'vitest'", condition);
+
+    expect(requiredCommands(text, [REQUIRED])).toContain('pnpm test:ci');
+  });
+
+  test('a step gated on another matrix test than equality stands for nothing', () => {
+    const text = SPLIT.replace(
+      "matrix.suite == 'vitest'",
+      "matrix.suite != 'playwright'"
+    );
+
+    expect(requiredCommands(text, [REQUIRED])).not.toContain('pnpm test:ci');
+  });
+
+  test('a required job that only prints a needed result does not stand for that job', () => {
+    const text = SPLIT.replace(
+      'run: test "$RESULT" = success',
+      'run: echo "$RESULT"'
+    );
+
+    expect(requiredCommands(text, [REQUIRED])).toEqual(['echo "$RESULT"']);
   });
 
   test.each([
@@ -335,6 +388,30 @@ describe(
       });
 
       await runGate(context, 'final', 'final-1');
+
+      expect(hasRun(ran, 'pnpm pw')).toBe(true);
+    });
+
+    test('is not Playwright when the pull request changes a root data file', async () => {
+      const {context, ran} = setup({branchFiles: {'config/flags.json': '{}'}});
+
+      await runGate(context, 'final', 'final-1');
+
+      expect(hasRun(ran, 'pnpm pw')).toBe(true);
+    });
+
+    test('is owed again, and run, once a later fix edits a workflow', async () => {
+      const {context, ran} = setup();
+      const {root} = context;
+
+      await runGate(context, 'final', 'final-1');
+      await runOwedPlaywright(context);
+
+      expect(hasRun(ran, 'pnpm pw')).toBe(false);
+
+      write(root, WORKFLOW, SPLIT.replace(PLAYWRIGHT, 'pnpm x'));
+      git(root, 'commit', '-q', '-a', '-m', 'fix');
+      await runOwedPlaywright(context);
 
       expect(hasRun(ran, 'pnpm pw')).toBe(true);
     });

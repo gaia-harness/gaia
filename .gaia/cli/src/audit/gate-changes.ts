@@ -70,7 +70,7 @@ export const changedPaths = (
 };
 
 /** The paths among `paths` that can affect a step of the tier. */
-export const affectingPaths = (
+const affectingPaths = (
   context: FlowContext,
   tier: GateTier,
   paths: readonly string[]

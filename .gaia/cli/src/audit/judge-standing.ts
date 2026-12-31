@@ -9,15 +9,29 @@ import {MAXIMUM_CI_FIXES} from './ci-verdict.js';
 import {firstSentence} from './comment-format.js';
 import {redirectFinding} from './direction-check.js';
 import {findingsPark, parkOnDiscardedTest} from './discarded-test.js';
-import {settleHeldBreaks} from './fix-breaks.js';
+import {releasedNewBreaks, settleHeldBreaks} from './fix-breaks.js';
 import type {JudgeRuling} from './judge.js';
 import {isProtectedCritical, parkProtectedCritical} from './leftover-settle.js';
 import {isRedirectLeft} from './own-fix-review.js';
+import {admitRequirementBreaks} from './requirement-admit.js';
 import {confirmedForRepair, fixAndHold, park, reviewFix} from './run-repair.js';
 import type {Flow} from './run-repair.js';
 import {isRecordedPreexisting} from './security-record.js';
 import type {Finding, FlowContext} from './state.js';
 import {isSettledByCheck} from './state.js';
+
+// A check that stops the run still leaves each ended hold's break marked.
+const checkAndSettleHeldBreaks = async (
+  context: FlowContext
+): Promise<void> => {
+  try {
+    await admitRequirementBreaks(context, releasedNewBreaks(context), {
+      isBreak: true,
+    });
+  } finally {
+    settleHeldBreaks(context);
+  }
+};
 
 // The findings that each stand for a failing security test: held out, or
 // discarded with an abandoned fix.
@@ -219,7 +233,8 @@ export const judgeStanding = async (flow: Flow, why: string): Promise<void> => {
 
         finding.refutation = {by: 'Judge', reason};
         // Here, so a later ruling that parks leaves the marks in the record.
-        settleHeldBreaks(context);
+        // eslint-disable-next-line no-await-in-loop -- as above
+        await checkAndSettleHeldBreaks(context);
       } else {
         // eslint-disable-next-line no-await-in-loop -- a redirect's fix and review must finish before the next ruling
         await redirectIfLeft(flow, {finding, ruling});
@@ -228,7 +243,7 @@ export const judgeStanding = async (flow: Flow, why: string): Promise<void> => {
   }
 
   // A challenger of a redirect's review can end a hold too.
-  settleHeldBreaks(context);
+  await checkAndSettleHeldBreaks(context);
   await context.syncThreads?.();
 
   // The redirects above are the last retry of anything this bound fixed,

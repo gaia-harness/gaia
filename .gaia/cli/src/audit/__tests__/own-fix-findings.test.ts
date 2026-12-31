@@ -171,6 +171,84 @@ describe("the default audit's review of its own fix", () => {
       expect(byText(run, 'the last row is gone')).toBeDefined();
     });
 
+    test.each([
+      [
+        'names a requirement',
+        {requirement: {id: 'Q1', text: 'A refused save is shown.'}},
+      ],
+      ['grades it above Minor', {severity: 'Major'}],
+    ])(
+      'lists the test as still weak beside its own finding when the report %s',
+      async (_name, overrides) => {
+        const run = ownFixRun({
+          findings: [{severity: 'Minor'}, weak],
+          reviews: [
+            [reported({...overrides, id: weak.id, worked_before: false})],
+            [],
+          ],
+        });
+
+        await run.run();
+
+        expect(byText(run, weak.summary)?.outcome).toBe('recorded');
+        expect(byText(run, 'the last row is gone')).toBeDefined();
+      }
+    );
+
+    const secret = 'any visitor can read the admin token';
+
+    test.each([
+      ['flagged security', {failure_scenario: secret, security: true}],
+      [
+        'in the security category',
+        {category: ' Security', failure_scenario: secret},
+      ],
+      [
+        'flagged security, with its words in the summary alone',
+        {failure_scenario: '', security: true, summary: secret},
+      ],
+      [
+        'in the security category, with its words in the summary alone',
+        {category: 'security', failure_scenario: '', summary: secret},
+      ],
+    ])(
+      "copies no words of a security report into the weak test's row when the report is %s",
+      async (_name, overrides) => {
+        const run = ownFixRun({
+          findings: [
+            {severity: 'Minor'},
+            {...weak, failureScenario: 'asserts nothing'},
+          ],
+          reviews: [
+            [reported({...overrides, id: weak.id, worked_before: false})],
+            [],
+          ],
+        });
+
+        await run.run();
+
+        // The run did read the report: its own finding holds the words.
+        expect(JSON.stringify(run.context.state.findings)).toContain(secret);
+
+        // A run turned security publishes no rows, so the finding the row is
+        // built from is checked too.
+        const weakFinding = byText(run, weak.summary);
+
+        expect(weakFinding).toMatchObject({
+          failureScenario: 'asserts nothing',
+          outcome: 'recorded',
+        });
+        expect(JSON.stringify(weakFinding)).not.toContain(secret);
+        expect(
+          JSON.stringify(
+            run.context.state.leftovers.filter(
+              ({summary}) => summary === weak.summary
+            )
+          )
+        ).not.toContain(secret);
+      }
+    );
+
     test('repairs what it broke, as a finding of its own', async () => {
       const run = ownFixRun({
         findings: [{severity: 'Minor'}, weak],

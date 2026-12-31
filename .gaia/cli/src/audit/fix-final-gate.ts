@@ -1,12 +1,42 @@
-/** The final tier of the gate with its repairs, each a fix of its own. */
+/**
+ * The final tier of the gate with its repairs, each a fix of its own, and the
+ * Playwright run a run can owe at its end.
+ */
+import path from 'node:path';
 import {AuditStop} from './audit-stop.js';
 import {MAX_GATE_REPAIRS} from './fix-gate-repairs.js';
 import type {FixOutcome} from './fix.js';
 import {runFix} from './fix.js';
-import {runGate} from './gate.js';
+import {runSteps} from './gate-steps.js';
+import {e2eStep, runGate} from './gate.js';
+import {isPlaywrightOwed} from './left-to-ci.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
+import {timeStage} from './state.js';
 import {gitText} from './step-helpers.js';
+
+/**
+ * Runs, before the run ends, a Playwright run that was left to CI and is owed
+ * again (`isPlaywrightOwed`); parks when it fails.
+ */
+export const runOwedPlaywright = async (
+  context: FlowContext
+): Promise<void> => {
+  if (!isPlaywrightOwed(context)) return;
+
+  context.stage?.('Checks');
+
+  const {isPassing} = await timeStage(context, 'Checks', async () =>
+    runSteps(context, {
+      label: 'owed-e2e',
+      logFile: path.join(context.auditFolder, 'gate-owed-e2e.log'),
+      steps: [e2eStep],
+      tier: 'final',
+    })
+  );
+
+  if (!isPassing) throw new AuditStop('parked', 'final gate: e2e');
+};
 
 /**
  * Runs the final tier; a failing step gets one repair (`maximumRepairs` in

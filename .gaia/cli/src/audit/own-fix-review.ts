@@ -185,39 +185,43 @@ export const reviewOwnFixes = async (
     ].includes(true);
   };
 
-  await admitRequirementBreaks(
-    context,
-    judged.filter(
-      (finding) =>
-        !earlier.has(finding) &&
-        isBrokenByFix(finding) &&
-        !isHarmless(finding) &&
-        !isCriticalOrMajor(finding)
-    ),
-    {isBreak: true}
-  );
+  // The marks go on even when a check stops the run, since its record is how a
+  // later run learns of the breaks.
+  try {
+    await admitRequirementBreaks(
+      context,
+      judged.filter(
+        (finding) =>
+          !earlier.has(finding) &&
+          isBrokenByFix(finding) &&
+          !isHarmless(finding) &&
+          !isCriticalOrMajor(finding)
+      ),
+      {isBreak: true}
+    );
+  } finally {
+    for (const finding of judged) {
+      const isNew = !earlier.has(finding);
+      const isBroken = isBrokenByFix(finding);
 
-  for (const finding of judged) {
-    const isNew = !earlier.has(finding);
-    const isBroken = isBrokenByFix(finding);
+      // A new finding keeps only a claim the brief's check has confirmed.
+      if (isNew && finding.admittedAs !== 'requirement') {
+        delete finding.requirement;
+      }
 
-    // A new finding keeps only a claim the brief's check has confirmed.
-    if (isNew && finding.admittedAs !== 'requirement') {
-      delete finding.requirement;
-    }
-
-    if (isBroken && isHarmless(finding)) {
-      recordHarmlessBreak(finding);
-    } else if (isBroken) {
-      finding.admittedAs = 'fix-break';
-      toRepair.push(finding);
-    } else if (
-      isNew &&
-      (finding.isFromFix === true || !mayBeMissedRepair(finding))
-    ) {
-      recordReviewed(finding, unrepairedReason(finding));
-    } else {
-      toRepair.push(finding);
+      if (isBroken && isHarmless(finding)) {
+        recordHarmlessBreak(finding);
+      } else if (isBroken) {
+        finding.admittedAs = 'fix-break';
+        toRepair.push(finding);
+      } else if (
+        isNew &&
+        (finding.isFromFix === true || !mayBeMissedRepair(finding))
+      ) {
+        recordReviewed(finding, unrepairedReason(finding));
+      } else {
+        toRepair.push(finding);
+      }
     }
   }
 

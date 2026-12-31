@@ -196,7 +196,7 @@ export const maintainerFixTierSteps: readonly GateStep[] = [
 // The opening of the line dev-smoke.sh prints when it exits 0 with no server to test.
 const DEV_SMOKE_SKIPPED = 'GAIA dev smoke: skipped';
 
-const e2eStep: GateStep = {
+export const e2eStep: GateStep = {
   args: ['pw'],
   command: 'pnpm',
   name: 'e2e',

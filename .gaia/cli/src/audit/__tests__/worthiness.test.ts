@@ -1,6 +1,8 @@
 import {describe, expect, test, vi} from 'vitest';
 import type {AuditFlow} from '../session.js';
+import {TEST_VALUE_SOURCE} from '../state.js';
 import {runWorthiness} from '../worthiness-pass.js';
+import {refreshTestRows} from '../worthiness-recorded.js';
 import {testOf} from '../worthiness-route.js';
 import type {RouteElement} from '../worthiness-route.js';
 import {keepJudgedTests} from '../worthiness.js';
@@ -28,6 +30,46 @@ const STALE = element('delete', {
 
 const recordedVerdicts = ({files}: FakeEffects): unknown =>
   JSON.parse(files.get('/audit/unjudged/verdicts.json') ?? '[]');
+
+describe('a run that parks before its last pass', () => {
+  test.each([
+    ['lists a weak test its fix left as it was', 'test', 1],
+    ['keeps a rewritten weak test as fixed', 'rewritten', 0],
+  ])('%s', (_name, signal, rows) => {
+    const {context} = setup({routes: [[element('fix', {signal})]]});
+
+    context.state.judgedTests = [
+      {
+        artifact: 'asserts nothing',
+        file: 'a.test.ts',
+        firstLine: 5,
+        fullName: 'does a thing',
+        route: 'fix',
+        signal: 'test',
+      },
+    ];
+    context.state.findings = [
+      {
+        category: 'worthiness/fix',
+        failureScenario: 'asserts nothing',
+        file: 'a.test.ts',
+        id: 'test-value#1',
+        isSecurity: false,
+        notes: [],
+        outcome: 'fixed',
+        severity: 'Minor',
+        source: TEST_VALUE_SOURCE,
+        summary: 'Weak test: does a thing',
+        testName: 'does a thing',
+      },
+    ];
+
+    refreshTestRows(context);
+
+    expect(context.state.leftovers).toHaveLength(rows);
+    expect(context.state.findings).toHaveLength(1 - rows);
+  });
+});
 
 describe('runWorthiness', () => {
   test('records a test with no verdict as not judged, with no model call, and leaves a keep alone', async () => {

@@ -4,11 +4,57 @@ import type {CiReadContext} from './ci-workflows.js';
 import {requiredLibrary} from './ci-workflows.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
-import {GH_TIMEOUT_SECONDS} from './step-helpers.js';
+import {GH_TIMEOUT_SECONDS, isRecord} from './step-helpers.js';
 
 // The audit's own status is not a CI check: the driver's publish step posts
 // it after the flow ends.
 export const AUDIT_STATUS = 'GAIA-Audit';
+
+/** The strings of a workflow value that may be one string or a list. */
+export const asList = (value: unknown): string[] =>
+  (Array.isArray(value) ? value : [value]).filter(
+    (entry): entry is string => typeof entry === 'string'
+  );
+
+// A branch glob is not followed: only the base's own name or `**` shows a match,
+// and a `!` pattern can take it back.
+const isNamed = (
+  branches: readonly string[],
+  baseBranch: string | undefined
+): boolean =>
+  !branches.some((branch) => branch.startsWith('!')) &&
+  branches.some((branch) => branch === '**' || branch === baseBranch);
+
+/** A pull request's base branch; undefined when it cannot be read. */
+export type PullRequestTarget = {baseBranch: string | undefined};
+
+/**
+ * Whether a workflow's `on` value starts it for every commit of a pull request.
+ * A filter that can keep it from starting, on this pull request or on the commit
+ * the audit pushes, means no. A `branches` filter is read only with `into`.
+ */
+export const isStartedByPullRequest = (
+  triggers: unknown,
+  into?: PullRequestTarget
+): boolean => {
+  if (!isRecord(triggers)) return asList(triggers).includes('pull_request');
+
+  if (!Object.hasOwn(triggers, 'pull_request')) return false;
+
+  const options = triggers.pull_request;
+
+  if (!isRecord(options)) return true;
+
+  return (
+    !['branches-ignore', 'paths', 'paths-ignore'].some(
+      (filter) => filter in options
+    ) &&
+    (!('types' in options) || asList(options.types).includes('synchronize')) &&
+    (into === undefined ||
+      !('branches' in options) ||
+      isNamed(asList(options.branches), into.baseBranch))
+  );
+};
 
 /** The branch the pull request merges into; undefined when it cannot be read. */
 export const readBaseBranch = (context: CiReadContext): string | undefined => {

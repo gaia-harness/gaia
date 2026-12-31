@@ -147,6 +147,34 @@ describe('the specialist audit', () => {
     );
   });
 
+  test('keeps the requirement of a held break the brief confirms once the hold ends', async () => {
+    const text = 'the list keeps every row';
+    const run = harness({
+      repairsFinalGate: true,
+      reviews: {
+        'final-gate-fix-review': [
+          {...MAJOR, isSecurity: true},
+          {
+            ...BREAK,
+            isFlaggedSecurity: false,
+            isSecurity: true,
+            requirement: {id: 'R1', text},
+          },
+        ],
+      },
+    });
+
+    run.context.state.requirements = [{id: 'R1', source: 'issue #1', text}];
+    run.context.call = async () =>
+      callResult({result: `BRIEF-REQUIRES: "${text}"`});
+
+    expect(await stopOf(run)).toBeUndefined();
+    expect(byId(run.context, 'final-gate-fix-review#2')).toMatchObject({
+      ...LISTED_BREAK,
+      requirement: {id: 'R1', text},
+    });
+  });
+
   test('lists one no user would notice once the security finding that held it is refuted', async () => {
     const run = harness({
       repairsFinalGate: true,

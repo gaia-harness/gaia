@@ -1,4 +1,5 @@
 import {describe, expect, test} from 'vitest';
+import {AuditStop} from '../audit-stop.js';
 import {startOwnFixReviews, takeLaterReview} from '../own-fix-review.js';
 import {callResult} from './challenge-fixtures.js';
 import {write} from './gate-manifest-repo.js';
@@ -131,6 +132,63 @@ describe.each<Route>(['default', 'light'])(
 
       expect(run.context.state.leftovers).toMatchObject([
         {tag: expect.stringMatching(/^Breaks a stated requirement:/)},
+      ]);
+    });
+
+    test('lists a Minor break of a requirement that only the last review finds', async () => {
+      const text = 'the list keeps every row';
+      const summary = 'the first row is gone';
+      const run = ownFixRun({
+        reviews: [
+          [broken()],
+          [broken({requirement: {id: 'R1', text}, summary})],
+        ],
+        route,
+      });
+      const review = run.context.call;
+
+      run.context.state.requirements = [{id: 'R1', source: 'issue #1', text}];
+      run.context.call = async (spec) =>
+        spec.kind === 'dispute' ?
+          callResult({result: `BRIEF-REQUIRES: "${text}"`})
+        : review(spec);
+
+      await run.run();
+
+      expect(run.context.state.leftovers).toMatchObject([
+        {summary, tag: expect.stringMatching(/^Breaks a stated requirement:/)},
+      ]);
+    });
+
+    test('marks every break when a requirement check stops the run', async () => {
+      const text = 'the list keeps every row';
+      const run = ownFixRun({
+        reviews: [
+          [
+            broken({severity: 'Critical', summary: 'the list is gone'}),
+            broken({requirement: {id: 'R1', text}}),
+          ],
+        ],
+        route,
+      });
+      const review = run.context.call;
+
+      run.context.state.requirements = [{id: 'R1', source: 'issue #1', text}];
+
+      run.context.call = async (spec) => {
+        if (spec.kind !== 'dispute') return review(spec);
+
+        throw new AuditStop('interrupted', 'rate limit');
+      };
+
+      await expect(run.run()).rejects.toMatchObject({verdict: 'interrupted'});
+      expect(
+        run.context.state.findings.filter(
+          ({admittedAs}) => admittedAs === 'fix-break'
+        )
+      ).toMatchObject([
+        {summary: 'the list is gone'},
+        {summary: 'the last row is gone'},
       ]);
     });
 

@@ -35,10 +35,14 @@ export const recordStillWeak = (
 
   if (finding === undefined) return;
 
-  finding.failureScenario =
-    [entry.failure_scenario, entry.summary]
-      .map(stringOrEmpty)
-      .find((text) => text.trim() !== '') ?? finding.failureScenario;
+  // The row is published, so a security entry's words stay off it.
+  if (entry.security !== true && !isSecurityCategory(entry)) {
+    finding.failureScenario =
+      [entry.failure_scenario, entry.summary]
+        .map(stringOrEmpty)
+        .find((text) => text.trim() !== '') ?? finding.failureScenario;
+  }
+
   recordReviewed(finding, {
     note: "the review of the audit's fix says it did not hold: recorded, not repaired",
     tag: REASON_TAGS.anotherRun,

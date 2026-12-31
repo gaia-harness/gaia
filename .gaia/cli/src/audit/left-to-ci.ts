@@ -1,3 +1,4 @@
+// gaia-line-limit: exempt until this file is split
 /**
  * Which checks the audit leaves to CI. It leaves one only when it can tell that
  * a required check of the pull request runs the same command on the commit the
@@ -7,10 +8,16 @@
 import {load as parseYaml} from 'js-yaml';
 import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
-import {readRequiredNames} from './ci-required.js';
+import {
+  asList,
+  isStartedByPullRequest,
+  readBaseBranch,
+  readRequiredNames,
+} from './ci-required.js';
+import type {PullRequestTarget} from './ci-required.js';
 import {selectCodeChanges} from './comment-only.js';
 import {isSubsetOfSuite} from './commit-checks.js';
-import {affectingPaths, changedPaths as tierPaths} from './gate-changes.js';
+import {changedPaths as tierPaths} from './gate-changes.js';
 import {changedPaths} from './path-classes.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
@@ -43,16 +50,11 @@ type Job = {
   runs: readonly string[];
 };
 
-const asList = (value: unknown): string[] =>
-  (Array.isArray(value) ? value : [value]).filter(
-    (entry): entry is string => typeof entry === 'string'
-  );
-
 // The terms known to hold on a pull request. A matrix or step-output test is one
 // leg's or one change's gate, taken as open. A skipped step leaves its job green,
 // so any other term is unknown.
 const HOLDING_TERM =
-  /^(?:true|always\(\)|!\s*cancelled\(\)|github\.event_name\s*==\s*'pull_request'|(?:matrix|steps\.[\w-]+\.outputs)\.[\w-]+\s*==\s*'[^']*')$/;
+  /^(?:true|always\(\)|!\s*cancelled\(\)|github\.event_name\s*==\s*'pull_request'|matrix\.[\w-]+\s*==\s*'[^']*'|steps\.[\w-]+\.outputs\.[\w-]+(?:\s*[!=]=\s*'[^']*')?)$/;
 
 // The parts of `expression` that `operator` joins outside every parenthesis.
 const splitOutside = (expression: string, operator: string): string[] => {
@@ -115,6 +117,55 @@ const defaultFolder = ({defaults}: Record<string, unknown>): unknown =>
 const isAtRoot = (folder: unknown): boolean =>
   folder === undefined || folder === '.' || folder === './';
 
+// Whether `step` is known to fail on any result of the job `needed` but
+// `success`. A step that only prints or posts the result leaves its job green.
+const failsUnlessSucceeded = (
+  {env, run}: Record<string, unknown>,
+  needed: string
+): boolean => {
+  if (typeof run !== 'string') return false;
+
+  const escaped = needed.replaceAll(/[^\w-]/g, String.raw`\$&`);
+  const expression = String.raw`\$\{\{\s*needs\.${escaped}\.result\s*\}\}`;
+  const holdsResult = new RegExp(`^${expression}$`);
+  const variables = Object.entries(isRecord(env) ? env : {}).flatMap(
+    ([name, value]) =>
+      (
+        /^\w+$/.test(name) &&
+        typeof value === 'string' &&
+        holdsResult.test(value.trim())
+      ) ?
+        [String.raw`\$\{?${name}\}?`]
+      : []
+  );
+  const operand = `"(?:${[expression, ...variables].join('|')})"`;
+  const success = '"?success"?';
+  const script = run.trim();
+
+  if (
+    new RegExp(`^test ${operand} = ${success}$`).test(script) ||
+    new RegExp(String.raw`^\[ ${operand} = ${success} \]$`).test(script)
+  ) {
+    return true;
+  }
+
+  // Else a top-level `if` on any other result that exits non-zero.
+  const lines = script.split('\n');
+  const guard = new RegExp(
+    String.raw`^if \[ ${operand} != ${success} \]; then$`
+  );
+  const start = lines.findIndex((line) => guard.test(line));
+  const rest = lines.slice(start + 1).map((line) => line.trim());
+  const end = rest.indexOf('fi');
+
+  return (
+    start !== -1 &&
+    end !== -1 &&
+    !lines.some((line) => line.trim().startsWith('exit 0')) &&
+    rest.slice(0, end).some((line) => /^exit [1-9]/.test(line))
+  );
+};
+
 const readJob = (
   [id, job]: [string, unknown],
   workflowFolder: unknown
@@ -129,14 +180,13 @@ const readJob = (
   const isFollowing =
     typeof job.if === 'string' && RUNS_AFTER_A_FAILURE.test(job.if);
   const isSkippable = !isFollowing && asList(job.needs).length > 0;
-  const read = JSON.stringify(steps);
 
   return [
     {
       follows:
         isFollowing ?
           asList(job.needs).filter((needed) =>
-            read.includes(`needs.${needed}.result`)
+            steps.some((step) => failsUnlessSucceeded(step, needed))
           )
         : [],
       id,
@@ -152,19 +202,6 @@ const readJob = (
   ];
 };
 
-// A workflow with a path filter may not start, so it proves nothing.
-const isStartedByPullRequest = (triggers: unknown): boolean => {
-  if (!isRecord(triggers)) return asList(triggers).includes('pull_request');
-
-  if (!Object.hasOwn(triggers, 'pull_request')) return false;
-
-  const options = triggers.pull_request;
-
-  return (
-    !isRecord(options) || !('paths' in options || 'paths-ignore' in options)
-  );
-};
-
 const readWorkflow = (text: string): unknown => {
   try {
     return parseYaml(text);
@@ -176,17 +213,20 @@ const readWorkflow = (text: string): unknown => {
 /**
  * The commands a required check stands for: the `runs` of each blocking job in
  * `text`, a workflow, that `required` names, and of the needed jobs those follow.
+ * With `into`, the pull request's base branch, a branch filter has to name it;
+ * without, branch filters are not read.
  */
 export const requiredCommands = (
   text: string,
-  required: readonly string[]
+  required: readonly string[],
+  into?: PullRequestTarget
 ): string[] => {
   const workflow = readWorkflow(text);
 
   if (
     !isRecord(workflow) ||
     !isRecord(workflow.jobs) ||
-    !isStartedByPullRequest(workflow.on)
+    !isStartedByPullRequest(workflow.on, into)
   ) {
     return [];
   }
@@ -208,18 +248,19 @@ export const requiredCommands = (
   return [...reached].flatMap((job) => (job.isBlocking ? job.runs : []));
 };
 
-const readCommands = (context: FlowContext): string[] => {
-  const {base} = context;
-  const branch = changedPaths(context, `${base}...HEAD`);
+// True too when git cannot say.
+const editsGithubFolder = (context: FlowContext): boolean => {
+  const branch = changedPaths(context, `${context.base}...HEAD`);
 
+  return (
+    branch === undefined || branch.some((file) => file.startsWith('.github/'))
+  );
+};
+
+const readCommands = (context: FlowContext): string[] => {
   // GitHub runs the workflows as the pull request leaves them, and a branch that
   // edits one is the case where the text here is least sure to say what runs.
-  if (
-    branch === undefined ||
-    branch.some((file) => file.startsWith('.github/'))
-  ) {
-    return [];
-  }
+  if (editsGithubFolder(context)) return [];
 
   const listed = git(
     context,
@@ -233,11 +274,13 @@ const readCommands = (context: FlowContext): string[] => {
 
   const required = readRequiredNames(context) ?? [];
 
-  return required.length === 0 ?
-      []
-    : files.flatMap((file) =>
-        requiredCommands(showAt(context, 'HEAD', file) ?? '', required)
-      );
+  if (required.length === 0) return [];
+
+  const into = {baseBranch: readBaseBranch(context)};
+
+  return files.flatMap((file) =>
+    requiredCommands(showAt(context, 'HEAD', file) ?? '', required, into)
+  );
 };
 
 // Kept for one head only: a fix of the audit's can edit a workflow, and from its
@@ -327,11 +370,30 @@ export const isSuiteLeftToCi = (context: FlowContext): boolean => {
 
 const PLAYWRIGHT_SCRIPT = /^pnpm -C (?<folder>\S+) pw$/;
 
+// The runs whose final tier left Playwright to CI.
+const playwrightLeft = new WeakSet<FlowContext['state']>();
+
+/**
+ * Whether Playwright was left to CI and the branch has since edited `.github/`,
+ * where CI may no longer run it.
+ */
+export const isPlaywrightOwed = (context: FlowContext): boolean =>
+  playwrightLeft.has(context.state) && editsGithubFolder(context);
+
 /** Whether the final tier leaves Playwright to CI. */
 export const isPlaywrightLeftToCi = (context: FlowContext): boolean => {
-  const paths = tierPaths(context, 'final');
+  // The whole pull request's code: CI compares with its last green commit, and
+  // a root data file the gate pattern leaves out can still change what runs.
+  const paths = changedPaths(context, `${context.base}...HEAD`);
 
-  if (!isRunFor(paths && affectingPaths(context, 'final', paths))) return false;
+  if (
+    !isRunFor(
+      paths &&
+        selectCodeChanges(context, paths, {since: context.base, until: 'HEAD'})
+    )
+  ) {
+    return false;
+  }
 
   const script = scriptsOf(context, '.').pw;
   const folder =
@@ -348,7 +410,10 @@ export const isPlaywrightLeftToCi = (context: FlowContext): boolean => {
         `pnpm -C ${folder} exec playwright test --pass-with-no-tests`,
       ].some((command) => commands.includes(command)));
 
-  if (isLeft) logEvent(context, {check: 'e2e', kind: 'left-to-ci'});
+  if (isLeft) {
+    playwrightLeft.add(context.state);
+    logEvent(context, {check: 'e2e', kind: 'left-to-ci'});
+  }
 
   return isLeft;
 };
