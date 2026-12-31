@@ -647,6 +647,19 @@ describe(
       }
     );
 
+    test('is not owed again when only a harness file changes after it passed here', async () => {
+      const {context, ran} = setup({required: ['Another check']});
+      const {root} = context;
+
+      await runGate(context, 'final', 'final-1');
+      write(root, '.claude/hooks/x.sh', 'exit 0\n');
+      git(root, 'add', '.claude/hooks/x.sh');
+      git(root, 'commit', '-q', '-m', 'fix');
+      await runOwedPlaywright(context);
+
+      expect(ran.filter((line) => line.endsWith('pnpm pw'))).toHaveLength(1);
+    });
+
     test('is owed again, and run, once a later fix changes code outside the app folders', async () => {
       const {context, ran} = setup();
       const {root} = context;

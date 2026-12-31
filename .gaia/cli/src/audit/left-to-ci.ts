@@ -473,8 +473,8 @@ const isPlaywrightRunByCi = (context: FlowContext): boolean => {
 };
 
 /**
- * Whether Playwright has not passed here on the code as it stands
- * (`isPlaywrightStillLeft`) and CI is not trusted to run it.
+ * Whether Playwright still has to pass here (`isPlaywrightStillLeft`) and CI is
+ * not trusted to run it.
  */
 export const isPlaywrightOwed = (context: FlowContext): boolean =>
   isPlaywrightStillLeft(context) && !isPlaywrightRunByCi(context);

@@ -34969,10 +34969,14 @@ var isPlaywrightStillLeft = (context) => {
     context,
     ...gitZArgs("diff", ["--name-only", "--no-renames", `${passed}..HEAD`])
   );
-  return diff.exitCode !== 0 || selectCodeChanges(context, splitZStream(diff.stdout), {
-    since: passed,
-    until: "HEAD"
-  }).length > 0;
+  return diff.exitCode !== 0 || isGateAffecting(
+    context,
+    "final",
+    selectCodeChanges(context, splitZStream(diff.stdout), {
+      since: passed,
+      until: "HEAD"
+    })
+  );
 };
 var recordFinalPass = (context, { isPlaywrightRun }) => {
   if (isPlaywrightRun) recordPlaywrightPass(context);

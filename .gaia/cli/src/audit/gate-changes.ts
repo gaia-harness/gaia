@@ -138,8 +138,9 @@ export const recordPlaywrightPass = (context: FlowContext): void => {
 };
 
 /**
- * Whether Playwright was left to CI or passed here, and has not passed here on
- * the code as it stands. A diff git cannot make counts as changed code.
+ * Whether Playwright was left to CI and has not passed here, or passed here
+ * before a code change that can affect the final tier. A diff git cannot make
+ * counts as such a change.
  */
 export const isPlaywrightStillLeft = (context: FlowContext): boolean => {
   const passed = playwrightPassedHead.get(context.state);
@@ -154,10 +155,14 @@ export const isPlaywrightStillLeft = (context: FlowContext): boolean => {
 
   return (
     diff.exitCode !== 0 ||
-    selectCodeChanges(context, splitZStream(diff.stdout), {
-      since: passed,
-      until: 'HEAD',
-    }).length > 0
+    isGateAffecting(
+      context,
+      'final',
+      selectCodeChanges(context, splitZStream(diff.stdout), {
+        since: passed,
+        until: 'HEAD',
+      })
+    )
   );
 };
 
