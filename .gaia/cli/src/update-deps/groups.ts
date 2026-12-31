@@ -42,6 +42,7 @@ const GROUP_RULES: readonly GroupRule[] = [
   {
     exactNames: [
       '@react-router/dev',
+      '@react-router/express',
       '@react-router/fs-routes',
       '@react-router/node',
       '@react-router/serve',

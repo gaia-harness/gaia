@@ -20,17 +20,7 @@ const isFromOwnOrigin = (request: Request): boolean => {
   if (site) return site === 'same-origin';
 
   // Browsers leave `Sec-Fetch-Site` out on plain HTTP, except on localhost.
-  const from = URL.parse(request.headers.get('Origin') ?? '');
-
-  if (!from) return false;
-
-  const to = new URL(request.url);
-
-  // Behind a proxy that ends TLS the server sees `http:` for an `https:` page.
-  return (
-    from.host === to.host &&
-    (from.protocol === to.protocol || from.protocol === 'https:')
-  );
+  return request.headers.get('Origin') === new URL(request.url).origin;
 };
 
 const getRouteTree = (manifest: RouteManifest, parentId = ''): RouteObject[] =>

@@ -41,6 +41,7 @@ WORKDIR /app
 COPY --from=build-env --chown=node:node /app/package.json /app/pnpm-lock.yaml /app/pnpm-workspace.yaml ./
 COPY --from=build-env --chown=node:node /app/node_modules ./node_modules
 COPY --from=build-env --chown=node:node /repo/apps/web/build ./build
+COPY --from=build-env --chown=node:node /repo/apps/web/server.ts ./server.ts
 # The install was verified at build time; never reinstall at start.
 ENV pnpm_config_verify_deps_before_run=false
 CMD ["pnpm", "start"]

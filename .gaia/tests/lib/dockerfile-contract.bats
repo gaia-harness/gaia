@@ -58,6 +58,7 @@ copies_whole_context() {
   final_stage="$(printf '%s\n' "$instructions" | awk '/^FROM /{buf=""} {buf = buf $0 "\n"} END{printf "%s", buf}')"
   [[ "$final_stage" == "FROM "* ]] || { echo "final stage does not start at FROM"; return 1; }
   copies_whole_context <<<"$final_stage" && { echo "final stage copies the whole context"; return 1; }
+  [[ "$final_stage" == *"apps/web/server.ts ./server.ts"* ]] || { echo "final stage does not copy server.ts, which pnpm start runs"; return 1; }
 
   grep -qi 'corepack' <<<"$instructions" && { echo "Dockerfile runs corepack"; return 1; }
 

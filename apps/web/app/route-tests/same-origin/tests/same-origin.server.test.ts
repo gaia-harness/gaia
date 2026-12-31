@@ -62,7 +62,6 @@ vi.doMock('virtual:react-router/server-build', () => ({
 
 const handleRequest = createRequestHandler(build, 'production');
 
-// `http:`, as the server sees a request from a proxy that ends TLS.
 const post = async (path: string, headers: Record<string, string>) => {
   const response = await handleRequest(
     new Request(`https://www.example.com${path}`, {headers, method: 'POST'})

@@ -13,6 +13,12 @@ A release change that requires the adopter to act, run a command or hand-migrate
 ### Changed
 
 - **Pull request CI runs Vitest and Playwright at the same time:** the `Vitest and Playwright` check waits for the slower of the two instead of both in turn. It keeps its name and needs both to pass, at the cost of slightly more GitHub Actions minutes, because each part sets up its own job (#4726).
+- **Forms work behind a proxy or load balancer that ends TLS:** `pnpm start` and the Docker image now run the app's own small server file, `apps/web/server.ts`, instead of `react-router-serve`. It reads the proxy's `X-Forwarded-Proto` header, so the app sees its own `https:` address and its forms and fetchers no longer fail there with a 400 (#4740). **Action required:** your proxy has to send `X-Forwarded-Proto: https` and pass on the original `Host` header. If you changed the start script or the Dockerfile, `/update-gaia` may keep your version; to switch an existing app by hand:
+  1. In `apps/web/package.json`, set `"start": "node --enable-source-maps ./server.ts"`.
+  2. Run `pnpm --filter web remove @react-router/serve`.
+  3. Run `pnpm --filter web add --save-exact @react-router/express@<your react-router version> express compression morgan`.
+  4. Run `pnpm --filter web add --save-dev --save-exact @types/express @types/compression @types/morgan`.
+  5. In the last stage of `apps/web/Dockerfile`, below the line that copies `build`, add `COPY --from=build-env --chown=node:node /repo/apps/web/server.ts ./server.ts`.
 - **Posts to a route without a component are accepted only from your app's own origin:** a new middleware on the root route covers every route that has an action but neither a component nor an error boundary, including ones you add later, and answers 403 to a direct post from any other origin, another subdomain, or a sender that names no origin. Your app's own forms and fetchers work as before. **Action required:** in each such route that takes posts from other sites or programs, such as a webhook, add `export const handle = {allowCrossOriginPosts: true};` and keep verifying the sender in its action. A test that posts to one of the other routes now has to send your app's address as its `Origin` header.
 
 ### Fixed

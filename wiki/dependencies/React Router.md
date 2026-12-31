@@ -15,11 +15,13 @@ The full-stack web framework GAIA is built on. Provides SSR, file-based routing,
 ## Companion packages (kept in version lockstep)
 
 - `@react-router/node`
-- `@react-router/serve`
+- `@react-router/express`
 - `@react-router/dev`
 - `@react-router/fs-routes`
 
 The `/update-deps` command upgrades all of these together when react-router is selected.
+
+`apps/web/server.ts` is the production server that `pnpm start` runs, on Express through `@react-router/express`.
 
 ## Used by
 

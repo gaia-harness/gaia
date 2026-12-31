@@ -120,6 +120,7 @@ jobs:
               # by.
               - '.claude/skills/gaia-init/SKILL.md'
               - 'apps/web/package.json'
+              - 'apps/web/server.ts'
               - 'apps/web/.storybook/**'
               - 'apps/web/eslint.config.mjs'
               - 'apps/web/tsconfig.json'
