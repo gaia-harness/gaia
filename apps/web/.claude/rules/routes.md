@@ -15,7 +15,7 @@ Before choosing a route's data-loading variant, writing a loader or action, or p
 
 ## Posts to a route with no component
 
-`sameOriginMiddleware` (`app/middleware/same-origin.server.ts`), on the root route, covers every route that exports neither a default component nor an `ErrorBoundary`: a direct post from anywhere but the app's own origin gets a 403, another subdomain and a sender that names no origin included. Add no origin check of your own.
+`sameOriginMiddleware` (`app/middleware/same-origin.server.ts`), on the root route, covers every route that exports neither a default component nor an `ErrorBoundary`: a direct post, `PUT`, `PATCH` or `DELETE` from anywhere but the app's own origin gets a 403, another subdomain and a sender that names no origin included. Add no origin check of your own.
 
 A route that takes posts from elsewhere on purpose, such as a webhook, opts out in its own file:
 
