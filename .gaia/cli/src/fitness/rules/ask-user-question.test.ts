@@ -61,6 +61,8 @@ describe('recommendation rule', () => {
     ],
     ['When a leftover waits, recommend `Hold`.', 0],
     ['Recommend **Hold** only when a leftover waits.', 0],
+    ['**The question.** Recommend `Hold` when a leftover waits.', 0],
+    ['**Recommend `Hold`.** Record the answer when the run ends.', 1],
     ['Recommend:\n- `Yes` when a leftover waits\n- `No` otherwise.', 0],
     ['The recommended option goes first.', 1],
     ['Recommend `Hold`.', 1],

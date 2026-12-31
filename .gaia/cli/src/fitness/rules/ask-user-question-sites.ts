@@ -56,7 +56,8 @@ const NEUTRAL =
 // label or "the", with a case word in the sentence; or a bullet with a case word
 // under "Recommend:". Any other phrasing is warned about on purpose, since matching
 // free wording passes sites that recommend nothing.
-const SENTENCE_END = /[!.;?](?=\s|$)|\n(?=[\t ]*[*-] )/;
+// Closing quotes, `*` and `)` may stand between the punctuation and the space.
+const SENTENCE_END = /[!.;?]["'”’*)]*(?=\s|$)|\n(?=[\t ]*[*-] )/;
 const LIST_ITEM = /^\s*[*-] /;
 const RECOMMEND_LEAD_IN = /(?:^|[,:(])\s*\**recommend\**:\**\s*$/i;
 // Reads a sentence with each whitespace run collapsed to one space.

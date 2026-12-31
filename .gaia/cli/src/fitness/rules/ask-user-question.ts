@@ -60,7 +60,7 @@ const recommendationFindings = (
           `The site asks ${questionCount} question(s) but marks ${marked} option(s) \`(Recommended)\`.`
         : `The site marks ${marked} options \`(Recommended)\` for ${questionCount} question(s); a question has exactly one.`,
       remediation:
-        'Mark exactly one option per question `(Recommended)`, the conservative one. When the choice depends on the case, mark none and write which to recommend as “Recommend `Hold` when …”. Or say that it recommends nothing.',
+        'Mark exactly one option per question `(Recommended)`, the conservative one. When the choice depends on the case, mark none and write, in the same paragraph as the question, which to recommend as “Recommend `Hold` when …”. Or say that it recommends nothing.',
     },
   ];
 };
@@ -76,7 +76,7 @@ const unheadedFindings = (file: ProjectFile, site: Site): RawFinding[] =>
         message:
           'The block offers options for an AskUserQuestion and marks none `(Recommended)`.',
         remediation:
-          'Mark the conservative option `(Recommended)`, write which to recommend as “Recommend `Hold` when …”, or say the question recommends nothing.',
+          'Mark the conservative option `(Recommended)`, write, in the same paragraph as the question, which to recommend as “Recommend `Hold` when …”, or say the question recommends nothing.',
       },
     ];
 

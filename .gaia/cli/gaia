@@ -54608,7 +54608,7 @@ var OPTIONS_CLAUSE = /\boptions?\b[:,]?\s*(?:[-*]\s*|\d+\.\s*)?[`*“"](?!AskUse
 var HEADER_WORD = /\bheader\b/gi;
 var HUMAN_ONLY = /human-only/i;
 var NEUTRAL = /recommends? nothing|no recommendation|no option is|no option marked|neither marked|never carries the recommended mark/i;
-var SENTENCE_END = /[!.;?](?=\s|$)|\n(?=[\t ]*[*-] )/;
+var SENTENCE_END = /[!.;?]["'”’*)]*(?=\s|$)|\n(?=[\t ]*[*-] )/;
 var LIST_ITEM = /^\s*[*-] /;
 var RECOMMEND_LEAD_IN = /(?:^|[,:(])\s*\**recommend\**:\**\s*$/i;
 var RECOMMEND_IMPERATIVE = /(?:^|[,:(]| otherwise,?)\s*(?:[*-] )?\**recommend\** (?:the\b|[`"“]|\*\*)/i;
@@ -54757,7 +54757,7 @@ var recommendationFindings = (file2, site) => {
       file: file2.path,
       line: site.block.line,
       message: marked < questionCount ? `The site asks ${questionCount} question(s) but marks ${marked} option(s) \`(Recommended)\`.` : `The site marks ${marked} options \`(Recommended)\` for ${questionCount} question(s); a question has exactly one.`,
-      remediation: "Mark exactly one option per question `(Recommended)`, the conservative one. When the choice depends on the case, mark none and write which to recommend as \u201CRecommend `Hold` when \u2026\u201D. Or say that it recommends nothing."
+      remediation: "Mark exactly one option per question `(Recommended)`, the conservative one. When the choice depends on the case, mark none and write, in the same paragraph as the question, which to recommend as \u201CRecommend `Hold` when \u2026\u201D. Or say that it recommends nothing."
     }
   ];
 };
@@ -54766,7 +54766,7 @@ var unheadedFindings = (file2, site) => site.isNeutral || site.hasMarker || site
     file: file2.path,
     line: site.block.line,
     message: "The block offers options for an AskUserQuestion and marks none `(Recommended)`.",
-    remediation: "Mark the conservative option `(Recommended)`, write which to recommend as \u201CRecommend `Hold` when \u2026\u201D, or say the question recommends nothing."
+    remediation: "Mark the conservative option `(Recommended)`, write, in the same paragraph as the question, which to recommend as \u201CRecommend `Hold` when \u2026\u201D, or say the question recommends nothing."
   }
 ];
 var ASK_USER_QUESTION_RULES = [
