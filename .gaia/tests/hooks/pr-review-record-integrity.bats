@@ -4,7 +4,7 @@
 # two closed no-op attempts and a stated reason. A write outside the record
 # script and an unearned not-run are each driven into the guard's failing
 # state, through the record script and the gate script. The merge hook
-# reads this record on both bypasses; its rows live in
+# reads this record on the out-of-scope and chore(deps) bypasses; its rows live in
 # pr-review-merge-deny.bats.
 #
 # Records are written in the C1 layout, the digest computed from its stated

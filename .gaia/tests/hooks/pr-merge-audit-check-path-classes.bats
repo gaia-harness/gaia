@@ -15,7 +15,7 @@ setup() {
   merge_gate_cases_setup
 }
 
-# A misspelled class key turns both bypasses off; the deny that follows names
+# A misspelled class key turns the out-of-scope and chore(deps) bypasses off; the deny that follows names
 # the key, not only the missing record.
 @test "a misspelled path-class key is named in the merge deny" {
   local misspelled

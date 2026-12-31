@@ -114,12 +114,12 @@ _worthiness_selection_cannot_run_reason() {
 # Sets _worthiness_selection_is_emergent to 1 only when the classifier
 # affirmatively answers strict, emergent or route (a strict or route test is
 # worthiness-audited). A file that does not parse leaves it 0. A classifier
-# that cannot run, or cannot read the package descriptor (exit 7), sets
-# _worthiness_selection_refusal. Not a command substitution at the call site, so
-# both variables survive.
+# that cannot run or cannot read the package descriptor (exit 7), or an answer jq
+# cannot read, sets _worthiness_selection_refusal. Not a command substitution at
+# the call site, so both variables survive.
 _worthiness_selection_classify() {
   local relative_path="$1" tree_root="$2"
-  local classifier_output classifier_status=0 error_file
+  local classifier_output classifier_status=0 classification error_file
   _worthiness_selection_is_emergent=0
   _worthiness_selection_refusal=''
   error_file=$(mktemp "${TMPDIR:-/tmp}/worthiness-classifier-XXXXXX") || error_file=/dev/null
@@ -136,12 +136,13 @@ _worthiness_selection_classify() {
   [ "$error_file" = /dev/null ] || rm -f "$error_file"
   [ "$classifier_status" -eq 0 ] || return 0
   [ -n "$classifier_output" ] || return 0
-  if [ -n "$(printf '%s' "$classifier_output" \
-    | jq -r 'select((.classification // "") == "emergent" or (.classification // "") == "route" or (.classification // "") == "strict") | "emergent"' \
-        2>/dev/null \
-    | head -1)" ]; then
-    _worthiness_selection_is_emergent=1
+  if ! classification=$(printf '%s' "$classifier_output" | jq -r '.classification // empty' 2>/dev/null); then
+    _worthiness_selection_refusal="Worthiness presence gate: jq cannot read the determinism classifier's answer for $relative_path, so its tests cannot be checked for a worthiness verdict. Next step: retry."
+    return 0
   fi
+  case "$classification" in
+    emergent | route | strict) _worthiness_selection_is_emergent=1 ;;
+  esac
 }
 
 # Emit one record per test the presence check examines in <tree_root> against

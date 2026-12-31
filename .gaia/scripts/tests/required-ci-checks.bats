@@ -5,6 +5,8 @@
 #
 # Assertion style per .claude/rules/bats-assertions.md.
 
+bats_require_minimum_version 1.5.0
+
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   SCRIPT="$REPO_ROOT/.gaia/scripts/required-ci-checks.sh"
@@ -12,7 +14,7 @@ setup() {
   mkdir -p "$PROJECT/.gaia" "$PROJECT/.github/workflows" "$BATS_TEST_TMPDIR/bin"
   printf '%s\n' '{"features":[{"id":"other"},{"id":"required-ci-checks","checks":["First job","Second job","Absent job"]}]}' \
     >"$PROJECT/.gaia/setup-features.json"
-  printf '%s\n' 'jobs:' '  one:' '    name: First job' '  two:' '    name: Second job' '  three:' '    name: Unlisted job' \
+  printf '%s\n' 'on: pull_request' 'jobs:' '  one:' '    name: First job' '  two:' '    name: Second job' '  three:' '    name: Unlisted job' \
     '    steps:' '      - name: Absent job' >"$BATS_TEST_TMPDIR/remote-tests.yml"
   export REMOTE_WORKFLOW="$BATS_TEST_TMPDIR/remote-tests.yml"
   cp "$REMOTE_WORKFLOW" "$PROJECT/.github/workflows/tests.yml"
@@ -100,15 +102,46 @@ protection_with() {
   done
   # The option ignores the job this checkout adds, and reads the list of the
   # script's own checkout.
-  printf '%s\n' '    name: Value sets' >>"$REMOTE_WORKFLOW"
+  printf '%s\n' '  five:' '    name: Value sets' >>"$REMOTE_WORKFLOW"
   printf '%s\n' '    name: Vitest and Playwright' >>"$PROJECT/.github/workflows/tests.yml"
-  run_script jobs --owner acme --repo app --default-branch-only
+  run_script jobs --owner acme --repo app --pull-requests-into trunk
   [ "$status" -eq 0 ]
   [ "$output" = 'Value sets' ]
   cp "$REMOTE_WORKFLOW" "$PROJECT/.github/workflows/tests.yml"
   run_script jobs --owner acme --repo app
   [ "$status" -eq 0 ]
   [ "$output" = $'First job\nSecond job' ]
+}
+
+@test "no job is wanted when the workflow does not run for pull requests into the default branch, and a trigger it cannot read stops the run (case table)" {
+  local mode jobs_text
+  jobs_text="$(sed 1d "$REMOTE_WORKFLOW")"
+  for mode in jobs missing 'missing --local-jobs'; do
+    printf '%s\n' 'on:' '  pull_request:' '    branches: [main]' "$jobs_text" | tee "$REMOTE_WORKFLOW" >"$PROJECT/.github/workflows/tests.yml"
+    # shellcheck disable=SC2086 # each word is one argument
+    run --separate-stderr bash -c 'cd "$1" || exit 99; shift; exec bash "$@"' _ "$PROJECT" "$SCRIPT" ${mode%% *} --owner acme --repo app ${mode#"${mode%% *}"}
+    [ "$status" -eq 0 ] || { echo "$mode: $status $stderr"; return 1; }
+    [ -z "$output" ] || { echo "$mode: $output"; return 1; }
+    grep -qF 'does not run for pull requests into trunk' <<<"$stderr" || { echo "$mode: $stderr"; return 1; }
+    grep -qF 'branches: [trunk]' <<<"$stderr" || { echo "$mode: $stderr"; return 1; }
+    grep -qF 'add trunk to the `branches:` list, or remove the pattern that matches it from `branches-ignore:`; with no `pull_request:` trigger' <<<"$stderr" || { echo "$mode: $stderr"; return 1; }
+    printf '%s\n' 'on:' '  pull_request:' '    branches: {a: b}' "$jobs_text" | tee "$REMOTE_WORKFLOW" >"$PROJECT/.github/workflows/tests.yml"
+    # shellcheck disable=SC2086
+    run_script ${mode%% *} --owner acme --repo app ${mode#"${mode%% *}"}
+    [ "$status" -eq 1 ] || { echo "$mode: $status $output"; return 1; }
+    grep -qF 'could not tell whether .github/workflows/tests.yml on trunk runs for pull requests into it: its' <<<"$output" || { echo "$mode: $output"; return 1; }
+  done
+}
+
+@test "a CLI that cannot run stops the run with its own error" {
+  local copy="$BATS_TEST_TMPDIR/copy"
+  mkdir -p "$copy/scripts"
+  cp "$REPO_ROOT"/.gaia/scripts/required-ci-checks.sh "$REPO_ROOT"/.gaia/scripts/pr-wait-merge-*lib.sh "$copy/scripts/"
+  SCRIPT="$copy/scripts/required-ci-checks.sh"
+  run_script jobs --owner acme --repo app
+  [ "$status" -eq 1 ]
+  grep -qF '.gaia/cli/gaia could not run: ' <<<"$output" || { echo "$output"; return 1; }
+  grep -qF 'No such file or directory' <<<"$output" || { echo "$output"; return 1; }
 }
 
 @test "an unreadable list or GitHub answer exits 1 with a reason, never an empty answer" {
@@ -135,7 +168,7 @@ protection_with() {
 
 @test "a usage error exits 2, and a missing workflow on GitHub is no job only when the checkout has none either" {
   local arguments
-  for arguments in '' 'other' 'missing' 'missing --owner acme' 'missing --owner acme --repo' 'jobs' 'jobs --owner acme --repo app --bad value' 'jobs --owner acme --repo app --local-jobs' 'missing --owner acme --repo app --default-branch-only' 'offered --owner acme' 'offered --owner acme --repo app --local-jobs'; do
+  for arguments in '' 'other' 'missing' 'missing --owner acme' 'missing --owner acme --repo' 'jobs' 'jobs --owner acme --repo app --bad value' 'jobs --owner acme --repo app --local-jobs' 'missing --owner acme --repo app --pull-requests-into trunk' 'jobs --owner acme --repo app --pull-requests-into' 'offered --owner acme' 'offered --owner acme --repo app --local-jobs'; do
     # shellcheck disable=SC2086 # each word is one argument
     run_script $arguments
     [ "$status" -eq 2 ] || { echo "'$arguments': $status"; return 1; }
@@ -154,7 +187,9 @@ protection_with() {
   expected="$(jq -r '.features[] | select(.id == "required-ci-checks") | .checks[]' "$REPO_ROOT/.gaia/setup-features.json")"
   [ -n "$expected" ]
   PROJECT="$REPO_ROOT"
-  REMOTE_WORKFLOW="$REPO_ROOT/.github/workflows/tests.yml" run_script jobs --owner acme --repo app
+  # The stub project's default branch is `trunk`; the shipped workflow names `main`.
+  sed 's/branches: \[main\]/branches: [trunk]/' "$REPO_ROOT/.github/workflows/tests.yml" >"$REMOTE_WORKFLOW"
+  run_script jobs --owner acme --repo app
   [ "$status" -eq 0 ]
   [ "$output" = "$expected" ]
 }

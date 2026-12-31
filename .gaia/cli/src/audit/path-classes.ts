@@ -111,6 +111,8 @@ export type PathClassesResult =
   {classes: PathClasses; ok: true} | {message: string; ok: false};
 
 type PathClasses = {
+  /** The paths audited wherever they are; undefined from a legacy file. */
+  audited?: readonly string[];
   /**
    * The wiki pages whose steps Claude executes; undefined when the file has no
    * such list, so no page can be told to be off it.
@@ -216,8 +218,10 @@ export const readPathClasses = (
   }
 
   const {
+    audited,
     executedWiki,
     instruction,
+    maintainerAudited,
     maintainerExecutedWiki,
     maintainerSpecialist,
     specialist,
@@ -225,6 +229,7 @@ export const readPathClasses = (
 
   return {
     classes: {
+      audited: [...(audited ?? []), ...(maintainerAudited ?? [])],
       ...(executedWiki ?
         {executedWiki: [...executedWiki, ...(maintainerExecutedWiki ?? [])]}
       : {}),

@@ -1,6 +1,6 @@
 # GitHub repository
 
-`/setup-gaia` Phase 3 runs `## Connect the repository`, and Phase 3.5 runs `## A plan without required checks` and `## Owed and recorded settings`.
+`/setup-gaia` Phase 3 runs `## Connect the repository`, and Phase 3.5 runs `## A plan without required checks` and `## Owed and recorded settings`. The `## Detect` of `required-ci-checks.md` also runs `## A plan without required checks`.
 
 Contents: Connect the repository; CODEOWNERS placeholder; Push protection; First CI run; Remaining defaults; A plan without required checks; Owed and recorded settings.
 
@@ -318,7 +318,7 @@ printf 'PLAN_NEWS=%s\n' "$PLAN_NEWS"
 On `yes`, tell the user this once. On `no`, an earlier run did:
 
 ```
-This GitHub plan has no branch protection for private repositories, so GitHub cannot require the GAIA audit or the CI checks. When you merge through Claude, GAIA still runs its audit or review, and waits for its own CI jobs where the project has them. A pull request merged with the button on github.com skips them. After you move to a paid plan or make the repository public, run /setup-gaia again to turn the protection on.
+This GitHub plan has no branch protection for private repositories, so GitHub cannot require the GAIA audit or the CI checks. When you merge through Claude, GAIA still runs the audit or review a pull request needs, and waits for its own CI jobs where the project has them. A pull request merged with the button on github.com skips them. After you move to a paid plan or make the repository public, run /setup-gaia again to turn the protection on.
 ```
 
 ## Owed and recorded settings

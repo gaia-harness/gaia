@@ -69,6 +69,9 @@ export const optionalMachineryPaths = [
  */
 export const CLI_BUNDLE_CHECK = '.gaia/scripts/verify-cli-bundle-fresh.sh';
 
+/** Copied when the merge base has it, because a copied script runs it from there. */
+const CLI_BUNDLE = '.gaia/cli/gaia';
+
 /**
  * What the copy holds: each trusted path's top two path segments, whole, so
  * the libraries a script sources beside itself resolve in the copy, plus
@@ -314,7 +317,12 @@ export const materializeMachinery = (
     };
   }
 
-  const nested = [...tree.filter(isNestedConventionFile), ...descriptors];
+  const nested = [
+    ...tree.filter(
+      (file) => isNestedConventionFile(file) || file === CLI_BUNDLE
+    ),
+    ...descriptors,
+  ];
 
   effects.mkdir(machineryRoot);
 

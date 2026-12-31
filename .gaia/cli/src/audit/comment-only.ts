@@ -2,11 +2,13 @@
  * The mechanical proof that a change to a script file touched only its
  * comments, so no check that runs the code can answer differently. A wrong yes
  * skips the typecheck and the tests, so whatever cannot be read, parsed or
- * compared counts as a code change.
+ * compared counts as a code change. `isCommentOrClassOnly` also sets plain
+ * class names aside, for a change that may merge with no audit.
  */
 import type {Node, SourceFile} from 'typescript';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {EXEMPTION_NAME} from '../util/length-exemption.js';
 import type {Ts} from '../util/load-typescript.js';
 import {loadTypescript} from '../util/load-typescript.js';
 import {generatedPaths, isRebuiltBy} from './fix-generated.js';
@@ -14,7 +16,7 @@ import {DIRECTIVE} from './prose-only.js';
 import type {FlowContext} from './state.js';
 import {git, showAt} from './step-helpers.js';
 
-const SCRIPT_FILE = /\.[cm]?[jt]sx?$/;
+export const SCRIPT_FILE = /\.[cm]?[jt]sx?$/;
 const JAVASCRIPT_FILE = /\.[cm]?jsx?$/;
 
 // Files a test can read as text.
@@ -27,10 +29,11 @@ const isDocumentation = (file: string): boolean =>
   DOCUMENTATION_FILE.test(file) && !DATA_FOLDER.test(file);
 
 // In JavaScript a JSDoc tag can state a type, which the typecheck reads.
-// Knip reads the others in any file.
+// Knip and the lint rule against deprecated code read the others in any file.
 const isReadByTool = (file: string, comment: string): boolean =>
   DIRECTIVE.test(comment) ||
-  /@(?:alias|beta|internal|lintignore|public)\b/.test(comment) ||
+  comment.includes(EXEMPTION_NAME) ||
+  /@(?:alias|beta|deprecated|internal|lintignore|public)\b/.test(comment) ||
   (JAVASCRIPT_FILE.test(file) &&
     comment.startsWith('/**') &&
     comment.includes('@'));
@@ -43,14 +46,108 @@ const hasSyntaxError = (source: SourceFile): boolean => {
   return parseDiagnostics === undefined || parseDiagnostics.length > 0;
 };
 
+// The functions whose direct string arguments are class names.
+const CLASS_FUNCTIONS = new Set(['clsx', 'cn', 'cva', 'twMerge']);
+const CLASS_ATTRIBUTES = new Set(['class', 'className']);
+
+/**
+ * The class functions `source` imports under their own name, less each name it
+ * also declares: an inner declaration would hide the import, and telling where
+ * is not worth a wrong answer.
+ */
+const importedClassFunctions = (
+  ts: Ts,
+  source: SourceFile
+): ReadonlySet<string> => {
+  const imported = new Set<string>();
+  const declared = new Set<string>();
+
+  const visit = (node: Node): void => {
+    if (ts.isImportSpecifier(node)) {
+      if ((node.propertyName ?? node.name).text === node.name.text) {
+        imported.add(node.name.text);
+      }
+    } else if (ts.isImportClause(node)) {
+      if (node.name !== undefined) imported.add(node.name.text);
+    } else if (
+      (ts.isVariableDeclaration(node) ||
+        ts.isParameter(node) ||
+        ts.isBindingElement(node) ||
+        ts.isFunctionLike(node) ||
+        ts.isClassLike(node)) &&
+      node.name !== undefined &&
+      ts.isIdentifier(node.name)
+    ) {
+      declared.add(node.name.text);
+    }
+
+    ts.forEachChild(node, visit);
+  };
+
+  visit(source);
+
+  return new Set(
+    [...CLASS_FUNCTIONS].filter(
+      (name) => imported.has(name) && !declared.has(name)
+    )
+  );
+};
+
+/**
+ * Whether a string literal of `source` is a plain class name: the whole value
+ * of a class attribute, or a direct argument of a class function whose result
+ * goes to a class attribute, a variable or another class function. One chosen by a condition is not, since the condition
+ * then decides what it does.
+ */
+const classNameTest = (
+  ts: Ts,
+  source: SourceFile
+): ((node: Node) => boolean) => {
+  const functions = importedClassFunctions(ts, source);
+
+  const isClassAttribute = (node: Node): boolean =>
+    ts.isJsxAttribute(node) &&
+    ts.isIdentifier(node.name) &&
+    CLASS_ATTRIBUTES.has(node.name.text);
+
+  const isAttributeValue = (node: Node): boolean =>
+    isClassAttribute(node.parent) ||
+    (ts.isJsxExpression(node.parent) && isClassAttribute(node.parent.parent));
+
+  const isClassCall = (node: Node): boolean =>
+    ts.isCallExpression(node) &&
+    ts.isIdentifier(node.expression) &&
+    functions.has(node.expression.text) &&
+    // A comparison or any other call could read the class as data.
+    (isAttributeValue(node) ||
+      (ts.isVariableDeclaration(node.parent) &&
+        ts.isIdentifier(node.parent.name)) ||
+      isClassCall(node.parent));
+
+  return (node) =>
+    ts.isStringLiteral(node) &&
+    (isAttributeValue(node) || isClassCall(node.parent));
+};
+
 /**
  * What a tool reads in `text`: its syntax tree with the text of each token, and
- * each comment a tool parses with its distance to the code on both sides.
+ * each comment a tool parses with its distance to the code on both sides. With
+ * `isClassSetAside`, a plain class name counts as present, whatever it says.
  */
-const codeOf = (ts: Ts, file: string, text: string): string | undefined => {
+const codeOf = (
+  ts: Ts,
+  {
+    file,
+    isClassSetAside,
+    text,
+  }: {file: string; isClassSetAside: boolean; text: string}
+): string | undefined => {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
 
   if (hasSyntaxError(source)) return undefined;
+
+  const isClassName =
+    isClassSetAside ? classNameTest(ts, source) : (): boolean => false;
 
   const parts: string[] = [];
   const lineAt = (position: number): number =>
@@ -77,10 +174,18 @@ const codeOf = (ts: Ts, file: string, text: string): string | undefined => {
       }
     }
 
-    // White space at either end of JSX text is part of what it renders.
-    parts.push(
-      ts.isJsxText(token) ? text.slice(from, token.end) : token.getText(source)
-    );
+    if (isClassName(token)) {
+      // Only JSX text can read this way, and the kind pushed before it differs.
+      parts.push('class name');
+    } else {
+      // White space at either end of JSX text is part of what it renders.
+      parts.push(
+        ts.isJsxText(token) ?
+          text.slice(from, token.end)
+        : token.getText(source)
+      );
+    }
+
     previousEnd = token.end;
   };
 
@@ -106,20 +211,33 @@ const codeOf = (ts: Ts, file: string, text: string): string | undefined => {
   return JSON.stringify(parts);
 };
 
-/** Whether the two texts of a script file differ in their comments alone, none of them one a tool reads. */
-export const isCommentOnly = (
+type TextChange = {after: string; before: string; file: string};
+
+const isSameCode = (
   ts: Ts,
-  {after, before, file}: {after: string; before: string; file: string}
+  {after, before, file}: TextChange,
+  isClassSetAside: boolean
 ): boolean => {
   if (!SCRIPT_FILE.test(file) || DATA_FOLDER.test(file)) return false;
 
   // A change the texts do not show is one this comparison cannot judge.
   if (before === after) return false;
 
-  const code = codeOf(ts, file, before);
+  const code = codeOf(ts, {file, isClassSetAside, text: before});
 
-  return code !== undefined && code === codeOf(ts, file, after);
+  return (
+    code !== undefined &&
+    code === codeOf(ts, {file, isClassSetAside, text: after})
+  );
 };
+
+/** Whether the two texts of a script file differ in their comments alone, none of them one a tool reads. */
+export const isCommentOnly = (ts: Ts, change: TextChange): boolean =>
+  isSameCode(ts, change, false);
+
+/** `isCommentOnly`, where a changed plain class name is no code either. */
+export const isCommentOrClassOnly = (ts: Ts, change: TextChange): boolean =>
+  isSameCode(ts, change, true);
 
 /**
  * `code` less each generated bundle whose changed sources among `paths` are all

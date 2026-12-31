@@ -26,6 +26,7 @@ import {resolveMainWorktreeRoot} from '../util/main-root.js';
 import {resolveRepoRoot} from '../util/repo-root.js';
 import {
   parseAuditArguments,
+  parseExemptArguments,
   parseRunsArguments,
   parseSpecialistQuestionArguments,
 } from './arguments.js';
@@ -33,6 +34,7 @@ import {auditFlow} from './audit-flow.js';
 import {auditInRoot} from './audit-in-root.js';
 import type {Effects} from './effects.js';
 import {realEffects, withTemporaryRoot} from './effects.js';
+import {runExempt} from './exempt.js';
 import {runGatePaths} from './gate-paths.js';
 import type {AuditOptions} from './preflight.js';
 import {runPreflight} from './preflight.js';
@@ -45,7 +47,7 @@ import {mktempDirectory, waitForHookScripts} from './step-helpers.js';
 export type {AuditFlow} from './session.js';
 
 const USAGE =
-  'usage: gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist] [--wording] [--after-stop] [--progress] [--keep-temp]\n       gaia audit gate-paths < <changed paths>\n       gaia audit specialist-question --pr <n> [--root <abs worktree>] [--answer yes|no]\n       gaia audit runs --pr <n> [--root <abs worktree>]\n';
+  'usage: gaia audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist] [--wording] [--after-stop] [--progress] [--keep-temp]\n       gaia audit gate-paths < <changed paths>\n       gaia audit specialist-question --pr <n> [--root <abs worktree>] [--answer yes|no]\n       gaia audit runs --pr <n> [--root <abs worktree>]\n       gaia audit exempt --root <abs worktree> --base <commit> --head <commit>\n';
 
 /** Runs preflight, then the audit in its own temp root; PR-facing output happens only under this call. */
 export const runAudit = async (
@@ -173,6 +175,18 @@ const askSpecialistQuestion = (args: readonly string[]): number => {
     : runSpecialistQuestion(realEffects, {...parsed.value, ...roots});
 };
 
+const askExempt = (args: readonly string[]): number => {
+  const parsed = parseExemptArguments(args);
+
+  if (!parsed.ok) return refuseArguments(parsed.message);
+
+  const roots = resolveRoots(parsed.value.root);
+
+  return roots === undefined ?
+      EXIT.refused
+    : runExempt(realEffects, {...parsed.value, root: roots.root});
+};
+
 // Exit: 0, 2 on a usage error or a `--root` with no main checkout, or 1 on an
 // unexpected error, such as no `--root` outside a git checkout.
 const printRuns = (args: readonly string[]): number => {
@@ -201,6 +215,7 @@ export const run = async (args: string[]): Promise<number> => {
     return askSpecialistQuestion(args.slice(1));
   }
 
+  if (args[0] === 'exempt') return askExempt(args.slice(1));
   if (args[0] === 'runs') return printRuns(args.slice(1));
 
   const parsed = parseAuditArguments(args, process.cwd());

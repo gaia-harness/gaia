@@ -30,12 +30,12 @@
 # tree's, so a named page the branch added or deleted still counts.
 #
 # Consumers: the dispatch resolver (resolve-audit-members.sh) prints the label
-# set, the merge gate's bypasses read an empty set (out of scope) or exactly
-# `app` (a chore(deps) bump), the light router sends any `audited` label to the
-# full audit, and the PR review's fix routing names the label. They read one
-# definition, so a widening moves them all at once. The merge gate's
-# out-of-scope bypass alone reads it, and both owners, from the merge base, so
-# a branch that edits its own copy or shortens an owner cannot clear itself;
+# set, the merge gate's out-of-scope and chore(deps) bypasses read it, the light
+# router sends any `audited` label to the full audit, and the PR review's fix
+# routing names the label. They read one definition, so a widening moves them
+# all at once. The merge gate's out-of-scope bypass alone reads it, and both
+# owners, from the merge base, so a branch that edits its own copy or shortens
+# an owner cannot clear itself;
 # where that disagrees with the resolver, the audit record decides.
 #
 # The `maintainer*` classes exist only in GAIA's own

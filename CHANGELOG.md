@@ -13,6 +13,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 ### Changed
 
 - **Pull request CI runs Vitest and Playwright at the same time:** the `Vitest and Playwright` check waits for the slower of the two instead of both in turn. It keeps its name and needs both to pass, at the cost of slightly more GitHub Actions minutes, because each part sets up its own job (#4726).
+- **A pull request that changes only comments, docs or class names merges with no audit and no review:** GAIA proves it from the files themselves, and the commit checks and CI still run. One change it cannot prove, such as a comment in a shell, YAML or CSS file, a comment that instructs a tool or an edit to the files Claude reads as instructions, sends the whole pull request to the audit or review it takes today (#4725).
 - **Forms work behind a proxy or load balancer that ends TLS:** `pnpm start` and the Docker image now run the app's own small server file, `apps/web/server.ts`, instead of `react-router-serve`. It reads the proxy's `X-Forwarded-Proto` header, so the app sees its own `https:` address and its forms and fetchers no longer fail there with a 400 (#4740). **Action required:** your proxy has to send `X-Forwarded-Proto: https` and pass on the original `Host` header. If you changed the start script or the Dockerfile, `/update-gaia` may keep your version; to switch an existing app by hand:
   1. In `apps/web/package.json`, set `"start": "node --enable-source-maps ./server.ts"`.
   2. Run `pnpm --filter web remove @react-router/serve`.
@@ -33,6 +34,9 @@ A release change that requires the adopter to act, run a command or hand-migrate
 - **Fitness accepts a recommendation that depends on the case:** `gaia fitness check` reported GAIA's own merge page as recommending nothing. A question can now state its recommendation in the form "Recommend `Hold` when a leftover waits"; other phrasings still warn (#4718).
 - **Updating your main checkout no longer fails when two sessions fetch at once:** the cleanup after a merge could stop with `Cannot fast-forward to multiple branches`, and `/update-gaia` could read the wrong commit when it brings a checkout up to date. Both now go to the default branch on `origin`, whatever another session fetches (#4688).
 - **The statusline is right again after an update that keeps the version number:** after you synced a local GAIA build of the version you already had, or moved from one to its release, the statusline could show old values for up to 6 hours. It now refreshes once the update is in your main checkout (#4708).
+- **The merge check no longer lets a merge through when it cannot start a program it needs:** on an overloaded machine, for example, the check that holds a merge until its audit is clean could fail to print its refusal, and the merge went ahead. It now refuses the merge and says why (#4725).
+- **`/setup-gaia` no longer requires CI checks that never run on your default branch:** when that branch is not `main` and `.github/workflows/tests.yml` still names `main`, it offered to require jobs that could never report, which would block every pull request. It now requires none of them and tells you which line to change; after that change, run `/setup-gaia` again (#4725).
+- **Claude can force-push a feature branch whose name ends in `main` or `master`:** after a rebase, `git push --force` of a branch such as `fix-domain` was refused as a force push to main. It now goes through, and a force push to `main` or `master` itself is still refused (#4736).
 
 ### Added
 

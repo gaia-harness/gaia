@@ -83,9 +83,14 @@ ENFORCEMENT_PATHS=(
   '.claude/hooks/lib/repo-scope-scan.sh'      # the merge scan the gate binds the head and --auto with
   '.claude/hooks/lib/repo-scope-home.sh'      # sourced with repo-scope.sh into the merge gate
   '.claude/hooks/lib/audit-bypass-stamp.sh'   # the merge gate's bypass stamp
+  '.claude/hooks/lib/audit-exempt.sh'         # whether a merge owes no audit, no review and no worthiness verdict
   '.claude/hooks/lib/pr-review-waiver.sh'     # whether a release owes the merge gate no PR review record
+  '.gaia/scripts/pr-wait-merge.sh'            # the CI check the merge gate runs for a bypass
+  '.gaia/scripts/pr-wait-merge-green-lib.sh'  # that check's reading of the required checks
+  '.gaia/scripts/pr-wait-merge-workflows-lib.sh' # that check's reading of required workflows, and its failure texts
+  '.gaia/scripts/required-ci-checks.sh'       # the CI jobs that check waits for where GitHub offers no required checks
   '.gaia/scripts/chore-deps-skip.sh'          # the dependency-update bypass the merge gate runs
-  '.gaia/scripts/resolve-audit-members.sh'    # the label set both merge-gate bypasses test
+  '.gaia/scripts/resolve-audit-members.sh'    # the label set the merge gate's out-of-scope and chore(deps) bypasses test
   '.claude/hooks/lib/gaia-packages.sh'        # the package list the autonomy gate's protected globs expand over
   '.claude/hooks/lib/bash-write-target.sh'    # finds the files a Bash command writes, for the settings and manifest write guards
   '.claude/hooks/lib/safe-read.sh'           # the splits the write checks and the merge gate's repository check read through

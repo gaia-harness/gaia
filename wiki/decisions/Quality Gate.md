@@ -4,7 +4,7 @@ status: active
 priority: 1
 date: 2026-04-20
 created: 2026-04-20
-updated: 2026-12-30
+updated: 2026-12-31
 tags: [decision, ci, quality]
 ---
 
@@ -77,7 +77,7 @@ grep -vE '^\.gaia/(cli|tests|scripts)/'
 
 When `gaia audit run` will read this commit, leave out what the commit hook or that audit runs anyway.
 
-**Will an audit read it?** Yes only when the commit is on a branch whose pull request you will take to the merge by [[PR Merge Workflow]], and that pull request is neither of the two kinds that run no audit ([[PR Merge Workflow#Run the audit]]). Otherwise run every step: a commit on the default branch, work that ends without a pull request, a dependency bump that takes a review instead, or any commit you cannot tell about.
+**Will an audit read it?** Yes only when the commit is on a branch whose pull request you will take to the merge by [[PR Merge Workflow]], and that pull request is none of the three kinds that run no audit ([[PR Merge Workflow#Run the audit]]). Otherwise run every step: a commit on the default branch, work that ends without a pull request, a dependency bump that takes a review instead, or any commit you cannot tell about.
 
 When an audit will read it:
 

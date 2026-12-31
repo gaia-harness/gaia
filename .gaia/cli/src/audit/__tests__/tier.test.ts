@@ -661,7 +661,7 @@ test('a named wiki page is instruction prose with git colour forced on', () => {
   run('commit', '--quiet', '-m', 'base');
 
   const isInstruction = instructionProseFor(
-    {base: 'HEAD', effects: realEffects, root} as FlowContext,
+    {base: 'HEAD', effects: realEffects, root},
     {
       classes: {instruction: ['CLAUDE.md'], isLegacy: false, specialist: []},
       ok: true,

@@ -44,6 +44,7 @@ fi
 ```
 
 - No output: say nothing.
+- Only a line that the workflow does not run for pull requests into the default branch: tell the user that line, and continue.
 - `ASK_REQUIRED_CHECKS`: read `required-ci-checks.md` and follow its `## A listed check that is not required yet`.
 - `CHECKS_OWED <checks>`: say that these CI checks run but do not block a merge, and that an admin's `/setup-gaia` on the default branch can make them required.
 - `CHECKS_UNREADABLE`: show the error, say that the required CI checks could not be compared, and continue.

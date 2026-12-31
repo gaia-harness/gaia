@@ -17,7 +17,7 @@
 # `keep` for every emitted signal) mints every matching line at near-zero cost
 # and is the cost-minimizing path through this gate. The judgement guarantee
 # rests on the human PR rollup, NOT on the mere presence of a line. The gate
-# checks PRESENCE + signal match ONLY; it never reads the keep/fix/delete verdict
+# checks PRESENCE + signal match ONLY; it never reads the verdict
 # at all (that keeps the verdict advisory).
 #
 # This gate does NOT re-check static test-honesty lint. That invariant is owned,
@@ -39,7 +39,13 @@
 # or descriptor DENIES: with no globs the gate would silently match nothing. An
 # EXACT rename (R100: the content is byte-identical, so there is nothing new to
 # judge) is skipped; any other change, including a rename that also edits the
-# file, is in scope at its new path.
+# file, is in scope at its new path. When the main checkout's `gaia audit
+# exempt` proves that the whole pull request changes only comments, docs or
+# class names, no test is in scope: such a pull request runs no audit, so
+# nothing would have judged its tests (.claude/hooks/lib/audit-exempt.sh). That
+# proof runs from the base that audit_resolve_base_provenance gives for the pull
+# request's record. The tests in scope are always taken from the default
+# branch's merge base.
 #
 # COST/LATENCY. The recompute is O(test files in scope changed in the PR): each
 # in-scope file is fed through the signal helper once. Wall-clock therefore
@@ -59,9 +65,8 @@
 #   - a classifier or signal helper that is present and cannot run (no
 #     `typescript`, a crash, an unreadable file) -> deny, naming the cause.
 #     Skipping could empty the scan and allow a merge nothing checked.
-#   - the load, classifier and extractor failures deny through
-#     deny_with_reason below; the verb-arming deny and the missing-ledger-line
-#     deny build their own jq block. The SCOPE paragraph above covers what is in scope.
+#   - no temporary file for the tests in scope, or a jq that cannot read one of
+#     them -> exit 2.
 #
 # The signal covers the test's comment-free content, so a comment reword
 # leaves it unchanged and a matching line still counts. Stale-signal lines (a
@@ -74,7 +79,11 @@
 # All error-prone commands are individually guarded (|| true, 2>/dev/null).
 set -uo pipefail
 
-input=$(cat)
+# A read that fails is not an empty payload, which the reader below lets through.
+input=$(cat) || {
+  printf 'BLOCKED: worthiness-presence-check.sh cannot read its input, so this call cannot be checked. Retry the call.\n' >&2
+  exit 2
+}
 
 # jq-availability arm: refuse loudly rather than fail open when the interpreter
 # this hook reads its payload with is absent. What that buys, and the contract
@@ -112,6 +121,29 @@ tool_name=$GAIA_HOOK_TOOL_NAME
 
 command=$GAIA_HOOK_COMMAND
 
+# deny_with_reason <reason>: print the deny decision and exit. When jq cannot
+# print it, exit 2 refuses the call: empty output with exit 0 is an allow.
+deny_with_reason() {
+  jq -n --arg r "$1" '{
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: $r
+    }
+  }' || {
+    printf 'BLOCKED: %s\n' "$1" >&2
+    exit 2
+  }
+  exit 0
+}
+
+# refuse_unchecked_tests <cause>: refuse the merge without starting jq, which
+# may be the tool that failed. A test left out of the check would be allowed.
+refuse_unchecked_tests() {
+  printf 'BLOCKED: the worthiness presence gate %s, so this merge cannot be checked. Retry the merge.\n' "$1" >&2
+  exit 2
+}
+
 # Arm the gate when this tool call carries a `gh pr merge`, through the shared
 # arming decision (.claude/hooks/lib/verb-arming.sh): the same raw start/sep
 # match this hook always paid, re-tested against a same-length view that masks
@@ -137,14 +169,7 @@ if [ -n "$_hook_library_directory" ] && [ -f "$_hook_library_directory/verb-armi
   fi
 fi
 if [ "$_verb_arming_ok" -ne 1 ]; then
-  jq -n --arg r "Worthiness presence gate: cannot load the shared verb-arming decision (.claude/hooks/lib/verb-arming.sh must exist, be readable, and define gaia_verb_armed). This check runs before the gate knows whether the tool call is a gh pr merge at all, so it denies every Bash tool call rather than merge attempts alone. Restore .claude/hooks/lib/verb-arming.sh (it ships with the framework; a missing or corrupted checkout is the usual cause) and retry." '{
-    hookSpecificOutput: {
-      hookEventName: "PreToolUse",
-      permissionDecision: "deny",
-      permissionDecisionReason: $r
-    }
-  }'
-  exit 0
+  deny_with_reason "Worthiness presence gate: cannot load the shared verb-arming decision (.claude/hooks/lib/verb-arming.sh must exist, be readable, and define gaia_verb_armed). This check runs before the gate knows whether the tool call is a gh pr merge at all, so it denies every Bash tool call rather than merge attempts alone. Restore .claude/hooks/lib/verb-arming.sh (it ships with the framework; a missing or corrupted checkout is the usual cause) and retry."
 fi
 
 gate_verb_fragment='gh[[:space:]]+pr[[:space:]]+merge([[:space:]]|$)'
@@ -242,16 +267,6 @@ ledger="$(worthiness_ledger_path "$tree_root")" || exit 0
 # test) through the library rooted at this hook's own location. A missing
 # library or an unusable registry denies: an empty glob would let every
 # test through unjudged.
-deny_with_reason() {
-  jq -n --arg r "$1" '{
-    hookSpecificOutput: {
-      hookEventName: "PreToolUse",
-      permissionDecision: "deny",
-      permissionDecisionReason: $r
-    }
-  }'
-  exit 0
-}
 [ -n "$_hook_library_directory" ] && [ -f "$_hook_library_directory/gaia-packages.sh" ] && . "$_hook_library_directory/gaia-packages.sh"
 if ! type gaia_packages_load >/dev/null 2>&1; then
   deny_with_reason "Worthiness presence gate: cannot load .claude/hooks/lib/gaia-packages.sh, so the test globs are unknown and this merge cannot be checked. Next step: restore .claude/hooks/lib/gaia-packages.sh from the GAIA release and retry."
@@ -277,6 +292,22 @@ prov="$(audit_resolve_base_provenance "$tree_root" default-branch)" || prov=""
 IFS=$'\t' read -r _ _ base <<< "$prov" || true
 [ -n "$base" ] || exit 0
 
+# Ahead of the selection, whose walk can itself deny. Without the library, or
+# without a proof, the tests are checked as usual.
+[ -n "$_hook_library_directory" ] && [ -f "$_hook_library_directory/audit-exempt.sh" ] && . "$_hook_library_directory/audit-exempt.sh"
+if type audit_change_is_exempt >/dev/null 2>&1; then
+  # The base the resolver gives for the pull request's record, as the merge gate
+  # takes it, so a stacked pull request gets one answer.
+  exempt_base="$base"
+  if pr_base_branch="$(audit_github_pr_base_branch "$tree_root" 2>/dev/null)"; then
+    prov="$(audit_resolve_base_provenance "$tree_root" pr-record "" "$pr_base_branch")" || prov=""
+    IFS=$'\t' read -r _ _ exempt_base <<< "$prov" || true
+  fi
+  if audit_change_is_exempt "$tree_root" "$exempt_base" "$(git -C "$tree_root" rev-parse HEAD 2>/dev/null)"; then
+    exit 0
+  fi
+fi
+
 # The selection (which changed files are tests in scope, which tests they hold,
 # which refusals deny) lives in lib/worthiness-selection.sh, shared with the
 # worthiness step so the two judge the same set. The walk writes to a file and
@@ -292,7 +323,8 @@ WORTHINESS_SELECTION_CLASSIFIER="$classifier_script"
 # shellcheck disable=SC2034
 WORTHINESS_SELECTION_ERE="$(worthiness_selection_scope_ere)"
 
-records_file=$(mktemp "${TMPDIR:-/tmp}/worthiness-records-XXXXXX") || exit 0
+records_file=$(mktemp "${TMPDIR:-/tmp}/worthiness-records-XXXXXX") \
+  || refuse_unchecked_tests 'cannot create a temporary file for the tests in scope'
 walk_status=0
 worthiness_selection_walk "$tree_root" "$base" >"$records_file" || walk_status=$?
 if [ "$walk_status" -ne 0 ]; then
@@ -302,11 +334,15 @@ fi
 
 # Collect missing-line offenders as "file\tfullName" lines.
 offenders=""
+unreadable_test_path=""
 
 while IFS=$'\t' read -r relative_path line; do
   [ -n "$line" ] || continue
-  full=$(printf '%s' "$line" | jq -r '.fullName // empty' 2>/dev/null || true)
-  signal=$(printf '%s' "$line" | jq -r '.signal // empty' 2>/dev/null || true)
+  if ! full=$(printf '%s' "$line" | jq -r '.fullName // empty' 2>/dev/null) \
+     || ! signal=$(printf '%s' "$line" | jq -r '.signal // empty' 2>/dev/null); then
+    unreadable_test_path="$relative_path"
+    break
+  fi
   [ -n "$full" ] && [ -n "$signal" ] || continue
 
   # Require >=1 ledger line with schema 1, this file, this fullName, and this
@@ -314,7 +350,7 @@ while IFS=$'\t' read -r relative_path line; do
   # content was edited after its verdict; a comment reword does not change the
   # signal) does not count -> stale-signal rejection. A missing ledger file
   # means zero matches -> deny. Presence is the whole decision; the
-  # keep/fix/delete verdict stays advisory and is never read here.
+  # verdict stays advisory and is never read here.
   matched=""
   if [ -f "$ledger" ]; then
     matched=$(jq -r --arg test_file_path "$relative_path" --arg test_full_name "$full" --arg test_signal "$signal" '
@@ -332,6 +368,8 @@ while IFS=$'\t' read -r relative_path line; do
   fi
 done <"$records_file"
 rm -f "$records_file"
+[ -z "$unreadable_test_path" ] \
+  || refuse_unchecked_tests "cannot read the name or signal of a test in $unreadable_test_path"
 
 # ---------------------------------------------------------------------------
 # Decision: allow when no offenders; otherwise deny.
@@ -366,13 +404,4 @@ To unblock:
 
 See wiki/decisions/Worthiness Presence Gate.md for the full contract."
 
-# --arg safely escapes $reason; never interpolate dynamic values into the JSON.
-jq -n --arg r "$reason" '{
-  hookSpecificOutput: {
-    hookEventName: "PreToolUse",
-    permissionDecision: "deny",
-    permissionDecisionReason: $r
-  }
-}'
-
-exit 0
+deny_with_reason "$reason"

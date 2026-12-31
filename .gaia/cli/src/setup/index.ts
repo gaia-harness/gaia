@@ -18,6 +18,7 @@ import {run as runEnableDeleteBranch} from './enable-delete-branch.js';
 import {run as runFinalize} from './finalize.js';
 import {run as runMarkStep} from './mark-step.js';
 import {run as runRecord} from './record.js';
+import {run as runRunsOnPullRequest} from './runs-on-pull-request.js';
 import {run as runStatus} from './status.js';
 import {run as runWarnExistingTools} from './warn-existing-tools.js';
 import {run as runWriteIsolationPolicy} from './write-isolation-policy.js';
@@ -41,6 +42,7 @@ const HELP_TEXT = `Usage: gaia setup <subcommand> [args]
   record <id> <applied|declined|not-applicable>
                                            Record a setup decision for a listed feature.
   drift [--json] [--features <path>]       List setup features with no recorded decision.
+  runs-on-pull-request --base <branch>     Say whether the workflow on stdin runs for a pull request into a branch.
   configure-dependabot-alerts --owner <o> --repo <r> [--json]
                                            Turn Dependabot alerts on and automated security fixes off, then verify both, via gh.
 `;
@@ -61,6 +63,7 @@ const SUBCOMMAND_HANDLERS: Readonly<
   finalize: runFinalize,
   'mark-step': runMarkStep,
   record: runRecord,
+  'runs-on-pull-request': runRunsOnPullRequest,
   status: runStatus,
   'warn-existing-tools': runWarnExistingTools,
   'write-isolation-policy': runWriteIsolationPolicy,

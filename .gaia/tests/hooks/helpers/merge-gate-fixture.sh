@@ -249,7 +249,7 @@ mgf_on_a_free_plan() {
   rm -f "$MGF_STUB_DIRECTORY/tests.yml"
   printf '[{"name":"Lint","bucket":"fail"}]\n' > "$MGF_STUB_DIRECTORY/checks.json"
   [ -n "${1:-}" ] || return 0
-  printf '%s\n' 'jobs:' '  one:' '    name: Vitest and Playwright' > "$MGF_STUB_DIRECTORY/tests.yml"
+  printf '%s\n' 'on: pull_request' 'jobs:' '  one:' '    name: Vitest and Playwright' > "$MGF_STUB_DIRECTORY/tests.yml"
   printf '[{"name":"Vitest and Playwright","bucket":"%s"},{"name":"Lint","bucket":"fail"}]\n' "$1" > "$MGF_STUB_DIRECTORY/checks.json"
 }
 

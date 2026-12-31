@@ -49,7 +49,7 @@ setup() {
   # Feature branch with an in-scope (app/) change, so the out-of-scope bypass
   # fails closed and the merge requires an audit signal.
   # The label resolver is a stub printing no label, untracked so it never
-  # enters a diff: an absent resolver turns the bypasses off and leaves the
+  # enters a diff: an absent resolver turns those bypasses off and leaves the
   # record check to decide, so the stub keeps the out-of-scope cases reachable,
   # and these cases pin the diff scoping, not the labels.
   mkdir -p "$SANDBOX/.gaia/scripts"

@@ -4,7 +4,7 @@ status: active
 priority: 1
 date: 2026-06-23
 created: 2026-06-23
-updated: 2026-12-28
+updated: 2026-12-31
 tags: [decision, testing, audit, merge, quality]
 ---
 
@@ -74,6 +74,13 @@ Membership is decided by the worthiness selection library
 
 When zero in-scope test files changed, the gate is a no-op and allows the merge.
 
+It also allows the merge when the whole pull request is exempt from the audit
+because it changes only comments, docs or class names
+([[PR Merge Workflow#Run the audit]]). The gate runs that check itself, from the
+main checkout's bundle, from the base that `audit_resolve_base_provenance`
+(`.claude/hooks/lib/audit-base-provenance.sh`) gives for the pull request's record. A comment edit in a test file of any other pull request
+is judged as usual.
+
 ## Stale-signal rejection
 
 The `signal` is the `sha256`-of-normalized-test-call that `extract-test-signals.mjs` computes
@@ -98,7 +105,7 @@ The `Fail-open vs fail-closed` block in `.claude/hooks/worthiness-presence-check
 ## Relationship to the other merge gates
 
 - The audit gate ([[PR Merge Workflow]]) proves a clean `gaia audit run`
-  verdict covers HEAD. This gate proves the in-scope tests the PR changed carry
+  verdict covers HEAD, or that the pull request owes none. This gate proves the in-scope tests the PR changed carry
   worthiness verdicts for their current content. They are independent denials;
   both must clear.
 - This gate requires a current ledger line for each changed test the worthiness
