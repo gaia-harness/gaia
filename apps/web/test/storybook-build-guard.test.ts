@@ -174,6 +174,8 @@ test('the guard recognizes the real Storybook server', async () => {
 // The real script in a checkout of its own, so a run in this one is never
 // refused. Its steps are stand-ins that log their name and any SIGINT, and end
 // once `finish` names them. Asked for a list, Playwright's names its last argument.
+// A stopped Vitest run never writes `finish`, so a step also ends on a deadline,
+// longer than any test here may take.
 const STEP_SCRIPT = String.raw`
 const fs = require('node:fs');
 const log = (line) => fs.appendFileSync('log', line + '\n');
@@ -184,6 +186,7 @@ if (process.argv.includes('--list')) {
 }
 process.on('SIGINT', () => log('interrupted'));
 log(process.argv[2]);
+setTimeout(() => process.exit(1), 60_000);
 setInterval(() => {
   if (fs.existsSync('finish-' + process.argv[2])) process.exit(0);
 }, 20);

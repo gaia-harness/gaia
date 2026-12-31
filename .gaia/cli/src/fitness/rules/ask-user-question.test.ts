@@ -54,6 +54,46 @@ describe('recommendation rule', () => {
     ).toBe(0);
   });
 
+  test.each([
+    'Recommend the full run when a gate changed; otherwise recommend the quick one.',
+    'When a leftover waits, recommend `Hold`.',
+    'Recommend it only when such a row is Critical.',
+  ])('a headed site that says which to recommend when passes: %s', (words) => {
+    expect(
+      findingsFor(
+        `Ask with \`AskUserQuestion\` (header \`Go\`): \`Yes\` or \`No\`. ${words}`
+      )
+    ).toBe(0);
+  });
+
+  test.each([
+    'The recommended option goes first.',
+    'Give the recommended option first when you ask.',
+    'Recommend one. When the person answers, go on.',
+  ])('a headed site that names no case fails: %s', (words) => {
+    expect(
+      findingsFor(
+        `Ask with \`AskUserQuestion\` (header \`Go\`): \`Yes\` or \`No\`. ${words}`
+      )
+    ).toBe(1);
+  });
+
+  test('two marked options still fail beside a stated case', () => {
+    expect(
+      findingsFor(
+        'Ask with `AskUserQuestion` (header `Go`): `Yes (Recommended)` or `No (Recommended)`. Recommend `Yes` when unsure.'
+      )
+    ).toBe(1);
+  });
+
+  test('an unheaded option block that says which to recommend when passes', () => {
+    expect(
+      findingsFor(
+        'Ask with `AskUserQuestion`, options `Yes` or `No`. Recommend `No` when unsure.'
+      )
+    ).toBe(0);
+  });
+
   test('an unheaded option block with no marked option fails', () => {
     expect(
       findingsFor('Ask with `AskUserQuestion`, options `Yes` or `No`.')

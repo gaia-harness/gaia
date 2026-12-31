@@ -48682,6 +48682,27 @@ var refutationNote = ({ outcome, refutation }) => `${refutation?.by ?? (outcome 
 // src/audit/finding-threads-text.ts
 var THREAD_MARKER = "<!-- gaia-audit-thread";
 var PLAIN_MARKER = `${THREAD_MARKER} -->`;
+var OUTCOME_WORDS = {
+  accepted: "accepted",
+  disputed: "not changed",
+  fixed: "fixed",
+  found: "unchanged",
+  gone: "no longer raised",
+  left: "left in the code",
+  "raised-again": "raised again",
+  refuted: "not changed"
+};
+var repliesBody = (said) => {
+  const counts = /* @__PURE__ */ new Map();
+  for (const statement of said) {
+    const word = OUTCOME_WORDS[statement];
+    counts.set(word, (counts.get(word) ?? 0) + 1);
+  }
+  const tally = [...counts].map(([word, count]) => `${count} ${word}`);
+  const noun = said.length === 1 ? "finding" : "findings";
+  return `${PLAIN_MARKER}
+Replied to ${said.length} ${noun}: ${tally.join(", ")}.`;
+};
 var KEYED_MARKER = /^<!-- gaia-audit-thread key=(\w+) -->/;
 var keyedMarker = (key) => `${THREAD_MARKER} key=${key} -->`;
 var RUN_MARKER = `${THREAD_MARKER} run=`;
@@ -48815,11 +48836,11 @@ var addReplies = async (github, review, replies) => {
     variables
   );
 };
-var submitReview = async (github, review) => {
+var submitReview = async (github, review, body) => {
   const { data, reason } = await callGraphqlAsync(
     github,
-    "mutation($review:ID!){submitPullRequestReview(input:{pullRequestReviewId:$review,event:COMMENT}){pullRequestReview{id}}}",
-    { review }
+    "mutation($review:ID!,$body:String!){submitPullRequestReview(input:{pullRequestReviewId:$review,event:COMMENT,body:$body}){pullRequestReview{id}}}",
+    { body, review }
   );
   if (data.submitPullRequestReview != null) return "sent";
   github.onFailure("submit the replies", reason ?? "no answer");
@@ -48854,7 +48875,13 @@ var sendReplies = async (github, pullRequest, replies) => {
     github.onFailure("reply", answered.reason);
   }
   if (landed.size > 0) {
-    const state = await submitReview(github, review);
+    const state = await submitReview(
+      github,
+      review,
+      repliesBody(
+        replies.filter(({ threadId }) => landed.has(threadId)).map(({ said }) => said)
+      )
+    );
     if (state === "sent") return landed;
     if (state === "unknown") {
       deleteOrTell(
@@ -50073,7 +50100,7 @@ var reply = async (run84, github, owed) => {
       thread.unconfirmed = { review, said };
       held.push(threadId);
     };
-    return body === void 0 ? [] : [{ body, onUnconfirmed, threadId }];
+    return body === void 0 ? [] : [{ body, onUnconfirmed, said, threadId }];
   });
   const landed = await sendReplies(github, run84.context.pullRequestId, replies);
   if (landed.size === 0 && held.length === 0) return;
@@ -54581,6 +54608,9 @@ var OPTIONS_CLAUSE = /\boptions?\b[:,]?\s*(?:[-*]\s*|\d+\.\s*)?[`*“"](?!AskUse
 var HEADER_WORD = /\bheader\b/gi;
 var HUMAN_ONLY = /human-only/i;
 var NEUTRAL = /recommends? nothing|no recommendation|no option is|no option marked|neither marked|never carries the recommended mark/i;
+var SENTENCE_END = /[!.;?](?=\s|$)|\n(?=[\t ]*[*-] )/;
+var RECOMMEND_VERB = /\brecommends?\b(?!\s+nothing)/i;
+var CASE_WORD = /\b(?:when|while|if|unless|otherwise)\b/i;
 var FREE_TEXT = /\b(?:plain chat (?:message|prompt|question)|plain[- ]text (?:message|prompt|question)|free[- ]text (?:question|prompt)|in plain chat|as a plain (?:chat )?(?:message|prompt|question))\b/i;
 var UNATTENDED_FALLBACK = /\b(?:unattended|auto(?:matic)? mode|autonomy|non-interactive|never ask)\b/i;
 var FENCE = /^\s*(?:```|~~~)/;
@@ -54652,7 +54682,10 @@ var siteOf = (block3) => {
     headers: headersOf(block3.text),
     isHumanOnly: HUMAN_ONLY.test(block3.text),
     isNeutral: NEUTRAL.test(block3.text),
-    recommendedLabels: new Set(labels.filter((label) => label !== ""))
+    recommendedLabels: new Set(labels.filter((label) => label !== "")),
+    statesCase: block3.text.split(SENTENCE_END).some(
+      (sentence2) => RECOMMEND_VERB.test(sentence2) && CASE_WORD.test(sentence2)
+    )
   };
 };
 var classified = /* @__PURE__ */ new WeakMap();
@@ -54708,21 +54741,22 @@ var recommendationFindings = (file2, site) => {
   const marked = site.hasBareMark ? Math.max(named, questionCount) : named;
   if (site.isNeutral) return [];
   if (marked === questionCount) return [];
+  if (site.statesCase && marked < questionCount) return [];
   return [
     {
       file: file2.path,
       line: site.block.line,
       message: marked < questionCount ? `The site asks ${questionCount} question(s) but marks ${marked} option(s) \`(Recommended)\`.` : `The site marks ${marked} options \`(Recommended)\` for ${questionCount} question(s); a question has exactly one.`,
-      remediation: "Mark exactly one option per question `(Recommended)`, the conservative one, or say in the site that it recommends nothing."
+      remediation: "Mark exactly one option per question `(Recommended)`, the conservative one. When the choice depends on the case, say in the site which option to recommend when. Or say that it recommends nothing."
     }
   ];
 };
-var unheadedFindings = (file2, site) => site.isNeutral || site.hasMarker ? [] : [
+var unheadedFindings = (file2, site) => site.isNeutral || site.hasMarker || site.statesCase ? [] : [
   {
     file: file2.path,
     line: site.block.line,
     message: "The block offers options for an AskUserQuestion and marks none `(Recommended)`.",
-    remediation: "Mark the conservative option `(Recommended)`, or say the question recommends nothing."
+    remediation: "Mark the conservative option `(Recommended)`, say which option to recommend when, or say the question recommends nothing."
   }
 ];
 var ASK_USER_QUESTION_RULES = [
@@ -54736,7 +54770,7 @@ var ASK_USER_QUESTION_RULES = [
         ...unheaded.flatMap((site) => unheadedFindings(file2, site))
       ];
     }),
-    detection: "An AskUserQuestion site with a header marks no option, or more options than it has headers, (Recommended); an option block with no header marks none.",
+    detection: "An AskUserQuestion site with a header marks fewer options (Recommended) than it has headers and does not say in words which to recommend when, or marks more; an option block with no header does neither.",
     ruleId: "authoring.ask-user-question.recommendation",
     severity: "warning"
   },

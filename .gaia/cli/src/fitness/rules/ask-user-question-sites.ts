@@ -51,6 +51,11 @@ const HEADER_WORD = /\bheader\b/gi;
 const HUMAN_ONLY = /human-only/i;
 const NEUTRAL =
   /recommends? nothing|no recommendation|no option is|no option marked|neither marked|never carries the recommended mark/i;
+// A recommendation that depends on the case, stated in words: the verb and the
+// case word in one sentence. "Recommended" alone names no option.
+const SENTENCE_END = /[!.;?](?=\s|$)|\n(?=[\t ]*[*-] )/;
+const RECOMMEND_VERB = /\brecommends?\b(?!\s+nothing)/i;
+const CASE_WORD = /\b(?:when|while|if|unless|otherwise)\b/i;
 const FREE_TEXT =
   /\b(?:plain chat (?:message|prompt|question)|plain[- ]text (?:message|prompt|question)|free[- ]text (?:question|prompt)|in plain chat|as a plain (?:chat )?(?:message|prompt|question))\b/i;
 const UNATTENDED_FALLBACK =
@@ -80,6 +85,8 @@ export type Site = {
   isNeutral: boolean;
   /** The distinct option labels the site marks `(Recommended)`; one option restated in a lead-in counts once. */
   recommendedLabels: ReadonlySet<string>;
+  /** True when a sentence says in words which option to recommend in which case. */
+  statesCase: boolean;
 };
 
 type Block = {
@@ -185,6 +192,11 @@ const siteOf = (block: Block): Site => {
     isHumanOnly: HUMAN_ONLY.test(block.text),
     isNeutral: NEUTRAL.test(block.text),
     recommendedLabels: new Set(labels.filter((label) => label !== '')),
+    statesCase: block.text
+      .split(SENTENCE_END)
+      .some(
+        (sentence) => RECOMMEND_VERB.test(sentence) && CASE_WORD.test(sentence)
+      ),
   };
 };
 

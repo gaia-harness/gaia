@@ -9,6 +9,7 @@ import {deferralTag} from './comment-deferred.js';
 import {refutationNote} from './comment-finding-row.js';
 import {asSentenceEnd, isLeftoverOf, listText} from './comment-format.js';
 import {unsettledQuestion} from './finding-notes.js';
+import type {FindingThread} from './finding-threads-store.js';
 import type {Finding, Leftover} from './state.js';
 
 /**
@@ -19,6 +20,38 @@ export const THREAD_MARKER = '<!-- gaia-audit-thread';
 
 /** The marker as a reply and the review that holds it carry it. */
 export const PLAIN_MARKER = `${THREAD_MARKER} -->`;
+
+// What a reply said, as the review holding it counts it.
+const OUTCOME_WORDS = {
+  accepted: 'accepted',
+  disputed: 'not changed',
+  fixed: 'fixed',
+  found: 'unchanged',
+  gone: 'no longer raised',
+  left: 'left in the code',
+  'raised-again': 'raised again',
+  refuted: 'not changed',
+} satisfies Record<FindingThread['said'], string>;
+
+/**
+ * The body of the review that holds a batch of replies: the marker, then one
+ * line GitHub shows, so the review is not an empty box. `said` holds what each
+ * reply that landed said.
+ */
+export const repliesBody = (said: readonly FindingThread['said'][]): string => {
+  const counts = new Map<string, number>();
+
+  for (const statement of said) {
+    const word = OUTCOME_WORDS[statement];
+
+    counts.set(word, (counts.get(word) ?? 0) + 1);
+  }
+
+  const tally = [...counts].map(([word, count]) => `${count} ${word}`);
+  const noun = said.length === 1 ? 'finding' : 'findings';
+
+  return `${PLAIN_MARKER}\nReplied to ${said.length} ${noun}: ${tally.join(', ')}.`;
+};
 
 const KEYED_MARKER = /^<!-- gaia-audit-thread key=(\w+) -->/;
 

@@ -10,6 +10,11 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+### Fixed
+
+- **The audit's replies no longer leave empty review boxes:** when `gaia audit run` answered its finding threads, the pull request showed an empty comment box under your name. The box now says how many findings it replied to and what became of them (#4719).
+- **Fitness no longer warns about questions whose recommendation depends on the case:** `gaia fitness check` reported GAIA's own merge page as recommending nothing. It now accepts a question that says in words which option to recommend when (#4718).
+
 ## [2.4.7] - 2026-12-30
 
 ### Changed
