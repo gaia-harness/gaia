@@ -48361,6 +48361,7 @@ var conflictedSince = (context, head) => {
   return conflicted;
 };
 var whyCatchUpUnseen = (context, head) => {
+  if (isAncestorOf(context, context.base, head)) return void 0;
   const caughtUp = catchUp(context, head);
   const since = conflictedSince(context, head);
   if (caughtUp === void 0 || since === void 0) {

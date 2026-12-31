@@ -417,4 +417,21 @@ describe('the normal rerun after a catch-up that conflicted', () => {
     expect(planned).toMatchObject({tier: 'delta'});
     expect(taken.tier).toBe(tier);
   });
+
+  test('leaves the wording check of a whole wiki branch as planned', () => {
+    const PLAIN = 'wiki/entities/Plain.md';
+    const {planned, taken} = world.rerun({
+      incoming: writing(PLAIN, 'Theirs\n'),
+      resolve: writing(PLAIN, 'Ours\n'),
+      work: inOrder(
+        (tree) => {
+          rmSync(path.join(tree.root, FEATURE));
+        },
+        writing(PLAIN, 'Ours\n')
+      ),
+    });
+
+    expect(planned).toMatchObject({isWholeBranch: true, tier: 'prose'});
+    expect(taken).toBe(planned);
+  });
 });

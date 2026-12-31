@@ -3,7 +3,7 @@
  * which kind: `settled` makes no model call, because the branch's own new
  * changes are none, or only comments and docs; `review` takes one review of
  * them. A catch-up that git merged by itself is no change of the branch's own,
- * whatever it brings in. One that conflicted refuses, as do changes that cannot
+ * whatever it brings in. One that `whyCatchUpUnseen` names refuses, as do changes that cannot
  * be read, which leaves the run `tier.ts` plans.
  */
 import {splitZStream} from '../util/git-z.js';
@@ -175,6 +175,9 @@ export const whyCatchUpUnseen = (
   context: FlowContext,
   head: string
 ): string | undefined => {
+  // Nothing of the base branch came in since, so the diff from `head` shows all.
+  if (isAncestorOf(context, context.base, head)) return undefined;
+
   const caughtUp = catchUp(context, head);
   const since = conflictedSince(context, head);
 
