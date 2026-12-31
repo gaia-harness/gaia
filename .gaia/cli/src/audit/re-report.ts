@@ -355,7 +355,7 @@ export const absorbReReport = (
     context.state.findings.find((finding) => finding.id === entry.id) ??
     adoptCarried(context, entry, tracked);
 
-  // What `isWeakTestReport` lets past is another defect than the weak test.
+  // What `takeWeakTestReport` lets past is another defect than the weak test.
   if (original === undefined || isWeakTest(original)) return undefined;
 
   const file = repoRelative(context, stringOrEmpty(entry.file));

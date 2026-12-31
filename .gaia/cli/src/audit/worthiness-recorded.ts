@@ -1,7 +1,6 @@
 /**
- * The test-value rows: the tests a worthiness pass left unfixed, each kept in
- * the summary until its test is proven deleted, rewritten or judged
- * again.
+ * The test-value rows: the tests a run left unfixed, each kept in the summary
+ * until its test is proven deleted, rewritten or judged again.
  *
  * Two places hold them between runs: the run folder's
  * `recorded-residuals.jsonl`, which the worthiness step writes, and the newest

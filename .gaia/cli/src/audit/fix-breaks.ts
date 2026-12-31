@@ -323,8 +323,8 @@ const settleBreak = (
 
 /**
  * The new breaks whose hold has ended, which `settleHeldBreaks` settles next. A
- * held break got no check of the brief, and settling drops an unchecked claim,
- * so the caller checks these first.
+ * held break got no check of the brief, and settling drops a claim no check was
+ * asked about, so the caller checks these first.
  */
 export const releasedNewBreaks = (context: FlowContext): Finding[] =>
   context.state.findings.filter(

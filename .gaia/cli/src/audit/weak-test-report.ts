@@ -85,8 +85,7 @@ export const takeWeakTestReport = (
   state: Pick<AuditState, 'findings'>,
   {entry, marks}: {entry: Record<string, unknown>; marks: WeakTestMarks}
 ): boolean => {
-  // Whatever else it names, one that does not say the fix worked says the weak
-  // test it is filed under is still weak.
+  // Any report but a break says the weak test it is filed under is still weak.
   if (entry.worked_before !== true) {
     const behind = recordStillWeak(state, {entry, marks});
 

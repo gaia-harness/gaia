@@ -4,7 +4,8 @@
  * Which checks the audit leaves to CI. It leaves one only when it can tell that
  * a required check of the pull request runs the same command on the commit the
  * audit pushes, since the run then waits for that check and takes a failure as a
- * finding. Whatever it cannot tell keeps the local run.
+ * finding. Whatever it cannot tell keeps the local run, except what `OPEN_TERM`
+ * takes as open.
  */
 import {load as parseYaml} from 'js-yaml';
 import path from 'node:path';
@@ -36,7 +37,7 @@ const MANIFEST = /(?:^|\/)(?:package\.json|gaia\.package\.json)$/;
 type Job = {
   /**
    * The needed jobs this one stands for: it runs whatever they concluded and
-   * reads their result. Any other needed job's failure leaves this one skipped,
+   * fails unless they succeeded. Any other needed job's failure leaves this one skipped,
    * which the CI wait reads as passed, or unnoticed.
    */
   follows: readonly string[];

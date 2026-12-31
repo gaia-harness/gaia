@@ -285,9 +285,8 @@ export const parkOnFailingSuite = (context: FlowContext): void => {
 
 /**
  * The end of any audit: when a commit still owes a suite, runs it, and parks
- * unless it passes. It is for a commit an earlier, stopped run left. One dropped
- * from the branch stays owed after a pass, so a head this run already passed on
- * is not run again.
+ * unless it passes. A commit dropped from the branch stays owed after a pass,
+ * so a head this run already passed on is not run again.
  */
 export const requireOwedSuite = async (
   context: SuiteContext

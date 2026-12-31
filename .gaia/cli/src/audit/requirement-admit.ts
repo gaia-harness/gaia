@@ -52,7 +52,7 @@ const admitOne = async (
   finding.isRequirementUnchecked = false;
 
   if (isAdmitted) {
-    // A break an earlier run left stays one.
+    // A break stays one.
     if (finding.admittedAs !== 'fix-break') finding.admittedAs = 'requirement';
 
     const files = repliedFixFiles(reply);
