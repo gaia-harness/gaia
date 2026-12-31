@@ -66,7 +66,20 @@ const recordStillWeak = (
   // An earlier report moved it, so what this one becomes has to be fixed too.
   if (finding.outcome !== 'fixed') {
     // The later review's reason replaces one a repair may since have answered.
-    if (finding.notes.includes(NOT_HELD_NOTE)) {
+    // A plain report's reason stands against a finding of the same answer.
+    const isReasonHeld =
+      !isWeakTestReport(entry) &&
+      [...marks.keys()].some((key) => {
+        const other = key as Record<string, unknown>;
+
+        return (
+          other.id === entry.id &&
+          isWeakTestReport(other) &&
+          reasonOf(other) !== undefined
+        );
+      });
+
+    if (finding.notes.includes(NOT_HELD_NOTE) && !isReasonHeld) {
       finding.failureScenario = reason ?? finding.failureScenario;
     }
 
@@ -99,7 +112,10 @@ export const takeWeakTestReport = (
   if (entry.worked_before !== true) {
     const behind = recordStillWeak(state, {entry, marks});
 
-    if (behind !== undefined) marks.set(entry, {weakTestBehind: behind});
+    // A plain report is kept with no mark, so no later finding's repair takes it
+    // back.
+    if (isWeakTestReport(entry)) marks.set(entry, {});
+    else if (behind !== undefined) marks.set(entry, {weakTestBehind: behind});
   }
 
   return !isWeakTestReport(entry);

@@ -122,8 +122,8 @@ export const hasCodeChange = (
   );
 };
 
-// The runs whose final tier left Playwright to CI, and the head it last passed
-// on here.
+// The runs whose final tier left Playwright to CI, and the head each run's
+// Playwright last passed on here.
 const playwrightLeft = new WeakSet<FlowContext['state']>();
 const playwrightPassedHead = new WeakMap<FlowContext['state'], string>();
 
@@ -138,15 +138,14 @@ export const recordPlaywrightPass = (context: FlowContext): void => {
 };
 
 /**
- * Whether Playwright was left to CI and has not passed here on the code as it
- * stands. A diff git cannot make counts as changed code.
+ * Whether Playwright was left to CI or passed here, and has not passed here on
+ * the code as it stands. A diff git cannot make counts as changed code.
  */
 export const isPlaywrightStillLeft = (context: FlowContext): boolean => {
-  if (!playwrightLeft.has(context.state)) return false;
-
   const passed = playwrightPassedHead.get(context.state);
 
-  if (passed === undefined) return true;
+  if (passed === undefined) return playwrightLeft.has(context.state);
+  if (git(context, 'rev-parse', 'HEAD').stdout.trim() === passed) return false;
 
   const diff = git(
     context,

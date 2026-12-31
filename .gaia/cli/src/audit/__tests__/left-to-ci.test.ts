@@ -555,6 +555,23 @@ describe(
       expect(ran.filter((line) => line.endsWith('pnpm pw'))).toHaveLength(2);
     });
 
+    test('is owed again when app code changes after it passed here and no required check runs it', async () => {
+      const {context, ran} = setup({required: ['Another check']});
+      const {root} = context;
+
+      await runGate(context, 'final', 'final-1');
+      await runOwedPlaywright(context);
+
+      expect(ran.filter((line) => line.endsWith('pnpm pw'))).toHaveLength(1);
+
+      write(root, 'apps/web/app/b.ts', 'export {};\n');
+      git(root, 'add', '-A');
+      git(root, 'commit', '-q', '-m', 'fix');
+      await runOwedPlaywright(context);
+
+      expect(ran.filter((line) => line.endsWith('pnpm pw'))).toHaveLength(2);
+    });
+
     test('is not the suite owed again when the gate of the fix that edits `.github/` ran it', async () => {
       const {context} = setup();
       const {effects, root} = context;

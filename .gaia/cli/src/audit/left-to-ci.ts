@@ -451,17 +451,7 @@ const isBranchRunByCi = (context: FlowContext): boolean => {
   );
 };
 
-/**
- * Whether Playwright was left to CI and has not passed here on the code as it
- * stands (`isPlaywrightStillLeft`), on a branch that edits `.github/` or code
- * outside the app folders, where CI may not run it.
- */
-export const isPlaywrightOwed = (context: FlowContext): boolean =>
-  isPlaywrightStillLeft(context) &&
-  (editsGithubFolder(context) || !isBranchRunByCi(context));
-
-/** Whether the final tier leaves Playwright to CI. */
-export const isPlaywrightLeftToCi = (context: FlowContext): boolean => {
+const isPlaywrightRunByCi = (context: FlowContext): boolean => {
   if (!isBranchRunByCi(context)) return false;
 
   const script = scriptsOf(context, '.').pw;
@@ -470,14 +460,28 @@ export const isPlaywrightLeftToCi = (context: FlowContext): boolean => {
       PLAYWRIGHT_SCRIPT.exec(script)?.groups?.folder
     : undefined;
   const commands = ciCommands(context);
-  const isLeft =
+
+  return (
     commands.includes('pnpm pw') ||
     (folder !== undefined &&
       [
         `pnpm -C ${folder} pw`,
         `pnpm -C ${folder} exec playwright test`,
         `pnpm -C ${folder} exec playwright test --pass-with-no-tests`,
-      ].some((command) => commands.includes(command)));
+      ].some((command) => commands.includes(command)))
+  );
+};
+
+/**
+ * Whether Playwright has not passed here on the code as it stands
+ * (`isPlaywrightStillLeft`) and CI is not trusted to run it.
+ */
+export const isPlaywrightOwed = (context: FlowContext): boolean =>
+  isPlaywrightStillLeft(context) && !isPlaywrightRunByCi(context);
+
+/** Whether the final tier leaves Playwright to CI. */
+export const isPlaywrightLeftToCi = (context: FlowContext): boolean => {
+  const isLeft = isPlaywrightRunByCi(context);
 
   if (isLeft) {
     markPlaywrightLeft(context);

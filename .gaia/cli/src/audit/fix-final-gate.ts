@@ -1,6 +1,6 @@
 /**
  * The final tier of the gate with its repairs, each a fix of its own, and
- * Playwright when a run that left it to CI owes it at its end.
+ * Playwright when a run owes it at its end.
  */
 import path from 'node:path';
 import {AuditStop} from './audit-stop.js';
@@ -17,7 +17,7 @@ import {timeStage} from './state.js';
 import {gitText} from './step-helpers.js';
 
 /**
- * Runs Playwright before the run ends when it was left to CI and is owed again;
+ * Runs Playwright before the run ends when it is owed (`isPlaywrightOwed`);
  * parks when it fails. A later run's final tier runs it with no record of that.
  */
 export const runOwedPlaywright = async (

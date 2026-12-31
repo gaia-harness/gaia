@@ -34962,9 +34962,9 @@ var recordPlaywrightPass = (context) => {
   if (head !== "") playwrightPassedHead.set(context.state, head);
 };
 var isPlaywrightStillLeft = (context) => {
-  if (!playwrightLeft.has(context.state)) return false;
   const passed = playwrightPassedHead.get(context.state);
-  if (passed === void 0) return true;
+  if (passed === void 0) return playwrightLeft.has(context.state);
+  if (git(context, "rev-parse", "HEAD").stdout.trim() === passed) return false;
   const diff = git(
     context,
     ...gitZArgs("diff", ["--name-only", "--no-renames", `${passed}..HEAD`])
@@ -35386,17 +35386,20 @@ var isBranchRunByCi = (context) => {
     paths
   );
 };
-var isPlaywrightOwed = (context) => isPlaywrightStillLeft(context) && (editsGithubFolder(context) || !isBranchRunByCi(context));
-var isPlaywrightLeftToCi = (context) => {
+var isPlaywrightRunByCi = (context) => {
   if (!isBranchRunByCi(context)) return false;
   const script2 = scriptsOf(context, ".").pw;
   const folder = typeof script2 === "string" ? PLAYWRIGHT_SCRIPT.exec(script2)?.groups?.folder : void 0;
   const commands = ciCommands(context);
-  const isLeft = commands.includes("pnpm pw") || folder !== void 0 && [
+  return commands.includes("pnpm pw") || folder !== void 0 && [
     `pnpm -C ${folder} pw`,
     `pnpm -C ${folder} exec playwright test`,
     `pnpm -C ${folder} exec playwright test --pass-with-no-tests`
   ].some((command) => commands.includes(command));
+};
+var isPlaywrightOwed = (context) => isPlaywrightStillLeft(context) && !isPlaywrightRunByCi(context);
+var isPlaywrightLeftToCi = (context) => {
+  const isLeft = isPlaywrightRunByCi(context);
   if (isLeft) {
     markPlaywrightLeft(context);
     logEvent(context, { check: "e2e", kind: "left-to-ci" });
@@ -37615,7 +37618,11 @@ var recordStillWeak = ({ findings }, { entry, marks }) => {
   }
   const reason = entry.security === true || isSecurityCategory(entry) ? void 0 : reasonOf(entry);
   if (finding.outcome !== "fixed") {
-    if (finding.notes.includes(NOT_HELD_NOTE)) {
+    const isReasonHeld = !isWeakTestReport(entry) && [...marks.keys()].some((key) => {
+      const other = key;
+      return other.id === entry.id && isWeakTestReport(other) && reasonOf(other) !== void 0;
+    });
+    if (finding.notes.includes(NOT_HELD_NOTE) && !isReasonHeld) {
       finding.failureScenario = reason ?? finding.failureScenario;
     }
     return [...findings, ...marks.values()].find(
@@ -37633,7 +37640,8 @@ var recordStillWeak = ({ findings }, { entry, marks }) => {
 var takeWeakTestReport = (state, { entry, marks }) => {
   if (entry.worked_before !== true) {
     const behind = recordStillWeak(state, { entry, marks });
-    if (behind !== void 0) marks.set(entry, { weakTestBehind: behind });
+    if (isWeakTestReport(entry)) marks.set(entry, {});
+    else if (behind !== void 0) marks.set(entry, { weakTestBehind: behind });
   }
   return !isWeakTestReport(entry);
 };

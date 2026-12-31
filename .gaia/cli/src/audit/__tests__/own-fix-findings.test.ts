@@ -311,6 +311,16 @@ describe("the default audit's review of its own fix", () => {
         ],
       ],
       [
+        'a plain report comes first in the same answer',
+        [
+          [
+            reported({id: weak.id, worked_before: false}),
+            reported({id: weak.id, severity: 'Major'}),
+          ],
+          [],
+        ],
+      ],
+      [
         'a later review files another finding under it',
         [
           [reported({id: weak.id, severity: 'Major'})],
@@ -337,6 +347,31 @@ describe("the default audit's review of its own fix", () => {
         expect(byText(run, weak.summary)?.outcome).toBe('recorded');
       }
     );
+
+    test("shows a plain report's reason over that of a finding later in the same answer", async () => {
+      const plainReason = 'a refused save is still not asserted';
+      const run = ownFixRun({
+        findings: [{severity: 'Minor'}, weak],
+        reviews: [
+          [
+            reported({
+              failure_scenario: plainReason,
+              id: weak.id,
+              worked_before: false,
+            }),
+            reported({id: weak.id, severity: 'Major'}),
+          ],
+          [],
+        ],
+      });
+
+      await run.run();
+
+      expect(byText(run, weak.summary)).toMatchObject({
+        failureScenario: plainReason,
+        outcome: 'recorded',
+      });
+    });
 
     const secret = 'any visitor can read the admin token';
 
