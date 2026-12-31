@@ -1034,11 +1034,11 @@ var require_parse = __commonJS({
         const body = input2.slice(token.startIndex + 2, state.index);
         const analysis = analyzeRepeatedExtglob(body, opts);
         if ((token.type === "plus" || token.type === "star") && analysis.risky) {
-          const safeOutput6 = analysis.safeOutput ? (token.output ? "" : ONE_CHAR) + (opts.capture ? `(${analysis.safeOutput})` : analysis.safeOutput) : void 0;
+          const safeOutput7 = analysis.safeOutput ? (token.output ? "" : ONE_CHAR) + (opts.capture ? `(${analysis.safeOutput})` : analysis.safeOutput) : void 0;
           const open2 = tokens[token.tokensIndex];
           open2.type = "text";
           open2.value = literal2;
-          open2.output = safeOutput6 || utils.escapeRegex(literal2);
+          open2.output = safeOutput7 || utils.escapeRegex(literal2);
           for (let i = token.tokensIndex + 1; i < tokens.length; i++) {
             tokens[i].value = "";
             tokens[i].output = "";
@@ -77173,8 +77173,35 @@ var inspectWorkingTree = (cwd, runner = defaultRunner) => {
   return { hasNonWikiChanges, hasWikiChanges, paths };
 };
 
-// src/wiki/util/pr-review-gate.ts
+// src/wiki/util/pr-ci-check.ts
+var MAY_MERGE_EXIT = 0;
+var NO_CHECKS_EXIT = 8;
+var HOLDING_EXITS = /* @__PURE__ */ new Set([3, 4, 5, 6, 7]);
 var safeOutput4 = (value) => value ?? "";
+var checkPullRequestCi = (options) => {
+  const { cwd, prNumber, runner } = options;
+  const wait = `.gaia/scripts/pr-wait-merge.sh --pr ${prNumber} --where-unenforced --attempts`;
+  const result = runner("bash", [...wait.split(" "), "1"], {
+    cwd,
+    timeout: NETWORK_TIMEOUT_MILLISECONDS
+  });
+  const status = result.error === void 0 ? result.status : null;
+  if (status === MAY_MERGE_EXIT || status === NO_CHECKS_EXIT) {
+    return { mayMerge: true };
+  }
+  const isHeld2 = status !== null && HOLDING_EXITS.has(status);
+  const reason = safeOutput4(result.stderr).trim() || (result.error?.message ?? "no reason given");
+  const detail = status === 5 ? reason.split("\n").slice(-1).join("") : reason;
+  const verdict = isHeld2 ? safeOutput4(result.stdout).trim() : "could not be checked";
+  return {
+    isUnavailable: !isHeld2,
+    line: `CI on PR #${prNumber}: ${verdict} (${detail}).
+The pull request stays open and nothing was merged. Wait with \`bash ${wait} 20\` until it prints GREEN or NOT_NEEDED, then run gaia wiki chain finish again.`
+  };
+};
+
+// src/wiki/util/pr-review-gate.ts
+var safeOutput5 = (value) => value ?? "";
 var OpenPullRequestSchema = external_exports.object({
   number: external_exports.number().int().positive(),
   state: external_exports.string(),
@@ -77190,7 +77217,7 @@ var findOpenPullRequest = (options) => {
   if (!commandSucceeded(result)) return void 0;
   let parsed2;
   try {
-    parsed2 = JSON.parse(safeOutput4(result.stdout));
+    parsed2 = JSON.parse(safeOutput5(result.stdout));
   } catch {
     return void 0;
   }
@@ -77215,9 +77242,9 @@ var checkPullRequestReview = (options) => {
     { cwd, timeout: NETWORK_TIMEOUT_MILLISECONDS }
   );
   if (commandSucceeded(result)) return { isComplete: true };
-  const line = safeOutput4(result.stdout).trim();
+  const line = safeOutput5(result.stdout).trim();
   if (result.status === 1 && line !== "") return { isUnavailable: false, line };
-  const detail = safeOutput4(result.stderr).trim() || "the gate could not run";
+  const detail = safeOutput5(result.stderr).trim() || "the gate could not run";
   return {
     isUnavailable: true,
     line: `PR review: could not be checked on PR #${prNumber} (${detail}).`
@@ -77226,7 +77253,7 @@ var checkPullRequestReview = (options) => {
 
 // src/wiki/util/pr-landing.ts
 var PUSH_TIMEOUT_MILLISECONDS = 6e5;
-var safeOutput5 = (value) => value ?? "";
+var safeOutput6 = (value) => value ?? "";
 var PR_URL = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/u;
 var parsePrUrl = (text) => {
   const match = PR_URL.exec(text);
@@ -77260,10 +77287,10 @@ var openPullRequest = (options) => {
     ["repo", "view", "--json", "visibility", "--jq", ".visibility"],
     networkOptions
   );
-  const isPrivate = commandSucceeded(visibility) && safeOutput5(visibility.stdout).trim() === "PRIVATE";
+  const isPrivate = commandSucceeded(visibility) && safeOutput6(visibility.stdout).trim() === "PRIVATE";
   const args = createArgs(!isPrivate);
   const result = runner("gh", args, networkOptions);
-  if (commandSucceeded(result) || isPrivate || !DRAFT_UNSUPPORTED.test(safeOutput5(result.stderr))) {
+  if (commandSucceeded(result) || isPrivate || !DRAFT_UNSUPPORTED.test(safeOutput6(result.stderr))) {
     return { args, result };
   }
   const readyArgs = createArgs(false);
@@ -77308,7 +77335,7 @@ var queueAutoMerge = (options) => {
     if (!commandSucceeded(created.result)) {
       return failure2(created.result, "gh", created.args);
     }
-    artifact = parsePrUrl(safeOutput5(created.result.stdout)) ?? artifactOf(findOpenPullRequest({ branch, cwd: repoRoot, runner }));
+    artifact = parsePrUrl(safeOutput6(created.result.stdout)) ?? artifactOf(findOpenPullRequest({ branch, cwd: repoRoot, runner }));
   } else {
     artifact = artifactOf(openPullRequestRecord);
   }
@@ -77329,6 +77356,18 @@ var queueAutoMerge = (options) => {
 `);
     return {
       failureCode: review.isUnavailable ? UNEXPECTED_EXIT10 : EXIT_CODES.UNKNOWN_SUBCOMMAND
+    };
+  }
+  const ci = checkPullRequestCi({
+    cwd: repoRoot,
+    prNumber: artifact.number,
+    runner
+  });
+  if ("line" in ci) {
+    process.stderr.write(`${ci.line}
+`);
+    return {
+      failureCode: ci.isUnavailable ? UNEXPECTED_EXIT10 : EXIT_CODES.UNKNOWN_SUBCOMMAND
     };
   }
   const stamp = postOutOfScopeStamp({
@@ -77879,7 +77918,10 @@ var HELP_TEXT68 = `Usage: gaia wiki chain <begin|commit|finish|refresh-nudge> [a
                                review with no audit record of the head, or an
                                audit record of it that passes the merge check)
                                and exits 1 naming the gate line until it does
-                               (2 when the gate cannot run); the next run reuses
+                               (2 when the gate cannot run). Where GitHub offers
+                               the repository no required checks, it also exits 1
+                               while CI is pending, failed or unread, and names
+                               the wait to run first. The next run reuses
                                the open PR. The merge wait and local cleanup
                                follow the work lifecycle. Removes an empty wiki
                                branch held in place, and leaves one in a linked

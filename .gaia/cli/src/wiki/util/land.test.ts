@@ -1,6 +1,6 @@
 /**
- * How the landing's out-of-scope stamp reports a path-classes refusal, and
- * which of the land's calls are bounded. `chain.test.ts` holds the stamp's
+ * How the landing's out-of-scope stamp reports a path-classes refusal, which of
+ * the land's calls are bounded, and which CI verdicts stop the land. `chain.test.ts` holds the stamp's
  * refuse-or-post cases.
  */
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
@@ -65,6 +65,25 @@ const land = (runner: CommandRunner): ReturnType<typeof queueAutoMerge> =>
     repoRoot: '/repo',
     runner,
   });
+
+const runWithCiAnswer = (
+  answer: Partial<SpawnSyncReturns<string>>
+): {failureCode?: number; merges: number; posts: number} => {
+  const recorded: RecordedCall[] = [];
+  const {failureCode} = land(
+    landingRunner(recorded, (line) =>
+      line.includes('pr-wait-merge.sh') ? {...okResult(), ...answer} : undefined
+    )
+  );
+  const count = (part: string): number =>
+    recorded.filter(({line}) => line.includes(part)).length;
+
+  return {
+    failureCode,
+    merges: count('gh pr merge'),
+    posts: count('/statuses/'),
+  };
+};
 
 describe('landing out-of-scope stamp', () => {
   let errors: string[] = [];
@@ -161,6 +180,7 @@ describe('landing out-of-scope stamp', () => {
           'gh repo view',
           'gh pr create',
           'pr-review-gate.sh check',
+          'pr-wait-merge.sh --pr 42 --where-unenforced --attempts 1',
           'files,headRefOid,baseRefName',
           'git fetch',
           'resolve-audit-members.sh',
@@ -172,6 +192,40 @@ describe('landing out-of-scope stamp', () => {
         ].map((part) => expect.stringContaining(part) as string)
       )
     );
+  });
+
+  test.each([
+    [
+      'pending or unread CI',
+      5,
+      'TIMEOUT',
+      'many lines\nGREEN was not proved: Vitest.',
+      1,
+    ],
+    ['a failed CI job', 4, 'CHECK_FAILED', 'a CI job of PR #42 failed', 1],
+    ['a check that could not run', 127, '', 'No such file', 2],
+  ])(
+    '%s stops the land before the stamp and the merge, and names the wait and the rerun',
+    (_name, status, verdict, stderr, failureCode) => {
+      expect(
+        runWithCiAnswer({status, stderr, stdout: `${verdict}\n`})
+      ).toStrictEqual({failureCode, merges: 0, posts: 0});
+
+      const printed = errors.join('');
+      expect(printed).toContain(stderr.split('\n').at(-1));
+      expect(printed).toContain(
+        'bash .gaia/scripts/pr-wait-merge.sh --pr 42 --where-unenforced --attempts 20'
+      );
+      expect(printed).toContain('then run gaia wiki chain finish again');
+    }
+  );
+
+  test('a project with none of the CI jobs lands as before', () => {
+    expect(runWithCiAnswer({status: 8, stdout: 'NO_CHECKS\n'})).toStrictEqual({
+      failureCode: undefined,
+      merges: 1,
+      posts: 1,
+    });
   });
 
   test('a status lookup that stalls past its bound exits 2 and queues no merge', () => {

@@ -129,7 +129,7 @@ ABSENT_BASE_TIP=0123456789abcdef0123456789abcdef01234567
 
 # assert_no_branches_call: the stub never saw the base branch lookup.
 assert_no_branches_call() {
-  if grep -qF -- '/branches/' "$MGF_GH_LOG"; then
+  if grep -F -- '/branches/' "$MGF_GH_LOG" | grep -qvF -- '/rules/branches/'; then
     printf 'the gate looked up the base branch:\n%s\n' "$(cat "$MGF_GH_LOG")" >&2
     return 1
   fi
@@ -371,4 +371,55 @@ uat_004_fixture() {
   . "$BATS_TEST_DIRNAME/helpers/merge-gate-text.sh"
   merge_gate_text "$MGF_HOOK" | grep -nE 'check_self_mod_only_update_pr|self_mod_only' && return 1
   true
+}
+
+# --- CI, where GitHub offers the repository no required checks --------------------
+
+# assert_held_for_ci <text>: a deny that says <text>, gives the wait to run, and
+# posted nothing.
+assert_held_for_ci() {
+  local reason
+  reason="$(jq -r 'select(.hookSpecificOutput.permissionDecision == "deny") | .hookSpecificOutput.permissionDecisionReason' <<<"$output")"
+  grep -qF -- "$1" <<<"$reason" \
+    && grep -qF -- 'pr-wait-merge.sh --pr 12 --where-unenforced --attempts 20' <<<"$reason" \
+    || { printf 'expected a deny naming "%s" and the wait, got: %s\n' "$1" "$output" >&2; return 1; }
+  [ "$(mgf_post_count)" -eq 0 ] || { echo 'a held merge was stamped' >&2; return 1; }
+}
+
+# bats test_tags=protected
+@test "where GitHub offers no required checks, a bypass is held while a CI job is pending, failed or unread, and allowed once it passed" {
+  local kind
+  for kind in out_of_scope chore_deps; do
+    row_fixture "ci-$kind" || { echo "case $kind: fixture failed"; return 1; }
+    "${kind}_pull_request"
+    mgf_on_a_free_plan pending
+    mgf_run_merge
+    assert_held_for_ci 'not yet present and passed: Vitest and Playwright' || { echo "case $kind: pending"; return 1; }
+    mgf_on_a_free_plan fail
+    mgf_run_merge
+    assert_held_for_ci 'CHECK_FAILED' || { echo "case $kind: failed"; return 1; }
+    printf '{"message":"Resource not accessible by personal access token","status":"403"}' > "$MGF_STUB_DIRECTORY/rules-error"
+    mgf_run_merge
+    assert_held_for_ci 'could not be read' || { echo "case $kind: unread"; return 1; }
+    mgf_on_a_free_plan pass
+    mgf_run_merge
+    assert_allowed_silently || { echo "case $kind: passed"; return 1; }
+    [ "$(mgf_post_count)" -eq 1 ] || { echo "case $kind: passed, not stamped"; return 1; }
+  done
+}
+
+@test "where GitHub offers no required checks and none of GAIA's CI jobs runs, a bypass is allowed" {
+  out_of_scope_pull_request
+  mgf_on_a_free_plan
+  mgf_run_merge
+  assert_allowed_silently
+  [ "$(mgf_post_count)" -eq 1 ]
+}
+
+# bats test_tags=protected
+@test "a CI read that hangs holds the bypass" {
+  out_of_scope_pull_request
+  : > "$MGF_STUB_DIRECTORY/rules-hang"
+  GAIA_AUDIT_GH_DEADLINE_SECONDS=1 mgf_run_merge
+  assert_held_for_ci 'did not finish in time'
 }
