@@ -7,6 +7,9 @@
 # (.claude/hooks/worthiness-presence-check.sh), through
 # .claude/hooks/lib/audit-exempt.sh.
 #
+# `gaia wiki chain finish` merges outside those hooks, so its review gate
+# (.gaia/scripts/pr-review-gate.sh check) asks the same library.
+#
 # Also here, since they need the same two hooks: what each does when it breaks
 # before it can refuse.
 #
@@ -265,6 +268,38 @@ EOF
   REPO="$worktree" mgf_run_merge "gh pr merge 12 --squash"
   assert_allowed_silently
   grep -qF -- "/statuses/${worktree_head} " <<<"$(mgf_post_lines)"
+}
+
+# --- the review gate of `gaia wiki chain finish`, with a stub bundle ---
+
+# Columns: state, exit status, what the check has to print.
+REVIEW_GATE_CASES='exempt|0|
+not-exempt|1|PR review: no review record for PR #12
+silent|1|PR review: no review record for PR #12
+parked-audit|1|ended parked'
+
+# bats test_tags=protected
+@test "the wiki chain's review gate asks for no review on an exempt pull request, and still refuses one with no proof or a parked audit (case table)" {
+  local state expected_status expected cases=0
+  while IFS='|' read -r state expected_status expected; do
+    cases=$((cases + 1))
+    row_fixture "$state" || { echo "case $state: fixture failed"; return 1; }
+    if [ "$state" = parked-audit ]; then
+      exempt_pull_request
+      mgf_audit_record 12 parked >/dev/null
+    else
+      exempt_pull_request "$state"
+    fi
+    run bash "$MGF_REPO_ROOT/.gaia/scripts/pr-review-gate.sh" check --root "$REPO" --pr 12 --out-of-scope
+    [ "$status" -eq "$expected_status" ] || { echo "case $state: exit $status, $output"; return 1; }
+    if [ -n "$expected" ]; then
+      grep -qF -- "$expected" <<<"$output" || { echo "case $state: $output"; return 1; }
+    else
+      [ -z "$output" ] || { echo "case $state: $output"; return 1; }
+    fi
+    grep -qF -- "--head $(git -C "$REPO" rev-parse HEAD)" "$REPO/.gaia/cli/calls.log" || { echo "case $state: the bundle was never asked"; return 1; }
+  done <<<"$REVIEW_GATE_CASES"
+  [ "$cases" -gt 0 ] && [ "$cases" -eq "$(grep -c . <<<"$REVIEW_GATE_CASES")" ]
 }
 
 # --- the worthiness gate, with a stub bundle ---

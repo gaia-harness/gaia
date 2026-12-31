@@ -8,8 +8,9 @@
 #   pr-review-gate.sh report  --run-folder <D>
 #   pr-review-gate.sh publish --root <R> --pr <N> [--body-in <file> --body-out <file>] [--branch <name>]
 #
-# check: exit 0 when the review is complete and the audit driver holds no record
-# for the pull request's current head, or when that record clears it by the
+# check: exit 0 when the review is complete, or with --out-of-scope the pull
+# request is exempt from it (.claude/hooks/lib/audit-exempt.sh), and the audit
+# driver holds no record for the pull request's current head, or when that record clears it by the
 # merge hook's own record check (gate_require_clean_record,
 # .claude/hooks/pr-merge-audit-check-binding.sh); exit 1 printing one or two
 # `PR review: <reason>.` lines (a line naming a record that does not clear comes
@@ -125,6 +126,18 @@ driver_record_clears() (
   gate_require_clean_record
 )
 
+# review_is_exempt: whether the pull request at $head_sha changes only comments,
+# docs or class names since it left $base_tip, and so owes no review.
+# shellcheck disable=SC2329  # called in a condition below
+review_is_exempt() {
+  local base
+  [ -n "$base_tip" ] || return 1
+  # shellcheck source=../../.claude/hooks/lib/audit-exempt.sh
+  . "$script_directory/../../.claude/hooks/lib/audit-exempt.sh" 2>/dev/null || return 1
+  base="$(git -C "$root" merge-base "$base_tip" "$head_sha" 2>/dev/null)" || return 1
+  audit_change_is_exempt "$root" "$base" "$head_sha"
+}
+
 case "$action" in
   section)
     pr_review_render_section "$(read_run_folder_record)"
@@ -178,7 +191,8 @@ if [ "$action" = check ]; then
   # head decides, whatever the review says. It must pass the full record check,
   # so a parked, interrupted, unparseable or mismatched one stands.
   audit_record="$main_root/.gaia/local/protected/audit/record-$head_sha.json"
-  if reason="$(pr_review_verdict "$record" "$pr" "$body" "$out_of_scope" "$root" "$head_sha" "$base_tip")"; then
+  if reason="$(pr_review_verdict "$record" "$pr" "$body" "$out_of_scope" "$root" "$head_sha" "$base_tip")" \
+    || { [ "$out_of_scope" -eq 1 ] && review_is_exempt; }; then
     [ -f "$audit_record" ] || exit 0
     reason=""
   fi
