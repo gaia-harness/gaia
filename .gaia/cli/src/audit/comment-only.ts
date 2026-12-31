@@ -120,7 +120,8 @@ const classNameTest = (
     functions.has(node.expression.text) &&
     // A comparison or any other call could read the class as data.
     (isAttributeValue(node) ||
-      ts.isVariableDeclaration(node.parent) ||
+      (ts.isVariableDeclaration(node.parent) &&
+        ts.isIdentifier(node.parent.name)) ||
       isClassCall(node.parent));
 
   return (node) =>

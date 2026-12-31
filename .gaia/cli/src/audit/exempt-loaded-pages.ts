@@ -86,8 +86,10 @@ export const linkedTest = (
   return (file) => {
     const name = file.toLowerCase();
 
+    // `.` is the repository's top folder, which holds every page.
     return targets.some(
-      (target) => name === target || name.startsWith(`${target}/`)
+      (target) =>
+        target === '.' || name === target || name.startsWith(`${target}/`)
     );
   };
 };

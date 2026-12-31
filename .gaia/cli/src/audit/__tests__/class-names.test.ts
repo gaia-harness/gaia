@@ -123,6 +123,16 @@ describe('isCommentOrClassOnly', () => {
       withImport("find(cn('b'));\n"),
     ],
     [
+      'a call whose result is destructured into an object',
+      withImport("const {length} = cn('a b');\n"),
+      withImport("const {length} = cn('a b c');\n"),
+    ],
+    [
+      'a call whose result is destructured into an array',
+      withImport("const [first] = cn('a');\n"),
+      withImport("const [first] = cn('b');\n"),
+    ],
+    [
       'a method named like a class function',
       withImport("const a = store.cn('a');\n"),
       withImport("const a = store.cn('b');\n"),

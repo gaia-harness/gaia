@@ -1,5 +1,5 @@
 import {afterAll, beforeAll, describe, expect, test} from 'vitest';
-import {chmodSync, rmSync, symlinkSync} from 'node:fs';
+import {chmodSync, mkdirSync, rmSync, symlinkSync} from 'node:fs';
 import path from 'node:path';
 import {EXEMPT_EXIT} from '../exempt.js';
 import type {ExemptWorld} from './exempt-world.js';
@@ -342,6 +342,20 @@ describe('a change that keeps its audit or review', () => {
       world.put('wiki/decisions/Quality Gate.md', 'x\n');
     });
 
+    expect(code).toBe(EXEMPT_EXIT.unproven);
+  });
+
+  test("a page reached through a link to the repository's top folder", () => {
+    world.startOver();
+    mkdirSync(path.join(world.root, 'packages/p'), {recursive: true});
+    symlinkSync('../..', path.join(world.root, 'packages/p/top'));
+    const linked = world.commit();
+    world.put('docs/guide.md', 'x\n');
+    const head = world.commit();
+    const {code, output} = world.exempt(head, linked);
+
+    expect(output).toMatch(/^not exempt: /);
+    expect(output).toContain('docs/guide.md');
     expect(code).toBe(EXEMPT_EXIT.unproven);
   });
 

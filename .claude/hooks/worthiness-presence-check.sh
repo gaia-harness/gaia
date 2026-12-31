@@ -42,9 +42,10 @@
 # file, is in scope at its new path. When the main checkout's `gaia audit
 # exempt` proves that the whole pull request changes only comments, docs or
 # class names, no test is in scope: such a pull request runs no audit, so
-# nothing would have judged its tests (.claude/hooks/lib/audit-exempt.sh). The
-# base here is the default branch's merge base, so a pull request stacked on
-# another branch is proven over that branch's changes too.
+# nothing would have judged its tests (.claude/hooks/lib/audit-exempt.sh). That
+# proof runs from the merge base with the pull request's own base branch, and
+# with the default branch when gh names none. The tests in scope are always
+# taken from the default branch's merge base.
 #
 # COST/LATENCY. The recompute is O(test files in scope changed in the PR): each
 # in-scope file is fed through the signal helper once. Wall-clock therefore
@@ -294,9 +295,17 @@ IFS=$'\t' read -r _ _ base <<< "$prov" || true
 # Ahead of the selection, whose walk can itself deny. Without the library, or
 # without a proof, the tests are checked as usual.
 [ -n "$_hook_library_directory" ] && [ -f "$_hook_library_directory/audit-exempt.sh" ] && . "$_hook_library_directory/audit-exempt.sh"
-if type audit_change_is_exempt >/dev/null 2>&1 \
-   && audit_change_is_exempt "$tree_root" "$base" "$(git -C "$tree_root" rev-parse HEAD 2>/dev/null)"; then
-  exit 0
+if type audit_change_is_exempt >/dev/null 2>&1; then
+  # The pull request's own base, as the merge gate takes it, so a stacked pull
+  # request gets one answer. When gh names none, the default branch's base.
+  exempt_base="$base"
+  if pr_base_branch="$(audit_github_pr_base_branch "$tree_root" 2>/dev/null)"; then
+    prov="$(audit_resolve_base_provenance "$tree_root" pr-record "" "$pr_base_branch")" || prov=""
+    IFS=$'\t' read -r _ _ exempt_base <<< "$prov" || true
+  fi
+  if audit_change_is_exempt "$tree_root" "$exempt_base" "$(git -C "$tree_root" rev-parse HEAD 2>/dev/null)"; then
+    exit 0
+  fi
 fi
 
 # The selection (which changed files are tests in scope, which tests they hold,

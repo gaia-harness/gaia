@@ -45,6 +45,11 @@ describe('isCommentOnly', () => {
       'export const a = 1;\n',
     ],
     [
+      'a Turbopack magic comment',
+      'const a = import(/* turbopackIgnore: true */ name);\n',
+      'const a = import(name);\n',
+    ],
+    [
       'the line a directive covers',
       '// @ts-expect-error -- untyped\n// why\nlog(1);\n',
       '// @ts-expect-error -- untyped\nlog(1);\n',

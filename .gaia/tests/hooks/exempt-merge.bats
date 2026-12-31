@@ -1,4 +1,5 @@
 #!/usr/bin/env bats
+# gaia-line-limit: exempt until this file is split
 #
 # A pull request that changes only comments, docs or class names merges with no
 # audit record, no review and no worthiness verdict. Both hooks that gate the
@@ -378,6 +379,31 @@ edit_test_on_branch() {
   assert_one_post "$EXEMPT_DESCRIPTION" || return 1
   mgf_run_merge "gh pr merge 12 --squash" "$WORTHINESS_HOOK"
   assert_allowed_silently
+}
+
+@test "a pull request stacked on a branch that changes code, rewording only a comment in a test, passes both gates" {
+  edit_test_on_branch 'the label' 2
+  # The base branch holds the code change; the pull request adds the comment.
+  git -C "$REPO" checkout --quiet -B parent main
+  mgf_commit "apps/web/app/x.ts" "export const x = 1;"
+  git -C "$REPO" push --quiet origin parent
+  git -C "$REPO" checkout --quiet -B feature parent
+  mgf_commit "$TEST_PATH" "$(test_source 'the label' 2)"
+  CATCHUP_BASE_BRANCH=parent MGF_PLANT_REVIEW='' mgf_record 12 false "docs: comment" "$TEST_PATH"
+
+  mgf_run_merge "gh pr merge 12 --squash" "$WORTHINESS_HOOK"
+  assert_allowed_silently || return 1
+  mgf_run_merge "gh pr merge 12 --squash"
+  assert_allowed_silently
+}
+
+# bats test_tags=protected
+@test "an exempt answer that comes after the deadline leaves the merge denied for its missing audit record" {
+  exempt_pull_request
+  printf '#!/usr/bin/env bash\nsleep 8\nprintf "exempt %%s\\n" "$8"\n' > "$REPO/.gaia/cli/gaia"
+  GAIA_AUDIT_EXEMPT_DEADLINE_SECONDS=1 mgf_run_merge "gh pr merge 12 --squash"
+  grep -qF -- 'has no audit record for its head' <<<"$(deny_reason)" || { echo "$output"; return 1; }
+  [ "$(mgf_post_count)" -eq 0 ]
 }
 
 # bats test_tags=protected
