@@ -172,7 +172,7 @@ const codeOf = (
     }
 
     if (isClassName(token)) {
-      // No token's own text reads this way: a string's holds its quotes.
+      // Only JSX text can read this way, and the kind pushed before it differs.
       parts.push('class name');
     } else {
       // White space at either end of JSX text is part of what it renders.
