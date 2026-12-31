@@ -283,3 +283,27 @@ EOF
   [ "$status" -eq 2 ]
   grep -qF 'BLOCKED: block-fork-pr-checkout.sh cannot load lib/hook-payload.sh' <<<"$output"
 }
+
+# `@@` marks the backslash and newline that split the command.
+# bats test_tags=protected
+@test "a checkout or fetch split over lines is read like its one-line form" {
+  local continuation=$'\\\n' command_text
+  for command_text in 'gh pr checkout @@34' 'true && gh pr @@checkout 34' \
+    'gh pr checkout --branch @@local-name 34' 'true && git @@fetch origin pull/34/head:pr-34'; do
+    echo "case: $command_text"
+    : >"$GH_LOG"
+    run_guard "${command_text//@@/$continuation}"
+    assert_denied_by_json
+    assert_reason_has "$MESSAGE"
+    assert_gh_asked_about 34
+  done
+  for command_text in 'gh pr checkout 12 @@--repo other/repo' 'gh @@-R other/repo pr checkout 12'; do
+    echo "case: $command_text"
+    run_guard "${command_text//@@/$continuation}"
+    assert_denied_by_json
+    assert_reason_has "names another repository"
+  done
+  echo "case: a same-repository checkout"
+  run_guard "gh pr checkout ${continuation}12"
+  assert_allowed_by_json
+}

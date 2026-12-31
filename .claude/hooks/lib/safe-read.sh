@@ -33,11 +33,12 @@
 #   gaia_safe_splice_continuations <text>
 #       Sets GAIA_SAFE_STRIPPED to the text with every backslash-newline
 #       removed, as bash removes a line continuation.
-#   gaia_safe_join_wrapped_lines <text>
+#   gaia_safe_join_wrapped_lines <text> [<filler>]
 #       Prints the text with each line that a backslash continues joined to the
-#       next. A line that ends in an escaped backslash or in a comment ends there
-#       for bash too, so it stays apart. It pipes the text through one awk. What
-#       it misjudges is in block-sensitive-read.sh's HONEST LIMITS.
+#       next, <filler> standing where the backslash and the newline were. A
+#       line that ends in an escaped backslash or in a comment ends there for
+#       bash too, so it stays apart. It pipes the text through one awk. What it
+#       misjudges is in block-sensitive-read.sh's HONEST LIMITS.
 #   gaia_safe_read_lines <text>
 #       Fills GAIA_SAFE_LINES with the text's lines as a `while IFS= read -r`
 #       loop over a here-string of it reads them: empty lines kept, and always
@@ -137,7 +138,7 @@ gaia_safe_splice_continuations() {
 gaia_safe_join_wrapped_lines() {
   # One split into characters, because macOS awk rescans the whole line on each
   # length() or substr().
-  printf '%s\n' "$1" | LC_ALL=C awk '
+  printf '%s\n' "$1" | LC_ALL=C awk -v filler="${2:-}" '
     function reaches_comment(line,    characters, count, position, character) {
       count = split(line, characters, "")
       for (position = 1; position <= count; position++) {
@@ -175,7 +176,7 @@ gaia_safe_join_wrapped_lines() {
       if (match($0, /\\+$/) && RLENGTH % 2 == 1) {
         kept = substr($0, 1, length($0) - 1)
         if (!reaches_comment(kept)) {
-          printf "%s", kept
+          printf "%s%s", kept, filler
           next
         }
       }

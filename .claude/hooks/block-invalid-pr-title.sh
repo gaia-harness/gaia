@@ -98,7 +98,6 @@ if ! type gaia_walk_next >/dev/null 2>&1; then
   type gaia_walk_next >/dev/null 2>&1 || exit 0
 fi
 
-# The data-masked view keeps byte offsets, so it scans like the original.
 scan_text="$command_text"
 case "${GAIA_VERB_ARM_KIND:-}" in
   start | sep) [ -n "${GAIA_VERB_ARM_VIEW:-}" ] && scan_text="$GAIA_VERB_ARM_VIEW" ;;

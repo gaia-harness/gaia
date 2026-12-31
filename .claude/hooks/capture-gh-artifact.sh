@@ -30,9 +30,9 @@ command=$GAIA_HOOK_COMMAND
 
 # Uses the shared arming decision, the same one pr-merge-cost.sh uses
 # (.claude/hooks/lib/verb-arming.sh). Deliberately does NOT match `gh issue
-# create`: the breadcrumb and the ledger edge both record a pull request. A
-# quoted verb inside prose still arms here; the top-level read past the gate
-# drops it when another gh command holds it.
+# create`: the breadcrumb and the ledger edge both record a pull request.
+# Quoted prose with a command start before the verb still arms here; the
+# top-level read past the gate drops it when another gh command holds it.
 #
 # This load runs before the arming gate, on every `gh` Bash call, so whatever
 # guards it is paid on every call. Measured on this machine rather than assumed:
@@ -50,9 +50,8 @@ command=$GAIA_HOOK_COMMAND
 # so what survives is a denial with no stated reason. The parse check removes
 # both, which is why the cost above is spent here.
 #
-# The check does not recurse into the two libs verb-arming.sh lazily sources
-# (verb-arming-walk.sh, repo-scope.sh), because `bash -n` does not follow a
-# sourced file. verb-arming.sh brackets each load with set +e and a type check,
+# The check does not recurse into the libs verb-arming.sh lazily sources,
+# because `bash -n` does not follow a sourced file. verb-arming.sh brackets each load with set +e and a type check,
 # so an unparseable copy degrades rather than aborting the shell.
 # shellcheck source=/dev/null
 [ -n "${_hook_library_directory:-}" ] && "${BASH:-bash}" -n "$_hook_library_directory/verb-arming.sh" 2>/dev/null && . "$_hook_library_directory/verb-arming.sh" 2>/dev/null || true
@@ -257,6 +256,9 @@ if type _gaia_gh_collapse_heredocs >/dev/null 2>&1 && [ "$_gh_other_seen$_gh_cre
   _gaia_gh_collapse_heredocs "$command_view" text-flags
   command_view="$_gaia_gh_collapsed"
 fi
+# Joined, so a gh command continued over lines counts like its one-line form.
+gaia_verb_arm_unwrap "$command_view"
+command_view="$GAIA_VERB_ARM_UNWRAPPED"
 
 # Which pull request URL is the create's. A create prints its URL alone on a
 # line, and another command's output can mention any other, so one URL alone on

@@ -50,7 +50,7 @@ assert_denied() {
   grep -qF -- 'Sub-agents never run git that changes state' <<<"$output"
 }
 
-@test "a sub-agent may commit and push in the linked worktree named for its own agent id" {
+@test "a sub-agent may commit and push in the linked worktree named for its own agent id, split or not, and a split one is held to the same limits" {
   local own="$BATS_TEST_TMPDIR/agent-$AGENT_ID" command
   run_in_worktree "agent-$AGENT_ID" 'git commit -m change'
   [ "$status" -eq 0 ]
@@ -59,11 +59,41 @@ assert_denied() {
     'git add -A && git commit -F message.txt && git push -u origin feature' \
     "git -C $own commit -m change" \
     'git diff>out.patch && git commit -m change' \
-    'git -C . commit -m change'; do
+    'git -C . commit -m change' \
+    $'git commit \\\n-m change' \
+    "git -C $own \\"$'\n''push -u origin feature' \
+    $'git \\\ncommit -m change' \
+    $'git push \\\n-u origin feature' \
+    $'git add -A && \\\ngit commit -m change && \\\ngit push -u origin feature'; do
     echo "case: $command"
     run_in_tree "$own" "$command"
     [ "$status" -eq 0 ]
     [ -z "$output" ]
+  done
+  # The same splits reaching another tree or another denied verb.
+  for command in \
+    "git -C $REPO \\"$'\n''commit -m change' \
+    "git -C \\"$'\n'"$REPO push -u origin feature" \
+    "cd $REPO && git \\"$'\n''commit -m change' \
+    "GIT_DIR=$REPO/.git \\"$'\n''git commit -m change' \
+    "git --git-dir=$REPO/.git \\"$'\n''push -u origin feature' \
+    $'git commit -m change \\\n&& git reset --hard HEAD~1' \
+    $'git commit -m change && git \\\nreset --hard HEAD~1' \
+    $'git \\\nstash pop'; do
+    echo "case: $command"
+    run_in_tree "$own" "$command"
+    assert_denied
+  done
+  for command in $'git commit \\\n-m change' $'git push \\\n-u origin feature'; do
+    echo "case in the main checkout: $command"
+    run_in_tree "$REPO" "$command"
+    assert_denied
+  done
+  git -C "$REPO" worktree add --quiet -b "branch-agent-$OTHER_AGENT_ID" "$BATS_TEST_TMPDIR/agent-$OTHER_AGENT_ID"
+  for command in $'git commit \\\n-m change' $'git push \\\n-u origin feature'; do
+    echo "case in another agent's worktree: $command"
+    run_in_tree "$BATS_TEST_TMPDIR/agent-$OTHER_AGENT_ID" "$command"
+    assert_denied
   done
 }
 

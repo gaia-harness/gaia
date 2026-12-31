@@ -535,6 +535,10 @@ assert_no_rename_instruction() {
   assert_rename_instruction "$tree" hand-name
   [ "$(awk 'END { print NR }' "$TEMPORARY_DIRECTORY/ctx")" -eq 2 ]
 
+  # case: the same add split over lines
+  run_hook "$(post_tool_bash_payload w1s "true && git worktree \\"$'\n'"  add -b hand-name \\"$'\n'"  $tree" "$REPO")"
+  assert_backstop_names "$tree" hand-name
+
   # case: relative path, -C form, -b before or after the path, -B, and a quoted path each inject the right absolute path
   git -C "$REPO" worktree add -q .claude/worktrees/rel -b hand-rel
   tree="$REPO/.claude/worktrees/rel"

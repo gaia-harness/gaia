@@ -79,9 +79,28 @@ gaia_hook_payload_read_or_refuse "$payload" block-main-destructive-git.sh
 
 command=$GAIA_HOOK_COMMAND
 
+# A command continued over lines with a backslash is read joined as well as line
+# by line, because the walk below cuts at every newline. Neither reading alone is
+# enough: the join can take a comment's end for text (the honest limits in
+# block-sensitive-read.sh) and fold the next command into that comment. Joined
+# before the fast path, which a `git` glued to its backslash would not match.
+joined_command=''
+case "$command" in
+  *$'\\\n'*)
+    set +e
+    # shellcheck source=lib/safe-read.sh
+    [ -n "$_jq_library_directory" ] && [ -f "$_jq_library_directory/safe-read.sh" ] && . "$_jq_library_directory/safe-read.sh" 2>/dev/null
+    set -e
+    if ! type gaia_safe_join_wrapped_lines >/dev/null 2>&1 || ! joined_command=$(gaia_safe_join_wrapped_lines "$command"); then
+      printf 'BLOCKED: block-main-destructive-git.sh cannot join the lines of this command with lib/safe-read.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
+      exit 2
+    fi
+    ;;
+esac
+
 # Only act on git commands, short-circuit everything else. (Fast path only;
 # correctness comes from the command-position scan below.)
-[[ "$command" =~ (^|[[:space:]&;|()])git([[:space:]\<\>]|$) ]] || exit 0
+[[ "$command"$'\n'"$joined_command" =~ (^|[[:space:]&;|()])git([[:space:]\<\>]|$) ]] || exit 0
 
 # Segment helpers shared with the other git deny guard, loaded after the fast
 # path so a non-git call never pays for them. Same errexit bracket and
@@ -247,7 +266,7 @@ gaia_payload_agent_read "$payload"
 subagent_git_restricted=0
 if [ "$GAIA_PAYLOAD_AGENT_PRESENT" -eq 1 ]; then
   subagent_git_restricted=1
-  if subagent_git_own_tree_command "$GAIA_PAYLOAD_AGENT_ID" "$command"; then
+  if subagent_git_own_tree_command "$GAIA_PAYLOAD_AGENT_ID" "${joined_command:-$command}"; then
     subagent_git_restricted=0
   fi
 fi
@@ -277,9 +296,9 @@ hop_checked=0
 checked_hop_directory=""
 if command_has_unquoted_group "$command"; then cd_tracking=0; fi
 
-# The collapsed line is a second reading of the WHOLE command, its own `cd`
-# segments included, so the walk enters it with no tracked directory standing
-# and lets that reading re-derive one. Carrying the first reading's final `cd`
+# The joined text and the collapsed line are further readings of the WHOLE
+# command, its own `cd` segments included, so the walk enters each with no tracked
+# directory standing and lets that reading re-derive one. Carrying the first reading's final `cd`
 # across would put a `cd` that FOLLOWS a git segment in FRONT of that segment
 # on the second reading, and a commit made before the command steps into
 # another checkout would be read against the checkout it steps into.
@@ -297,7 +316,9 @@ if command_has_unquoted_group "$command"; then cd_tracking=0; fi
 # The spelling carries none of `| & ; ( )`, so the `tr` below leaves it
 # standing on a line of its own, and it is not a command word any rule arms on.
 walk_reset="__gaia_walk_reset_${$}_${RANDOM}__"
-collapsed=$(gaia_collapsed_substitutions "$command")
+command_readings=$command
+if [ -n "$joined_command" ]; then command_readings="$command"$'\n'"$walk_reset"$'\n'"$joined_command"; fi
+collapsed=$(gaia_collapsed_substitutions "$command_readings")
 
 # The `&` or `|` of a redirect (`2>&1`, `>|`, `&>`) ends no command, so it goes
 # before the cut: a word written after the redirect would otherwise go unread.
@@ -603,7 +624,7 @@ while IFS= read -r segment; do
     fi
   fi
 done < <({
-  printf '%s\n' "$command"
+  printf '%s\n' "$command_readings"
   if [ -n "$collapsed" ]; then printf '%s\n%s\n' "$walk_reset" "$collapsed"; fi
 } | sed -E 's/(^|[[:space:]])([0-9])&>/\1\2\2>/g; s/([<>])&/\1/g; s/>\|/>/g; s/&>/>/g' | tr '|&;()' '\n')
 
