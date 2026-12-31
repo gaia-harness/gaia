@@ -10,6 +10,10 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+### Changed
+
+- **Pull request CI runs Vitest and Playwright at the same time:** the `Vitest and Playwright` check waits for the slower of the two instead of both in turn. It keeps its name and needs both to pass, at the cost of slightly more GitHub Actions minutes, because each part sets up its own job (#4726).
+
 ## [2.4.7] - 2026-12-30
 
 ### Changed

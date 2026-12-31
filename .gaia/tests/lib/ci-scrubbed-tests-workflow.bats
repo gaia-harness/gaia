@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
-# The tests.yml an adopter project receives: the release scrub leaves one Node
-# leg, and the tested commit is recorded from that leg alone.
+# The tests.yml an adopter project receives: the release scrub leaves the
+# pinned Node's legs, and the tested commit is recorded from those alone.
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
@@ -25,24 +25,52 @@ scrub_workflow() {
 }
 
 # bats test_tags=whole-tree
-@test "the scrubbed tests.yml runs the pinned leg alone and records the commit that leg tested" {
+@test "the scrubbed tests.yml runs the pinned legs alone and records the commit both tested" {
   require_yaml_parser
   local record
   scrub_workflow
   [ "$status" -eq 0 ] || { echo "$output"; return 1; }
 
-  [ "$(field "jobs['tests']['strategy']['matrix']['node']")" = "['pinned']" ]
-  [ "$(field "list(jobs['tests']['outputs'])")" = "['tested_pinned']" ]
+  [ "$(field "[(leg['suite'], leg['node']) for leg in jobs['tests']['strategy']['matrix']['include']]")" = "[('vitest', 'pinned'), ('playwright', 'pinned')]" ]
+  [ "$(field "list(jobs['tests']['outputs'])")" = "['tested_vitest_pinned', 'tested_playwright_pinned']" ]
   [ "$(field "jobs['vitest-and-playwright']['name']")" = "Vitest and Playwright" ]
-  grep -qE "tested_26|TESTED_26|'26'|[Bb]oth Node" "$SCRUBBED" && { echo "a second leg survives the scrub" >&2; return 1; }
+  grep -qE "tested_vitest_26|TESTED_VITEST_26|'26'|[Bb]oth Node" "$SCRUBBED" && { echo "a second leg survives the scrub" >&2; return 1; }
 
   # No step condition: the script decides, from the one output the leg sets.
   [ "$(field "jobs['vitest-and-playwright']['steps'][-1].get('if')")" = None ]
   record="$(field "jobs['vitest-and-playwright']['steps'][-1]['run']")"
-  run env TESTED_COMMIT=abc TESTED_PINNED=true bash -c "$record"
+  run env TESTED_COMMIT=abc TESTED_VITEST_PINNED=true TESTED_PLAYWRIGHT_PINNED=true bash -c "$record"
   [ "$status" -eq 0 ]
   [ "$output" = "::notice title=Tested commit::abc" ]
-  run env TESTED_COMMIT=abc TESTED_PINNED= bash -c "$record"
-  [ "$status" -eq 0 ]
-  [ -z "$output" ]
+  local untested
+  for untested in TESTED_VITEST_PINNED TESTED_PLAYWRIGHT_PINNED; do
+    run env TESTED_COMMIT=abc TESTED_VITEST_PINNED=true TESTED_PLAYWRIGHT_PINNED=true "$untested=" bash -c "$record"
+    [ "$status" -eq 0 ]
+    [ -z "$output" ] || { echo "recorded with $untested empty" >&2; return 1; }
+  done
+}
+
+# A step gated on a suite no leg has is skipped everywhere, and the legs still
+# report that they tested the commit.
+# bats test_tags=whole-tree
+@test "each suite step of the scrubbed tests.yml is gated on a suite a leg runs" {
+  require_yaml_parser
+  local step suite legs checked=0
+  scrub_workflow
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  legs="$(field "' '.join(leg['suite'] for leg in jobs['tests']['strategy']['matrix']['include'])")"
+  while IFS='|' read -r step suite; do
+    grep -qF "matrix.suite == '$suite' &&" <<<"$(field "[s['if'] for s in jobs['tests']['steps'] if s.get('name') == '$step'][0]")" \
+      || { echo "$step is not gated on the $suite leg" >&2; return 1; }
+    grep -qw "$suite" <<<"$legs" || { echo "no leg runs $suite" >&2; return 1; }
+    checked=$((checked + 1))
+  done <<'EOF'
+Typecheck|playwright
+Lint|playwright
+Knip|playwright
+Run Vitest tests|vitest
+Build Storybook|playwright
+Run Playwright tests|playwright
+EOF
+  [ "$checked" -eq 6 ]
 }
