@@ -35,9 +35,10 @@
 #       removed, as bash removes a line continuation.
 #   gaia_safe_join_wrapped_lines <text> [<filler>]
 #       Prints the text with each line that a backslash continues joined to the
-#       next, <filler> standing where the backslash and the newline were. A line that ends in an escaped backslash or in a comment ends there
-#       for bash too, so it stays apart. It pipes the text through one awk. What
-#       it misjudges is in block-sensitive-read.sh's HONEST LIMITS.
+#       next, <filler> standing where the backslash and the newline were. A
+#       line that ends in an escaped backslash or in a comment ends there for
+#       bash too, so it stays apart. It pipes the text through one awk. What it
+#       misjudges is in block-sensitive-read.sh's HONEST LIMITS.
 #   gaia_safe_read_lines <text>
 #       Fills GAIA_SAFE_LINES with the text's lines as a `while IFS= read -r`
 #       loop over a here-string of it reads them: empty lines kept, and always

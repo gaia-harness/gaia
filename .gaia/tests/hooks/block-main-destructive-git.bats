@@ -1864,8 +1864,7 @@ run_hook_with_shim() {
   [ "$spawn_count" -eq 1 ]
 }
 
-# `@@` marks the backslash and newline that split the command. Each rule refuses
-# the split form like its one-line form.
+# `@@` marks the backslash and newline that split the command.
 # bats test_tags=protected
 @test "a command split over two lines is refused by every rule that refuses it on one, and a feature push stays allowed" {
   local continuation=$'\\\n' command json

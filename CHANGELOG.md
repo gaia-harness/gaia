@@ -12,7 +12,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Fixed
 
-- **GAIA's checks now read a command that is split over lines with a backslash:** a force push to main, a hard reset or a commit that skips the hooks was refused on one line and let through when it was split. A `gh pr merge` split after another command also got past the audit check, and so did the pull request title, draft and fork checks. Each split form is now treated like its one-line form (#4760, #4764).
+- **GAIA's checks now read a command that is split over lines with a backslash:** a force push to main, a hard reset or a commit that skips the hooks was refused on one line and let through when it was split. A `gh pr merge` split after another command also got past the audit check, and split pull request commands got past the title, draft and fork checks (#4760, #4764).
 
 ## [2.4.8] - 2026-12-31
 

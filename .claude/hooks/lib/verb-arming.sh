@@ -61,11 +61,12 @@
 #   GAIA_VERB_ARM_MATCH        array copy of BASH_REMATCH from the deciding
 #                              match, against VIEW with gh's repository flag
 #                              blanked and, in pass 4, its lines joined (same
-#                              length, so offsets agree); empty
-#                              for first-command and for not armed
+#                              length, so offsets agree); empty for
+#                              first-command and for not armed
 #   GAIA_VERB_ARM_VIEW         the text the deciding match ran against, before
 #                              that flag is blanked (a consumer that reads the
-#                              flag still sees it); the identity whenever
+#                              flag still sees it) and before continued lines
+#                              are joined; the identity whenever
 #                              nothing was suppressed
 #   GAIA_VERB_ARM_SUPPRESSED   1 when the view differs from <text>, else 0
 #
@@ -124,7 +125,7 @@ GAIA_VERB_ARM_VIEW=""
 GAIA_VERB_ARM_SUPPRESSED=0
 # The liveness view, internal: written by the walker file's scan.
 GAIA_VERB_ARM_LIVE=""
-# The match text, written by gaia_verb_arm_mask.
+# The match text.
 GAIA_VERB_ARM_MASKED=""
 # The joined text, written by gaia_verb_arm_unwrap.
 GAIA_VERB_ARM_UNWRAPPED=""

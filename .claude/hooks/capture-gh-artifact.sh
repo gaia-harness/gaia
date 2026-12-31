@@ -50,9 +50,8 @@ command=$GAIA_HOOK_COMMAND
 # so what survives is a denial with no stated reason. The parse check removes
 # both, which is why the cost above is spent here.
 #
-# The check does not recurse into the two libs verb-arming.sh lazily sources
-# (verb-arming-walk.sh, repo-scope.sh), because `bash -n` does not follow a
-# sourced file. verb-arming.sh brackets each load with set +e and a type check,
+# The check does not recurse into the libs verb-arming.sh lazily sources,
+# because `bash -n` does not follow a sourced file. verb-arming.sh brackets each load with set +e and a type check,
 # so an unparseable copy degrades rather than aborting the shell.
 # shellcheck source=/dev/null
 [ -n "${_hook_library_directory:-}" ] && "${BASH:-bash}" -n "$_hook_library_directory/verb-arming.sh" 2>/dev/null && . "$_hook_library_directory/verb-arming.sh" 2>/dev/null || true

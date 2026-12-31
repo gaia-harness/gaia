@@ -1019,13 +1019,13 @@ opener_pair() {
 }
 
 # ---------------------------------------------------------------------------
-# The two lazy library loads, under a caller running errexit
+# The lazy library loads, under a caller running errexit
 #
-# verb-arming.sh sources repo-scope.sh (pass 3's tokenizer) and
-# verb-arming-walk.sh (pass 2's view) lazily, from its own directory. Neither
-# can be guarded from outside: a consumer's `bash -n` on verb-arming.sh does
+# verb-arming.sh sources repo-scope.sh (pass 3's tokenizer),
+# verb-arming-walk.sh (pass 2's view) and safe-read.sh (pass 4's join) lazily,
+# from its own directory. None can be guarded from outside: a consumer's `bash -n` on verb-arming.sh does
 # not recurse into what verb-arming.sh itself sources. Under errexit an
-# unparseable copy of either abandoned the shell before the `type` check on the
+# unparseable copy of any abandoned the shell before the `type` check on the
 # next line could degrade, and in the errexit consumers that exit is 2 --
 # the PreToolUse deny code.
 #
