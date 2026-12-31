@@ -335,7 +335,8 @@ export type AuditState = {
    * review of a fix is left (`parkOnSpentReviews`), and on another standing
    * finding beside a red check (`parkBeforeCiFix`). The specialist audit's
    * parks on what its fix broke, in `ciPath`, set it too.
-   * Unset when HEAD moved during the run (`withMovedHead`).
+   * Unset when HEAD moved during the run (`withMovedHead`), and by a park while
+   * Playwright is still owed (`runKeepingPlaywrightOwed`).
    */
   isEveryStageRun: boolean;
   /**

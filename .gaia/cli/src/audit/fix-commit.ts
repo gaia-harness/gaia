@@ -348,7 +348,7 @@ export const commitAndPush = async (
 
   // Before the commit: a run stopped as it lands must leave the record.
   // The run waits for CI's suite, so a commit whose suite CI runs owes none.
-  // A gate that ran the full suite on this very tree has covered those fixes.
+  // A gate that ran the full suite on this very tree covers every fix left to CI.
   const isOwedAgain =
     isSuiteOwedAgain(session.context) && !didSuitePassOnIndex(session.context);
   const isOwed =

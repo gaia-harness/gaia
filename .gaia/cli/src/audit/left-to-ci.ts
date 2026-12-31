@@ -452,8 +452,9 @@ const isBranchRunByCi = (context: FlowContext): boolean => {
 };
 
 /**
- * Whether Playwright was left to CI and the branch has since edited `.github/`
- * or code outside the app folders, where CI may no longer run it.
+ * Whether Playwright was left to CI and has not passed here on the code as it
+ * stands (`isPlaywrightStillLeft`), on a branch that edits `.github/` or code
+ * outside the app folders, where CI may not run it.
  */
 export const isPlaywrightOwed = (context: FlowContext): boolean =>
   isPlaywrightStillLeft(context) &&

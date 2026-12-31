@@ -491,30 +491,35 @@ describe(
     });
 
     test.each([
-      ['is owed', 'tools/build.ts', false],
-      ['is not owed', 'apps/web/app/b.ts', true],
-    ])(
-      'keeps a park from counting as every stage run only while Playwright %s',
-      async (_name, file, isEveryStageRun) => {
-        const {context} = setup();
-        const {root, state} = context;
+      [
+        'does not count as every stage run while Playwright is owed',
+        'tools/build.ts',
+        false,
+      ],
+      [
+        'counts as every stage run when Playwright is not owed',
+        'apps/web/app/b.ts',
+        true,
+      ],
+    ])('a park %s', async (_name, file, isEveryStageRun) => {
+      const {context} = setup();
+      const {root, state} = context;
 
-        await runGate(context, 'final', 'final-1');
-        write(root, file, 'export {};\n');
-        git(root, 'add', '-A');
-        git(root, 'commit', '-q', '-m', 'fix');
+      await runGate(context, 'final', 'final-1');
+      write(root, file, 'export {};\n');
+      git(root, 'add', '-A');
+      git(root, 'commit', '-q', '-m', 'fix');
 
-        await expect(
-          runKeepingPlaywrightOwed(context, async () => {
-            state.isEveryStageRun = true;
+      await expect(
+        runKeepingPlaywrightOwed(context, async () => {
+          state.isEveryStageRun = true;
 
-            throw new Error('parked');
-          })
-        ).rejects.toThrow('parked');
+          throw new Error('parked');
+        })
+      ).rejects.toThrow('parked');
 
-        expect(state.isEveryStageRun).toBe(isEveryStageRun);
-      }
-    );
+      expect(state.isEveryStageRun).toBe(isEveryStageRun);
+    });
 
     test('is not run again at the end once a later final tier has passed it', async () => {
       const {context, ran} = setup();
@@ -550,7 +555,7 @@ describe(
       expect(ran.filter((line) => line.endsWith('pnpm pw'))).toHaveLength(2);
     });
 
-    test('is not the suite owed again when the gate of that fix ran it', async () => {
+    test('is not the suite owed again when the gate of the fix that edits `.github/` ran it', async () => {
       const {context} = setup();
       const {effects, root} = context;
       const script = '.github/audit/check.sh';

@@ -206,7 +206,7 @@ export const auditInRoot = async (
     removeChildSettings(effects, preflight.auditFolder);
   }
 
-  // A run that parked never settled its leftovers, where this otherwise runs.
+  // A run can park before `settleLeftovers`, where this otherwise runs.
   restoreRepairedWeakTests(session.state);
 
   // A finished run still owes its verdict, with the rows as they stand.
