@@ -141,7 +141,7 @@ bash .gaia/scripts/pr-review-gate.sh publish --root <ROOT> --pr <N>
 bash .gaia/scripts/pr-review-gate.sh check --root <ROOT> --pr <N> --out-of-scope
 ```
 
-The check also exits 0, with no complete review, on a pull request that `gaia audit exempt` proves changes only comments, docs or class names, unless the audit record for its head is not clean.
+The check also exits 0, with no complete review, on a pull request that `gaia audit exempt` proves changes only comments, docs or class names, unless an audit record for its head exists and does not pass the merge hook's record check.
 
 Exit 0 ends the review: go back to the step that sent you here or, when none did, to `wiki/concepts/PR Merge Workflow.md` `### 4. Merge`. Exit 1 prints what is missing: do the step it belongs to, run a `git fetch` it names and check again, or tell the user and do not merge.
 

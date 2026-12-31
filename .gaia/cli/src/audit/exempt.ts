@@ -175,7 +175,7 @@ const whyPathIsCode = (
   return undefined;
 };
 
-/** Why the merge base's lists make a changed Markdown file more than docs. */
+/** Why the merge base's lists, imports or links make a changed Markdown file more than docs. */
 const whyListedIsCode = (
   context: SignalPathContext,
   files: readonly string[]
