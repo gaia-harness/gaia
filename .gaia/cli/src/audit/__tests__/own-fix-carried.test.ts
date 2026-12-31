@@ -4,9 +4,15 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import type {Acceptance} from '../accept.js';
 import {carryFixBreaks} from '../carried-breaks.js';
+import {findingRow} from '../comment-finding-row.js';
+import {settleCarriedLeftovers} from '../leftover-settle.js';
 import {replacedFindings} from '../parked-minors.js';
+import {leftStandingTag, REASON_TAGS} from '../reason-tags.js';
+import {admitRequirementBreaks} from '../requirement-admit.js';
 import {addFindings} from '../review.js';
+import {callResult} from './challenge-fixtures.js';
 import {write} from './gate-manifest-repo.js';
+import {closeRecords, keepRecords} from './own-fix-records-world.js';
 import type {OwnFixRun, Route} from './own-fix-world.js';
 import {
   BROKEN,
@@ -18,6 +24,8 @@ import {
   reported,
 } from './own-fix-world.js';
 
+const MAJOR_BROKEN = {...BROKEN, severity: 'Major' as const};
+
 const newerHead = ({context, world}: OwnFixRun): void => {
   write(world.root, 'wiki/a.md', 'A page.\n');
   context.preAuditHead = world.commit();
@@ -26,7 +34,7 @@ const newerHead = ({context, world}: OwnFixRun): void => {
 describe.each<Route>(['default', 'light'])(
   'a rerun on the head a break was left at, %s route',
   (route) => {
-    test('parks again when its fix leaves the break, though its review raises nothing', async () => {
+    test('waits for CI and lists a Minor break its fix leaves', async () => {
       const run = ownFixRun({
         findings: [],
         leaves: {review: {outcome: 'open'}},
@@ -36,11 +44,13 @@ describe.each<Route>(['default', 'light'])(
 
       recordAt(run, run.context.preAuditHead);
       carryFixBreaks(run.context);
+      await run.run();
 
-      await expect(run.run()).rejects.toMatchObject(
-        parkedOn(/still broken: .*own-fix-review-1#1/)
-      );
       expect(fixesOf(run)).toEqual(['fix review own-fix-review-1#1']);
+      expect(run.log).toContain('ci');
+      expect(run.context.state.leftovers).toMatchObject([
+        {severity: 'Minor', summary: BROKEN.summary},
+      ]);
     });
 
     test('ends clean once its fix repairs the break', async () => {
@@ -158,28 +168,6 @@ test('keeps a `--loop` record’s breaks once an unfinished run replaces it', ()
     {id: BROKEN.id, outcome: 'open'},
   ]);
 });
-
-/** Leaves every record unopenable, and returns what restores them. */
-const closeRecords = ({context}: OwnFixRun): (() => void) => {
-  const {effects} = context;
-
-  context.effects = {
-    ...effects,
-    readFile: (file) =>
-      path.basename(file).startsWith('record-') ?
-        undefined
-      : effects.readFile(file),
-  };
-
-  return () => {
-    context.effects = effects;
-  };
-};
-
-const doNothing = (): void => {};
-
-/** Changes nothing about the records, and returns what restores them. */
-const keepRecords = (): (() => void) => doNothing;
 
 test.each([
   ['does not parse', keepRecords],
@@ -302,18 +290,97 @@ test('ignores and drops the lost-break mark of a run that reviewed the code', ()
   );
 });
 
-test('a rerun that leaves a carried break unrepaired parks without waiting for CI', async () => {
+test('a rerun that leaves a carried Major break unrepaired parks without waiting for CI', async () => {
   const run = ownFixRun({
     findings: [],
-    leaves: {review: {outcome: 'recorded'}},
+    leaves: {review: {outcome: 'open'}},
     reviews: [[]],
   });
 
-  recordAt(run, run.context.preAuditHead);
+  recordAt(run, run.context.preAuditHead, {findings: [MAJOR_BROKEN]});
   carryFixBreaks(run.context);
 
   await expect(run.run()).rejects.toMatchObject(parkedOn(/still broken/));
   expect(run.log).not.toContain('ci');
+});
+
+test.each([
+  ['whose confirmed requirement the brief no longer states', true],
+  ['that broke no requirement', false],
+])(
+  'a carried break %s, reported again with another one, has that claim checked before it is shown',
+  async (_name, hasOldClaim) => {
+    const text = 'the list keeps every row';
+    const run = ownFixRun({findings: []});
+
+    run.context.state.requirements = [{id: 'R1', source: 'issue #1', text}];
+    recordAt(run, run.context.preAuditHead, {
+      findings: [
+        {
+          ...BROKEN,
+          ...(hasOldClaim && {
+            requirement: {admitted: true, id: 'R1', text: 'an older wording'},
+          }),
+        },
+      ],
+    });
+    newerHead(run);
+    carryFixBreaks(run.context);
+    run.context.state.tier = {reason: 'no seed', tier: 'full'};
+
+    const [again] = addFindings(run.context, 'first-review', [
+      reported({id: BROKEN.id, requirement: {id: 'R1', text}}),
+    ]);
+
+    expect(again?.requirement).toEqual({id: 'R1', text});
+    expect(leftStandingTag(again!, () => true)).toBe(REASON_TAGS.anotherRun);
+    expect(findingRow({}, again!).join('\n')).not.toContain(text);
+
+    let questions = 0;
+
+    run.context.call = async () => {
+      questions += 1;
+
+      return callResult({result: `BRIEF-REQUIRES: "${text}"`});
+    };
+    await admitRequirementBreaks(run.context, [again!]);
+
+    expect(questions).toBe(1);
+    expect(findingRow({}, again!).join('\n')).toContain(text);
+  }
+);
+
+test('publishes no claim of a carried break before this run has checked it', () => {
+  const text = 'the list keeps every row';
+  const run = ownFixRun({findings: []});
+
+  run.context.state.requirements = [{id: 'R1', source: 'issue #1', text}];
+  recordAt(run, run.context.preAuditHead, {
+    findings: [{...BROKEN, requirement: {id: 'R1', text}}],
+  });
+  carryFixBreaks(run.context);
+  const [carried] = run.context.state.findings;
+
+  expect(carried?.requirement).toEqual({id: 'R1', text});
+  expect(leftStandingTag(carried!, () => true)).toBe(REASON_TAGS.anotherRun);
+  expect(findingRow({}, carried!).join('\n')).not.toContain(text);
+
+  settleCarriedLeftovers(run.context.state, [carried!], {
+    accepts: [],
+    isAuthored: () => true,
+  });
+
+  expect(run.context.state.leftovers).toHaveLength(1);
+  expect(run.context.state.leftovers[0]?.requirement).toBeUndefined();
+});
+
+test('carries a Minor break a clean run listed into the next run', () => {
+  const run = ownFixRun({});
+
+  recordAt(run, run.context.preAuditHead, {verdict: 'clean'});
+  carryFixBreaks(run.context);
+
+  expect(run.context.state.carriedBreaks).toMatchObject([{id: BROKEN.id}]);
 });
 
 test('neither a break a person accepted nor any other parked finding is carried', () => {

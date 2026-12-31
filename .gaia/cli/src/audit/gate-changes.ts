@@ -69,13 +69,12 @@ export const changedPaths = (
   return [...splitZStream(tracked.stdout), ...splitZStream(untracked.stdout)];
 };
 
-export const isGateAffecting = (
+/** The paths among `paths` that can affect a step of the tier. */
+const affectingPaths = (
   context: FlowContext,
   tier: GateTier,
-  paths: readonly string[] | undefined
-): boolean => {
-  if (paths === undefined) return true;
-
+  paths: readonly string[]
+): string[] => {
   // After a pass the final tier's paths are already only the code changed since
   // it, and a file outside the gate pattern there can still change the build,
   // unless it sits in a harness folder.
@@ -88,13 +87,20 @@ export const isGateAffecting = (
     : selectGatePaths(paths);
 
   if (tier === 'final' && context.isMaintainerRepo) {
-    return affecting.some(
+    return affecting.filter(
       (file) => !MAINTAINER_NON_FRONTEND_PATTERN.test(file)
     );
   }
 
-  return affecting.length > 0;
+  return affecting;
 };
+
+export const isGateAffecting = (
+  context: FlowContext,
+  tier: GateTier,
+  paths: readonly string[] | undefined
+): boolean =>
+  paths === undefined || affectingPaths(context, tier, paths).length > 0;
 
 /**
  * Whether the uncommitted fix changed code. Ask it at a step's turn, since the
@@ -116,8 +122,57 @@ export const hasCodeChange = (
   );
 };
 
-/** Records that the final tier passed on the head as it stands. */
-export const recordFinalPass = (context: FlowContext): void => {
+// The runs whose final tier left Playwright to CI, and the head each run's
+// Playwright last passed on here.
+const playwrightLeft = new WeakSet<FlowContext['state']>();
+const playwrightPassedHead = new WeakMap<FlowContext['state'], string>();
+
+export const markPlaywrightLeft = ({state}: FlowContext): void => {
+  playwrightLeft.add(state);
+};
+
+export const recordPlaywrightPass = (context: FlowContext): void => {
+  const head = git(context, 'rev-parse', 'HEAD').stdout.trim();
+
+  if (head !== '') playwrightPassedHead.set(context.state, head);
+};
+
+/**
+ * Whether Playwright was left to CI and has not passed here, or passed here
+ * before a code change that can affect the final tier. A diff git cannot make
+ * counts as such a change.
+ */
+export const isPlaywrightStillLeft = (context: FlowContext): boolean => {
+  const passed = playwrightPassedHead.get(context.state);
+
+  if (passed === undefined) return playwrightLeft.has(context.state);
+  if (git(context, 'rev-parse', 'HEAD').stdout.trim() === passed) return false;
+
+  const diff = git(
+    context,
+    ...gitZArgs('diff', ['--name-only', '--no-renames', `${passed}..HEAD`])
+  );
+
+  return (
+    diff.exitCode !== 0 ||
+    isGateAffecting(
+      context,
+      'final',
+      selectCodeChanges(context, splitZStream(diff.stdout), {
+        since: passed,
+        until: 'HEAD',
+      })
+    )
+  );
+};
+
+/** Records that the final tier passed on the head as it stands, and whether it ran Playwright. */
+export const recordFinalPass = (
+  context: FlowContext,
+  {isPlaywrightRun}: {isPlaywrightRun: boolean}
+): void => {
+  if (isPlaywrightRun) recordPlaywrightPass(context);
+
   const head = git(context, 'rev-parse', 'HEAD').stdout.trim();
 
   if (head !== '') finalPassedHead.set(context.state, head);

@@ -12,6 +12,7 @@ import {
 } from './finding-names.js';
 import {repliedFixFiles, setFixFiles} from './fix-files.js';
 import {readPrompt} from './model.js';
+import {isAdmittedClaim} from './requirement-claim.js';
 import type {Finding, FlowContext} from './state.js';
 import {isCriticalOrMajor, isWeakTest, logEvent} from './state.js';
 
@@ -63,7 +64,7 @@ const dropUnrequired = (
   keyword: string | undefined
 ): void => {
   if (keyword === 'BRIEF-REQUIRES') return;
-  if (keyword === undefined && finding.admittedAs === 'requirement') return;
+  if (keyword === undefined && isAdmittedClaim(finding)) return;
 
   if (finding.requirement !== undefined) finding.isRequirementRejected = true;
 

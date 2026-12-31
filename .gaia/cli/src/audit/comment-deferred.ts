@@ -8,9 +8,10 @@ import {leftRowLines} from '../residue/left-row.js';
 import type {RowLabel, RowLinks} from '../residue/left-row.js';
 import {DEFERRED_END, DEFERRED_START} from '../residue/leftovers.js';
 import {listText} from './comment-format.js';
-import {carriedDeferral, carriedRequirement} from './re-report.js';
+import {carriedDeferral} from './re-report.js';
 import {criterionTag, hasFailedFix, REASON_TAGS} from './reason-tags.js';
 import type {ReasonTag} from './reason-tags.js';
+import {carriedRequirement} from './record.js';
 import type {RecordFinding} from './record.js';
 import type {Finding} from './state.js';
 

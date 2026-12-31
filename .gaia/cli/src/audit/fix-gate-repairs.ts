@@ -219,7 +219,7 @@ export const gateWithRepairs = async (
     // Before each run: a repair can give up a story the fixer had reported fixed.
     noteClaimedStories(session, targets);
 
-    // With no suite state the gate runs the unit suite itself. Only a weak
+    // With no suite state the gate runs the tests itself. Only a weak
     // test's fix in the tree asks for that: the fixer can decline one, or edit
     // its file and still call it polish, and a repair can undo one.
     const weak = targets.filter(isWeakTest);

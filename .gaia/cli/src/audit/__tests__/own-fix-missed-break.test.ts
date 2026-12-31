@@ -85,6 +85,8 @@ const run = ({
 
 const FIRST = rewritten(ORIGINAL, 2, 'firstFix');
 
+const LISTED_BREAK = {admittedAs: 'fix-break', outcome: 'recorded'};
+
 const REPAIR = rewritten(FIRST, 2, 'repaired');
 
 describe('a break the repair missed, reported as new by a security run', () => {
@@ -135,8 +137,20 @@ describe('a break the repair missed, reported as new by a security run', () => {
         repair: [...ORIGINAL.slice(0, 4), 'repaired', ...ORIGINAL.slice(7)],
       },
     ],
-  ])('parks on %s', async (_name, script) => {
+  ])('counts as that break on %s, and is listed', async (_name, script) => {
     const audit = run(script);
+
+    await audit.run();
+
+    expect(byText(audit, 'the total is off')).toMatchObject(LISTED_BREAK);
+  });
+
+  test('parks when it is a Major', async () => {
+    const audit = run({
+      again: {line: 9, severity: 'Major'},
+      first: FIRST,
+      repair: rewritten(REPAIR, 9, 'alsoRepaired'),
+    });
 
     await expect(audit.run()).rejects.toMatchObject(parkedOn(/still broken/));
   });
@@ -170,7 +184,10 @@ describe('a break the repair missed, reported as new by a security run', () => {
   ])('parks on %s', async (_name, again) => {
     const audit = causedElsewhere(again);
 
-    await expect(audit.run()).rejects.toMatchObject(parkedOn(/still broken/));
+    // The security finding of the first review covers that file.
+    await expect(audit.run()).rejects.toMatchObject(
+      parkedOn(/still broken: a security finding/)
+    );
   });
 
   test('records a different defect on a line of another file from before the audit', async () => {

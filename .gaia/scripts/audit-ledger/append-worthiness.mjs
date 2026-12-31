@@ -7,17 +7,21 @@
 //
 // Invocation:
 //   node .gaia/scripts/audit-ledger/append-worthiness.mjs \
-//     <repo-relative-test-path> <fullName> <verdict> [artifact]
+//     <repo-relative-test-path> <fullName> <verdict> [artifact] [signal]
 //
-//   <verdict>   one of: keep | fix | delete
+//   [signal]    picks the test among those that share <fullName>; without it the
+//               first one is taken.
+//   <verdict>   one of: keep | fix | delete | unjudged. `unjudged` is the audit
+//               driver's own: no evaluator has judged the test at this content.
 //   [artifact]  REQUIRED for a non-keep verdict; a machine-checkable string
 //               (the cited sibling for a redundancy delete, the specific
-//               unreachable assertion / missing-interaction note for a fix).
+//               unreachable assertion / missing-interaction note for a fix,
+//               the reason for an unjudged).
 //               Omitted for keep.
 //
 // The ledger line (frozen schema the merge presence gate reads):
 //   {"schema":1,"file":"<repo-rel>","fullName":"<vitest fullName>",
-//    "signal":"sha256:...","verdict":"keep"|"fix"|"delete",
+//    "signal":"sha256:...","verdict":"keep"|"fix"|"delete"|"unjudged",
 //    "auditedAt":"<iso>","artifact":"<...>"}   (artifact optional)
 //
 // IDENTITY: `signal` is the SAME sha256-of-normalized-test-call the shared
@@ -39,8 +43,8 @@
 //
 // Exit 0 on a successful append. Exit non-zero with a one-line stderr message
 // on a bad argument, an unknown verdict, a missing artifact for a non-keep, an
-// unreadable file, a signal-helper failure, a fullName the file does not
-// contain, an unresolvable tree root, or an unwritable ledger. The evaluator
+// unreadable file, a signal-helper failure, a fullName (at [signal], when given)
+// the file does not contain, an unresolvable tree root, or an unwritable ledger. The evaluator
 // edits no files; this writer only ever appends to the gitignored ledger.
 
 import {execFileSync} from 'node:child_process';
@@ -72,24 +76,24 @@ const WORTHINESS_LEDGER_LIB = path.join(
   'worthiness-ledger.sh',
 );
 
-const VERDICTS = new Set(['keep', 'fix', 'delete']);
+const VERDICTS = new Set(['keep', 'fix', 'delete', 'unjudged']);
 
 const fail = (message, code) => {
   process.stderr.write(`append-worthiness: ${message}\n`);
   process.exit(code);
 };
 
-const [file, fullName, verdict, artifact] = process.argv.slice(2);
+const [file, fullName, verdict, artifact, wantedSignal] = process.argv.slice(2);
 
 if (!file || !fullName || !verdict) {
   fail(
-    'usage: append-worthiness.mjs <repo-rel-test-path> <fullName> <verdict> [artifact]',
+    'usage: append-worthiness.mjs <repo-rel-test-path> <fullName> <verdict> [artifact] [signal]',
     2,
   );
 }
 
 if (!VERDICTS.has(verdict)) {
-  fail(`unknown verdict "${verdict}" (expected keep | fix | delete)`, 3);
+  fail(`unknown verdict "${verdict}" (expected keep | fix | delete | unjudged)`, 3);
 }
 
 // Each non-keep verdict carries a machine-checkable artifact, so an all-keep
@@ -118,10 +122,17 @@ const signal = signalNdjson
       return null;
     }
   })
-  .find((entry) => entry && entry.fullName === fullName)?.signal;
+  .find(
+    (entry) =>
+      entry &&
+      entry.fullName === fullName &&
+      (!wantedSignal || entry.signal === wantedSignal),
+  )?.signal;
 
 if (!signal) {
-  fail(`no test named "${fullName}" found in ${file}`, 6);
+  const atSignal = wantedSignal ? ` at signal ${wantedSignal}` : '';
+
+  fail(`no test named "${fullName}"${atSignal} found in ${file}`, 6);
 }
 
 const record = {

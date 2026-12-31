@@ -101,20 +101,20 @@ describe('the prose tier', () => {
     expect(context.state.reviewedHead).toBe(context.preAuditHead);
   });
 
-  test('a weak test a fix tightened is judged before the CI wait', async () => {
+  test('a weak test a fix tightened is recorded as not judged before the CI wait', async () => {
     const weak = element('settled', {
       artifact: 'passes with the code broken',
       authored: true,
       verdict: 'fix',
     });
-    const judge = setup({routes: [[weak], [element('keep')]]});
+    const judge = setup({routes: [[element('evaluate')]]});
     const {steps} = harness();
     const context: FlowContext = {
       ...judge.context,
       isUnacceptedAuthored: () => true,
       preAuditHead: ANCESTOR,
     };
-    let callsAtCi = 0;
+    let verbsAtCi: string[] = [];
 
     judge.effects.files.set(
       '/machinery/.gaia/scripts/audit-fix-verify-tests-lib.sh',
@@ -131,14 +131,14 @@ describe('the prose tier', () => {
       },
       runWorthiness,
       waitForCi: async () => {
-        callsAtCi = judge.calls.length;
+        verbsAtCi = [...judge.verbs];
 
         return {kind: 'green'};
       },
     });
 
-    expect(callsAtCi).toBe(1);
-    expect(judge.calls[0]?.prompt).toContain('does a thing');
+    expect(verbsAtCi).toContain('record');
+    expect(judge.calls).toEqual([]);
     expect(context.state.findings).toMatchObject([
       {outcome: 'fixed', testName: 'does a thing'},
     ]);

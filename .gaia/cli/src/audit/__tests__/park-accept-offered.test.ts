@@ -37,29 +37,33 @@ const standingFinding = (
 });
 
 describe('a park that stopped on findings', () => {
+  // Listed, so no accept is asked for it.
+  const listed = 'broken-minor';
   const named = standingFinding('named', 'Critical', 'protected');
   const unnamed = [
     standingFinding('open-critical', 'Critical', 'open'),
     standingFinding('open-major', 'Major', 'open'),
     standingFinding('protected-major', 'Major', 'protected'),
     {
-      ...standingFinding('broken-minor', 'Minor', 'recorded'),
+      ...standingFinding(listed, 'Minor', 'recorded'),
       admittedAs: 'fix-break' as const,
     },
   ];
-  const everyId = [named, ...unnamed].map(({id}) => id);
+  const everyId = [named, ...unnamed]
+    .map(({id}) => id)
+    .filter((id) => id !== listed);
 
   test.each<[string, string[], number, string]>([
     ['only the finding the stop named', [named.id], 1, 'parked'],
     [
-      'all but the Minor its own fix broke',
-      everyId.filter((id) => id !== 'broken-minor'),
+      'all but one Major',
+      everyId.filter((id) => id !== 'protected-major'),
       1,
       'parked',
     ],
     ['every standing finding', everyId, 0, 'clean'],
   ])(
-    'offers every standing Critical or Major and every unrepaired fix break, and a rerun after accepting %s ends accordingly',
+    'offers every standing Critical or Major, no Minor its own fix broke, and a rerun after accepting %s ends accordingly',
     async (_accepted, acceptedIds, exitCode, verdict) => {
       const effects = passingEffects();
       const records = path.dirname(RECORD);

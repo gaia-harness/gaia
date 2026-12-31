@@ -13,7 +13,8 @@ tags: [decision, testing, audit, merge, quality]
 A merge-time `gh pr merge` gate that requires each test in the worthiness selection a PR changes to
 carry a worthiness-ledger line matching its current content. It is the
 merge-time half of the [[Worthiness Audit]]: the evaluator judges each changed
-test and one ledger line is appended per judged test; this gate
+test and one ledger line is appended per judged test, and one with the verdict
+`unjudged` for a test the audit left without a judgment; this gate
 enforces at merge that such a line exists for the content being merged. It sits
 alongside the [[PR Merge Workflow]]'s audit gate, both deny
 `gh pr merge` independently.
@@ -33,12 +34,13 @@ judgement was applied.
 A scripted rubber-stamp, run `.gaia/scripts/test-signals/extract-test-signals.mjs`
 over the changed files and append a `keep` for every emitted signal, mints every
 matching line at near-zero cost and is the cost-minimizing path through this
-gate. The judgement guarantee rests on the human PR rollup, not on the presence
-of a line. The gate stops a merge when no verdict was recorded for a test's current
+gate. An `unjudged` line passes too: it says openly that no judge read the test's
+current content, and the audit's summary counts it. The judgement guarantee rests
+on the human PR rollup, not on the presence of a line. The gate stops a merge when no line was recorded for a test's current
 content; it does not prove that an honest audit ran.
 
 The presence decision reads **presence and signal match only**; it never reads
-the keep/fix/delete verdict. That keeps the verdict advisory and avoids
+the verdict. That keeps the verdict advisory and avoids
 gating the merge on a judgement call.
 
 ## Honesty is not re-checked here
@@ -55,8 +57,7 @@ each invariant once, at its owning gate: this gate owns presence.
 ## Per-verdict artifact
 
 Each non-keep verdict carries a machine-checkable `artifact` on its ledger line
-(the cited sibling for a redundancy delete, the unreachable or missing assertion
-for a fix), enforced by the ledger writer
+([[Worthiness Audit#Audit ledger]]), enforced by the ledger writer
 `.gaia/scripts/audit-ledger/append-worthiness.mjs`. An all-keep run with no
 artifacts is therefore a shape the human PR rollup can scrutinize: a real audit
 that found nothing to fix or delete is plausible, but it is also what a scripted

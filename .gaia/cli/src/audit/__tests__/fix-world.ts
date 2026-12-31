@@ -9,6 +9,7 @@ import {
   knipStep,
   lintStep,
   maintainerFixTierSteps,
+  relatedTestsStep,
   typecheckStep,
   unitStep,
   valueSetsStep,
@@ -116,6 +117,7 @@ const stepNames = new Map(
     typecheckStep,
     knipStep,
     unitStep,
+    relatedTestsStep,
     ...maintainerFixTierSteps,
     ...finalTierSteps,
   ].map((step) => [[step.command, ...step.args].join(' '), step.name])

@@ -6,7 +6,7 @@ import {z} from 'zod';
  * accept can only name a finding of the PR's last park that no later publish
  * has cleared. A rerun on an accepted park that
  * ends on the same head, stops on no finding and leaves nothing else standing
- * (a Critical or Major, or a break of the audit's own fix at any severity)
+ * (a Critical or Major, or a security break of the audit's own fix)
  * keeps that park's findings under `kept` (`isAcceptedParkKept`). The UserPromptSubmit grant hook
  * (`.claude/hooks/audit-loop-grant.sh`) records a typed `audit-accept <pr> <n>: <reason>` to `accept-<head>.json`, copying
  * each finding it names from the stopping file, never from the prompt. Claude's tools
@@ -19,6 +19,7 @@ import {findingLocation} from './challenge.js';
 import type {Effects} from './effects.js';
 import {isSameProseDefect} from './prose-summary.js';
 import {isLoopRecord, recordDirectory} from './record.js';
+import {publishableClaim} from './requirement-claim.js';
 import {isHeldAsSecurity} from './run-security.js';
 import type {Finding} from './state.js';
 import {requirementSchema, severities} from './state.js';
@@ -135,9 +136,8 @@ export const numberStopping = (
       : {}),
       ...(finding.line === undefined ? {} : {line: finding.line}),
       number: index + 1,
-      ...(finding.isSecurity || finding.requirement === undefined ?
-        {}
-      : {requirement: finding.requirement}),
+      // An accept's kept row prints it.
+      ...(finding.isSecurity ? {} : publishableClaim(finding)),
       severity: finding.severity,
       summary: finding.summary,
     }));

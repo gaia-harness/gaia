@@ -1,17 +1,21 @@
 /**
  * The audit's quality gate tiers: the fix tier after every fix and the final
- * tier once before worthiness, plus the advisory oracles. The steps and the
+ * tier once before worthiness. The steps and the
  * skip logic follow `wiki/decisions/Quality Gate.md`, with two exceptions for
  * files its Quick check skips: a fix to a data file still runs the steps that
- * run code, and a final tier that already passed runs again for any later
- * change that could affect the build (`isGateAffecting`). This module owns
- * which steps each audit tier runs.
+ * run code, and a final tier rerun after a pass runs its steps for any later
+ * change that could affect the build (`isGateAffecting`). `left-to-ci.ts` says
+ * when the full unit suite and Playwright are left to CI. This module owns which
+ * steps each audit tier runs.
  */
 import path from 'node:path';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import type {ProcessResult} from '../util/run-process.js';
-import {runBoundedAsync} from './bounded-run.js';
-import {settleCheckedTree, startCheckedTree} from './commit-checks.js';
+import {
+  RELATED_TESTS_STEP,
+  settleCheckedTree,
+  startCheckedTree,
+} from './commit-checks.js';
 import {isCliBundleInput} from './fix-generated.js';
 import {
   changedPaths,
@@ -27,7 +31,7 @@ import type {
   GateTier,
   PlannedGateStep,
 } from './gate-steps.js';
-import {oracleOutcome} from './oracle-notice.js';
+import {isPlaywrightLeftToCi, isSuiteLeftToCi} from './left-to-ci.js';
 import type {FlowContext} from './state.js';
 import {logEvent, timeStage} from './state.js';
 import {git} from './step-helpers.js';
@@ -155,6 +159,24 @@ export const unitStep: GateStep = {
   timeoutSeconds: 1800,
 };
 
+/**
+ * The tests related to the uncommitted fix, by the script the commit hook runs,
+ * in every workspace member that has one. For a fix whose full suite CI runs.
+ */
+export const relatedTestsStep: GateStep = {
+  args: [
+    '-r',
+    '--if-present',
+    '--no-bail',
+    '--workspace-concurrency=1',
+    'run',
+    'test:lint-staged',
+  ],
+  command: 'pnpm',
+  name: RELATED_TESTS_STEP,
+  timeoutSeconds: 1800,
+};
+
 export const maintainerFixTierSteps: readonly GateStep[] = [
   {
     args: ['.gaia/tests/verify-harness.sh', 'round'],
@@ -174,8 +196,15 @@ export const maintainerFixTierSteps: readonly GateStep[] = [
 // The opening of the line dev-smoke.sh prints when it exits 0 with no server to test.
 const DEV_SMOKE_SKIPPED = 'GAIA dev smoke: skipped';
 
+export const e2eStep: GateStep = {
+  args: ['pw'],
+  command: 'pnpm',
+  name: 'e2e',
+  timeoutSeconds: 1800,
+};
+
 export const finalTierSteps: readonly GateStep[] = [
-  {args: ['pw'], command: 'pnpm', name: 'e2e', timeoutSeconds: 1800},
+  e2eStep,
   {
     args: ['.gaia/scripts/dev-smoke.sh'],
     command: 'bash',
@@ -223,7 +252,19 @@ const readableStoriesSteps = (
       ];
 };
 
-const ORACLES_TIMEOUT_SECONDS = 1200;
+// A flow that carries a suite state runs a suite CI does not beside the fix
+// review, but the gate of a fix that tightens a weak test is handed none
+// (`gateWithRepairs`): one that fails has to fail here, where only its own fix
+// is undone.
+const testSteps = (context: FlowContext): readonly GateStep[] => {
+  if (isSuiteLeftToCi(context)) {
+    logEvent(context, {check: unitStep.name, kind: 'left-to-ci'});
+
+    return [relatedTestsStep];
+  }
+
+  return context.suite === undefined ? [unitStep] : [];
+};
 
 /** The steps a tier runs for what changed, in order. */
 const tierSteps = (
@@ -240,7 +281,13 @@ const tierSteps = (
 ): readonly PlannedGateStep[] => {
   const isAffecting = isGateAffecting(context, tier, paths);
 
-  if (tier === 'final') return isAffecting ? finalTierSteps : [];
+  if (tier === 'final') {
+    if (!isAffecting) return [];
+
+    return isPlaywrightLeftToCi(context) ?
+        finalTierSteps.filter((step) => step !== e2eStep)
+      : finalTierSteps;
+  }
 
   // The round measures each file's growth from the pull request's base, as CI
   // does, and excuses one that already failed at the head the audit started on.
@@ -290,18 +337,11 @@ const tierSteps = (
     // repair can fix.
     ...(isMaintainerDelta && manifestStep ? [manifestStep] : []),
     readingSteps,
-    // A flow that carries a suite state runs the suite beside the fix review,
-    // but the gate of a fix that tightens a weak test is handed none
-    // (`gateWithRepairs`): one that fails has to fail here, where only its own
-    // fix is undone.
     // A data file the gate pattern does not match can still fail a test.
-    ...(context.suite === undefined ?
-      [
-        () => ({
-          sideBySide: hasCodeChange(context, {isAffecting}) ? [unitStep] : [],
-        }),
-      ]
-    : []),
+    () => ({
+      sideBySide:
+        hasCodeChange(context, {isAffecting}) ? testSteps(context) : [],
+    }),
   ];
 };
 
@@ -338,7 +378,9 @@ const runTier = async (
     );
 
     if (tier === 'fix') settleCheckedTree(context, result);
-    else if (result.isPassing) recordFinalPass(context);
+    else if (result.isPassing) {
+      recordFinalPass(context, {isPlaywrightRun: steps.includes(e2eStep)});
+    }
 
     return result;
   };
@@ -372,45 +414,3 @@ export const runFixGate = async (
   }: {manifestStep: () => GateStep; newFiles: readonly string[]}
 ): Promise<GateResult> =>
   runTier(context, {label, manifestStep, newFiles, tier: 'fix'});
-
-/**
- * Runs react-doctor, knip and the advisories over the audited change. The
- * table is advisory only: it is kept in the audit folder and never gates.
- */
-export const runOracles = async (context: FlowContext): Promise<string> => {
-  const script = path.join(
-    context.machineryRoot,
-    '.gaia/scripts/audit-frontend-oracles.sh'
-  );
-  const folder = path.join(context.auditFolder, 'oracles');
-  const result = await timeStage(context, 'Oracles', async () =>
-    runBoundedAsync(context, ORACLES_TIMEOUT_SECONDS, [
-      'bash',
-      script,
-      '--root',
-      context.root,
-      '--base',
-      context.base,
-      '--out',
-      folder,
-    ])
-  );
-  // A timeout or failure must not read as a clean run with nothing to report.
-  const failure =
-    result.exitCode === 0 ?
-      []
-    : [
-        `The oracle script did not finish (exit ${result.exitCode}); an oracle it did not reach did not run.`,
-      ];
-  const table = [result.stdout.trim(), ...failure]
-    .filter((part) => part !== '')
-    .join('\n\n');
-
-  // The script prints its table and never writes it, so this is its only copy.
-  context.effects.mkdir(folder);
-  context.effects.writeFile(path.join(folder, 'results.md'), `${table}\n`);
-  context.state.oracles = oracleOutcome(table);
-  logEvent(context, {exitCode: result.exitCode, kind: 'oracles'});
-
-  return table;
-};

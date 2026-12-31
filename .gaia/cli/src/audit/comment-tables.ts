@@ -30,7 +30,7 @@ const testValueLines = (testValue: TestValueRecord | undefined): string[] => {
     ...(unjudged === 0 ?
       []
     : [
-        `Test value check: ${plural(unjudged, 'changed test')} not judged, because the evaluator gave no verdict.`,
+        `Test value check: ${plural(unjudged, 'changed test')} not judged, because the test judge gave no verdict or a later fix changed the test.`,
       ]),
     ...(notJudgedAgain === 0 ?
       []

@@ -11,6 +11,7 @@ import {
   isBreak,
   isHarmless,
   keepsUnnoticed,
+  markFixBreak,
   recordHarmlessBreak,
   recordReviewed,
   unnamedRepairs,
@@ -19,6 +20,7 @@ import {changedPaths} from './path-classes.js';
 import {hasOwnFixPrompt} from './prompt-parts.js';
 import {REASON_TAGS} from './reason-tags.js';
 import type {ReasonTag} from './reason-tags.js';
+import {admitRequirementBreaks} from './requirement-admit.js';
 import {withReopened} from './run-repair.js';
 import type {runReview} from './run-review.js';
 import {isFlagged} from './run-security.js';
@@ -127,17 +129,14 @@ const isSeriousFixCode = (finding: Finding): boolean =>
  * added, and an `isHarmless` break that is not kept as a note
  * (`note-finding.ts`); one no user would notice was recorded as it was raised.
  * It makes no call when they changed only comments and docs, or when the merge
- * base has no prompt for this review. `reading` is the context for a review that
- * runs beside other calls.
+ * base has no prompt for this review.
  */
 export const reviewOwnFixes = async (
   {
     context,
-    reading = context,
     steps,
   }: {
     context: FlowContext;
-    reading?: FlowContext;
     steps: {runReview: typeof runReview};
   },
   reviews: OwnFixReviews
@@ -165,7 +164,7 @@ export const reviewOwnFixes = async (
 
   const {found} = await withReopened(context, async () =>
     steps.runReview(
-      reading,
+      context,
       {isOwnFix: true, label: 'Fix review', scope, step},
       range
     )
@@ -177,30 +176,57 @@ export const reviewOwnFixes = async (
     (finding) => earlier.has(finding) || !keepsUnnoticed(finding, repairs)
   );
 
-  for (const finding of judged) {
+  const isBrokenByFix = (finding: Finding): boolean => {
     const isNew = !earlier.has(finding);
 
-    // No check of the brief reads what this review claims a new finding breaks.
-    if (isNew) delete finding.requirement;
-
-    const isBroken = [
+    return [
       isBreak(finding, isNew),
       isNew && isMissedBreakRepair(finding),
       isSeriousFixCode(finding),
     ].includes(true);
+  };
 
-    if (isBroken && isHarmless(finding)) {
-      recordHarmlessBreak(finding);
-    } else if (isBroken) {
-      finding.admittedAs = 'fix-break';
-      toRepair.push(finding);
-    } else if (
-      isNew &&
-      (finding.isFromFix === true || !mayBeMissedRepair(finding))
-    ) {
-      recordReviewed(finding, unrepairedReason(finding));
-    } else {
-      toRepair.push(finding);
+  // The marks go on even when a check stops the run, since its record is how a
+  // later run learns of the breaks.
+  try {
+    await admitRequirementBreaks(
+      context,
+      judged.filter(
+        (finding) =>
+          isBrokenByFix(finding) &&
+          !isHarmless(finding) &&
+          !isCriticalOrMajor(finding)
+      ),
+      {isBreak: true}
+    );
+  } finally {
+    for (const finding of judged) {
+      const isNew = !earlier.has(finding);
+      const isBroken = isBrokenByFix(finding);
+
+      // A new finding keeps only a claim the brief's check has confirmed, or one
+      // whose check never answered, which the next run asks.
+      if (
+        isNew &&
+        finding.admittedAs !== 'requirement' &&
+        finding.isRequirementUnchecked !== true
+      ) {
+        delete finding.requirement;
+      }
+
+      if (isBroken && isHarmless(finding)) {
+        recordHarmlessBreak(finding);
+      } else if (isBroken) {
+        markFixBreak(finding);
+        toRepair.push(finding);
+      } else if (
+        isNew &&
+        (finding.isFromFix === true || !mayBeMissedRepair(finding))
+      ) {
+        recordReviewed(finding, unrepairedReason(finding));
+      } else {
+        toRepair.push(finding);
+      }
     }
   }
 

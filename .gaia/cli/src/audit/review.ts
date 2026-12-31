@@ -38,7 +38,8 @@ import {markSecuritySeen} from './security-seen.js';
 import type {Finding, FlowContext, Severity} from './state.js';
 import {headCommit, parseArray, stringOrEmpty} from './step-helpers.js';
 import {recordUnnoticed} from './unnoticed-minor.js';
-import {isWeakTestReport} from './weak-test-report.js';
+import {takeWeakTestReport} from './weak-test-report.js';
+import type {WeakTestMarks} from './weak-test-report.js';
 
 const CHECKLIST_DIRECTORY = '.gaia/audit/checklists';
 
@@ -294,13 +295,14 @@ export const addFindings = (
   // One finding per accept key: a second entry echoing it is numbered as new.
   const keyed = new Set<string>();
   const entries = new Map<Finding, Record<string, unknown>>();
+  const marks: WeakTestMarks = new Map();
   const added = raw
     .filter(
       (entry): entry is Record<string, unknown> =>
         entry !== null && typeof entry === 'object' && !Array.isArray(entry)
     )
     .map(withSecurityMark)
-    .filter((entry) => !isWeakTestReport(entry))
+    .filter((entry) => takeWeakTestReport(context.state, {entry, marks}))
     .filter((entry) => {
       const reReport = absorbReReport(context, entry, tracked);
 
@@ -357,6 +359,7 @@ export const addFindings = (
         summary: summaryOf(entry),
         ...(trackedFile === undefined ? {} : {trackedFile}),
         ...(isUnlisted ? {isUnlisted: true} : {}),
+        ...marks.get(entry),
       };
 
       setFixFiles(finding, entry.fix_files);

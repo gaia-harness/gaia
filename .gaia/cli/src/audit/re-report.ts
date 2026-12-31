@@ -9,6 +9,7 @@ import {carriedFindings} from './finding-numbers.js';
 import {addFixFiles} from './fix-files.js';
 import {deferralCriterionText, isFixableMinor} from './minor-rubric.js';
 import {namedSeverity} from './named-severity.js';
+import {carriedRequirement} from './record.js';
 import type {RecordFinding} from './record.js';
 import {repoRelative, trackedPath} from './repo-relative.js';
 import type {TrackedIndex} from './repo-relative.js';
@@ -169,17 +170,6 @@ export const citedLine = (line: unknown): number | undefined =>
   typeof line === 'number' && Number.isInteger(line) && line > 0 ?
     line
   : undefined;
-
-/** The requirement a record says its finding breaks, and whether a check agreed. */
-export const carriedRequirement = ({
-  requirement,
-}: RecordFinding): Pick<Finding, 'admittedAs' | 'requirement'> =>
-  requirement === undefined ?
-    {}
-  : {
-      ...(requirement.admitted === true ? {admittedAs: 'requirement'} : {}),
-      requirement: {id: requirement.id, text: requirement.text},
-    };
 
 /** What every flow that carries a record's finding into this run keeps of it. */
 export const carriedFields = (
@@ -353,7 +343,7 @@ export const absorbReReport = (
     context.state.findings.find((finding) => finding.id === entry.id) ??
     adoptCarried(context, entry, tracked);
 
-  // What `isWeakTestReport` lets past is another defect than the weak test.
+  // What `takeWeakTestReport` lets past is another defect than the weak test.
   if (original === undefined || isWeakTest(original)) return undefined;
 
   const file = repoRelative(context, stringOrEmpty(entry.file));

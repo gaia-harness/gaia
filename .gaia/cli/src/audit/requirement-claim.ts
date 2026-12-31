@@ -45,6 +45,26 @@ export const quotedIn = (
 };
 
 /**
+ * Whether a check of the brief agreed with the claim `finding` makes. A break
+ * keeps its own mark, so only the check's answer says so of one.
+ */
+export const isAdmittedClaim = ({
+  admittedAs,
+  isRequirementUnchecked,
+}: Finding): boolean =>
+  admittedAs === 'requirement' ||
+  (admittedAs === 'fix-break' && isRequirementUnchecked === false);
+
+/** The claim `finding` may be published with: none that a check has yet to answer. */
+export const publishableClaim = ({
+  isRequirementUnchecked,
+  requirement,
+}: Finding): Pick<Finding, 'requirement'> =>
+  requirement === undefined || isRequirementUnchecked === true ?
+    {}
+  : {requirement};
+
+/**
  * Gives `finding` the requirement `stated` names, in the brief's own words,
  * unless it has one or a check rejected its claim. Text from a model: an
  * unknown id, or a text that is not that requirement's, is no claim.
@@ -72,7 +92,13 @@ export const claimRequirement = (
     briefRequirements(context).filter((candidate) => candidate.id === id)
   );
 
-  if (requirement !== undefined) finding.requirement = requirement;
+  if (requirement === undefined) return;
+
+  finding.requirement = requirement;
+
+  // The check of a break's claim is asked by this mark, since the break's own
+  // mark keeps it out of the other findings' check.
+  if (finding.admittedAs === 'fix-break') finding.isRequirementUnchecked = true;
 };
 
 /**
@@ -82,13 +108,19 @@ export const claimRequirement = (
  */
 export const withCarriedRequirement = (
   context: RequirementContext,
-  {admittedAs, requirement: claimed, ...finding}: Finding
+  {
+    admittedAs,
+    isRequirementUnchecked,
+    requirement: claimed,
+    ...finding
+  }: Finding
 ): Finding => {
   const requirement = briefRequirements(context).find(
     ({text}) => text === claimed?.text
   );
 
-  // A break stays one whatever the brief now states.
+  // A break stays one whatever the brief now states, but the check's answer was
+  // on the dropped claim, not on one a re-report makes.
   if (requirement === undefined) {
     return admittedAs === 'fix-break' ? {...finding, admittedAs} : finding;
   }
@@ -96,6 +128,7 @@ export const withCarriedRequirement = (
   return {
     ...finding,
     ...(admittedAs === undefined ? {} : {admittedAs}),
+    ...(isRequirementUnchecked === undefined ? {} : {isRequirementUnchecked}),
     requirement,
   };
 };

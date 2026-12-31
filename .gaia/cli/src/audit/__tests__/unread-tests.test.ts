@@ -2,6 +2,7 @@
 import {describe, expect, test, vi} from 'vitest';
 import {auditFlow} from '../audit-flow.js';
 import {parkOnLeftovers} from '../leftover-settle.js';
+import type {AuditRecord} from '../record.js';
 import {emptyAuditState} from '../state.js';
 import type {AuditState} from '../state.js';
 import {rerun, STANDING} from './accepted-park-world.js';
@@ -14,6 +15,7 @@ import {
   scriptedCalls,
   worldEffects,
 } from './fix-world.js';
+import {RECORD} from './index-harness.js';
 import {
   acceptStopping,
   github,
@@ -119,10 +121,15 @@ test('a story whose fix needed more than its budget parks with the reason it is 
 /** A whole audit whose flow finds nothing; `routes` holds each route step's result. */
 const wholeAudit = async (
   routes: ReturnType<typeof ok>[],
-  state: AuditState = emptyAuditState()
+  state: AuditState = emptyAuditState(),
+  record?: Partial<AuditRecord>
 ): Promise<{effects: FakeEffects; stop: unknown}> => {
   const effects = fakeEffects({
     onRun: (call) => {
+      if (call.command === 'ls' && record !== undefined) {
+        return ok(`record-${HEAD}.json`);
+      }
+
       if (call.args[1] === 'route') return routes.shift();
 
       return isGh(call, 'pr', 'view') ?
@@ -135,6 +142,26 @@ const wholeAudit = async (
     '/machinery/.gaia/audit/prompts/review-brief.md',
     'Brief the review.'
   );
+
+  if (record !== undefined) {
+    effects.files.set(
+      RECORD,
+      JSON.stringify({
+        audit_folder: '/audit',
+        base: 'b'.repeat(40),
+        driver: '/main/.gaia/cli/gaia',
+        head: HEAD,
+        pr: 12,
+        reason: 'a break was left',
+        route: 'default',
+        route_reason: 'one review',
+        schema: 1,
+        verdict: 'parked',
+        written_at: '2026-12-09T00:00:00.000Z',
+        ...record,
+      })
+    );
+  }
 
   const stop = await auditFlow({
     call: () => {
@@ -162,6 +189,28 @@ const wholeAudit = async (
 const unread = (...files: string[]): ReturnType<typeof ok> => ({
   ...ok(JSON.stringify({tests: [], unreadable: files.map(unreadable)})),
   exitCode: 4,
+});
+
+test("a break of an audit's own fix that an earlier run left at this head is held open, marked as carried in", async () => {
+  const state = emptyAuditState();
+
+  const {stop} = await wholeAudit([ok('[]'), ok('[]')], state, {
+    findings: [
+      {
+        file: 'src/a.ts',
+        fix_break: true,
+        id: 'own-fix-review-1#1',
+        outcome: 'recorded',
+        severity: 'Minor',
+        summary: 'the last row is gone',
+      },
+    ],
+  });
+
+  expect(stop).toBeUndefined();
+  expect(state.findings).toMatchObject([
+    {id: 'own-fix-review-1#1', isCarriedIn: true, outcome: 'open'},
+  ]);
 });
 
 test('a run that cannot list the changed tests parks before the brief, saying what to do', async () => {

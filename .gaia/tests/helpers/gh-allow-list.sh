@@ -7,10 +7,15 @@
 #
 # API:
 #   gh_command_is_allowed COMMAND
+#   gh_command_matches_rule COMMAND RULE
 #
-# Returns 0 when a `Bash(...)` allow rule matches COMMAND and no `ask` or `deny`
-# `Bash(...)` rule does, 1 otherwise. A `<prefix>:*` rule matches at a word
-# boundary; any other rule is a glob over the whole command. Reads
+# `gh_command_matches_rule` returns 0 when RULE, the text inside `Bash(...)`,
+# matches COMMAND. A `<prefix>:*` rule matches at a word boundary; any other
+# rule is a glob over the whole command. It takes any command, not only `gh`,
+# and reads no file.
+#
+# `gh_command_is_allowed` returns 0 when a `Bash(...)` allow rule matches
+# COMMAND and no `ask` or `deny` `Bash(...)` rule does, 1 otherwise. It reads
 # `$REPO_ROOT/.claude/settings.json`, so the caller sets `REPO_ROOT`.
 
 gh_command_matches_rule() {

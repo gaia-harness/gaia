@@ -53,13 +53,13 @@ describe('a park with no finding to accept', () => {
     ],
     ['a Major still stands', {findings: [finding({outcome: 'open'})]}],
     [
-      "a Minor the audit's own fix broke still stands",
+      "a Major the audit's own fix broke is left recorded",
       {
         findings: [
           finding({
             admittedAs: 'fix-break',
             outcome: 'recorded',
-            severity: 'Minor',
+            severity: 'Major',
           }),
         ],
       },

@@ -64,6 +64,12 @@ describe('a parked finding that breaks a stated requirement', () => {
     );
   });
 
+  test('records no requirement that no check has read', () => {
+    expect(
+      numberStopping([{...broken, isRequirementUnchecked: true}])[0]
+    ).not.toHaveProperty('requirement');
+  });
+
   test('records no requirement for a security finding', () => {
     expect(
       numberStopping([{...broken, isSecurity: true}])[0]

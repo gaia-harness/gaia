@@ -57,8 +57,8 @@ const parkBeforeCiFix = (
  * not seen to pass there: CI has nothing new to read, so it stays red. A wait
  * that read green on that head leaves a reopened finding nothing to prove it.
  * The park names the check `failures` read red, or else the one a target holds.
- * A break of the audit's own fix and any other standing finding, a CI one the
- * fix settled short of repair included, are named beside it, once
+ * A blocking break (`blockingBreaks`) and any other standing finding, a CI one
+ * the fix settled short of repair included, are named beside it, once
  * `recordPreexisting` has read the merge base for what the park would list.
  */
 export const parkOnUncommittedCiFix = async (
@@ -102,8 +102,8 @@ export const parkOnUncommittedCiFix = async (
 };
 
 /**
- * The parks of a head whose reviews are spent: on a break of the audit's own fix,
- * then, when `failures` holds a red check, as `parkBeforeCiFix` does.
+ * The parks of a head whose reviews are spent: on a blocking break
+ * (`blockingBreaks`), then, when `failures` holds a red check, as `parkBeforeCiFix` does.
  */
 export const parkOnSpentReviews = (
   context: FlowContext,
@@ -130,7 +130,7 @@ export const ciTargetsOf = (
     failures
   : [...new Set([...openCiFindings(context), ...failures])];
 
-/** Parks on a red check once `MAXIMUM_CI_FIXES` is spent, naming a break left beside it too. */
+/** Parks on a red check once `MAXIMUM_CI_FIXES` is spent, naming a blocking break left beside it too. */
 export const parkOnUnfixableCi = (
   context: FlowContext,
   failures: readonly Finding[],

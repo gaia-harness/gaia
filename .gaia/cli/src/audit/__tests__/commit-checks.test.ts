@@ -11,7 +11,12 @@ import {
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import type {ProcessResult} from '../../util/run-process.js';
-import {recordCommitChecks} from '../commit-checks.js';
+import {
+  recordCommitChecks,
+  RELATED_TESTS_STEP,
+  settleCheckedTree,
+  startCheckedTree,
+} from '../commit-checks.js';
 import {realEffects} from '../effects.js';
 import {runFixGate} from '../gate.js';
 import {recordDirectory} from '../record.js';
@@ -150,6 +155,18 @@ describe(
 
       expect(await passGate(context)).toBe(true);
       expect(recordOf(context)).toBe(TYPECHECK + TESTS);
+    });
+
+    test('names the tests when the gate ran the related ones in place of the suite', async () => {
+      const context = setup({rootScripts: {'test:ci': 'pnpm -r run other'}});
+
+      startCheckedTree(context);
+      settleCheckedTree(context, {
+        isPassing: true,
+        passed: [RELATED_TESTS_STEP],
+      });
+
+      expect(recordOf(context)).toBe(TESTS);
     });
 
     test('names both checks when only a comment changed since they passed', async () => {
