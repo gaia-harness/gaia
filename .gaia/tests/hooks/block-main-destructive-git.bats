@@ -170,6 +170,41 @@ add_worktree() {
   done
 }
 
+# Claude Code strips wrappers such as `timeout` and `nohup` before it matches a
+# rule, so these rules refuse the wrapped pushes the hook does not read.
+# `refs/heads/main` and `+main` are left to the hook.
+# bats test_tags=protected
+@test "the lease deny rules match main or master only as a whole branch name" {
+  REPO_ROOT=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)
+  . "$REPO_ROOT/.gaia/tests/helpers/gh-allow-list.sh"
+
+  local settings rule rules command branch is_denied
+  for settings in .claude/settings.json apps/web/.claude/settings.json; do
+    rules=$(jq -r '.permissions.deny[] | select(startswith("Bash(git push --force-with-lease ")) | .[5:-1]' "$REPO_ROOT/$settings")
+    [ -n "$rules" ]
+
+    for branch in main master; do
+      for command in "origin $branch" "origin $branch --no-verify" "origin HEAD:$branch" \
+        "origin HEAD:$branch --no-verify"; do
+        echo "case: $settings denies $command"
+        is_denied=no
+        while IFS= read -r rule; do
+          if gh_command_matches_rule "git push --force-with-lease $command" "$rule"; then is_denied=yes; fi
+        done <<<"$rules"
+        [ "$is_denied" = yes ]
+      done
+    done
+
+    for command in fix-domain maintenance webmaster main-nav master-list feature/main feature/master \
+      HEAD:fix-domain HEAD:main-nav; do
+      echo "case: $settings allows $command"
+      while IFS= read -r rule; do
+        if gh_command_matches_rule "git push --force-with-lease origin $command" "$rule"; then return 1; fi
+      done <<<"$rules"
+    done
+  done
+}
+
 @test "a plain push from main, and a refspec push naming main, are denied" {
   local row
   local rows=(
