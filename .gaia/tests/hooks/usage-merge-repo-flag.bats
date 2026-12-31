@@ -334,3 +334,13 @@ slow_render() {
   [ "$status" -eq 0 ]
   grep -qF 'link --merge 109 --key branch:fix/foo)' <<<"$output"
 }
+
+@test "a merge split over lines is read like its one-line form: its number, and a repo flag on the second line" {
+  git -C "$REPO" remote add origin https://github.com/o/r.git
+  use_feature_branch OPEN
+  run_merge $'gh pr merge 45 \\\n--repo x/y'
+  assert_nothing_touched
+  run_merge $'true && gh pr \\\nmerge --squash \\\n45'
+  [ "$status" -eq 0 ]
+  [ "$(merge_rows 45)" -eq 1 ]
+}

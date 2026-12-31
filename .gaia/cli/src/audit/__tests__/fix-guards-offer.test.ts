@@ -5,13 +5,18 @@ import type {FlowContext} from '../state.js';
 import {
   commit,
   driverChanged,
+  ENFORCEMENT_PATH,
+  FIRED,
   git,
   MACHINERY_SCRIPT,
+  NOT_FIRED,
   OTHER_MACHINERY_SCRIPT,
   refusalOf,
   repository,
   rewrite,
   runLaterFix,
+  signalsByOutcome,
+  SPECIALIST_PATH,
   unoffered,
   useScratchRepository,
   write,
@@ -92,25 +97,6 @@ describe('the tree checks', () => {
       });
     }
   );
-
-  const ENFORCEMENT_PATH = '.claude/hooks/enforced.sh';
-  const SPECIALIST_PATH = 'app/sessions/cookie.ts';
-  const NOT_FIRED = 'the signal did not fire';
-  const FIRED = 'the signal fired';
-  const signalsByOutcome = {
-    [FIRED]: {
-      findingCounts: {critical: 0, major: 0, security: 1},
-      firedPaths: [],
-      isFired: true,
-      reasons: ['the review raised 1 security finding'],
-    },
-    [NOT_FIRED]: {
-      findingCounts: {critical: 0, major: 0, security: 0},
-      firedPaths: [],
-      isFired: false,
-      reasons: [],
-    },
-  };
 
   // [label, edited path, what the edit is, the signal's outcome, the edit]
   test.each<
@@ -274,6 +260,96 @@ describe('the tree checks', () => {
       commits: ['fix(audit): address ci findings'],
       refusal: undefined,
     });
+  });
+
+  // The branch changes `app/sessions/cookie.ts` and an existing test of it stays
+  // as it was when the signal read the branch.
+  const EXISTING_TEST = 'app/sessions/__tests__/cookie.test.ts';
+
+  test.each([
+    ['a test in the test folder', 'app/sessions/__tests__/new.test.ts', true],
+    ['a test beside the code', 'app/sessions/new.test.ts', true],
+    ['a file that is no test', 'app/sessions/new.ts', false],
+    ['a helper in the test folder', 'app/sessions/__tests__/world.ts', false],
+    [
+      'a test of code the branch did not change',
+      'app/sessions/admin/__tests__/new.test.ts',
+      false,
+    ],
+    ['an edit of an existing test', EXISTING_TEST, false],
+  ])(
+    'a default audit with no offer commits a fix of changed specialist code that adds only a new test of it: %s',
+    async (_kind, file, isCommitted) => {
+      commit(SPECIALIST_PATH, 'export const maxAge = 1;\n');
+      commit(EXISTING_TEST, 'test one\n');
+      git('branch', 'merge-base');
+      commit(SPECIALIST_PATH, 'export const maxAge = 2;\n');
+      git('branch', 'signal-read');
+
+      const {commits} = await runLaterFix(
+        unoffered('merge-base', 'signal-read'),
+        'ci',
+        () => {
+          write(file, 'test two\n');
+        },
+        {specialist: ['app/sessions/**']},
+        [finding({direction: `change ${file}`, file: SPECIALIST_PATH})]
+      );
+
+      expect(commits).toHaveLength(isCommitted ? 1 : 0);
+    }
+  );
+
+  // The finding names it, so the scope budget admits it.
+  const NEW_TEST = 'app/sessions/__tests__/new.test.ts';
+
+  test.each(['app/sessions/0004_add_role.sql', 'app/sessions/migrate'])(
+    'a default audit with no offer commits a new test of changed code in any language: %s',
+    async (code) => {
+      commit(code, 'one\n');
+      git('branch', 'merge-base');
+      commit(code, 'two\n');
+      git('branch', 'signal-read');
+
+      const {commits} = await runLaterFix(
+        unoffered('merge-base', 'signal-read'),
+        'ci',
+        () => {
+          write(NEW_TEST, 'test\n');
+        },
+        {specialist: ['app/sessions/**']},
+        [finding({direction: `add ${NEW_TEST}`, file: code})]
+      );
+
+      expect(commits).toHaveLength(1);
+    }
+  );
+
+  test('a default audit with no offer refuses a new test beside only documentation and data the branch changed', async () => {
+    const notes = 'app/sessions/README.md';
+    const data = 'app/sessions/config.json';
+    const image = 'app/sessions/icon.svg';
+
+    commit(notes, 'one\n');
+    commit(data, '{}\n');
+    commit(image, '<svg/>\n');
+    git('branch', 'merge-base');
+    commit(notes, 'two\n');
+    commit(data, '[]\n');
+    commit(image, '<svg></svg>\n');
+    git('branch', 'signal-read');
+
+    const {commits} = await runLaterFix(
+      unoffered('merge-base', 'signal-read'),
+      'ci',
+      () => {
+        write(NEW_TEST, 'test\n');
+      },
+      {specialist: ['app/sessions/**']},
+      [finding({direction: `add ${NEW_TEST}`, file: notes})]
+    );
+
+    expect(commits).toEqual([]);
   });
 
   test.each([

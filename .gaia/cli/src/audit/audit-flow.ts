@@ -1,6 +1,7 @@
 /**
  * The flow `gaia audit run` runs after preflight: the brief, then the flow
- * `selectFlow` picks, unless a person's accepts end the run before either.
+ * `selectFlow` picks, unless a person's accepts end the run before either, or a
+ * follow-up check (`follow-up.ts`) settles what changed since a clean run.
  */
 import {isRecorderChanged} from './accept-recorder.js';
 import {settlingAccepts} from './accept-settle.js';
@@ -15,10 +16,17 @@ import type {Acceptance} from './accept.js';
 import {runStagesAfterAcceptedPark} from './accepted-park-stages.js';
 import {authoredLines} from './authored-lines.js';
 import {buildBrief} from './brief.js';
-import {carryFixBreaks} from './carried-breaks.js';
 import {runDefaultFlow} from './default-flow.js';
 import {releaseExcluded} from './fix-exclude.js';
 import {runKeepingPlaywrightOwed} from './fix-final-gate.js';
+import {widenedRerun} from './follow-up-flow.js';
+import {
+  carryBreaksOnce,
+  findFollowUp,
+  isSettledByReview,
+  isSettledWithoutReview,
+  logTier,
+} from './follow-up-run.js';
 import {settleCarriedLeftovers} from './leftover-settle.js';
 import {unacceptedAuthored} from './minor-rubric.js';
 import {
@@ -230,6 +238,46 @@ export const auditFlow: AuditFlow = async (session) => {
 
   routeBeforeCalls(routeContext);
 
+  // What the flow reads of a run whose brief is not built yet.
+  const unbriefed: FlowContext = {
+    ...roots,
+    auditFolder: preflight.auditFolder,
+    branch: preflight.branch,
+    briefFile: '',
+    call,
+    hasRequirements: false,
+    isMaintainerRepo: isMaintainerRepository(roots),
+    isUnacceptedAuthored: unacceptedAuthored(
+      {state},
+      authoredLines({...roots, state})
+    ),
+    isUnattendedAutonomy: state.isUnattendedAutonomy,
+    isWordingAsked: options.isWordingAsked === true,
+    mainRoot: options.mainRoot,
+    pr: options.pr,
+    preAuditHead: preflight.preAuditHead,
+    runFolder: preflight.runFolder,
+    stage,
+    state,
+    syncThreads: async () => threads.sync(effects),
+    temporaryRoot,
+  };
+  const planOptions = {
+    driver: options.recordedDriver ?? options.driver,
+    route: runRoute(options),
+  };
+
+  // What every run that gets past its flow still has to pass.
+  const finish = async (): Promise<void> => {
+    requireReadTests(routeContext);
+    await requireOwedSuite(suiteContext);
+  };
+  const followUp =
+    accepted === undefined ? findFollowUp(unbriefed, planOptions) : undefined;
+
+  // Before the brief, whose distiller is a model call.
+  if (await isSettledWithoutReview(unbriefed, {finish, followUp})) return;
+
   // The distiller's own stop is a failed distillation; a rate limit is an
   // interruption, a tree change parks for its own reason, and a plain error is
   // a driver fault.
@@ -257,62 +305,26 @@ export const auditFlow: AuditFlow = async (session) => {
   });
 
   const context: FlowContext = {
-    ...roots,
+    ...unbriefed,
     approvedFile: brief.approvedFile,
-    auditFolder: preflight.auditFolder,
-    branch: preflight.branch,
     briefFile: brief.briefFile,
-    call,
     ...(brief.descriptionFile === undefined ?
       {}
     : {descriptionFile: brief.descriptionFile}),
     designChoicesFile: brief.designChoicesFile,
     hasRequirements: brief.requirements.length > 0 || rulings.length > 0,
-    isMaintainerRepo: isMaintainerRepository(roots),
-    isUnacceptedAuthored: unacceptedAuthored(
-      {state},
-      authoredLines({...roots, state})
-    ),
-    isUnattendedAutonomy: state.isUnattendedAutonomy,
-    isWordingAsked: options.isWordingAsked === true,
-    mainRoot: options.mainRoot,
-    pr: options.pr,
-    preAuditHead: preflight.preAuditHead,
-    runFolder: preflight.runFolder,
-    stage,
-    state,
-    syncThreads: async () => threads.sync(effects),
-    temporaryRoot,
   };
+
+  if (await isSettledByReview(context, {finish, followUp})) return;
 
   // The rerun after an accepted park runs the stages it cut short in full, a
   // wording check of the whole branch, planned above, included.
   if (accepted === undefined) {
-    state.tier = planTier(context, {
-      driver: options.recordedDriver ?? options.driver,
-      route: runRoute(options),
-    });
-
-    try {
-      carryFixBreaks(context);
-    } finally {
-      // Nothing but the carried breaks is in the list yet, and a park from that
-      // call still publishes them.
-      for (const finding of state.findings) finding.isCarriedIn = true;
-    }
+    state.tier = widenedRerun(context, planTier(context, planOptions));
+    carryBreaksOnce(context);
   }
 
-  // The tier is on a stage event: the start event is written before the brief
-  // and the plan exist.
-  appendEvent(effects, preflight.auditFolder, {
-    kind: 'stage',
-    reason: state.tier?.reason ?? 'the stages an accepted park cut short',
-    stage: 'tier',
-    tier: state.tier?.tier ?? 'full',
-    ...(state.tier === undefined || state.tier.tier === 'full' ?
-      {}
-    : {ancestor: state.tier.ancestor}),
-  });
+  logTier(context);
 
   const flow = selectFlow({
     isAcceptedPark: accepted !== undefined,
@@ -322,8 +334,7 @@ export const auditFlow: AuditFlow = async (session) => {
 
   try {
     await runKeepingPlaywrightOwed(context, flow);
-    requireReadTests(routeContext);
-    await requireOwedSuite(suiteContext);
+    await finish();
   } finally {
     releaseExcluded(context);
   }

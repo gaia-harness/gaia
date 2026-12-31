@@ -32,11 +32,11 @@ import {carryLeftovers} from './worthiness-recorded.js';
 // does not. It is not this run's finding, so it never enters `state.findings`;
 // that is also why it skips `settleLeftovers`, which settles and parks on
 // `state.findings`: parking on a carried Critical or Major would change the
-// verdict a prose run reaches. What `settleLeftovers` does that still applies is done here: a
+// verdict a run that reads no code reaches. What `settleLeftovers` does that still applies is done here: a
 // carried finding the security set covers, by its file or its words, gets no
 // public row, and one a person's accept settles gets no row, since the summary lists
 // that accept as kept on its own.
-const settleStandingPriors = (
+export const settleStandingPriors = (
   context: FlowContext,
   priors: readonly RecordFinding[]
 ): void => {

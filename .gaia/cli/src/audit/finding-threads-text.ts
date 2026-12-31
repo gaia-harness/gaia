@@ -77,7 +77,19 @@ export const findingText = ({
 }: Pick<Finding, 'severity' | 'summary'>): string =>
   `${rowSeverity(severity)} · ${listText(shortProblem(splitFix(summary).problem))}`;
 
-export const fixedText = (commit: string): string => `Fixed in ${commit}.`;
+const fixedText = (commit: string): string => `Fixed in ${commit}.`;
+
+const ALREADY_REPAIRED_TEXT = 'Already repaired in the code this audit read.';
+
+/** What is said of a fixed finding, or undefined when nothing recorded what fixed it. */
+export const fixedFindingText = ({
+  fixCommit,
+  isAlreadyRepaired,
+}: Pick<Finding, 'fixCommit' | 'isAlreadyRepaired'>): string | undefined => {
+  if (fixCommit !== undefined) return fixedText(fixCommit);
+
+  return isAlreadyRepaired === true ? ALREADY_REPAIRED_TEXT : undefined;
+};
 
 export const FIXED_EARLIER_TEXT = 'Fixed in an earlier run of the audit.';
 

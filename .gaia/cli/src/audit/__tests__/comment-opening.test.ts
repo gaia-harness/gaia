@@ -331,6 +331,27 @@ describe('an interrupted run', () => {
 });
 
 describe('a clean run', () => {
+  test('that settled without a review says so in place of what it fixed', () => {
+    const text = renderComment(
+      summary({
+        findings: [],
+        tier: {
+          ancestor: 'c'.repeat(40),
+          isSpecialistSeed: false,
+          paths: [],
+          priorFindings: [],
+          reason: '',
+          tier: 'settled',
+        },
+      })
+    );
+
+    expect(opening(text)).toMatch(
+      /^The changes since the clean audit of ccccccccc needed no new review\./
+    );
+    expect(opening(text)).not.toContain('The audit fixed');
+  });
+
   test('does not say nothing is left when the description holds a finding', () => {
     const text = renderComment(
       summary({

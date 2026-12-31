@@ -453,3 +453,19 @@ run_staged() {
   spawn_count=$(wc -c <"$spawn_log" | tr -d ' ')
   [ "$spawn_count" -eq 1 ]
 }
+
+# `@@` marks the backslash and newline that split the command. The comment row's
+# backslash continues nothing, so the commit under it is its own command.
+# bats test_tags=protected
+@test "a hook bypass split over two lines is denied like its one-line form, and a split push -n is allowed" {
+  local continuation=$'\\\n' command
+  for command in 'git commit @@-n -m x' 'git -c @@core.hooksPath=/dev/null commit -m x' \
+    'git @@commit --no-verify -m x' 'git @@commit -n -m x' '# note @@git commit -n -m x'; do
+    run_hook "${command//@@/$continuation}"
+    check_verdict "$command" deny
+  done
+  for command in 'git commit @@-m x' 'git push @@-n origin feature'; do
+    run_hook "${command//@@/$continuation}"
+    check_verdict "$command" allow
+  done
+}

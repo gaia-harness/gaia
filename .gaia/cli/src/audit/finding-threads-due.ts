@@ -14,7 +14,7 @@ import {
   acceptedText,
   declinedText,
   FIXED_EARLIER_TEXT,
-  fixedText,
+  fixedFindingText,
   GONE_TEXT,
   leftText,
   raisedAgainText,
@@ -91,10 +91,10 @@ const owedForFinding = (
   }
 ): Owed | undefined => {
   if (finding.outcome === 'fixed') {
-    const {fixCommit} = finding;
+    const text = fixedFindingText(finding);
 
-    return fixCommit === undefined ? undefined : (
-        {isResolved: true, said: 'fixed', text: fixedText(fixCommit)}
+    return text === undefined ? undefined : (
+        {isResolved: true, said: 'fixed', text}
       );
   }
 

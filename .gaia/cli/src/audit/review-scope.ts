@@ -189,19 +189,22 @@ const writeScopeFiles = (
 /**
  * Writes the changed hunks of `paths` between two revisions, each widened to
  * its enclosing function or section, and the earlier findings, for a scoped
- * review; files the merge base marks generated are listed by name only.
- * Undefined when git cannot read the diff or the merge base's attributes, or
- * reads a shown file as binary.
+ * review; `also` adds the hunks of its own paths from its own revision. Files
+ * the merge base marks generated are listed by name only. Undefined when git
+ * cannot read a diff or the merge base's attributes, or reads a shown file as
+ * binary.
  */
 export const writeReviewScope = (
   context: FlowContext,
   {
+    also = {from: '', paths: []},
     from,
     label,
     paths,
     priorFindings,
     to,
   }: {
+    also?: {from: string; paths: readonly string[]};
     from: string;
     label: string;
     paths: readonly string[];
@@ -215,22 +218,24 @@ export const writeReviewScope = (
 
   // The merge base's attributes, never the reviewed revision's: a branch that
   // marks its own file generated would otherwise hide its content.
-  const generated = generatedPaths(context, context.base, paths);
+  const all = [...new Set([...paths, ...also.paths])];
+  const generated = generatedPaths(context, context.base, all);
 
   if (generated === undefined) return undefined;
 
-  const shown = paths.filter((file) => !generated.has(file));
-  // With no path, git would diff the whole range.
-  const diff =
-    shown.length === 0 ?
-      undefined
-    : git(
-        context,
-        ...scopeDiffArguments({attributesFile, from, paths: shown, to})
-      );
+  const diffs = [{from, paths}, also].flatMap((span) => {
+    const shown = span.paths.filter((file) => !generated.has(file));
+    const options = {...span, attributesFile, paths: shown, to};
 
-  if (diff !== undefined && diff.exitCode !== 0) {
-    logOldGit(context, diff.exitCode);
+    // With no path, git would diff the whole range.
+    return shown.length === 0 ?
+        []
+      : [git(context, ...scopeDiffArguments(options))];
+  });
+  const failed = diffs.find(({exitCode}) => exitCode !== 0);
+
+  if (failed !== undefined) {
+    logOldGit(context, failed.exitCode);
 
     return undefined;
   }
@@ -239,7 +244,7 @@ export const writeReviewScope = (
   // `$GIT_DIR/info/attributes`, which `--attr-source` does not replace) would
   // hide a text file's content, so a shown file git calls binary makes the
   // scope unreadable and the caller falls back to a wider review.
-  if (diff !== undefined && showsBinary(diff.stdout)) return undefined;
+  if (diffs.some(({stdout}) => showsBinary(stdout))) return undefined;
 
   // A name is quoted, since git allows a newline in one.
   const generatedList = [...generated]
@@ -250,7 +255,7 @@ export const writeReviewScope = (
     .join('');
 
   return writeScopeFiles(context, {
-    content: `${diff?.stdout ?? ''}${generatedList}`,
+    content: `${diffs.map(({stdout}) => stdout).join('')}${generatedList}`,
     label,
     priorFindings,
   });

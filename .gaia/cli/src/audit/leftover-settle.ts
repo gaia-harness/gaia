@@ -350,7 +350,7 @@ export const settleLeftovers = (context: FlowContext): void => {
 /**
  * Carried findings still standing that no stage of this run re-checks: the
  * parked run's on a rerun that a person's accepts ended, or the earlier
- * run's on the prose tier, whose caller discards what is recorded and drops
+ * run's on the prose and settled tiers, whose caller discards what is recorded and drops
  * accepted and security-covered findings first (`settleStandingPriors`). Each
  * is recorded and listed as a full run lists its leftovers, one a person's
  * accept settles (`settlingAccepts`) as kept, so the summary still shows every

@@ -18,10 +18,16 @@ tags: [concept, audit, review]
 
 On a branch that changes only wiki wording, a default run checks that wording instead of running the code review. A page whose steps Claude executes must never take that route: add your own such pages to the `executedWiki` list in `.gaia/audit/path-classes.json`. A file without the list turns the route off.
 
-A later run on the same pull request reviews only what changed since an earlier reviewed run when it safely can. A changed protected or enforcement path normally makes it review the whole branch.
+A later run on the same pull request reviews only what changed since an earlier reviewed run when it safely can. A changed protected or enforcement path normally makes it review the whole branch. So does a catch-up merge that conflicted since that run, unless only `CHANGELOG.md` or GAIA's own CLI bundles conflicted.
+
+After a clean run, a later run is a **follow-up check** when it safely can be. It fixes nothing:
+
+- **No model call** when the branch's own changes since are none, or only `CHANGELOG.md`, JavaScript or TypeScript comments, and docs that no tool reads and Claude does not read as instructions. A catch-up merge that git made by itself is no change of the branch's own.
+- **One review** of the branch's own new changes otherwise, which lists a Minor. With `--specialist`, the normal later run takes its place.
+- A Critical, Major or security finding, a failing final gate step or a red required check turns it into the normal later run above, in the same run. So does a changed protected or enforcement path, unless only the base branch changed it. Once a person has accepted a finding on the pull request, or when such a conflict makes the later run review the whole branch, the normal later run takes its place.
 
 <!-- gaia:maintainer-only:start -->
-The kinds of protected path that do not are `narrowableKinds` in `.gaia/cli/src/audit/tier-paths.ts`. Score a new kind on the [[Audit Reliability Floor]] before you add it.
+The kinds of protected path that a normal later run may still review narrowly are `narrowableKinds` in `.gaia/cli/src/audit/tier-paths.ts`. Score a new kind on the [[Audit Reliability Floor]] before you add it. For what starts a follow-up check and what ends one, read `follow-up.ts` and `follow-up-flow.ts` in `.gaia/cli/src/audit/`.
 <!-- gaia:maintainer-only:end -->
 
 ## What counts as a requirement
@@ -92,14 +98,14 @@ A run makes at most two of these reviews, with one repair between them. A fix of
 
 A Minor that the audit's own fix broke is listed without a repair when it is rare and harmless or no user would notice it. Any other is repaired while the run has a repair left, and listed when it has none: tagged with the stated requirement it breaks, when it breaks one. For a Minor not held as a security finding, the full specialist audit follows the same rule in every review of a fix.
 
-- **The next run** takes up a break that was still there when the run ended, parked or clean. No other parked finding is held this way, nor is a break held as a security finding: when the next run audits in full, such a finding counts again only when the new review raises it.
+- **The next normal run** takes up a break that was still there when the run ended, parked or clean. A follow-up check only keeps it listed. No other parked finding is held this way, nor is a break held as a security finding: when the next run audits in full, such a finding counts again only when the new review raises it.
 - **An earlier record that cannot be read**: when the reason names one, every run keeps parking until a person moves or deletes that file.
 
 ## Minors the audit only lists
 
 A review can show that no user would notice a Minor and that it breaks no stated requirement. The audit then lists it in the residuals, tagged `No user would notice`: it never fixes it and never parks on it. `.gaia/audit/prompts/record-only.md` says what the review must show, who counts as a user, and which Minors it may never list this way. When the review leaves any of that open, the Minor is handled as [[#Routes]] says.
 
-- **Weak tests**: a weak test is one the pull request wrote and the test judge gives a `fix` verdict. The first fix round a run makes for any other reason also tightens the weak tests found by then. A weak test never starts a round and never parks a run: with no round to join, or when its fix fails, leaves the test as it was, or did not hold by the review of that fix, it is listed in the residuals. The next run offers a listed one to its own first round again. The run does not ask the test judge about a weak test it changed: the summary counts it as not judged, and the next run's test judge reads it. A fix may only tighten the test, never delete, merge or skip it. When a stated requirement asks for a case that no test really proves, the review reports that, and the audit fixes it as any other finding.
+- **Weak tests**: a weak test is one the pull request wrote and the test judge gives a `fix` verdict. The first fix round a run makes for any other reason also tightens the weak tests found by then. A weak test never starts a round and never parks a run: with no round to join, or when its fix fails, leaves the test as it was, or did not hold by the review of that fix, it is listed in the residuals. The next normal run offers a listed one to its own first round again; a follow-up check only keeps it listed. The run does not ask the test judge about a weak test it changed: the summary counts it as not judged, and the next run's test judge reads it. A fix may only tighten the test, never delete, merge or skip it. When a stated requirement asks for a case that no test really proves, the review reports that, and the audit fixes it as any other finding.
 - **A later run** keeps a listed Minor listed, unless a later review raises its severity, marks it as security or says that it breaks a stated requirement.
 - **Known limit**: a later review of the whole branch can report the same defect in other words. It is then judged as a new finding, and may be fixed.
 

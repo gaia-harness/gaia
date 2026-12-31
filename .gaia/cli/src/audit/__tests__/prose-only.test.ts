@@ -10,6 +10,9 @@ const proven = (
 const page = (sentence: string): string =>
   `# Title\n\n---\n<!-- gaia:maintainer-only:start -->\n${sentence}\n\n\`\`\`bash\nrun\n\`\`\`\n<!-- gaia:maintainer-only:end -->\n`;
 
+const steps = (sentence: string): string =>
+  `${sentence}\n\n- ~~~bash\n  run\n  ~~~\n`;
+
 describe('whyNotProse: Markdown', () => {
   test.each([
     [
@@ -106,6 +109,22 @@ describe('whyNotProse: Markdown', () => {
     ],
   ])('a changed code sample is refused: %s', (_kind, before, after) => {
     expect(proven('docs/setup.md', before, after)).toBeDefined();
+  });
+
+  test.each(['> ~~~', '- ~~~', '> ```', '- > ~~~'])(
+    'the language of a fence in a blockquote or list item is no prose: %s',
+    (opener) => {
+      const sample = (language: string, sentence: string): string =>
+        `${opener}${language}\n\n${sentence}\n`;
+
+      expect(
+        proven('docs/a.md', sample('bash', 'Old.'), sample('sh', 'Old.'))
+      ).toBeDefined();
+    }
+  );
+
+  test('a reworded sentence beside an unchanged fence in a list item is prose only', () => {
+    expect(proven('docs/a.md', steps('Old.'), steps('New.'))).toBeUndefined();
   });
 
   test('a reworded Markdown page is prose only', () => {

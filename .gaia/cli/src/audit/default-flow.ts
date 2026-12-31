@@ -38,6 +38,7 @@ import {repairFinalGate, runOwedPlaywright} from './fix-final-gate.js';
 import type {FixOutcome} from './fix.js';
 import {runFix} from './fix.js';
 import {flowSteps} from './flow-steps.js';
+import {openFollowUpFindings} from './follow-up-findings.js';
 import {
   blockingBreaks,
   parkOnFixBreaks,
@@ -300,6 +301,7 @@ export const runDefaultFlow = async (
   context.state.routeReason = 'one review, its fixes reviewed, one gate';
   logEvent(context, {kind: 'route', route: 'default'});
 
+  const heldOpen = openFollowUpFindings(context);
   // Its own step name: an escalated specialist flow runs its own `review`
   // step, whose call files would otherwise overwrite these.
   const {range, scope} = firstReviewRange(context, {isSpecialist: false});
@@ -320,6 +322,7 @@ export const runDefaultFlow = async (
       ...answer,
       ...unreadTestFindings(context),
       ...openFixBreaks(context),
+      ...heldOpen.filter(({outcome}) => outcome === 'open'),
     ]),
   ];
 

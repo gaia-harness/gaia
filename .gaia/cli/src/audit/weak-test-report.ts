@@ -26,7 +26,12 @@ const isWeakTestReport = (entry: Record<string, unknown>): boolean =>
 const NOT_HELD_NOTE =
   "the review of the audit's fix says it did not hold: recorded, not repaired";
 
-/** What a finding made of an entry keeps of the weak test that entry reports on. */
+/**
+ * What a finding made of an entry keeps of the weak test that entry reports on.
+ * An entry that only says a test is still weak becomes no finding, and is kept
+ * with nothing in it: its reason stands when a later entry of the same answer
+ * becomes a finding on that test.
+ */
 export type WeakTestMarks = Map<object, Pick<Finding, 'weakTestBehind'>>;
 
 const reasonOf = (entry: Record<string, unknown>): string | undefined =>

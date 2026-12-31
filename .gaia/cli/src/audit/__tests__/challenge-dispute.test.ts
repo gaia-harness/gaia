@@ -298,4 +298,67 @@ describe('settleDispute', () => {
       ]);
     }
   );
+
+  const REPAIRED_CLAIM = 'already-repaired: src/a.ts:9 rejects it';
+
+  test.each(['Minor', 'Major'] as const)(
+    'a %s the fixer calls already repaired ends fixed once a second model confirms it in the code',
+    async (severity) => {
+      const {call, specs} = replyingCall({
+        'dispute-r-1': 'BRIEF-REQUIRES: "Q2: reject empty names"',
+        'repaired-r-1': 'REPAIRED: src/a.ts:9 returns before the null is read',
+      });
+      const target = finding('r#1', severity, {challenger: 'stands'});
+
+      await settleDispute(flowContext(call), target, REPAIRED_CLAIM);
+
+      expect(target.outcome).toBe('fixed');
+      expect(specs.map(({step}) => step)).toEqual(['repaired-r-1']);
+      expect(specs[0]?.prompt).toContain('a null reaches it');
+    }
+  );
+
+  test.each([
+    ['rejects it', 'STILL-POSSIBLE: src/a.ts:12 still reads it'],
+    ['cites no line', 'REPAIRED: it looks fine now'],
+    ['gives no verdict', 'no idea'],
+    ['fails twice', ''],
+  ])(
+    'a Major the fixer calls already repaired is settled against the brief when the check %s',
+    async (_name, reply) => {
+      const {call, specs} = replyingCall({
+        'dispute-r-1': 'BRIEF-REQUIRES: "Q2: reject empty names"',
+        'repaired-r-1': reply,
+      });
+      const target = finding('r#1', 'Major', {challenger: 'stands'});
+
+      await settleDispute(flowContext(call), target, REPAIRED_CLAIM);
+
+      expect(target.outcome).toBe('open');
+      // A call that fails is asked once more, as a `-retry` step.
+      expect(
+        specs.map(({step}) => step).filter((step) => !step.endsWith('-retry'))
+      ).toEqual(['repaired-r-1', 'dispute-r-1']);
+    }
+  );
+
+  test('a merge base with no already-repaired prompt keeps the question to the brief', async () => {
+    const {call, specs} = replyingCall({
+      'dispute-r-1': 'BRIEF-REQUIRES: "Q2: reject empty names"',
+    });
+    const context = flowContext(call);
+
+    const {effects} = context;
+
+    context.effects = {
+      ...effects,
+      readFile: (file) =>
+        file.endsWith('already-repaired.md') ? undefined : (
+          effects.readFile(file)
+        ),
+    };
+    await settleDispute(context, finding('r#1', 'Major'), REPAIRED_CLAIM);
+
+    expect(specs.map(({step}) => step)).toEqual(['dispute-r-1']);
+  });
 });

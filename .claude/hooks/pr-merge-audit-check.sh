@@ -144,8 +144,8 @@ gate_emit_deny() {
 # arming decision (.claude/hooks/lib/verb-arming.sh): the same raw start/sep
 # match this gate always paid, re-tested against a same-length view that masks
 # a heredoc body proven to be data, plus the first-command tokenizer arm. See
-# that library's own header for the full three-pass contract and what it does
-# not close; residual 1 still applies at this site: a quoted string carrying a
+# that library's own header for the full contract and what it does not
+# close; residual 1 still applies at this site: a quoted string carrying a
 # separator before the verb still arms the gate, fail-closed, with no safe
 # narrowing.
 #

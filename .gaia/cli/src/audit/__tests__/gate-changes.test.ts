@@ -3,8 +3,13 @@ import {describe, expect, test} from 'vitest';
 import {mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {selectCodeChanges} from '../comment-only.js';
 import {realEffects} from '../effects.js';
-import {hasCodeChange} from '../gate-changes.js';
+import {
+  forgetPassedHead,
+  hasCodeChange,
+  startFromPassedHead,
+} from '../gate-changes.js';
 import {lintStep, runGate} from '../gate.js';
 import {markSuiteOwed, owedCommit} from '../suite-owed.js';
 import {ok} from './fake-effects.js';
@@ -211,6 +216,41 @@ test('a code change in a file with a non-ASCII name is a code change', () => {
   }
 });
 
+test('an added file or a changed mode leaves another comment-only file proven', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'gate-changes-'));
+
+  try {
+    git(root, 'init', '-q');
+    git(root, 'config', 'user.email', 't@example.com');
+    git(root, 'config', 'user.name', 't');
+    git(root, 'config', 'commit.gpgsign', 'false');
+    write(root, 'src/a.ts', '// Adds one\nadd(1);\n');
+    write(root, 'src/mode.ts', 'add(1);\n');
+    git(root, 'add', '-A');
+    git(root, 'commit', '-qm', 'base');
+    git(root, 'tag', 'since');
+    write(root, 'src/a.ts', 'add(1);\n');
+    write(root, 'tests/new.bats', '@test "a" { true; }\n');
+    git(root, 'add', '-A');
+    git(root, 'update-index', '--chmod=+x', 'src/mode.ts');
+    git(root, 'commit', '-qm', 'change');
+
+    const context = flowContext(
+      worldEffects(newWorld()),
+      scriptedCalls([]).call,
+      {effects: realEffects, root}
+    );
+
+    const paths = ['src/a.ts', 'src/mode.ts', 'tests/new.bats'];
+
+    expect(
+      selectCodeChanges(context, paths, {since: 'since', until: 'HEAD'})
+    ).toEqual(['src/mode.ts', 'tests/new.bats']);
+  } finally {
+    rmSync(root, {force: true, recursive: true});
+  }
+});
+
 test('a fix that changed only a comment owes no suite', async () => {
   const world = newWorld({fixChanged: ['src/a.ts']});
   const effects = worldEffects(world);
@@ -230,4 +270,30 @@ test('a fix that changed only a comment owes no suite', async () => {
   });
 
   expect(owedCommit(context)).toBeUndefined();
+});
+
+/** The final steps a run takes for `file`, changed since the head an earlier run passed on. */
+const stepsSince = async (file: string, isForgotten = false) => {
+  const {context, world} = gateIn([], {auditChanged: ['src/a.ts']});
+
+  world.fixChanged = [file];
+  startFromPassedHead(context, 'head-0');
+  if (isForgotten) forgetPassedHead(context);
+  await runGate(context, 'final', 'follow-up');
+
+  return ranGateSteps(world);
+};
+
+describe('a final tier that starts from the head an earlier run passed on', () => {
+  test.each(['wiki/.state.json', '.claude/rules/x.json'])(
+    'runs no step for a change to %s, which the app is not built from',
+    async (file) => {
+      expect(await stepsSince(file)).toEqual([]);
+    }
+  );
+
+  test('runs its steps for app code, and for the whole change once that head is forgotten', async () => {
+    expect(await stepsSince('src/b.ts')).toContain('build');
+    expect(await stepsSince('wiki/.state.json', true)).toContain('build');
+  });
 });

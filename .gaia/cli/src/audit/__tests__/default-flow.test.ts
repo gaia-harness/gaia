@@ -32,6 +32,17 @@ describe('runDefaultFlow', () => {
     expect(context.state.signalHead).toBe('head-1');
   });
 
+  test('what a follow-up check left open joins the first fix, though the review does not raise it', async () => {
+    const {context, log, steps} = harness({review: []});
+
+    context.state.findings.push(
+      finding({id: 'follow-up-review#1', source: 'follow-up-review'})
+    );
+    await runDefaultFlow(context, steps);
+
+    expect(log).toContain('fix review follow-up-review#1');
+  });
+
   test('authored Minors share the one fix with the Major one', async () => {
     const {context, log, steps} = harness({
       review: [{severity: 'Minor'}, {severity: 'Major'}],

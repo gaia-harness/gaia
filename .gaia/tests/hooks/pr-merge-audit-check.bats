@@ -668,3 +668,14 @@ merge_log_lines() {
   done
   [ "$(merge_log_lines)" -eq 0 ]
 }
+
+# bats test_tags=protected
+@test "a merge split over two lines after another command is held like its one-line form" {
+  in_scope_pr
+  local command_line
+  for command_line in 'true && gh pr merge 12' $'true && gh pr \\\nmerge 12'; do
+    echo "case: $command_line"
+    mgf_run_merge "$command_line"
+    assert_denied
+  done
+}

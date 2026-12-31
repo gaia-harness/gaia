@@ -15,8 +15,8 @@
 # before it can refuse.
 #
 # What `gaia audit exempt` accepts is its own suite's. A stub bundle stands in
-# for its answer here, except in the last cases, where this checkout's real one
-# shows that the hooks and the command agree on arguments and output.
+# for its answer here, except in the cases that call `edit_test_on_branch`, where
+# this checkout's real one shows that the hooks and the command agree on arguments and output.
 #
 # Run: .gaia/scripts/bats5.sh .gaia/tests/hooks/exempt-merge.bats < /dev/null
 

@@ -83,7 +83,7 @@ export const leftoverLabel = (
       prior.summary === entry.summary
   );
 
-  // A prose run settles the earlier record's findings into rows without
+  // A prose or settled run settles the earlier record's findings into rows without
   // raising them again, so a row the record's own finding names is carried.
   const isPriorFinding = plan.priorFindings.some(
     (prior) =>

@@ -80,8 +80,10 @@ export const firstReviewRange = (
     return widen(context, 'the earlier record was not a specialist audit');
   }
 
+  const from = plan.reviewFrom ?? plan.ancestor;
   const scope = writeReviewScope(context, {
-    from: plan.ancestor,
+    also: plan.ownMergeDiff,
+    from,
     label: 'review',
     paths: plan.paths,
     // This reviewer cannot see the PR body; the PR review re-checks those.
@@ -95,7 +97,7 @@ export const firstReviewRange = (
     return widen(context, 'the delta scope could not be read');
   }
 
-  return {range: `${plan.ancestor}..HEAD`, scope};
+  return {range: `${from}..HEAD`, scope};
 };
 
 const isParked = (

@@ -1,6 +1,10 @@
 /** What changed for each tier of the audit's gate, and whether it can affect a step. */
 import {gitZArgs, splitZStream} from '../util/git-z.js';
-import {DATA_FOLDER, selectCodeChanges} from './comment-only.js';
+import {
+  DATA_EXTENSION,
+  DATA_FOLDER,
+  selectCodeChanges,
+} from './comment-only.js';
 import {selectGatePaths} from './gate-path-pattern.js';
 import type {GateTier} from './gate-steps.js';
 import type {FlowContext} from './state.js';
@@ -12,17 +16,14 @@ import {git} from './step-helpers.js';
  */
 const MAINTAINER_NON_FRONTEND_PATTERN = /^\.gaia\/(?:cli|tests|scripts)\//;
 
-// Harness folders, which hold nothing the web app is built from. `.gaia/scripts`
+// Harness folders and the wiki, which hold nothing the web app is built from. `.gaia/scripts`
 // and `.claude/hooks/lib` stay outside the match: the web steps run shell from
 // both, such as the dev smoke test and the libraries it sources.
 const HARNESS_PATTERN =
-  /(?:^|\/)\.(?:claude(?!\/hooks\/lib\/)|gaia(?!\/scripts\/)|githooks|github)\//;
+  /^(?:wiki|(?:.*\/)?\.(?:claude(?!\/hooks\/lib\/)|gaia(?!\/scripts\/)|githooks|github))\//s;
 
-// Data a test can read outside a data folder, though the gate pattern does not
-// match it.
-const DATA_EXTENSION = /\.(?:csv|jsonc?|toml|ya?ml)$/i;
-
-// The head each run's final tier last passed on.
+// The head each run's final tier last passed on, or the clean head a follow-up
+// check starts from (`startFromPassedHead`).
 const finalPassedHead = new WeakMap<FlowContext['state'], string>();
 
 /**
@@ -77,7 +78,7 @@ const affectingPaths = (
 ): string[] => {
   // After a pass the final tier's paths are already only the code changed since
   // it, and a file outside the gate pattern there can still change the build,
-  // unless it sits in a harness folder.
+  // unless `HARNESS_PATTERN` matches it.
   const affecting =
     tier === 'final' && finalPassedHead.has(context.state) ?
       paths.filter(
@@ -138,14 +139,20 @@ export const recordPlaywrightPass = (context: FlowContext): void => {
 };
 
 /**
- * Whether Playwright was left to CI and has not passed here, or passed here
- * before a code change that can affect the final tier. A diff git cannot make
- * counts as such a change.
+ * Whether Playwright was left to CI and has not passed here, or a code change
+ * that can affect the final tier came after it passed here or, when it never
+ * had to run, after the final tier passed. A diff git cannot make counts as
+ * such a change.
  */
 export const isPlaywrightStillLeft = (context: FlowContext): boolean => {
-  const passed = playwrightPassedHead.get(context.state);
+  const {state} = context;
+  const playwrightPassed = playwrightPassedHead.get(state);
 
-  if (passed === undefined) return playwrightLeft.has(context.state);
+  if (playwrightPassed === undefined && playwrightLeft.has(state)) return true;
+
+  const passed = playwrightPassed ?? finalPassedHead.get(state);
+
+  if (passed === undefined) return false;
   if (git(context, 'rev-parse', 'HEAD').stdout.trim() === passed) return false;
 
   const diff = git(
@@ -164,6 +171,19 @@ export const isPlaywrightStillLeft = (context: FlowContext): boolean => {
       })
     )
   );
+};
+
+/** Has the final tier judge only what changed since `head`, which a run left clean. Its final tier may have passed on an earlier commit, with only the fix tier run on the ones after. */
+export const startFromPassedHead = (
+  {state}: FlowContext,
+  head: string
+): void => {
+  finalPassedHead.set(state, head);
+};
+
+/** Has the final tier judge the whole audited change again, as with no pass. */
+export const forgetPassedHead = ({state}: FlowContext): void => {
+  finalPassedHead.delete(state);
 };
 
 /** Records that the final tier passed on the head as it stands, and whether it ran Playwright. */
