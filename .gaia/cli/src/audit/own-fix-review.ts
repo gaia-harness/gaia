@@ -127,17 +127,14 @@ const isSeriousFixCode = (finding: Finding): boolean =>
  * added, and an `isHarmless` break that is not kept as a note
  * (`note-finding.ts`); one no user would notice was recorded as it was raised.
  * It makes no call when they changed only comments and docs, or when the merge
- * base has no prompt for this review. `reading` is the context for a review that
- * runs beside other calls.
+ * base has no prompt for this review.
  */
 export const reviewOwnFixes = async (
   {
     context,
-    reading = context,
     steps,
   }: {
     context: FlowContext;
-    reading?: FlowContext;
     steps: {runReview: typeof runReview};
   },
   reviews: OwnFixReviews
@@ -165,7 +162,7 @@ export const reviewOwnFixes = async (
 
   const {found} = await withReopened(context, async () =>
     steps.runReview(
-      reading,
+      context,
       {isOwnFix: true, label: 'Fix review', scope, step},
       range
     )

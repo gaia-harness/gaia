@@ -447,7 +447,7 @@ export type TestValueRecord =
       /** Tests asked about again whose only verdict is still the earlier one; absent when there are none. */
       notJudgedAgain?: number;
       recorded: number;
-      /** Tests the evaluator gave no verdict for; absent when there are none. */
+      /** Tests recorded as not judged: the evaluator gave no verdict, or none has read them since they last changed; absent when there are none. */
       unjudged?: number;
     }
   | {failure: string};

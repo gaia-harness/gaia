@@ -22,24 +22,17 @@ const LISTED = `worthiness/fix saves a row: ${ARTIFACT}`;
 const isFix = (step: string): boolean => step.startsWith('fix');
 
 describe.each(['default', 'specialist'] as const)('in the %s audit', (flow) => {
-  test("a weak test is tightened in the review's own fix round, and judged again", async () => {
+  test("a weak test is tightened in the review's own fix round, and recorded as not judged since", async () => {
     const {asked, commitCount, context, stop} = await audit({
       flow,
-      routes: [
-        [routed('evaluate')],
-        [WEAK],
-        [routed('evaluate', TIGHTENED)],
-        [routed('keep', TIGHTENED)],
-      ],
+      routes: [[routed('evaluate')], [WEAK], [routed('evaluate', TIGHTENED)]],
     });
 
     expect(stop).toBeUndefined();
     expect(outcomes(context)).toEqual(['src/d.ts fixed', 'src/c.ts fixed']);
     expect(commitCount).toBe(1);
-    expect(asked.filter((step) => !isFix(step))).toEqual([
-      'test-judge',
-      'worthiness',
-    ]);
+    expect(asked.filter((step) => !isFix(step))).toEqual(['test-judge']);
+    expect(context.state.testValue).toMatchObject({unjudged: 1});
     expect(rows(context)).toEqual([]);
   });
 
@@ -61,11 +54,7 @@ describe.each(['default', 'specialist'] as const)('in the %s audit', (flow) => {
     const listed = routed('settled', {artifact: ARTIFACT, verdict: 'fix'});
     const {context, stop} = await audit({
       flow,
-      routes: [
-        [listed],
-        [routed('evaluate', TIGHTENED)],
-        [routed('keep', TIGHTENED)],
-      ],
+      routes: [[listed], [routed('evaluate', TIGHTENED)]],
     });
 
     expect(stop).toBeUndefined();
@@ -110,46 +99,18 @@ describe.each(['default', 'specialist'] as const)('in the %s audit', (flow) => {
     }
   );
 
-  test('a tightened test that is still weak is listed, not reported as fixed', async () => {
-    const STILL = routed('fix', {artifact: 'still hollow', ...TIGHTENED});
-    const {context, stop} = await audit({
+  test('a fix that leaves the weak test itself unchanged is not judged again, and its old verdict is not listed', async () => {
+    const {asked, context, stop} = await audit({
       flow,
-      routes: [[WEAK], [routed('evaluate', TIGHTENED)], [STILL]],
+      routes: [[WEAK], [WEAK]],
     });
 
     expect(stop).toBeUndefined();
-    expect(outcomes(context)).toEqual(['src/d.ts fixed']);
-    expect(rows(context)).toEqual(['worthiness/fix saves a row: still hollow']);
+    expect(asked.filter((step) => !isFix(step))).toEqual([]);
+    expect(outcomes(context)).toEqual(['src/d.ts fixed', 'src/c.ts fixed']);
+    expect(rows(context)).toEqual([]);
+    expect(context.state.testValue).toMatchObject({notJudgedAgain: 1});
   });
-
-  test.each([
-    ['met', routed('keep'), ['src/d.ts fixed', 'src/c.ts fixed'], []],
-    [
-      'not met',
-      routed('fix', {artifact: 'still hollow'}),
-      ['src/d.ts fixed'],
-      ['worthiness/fix saves a row: still hollow'],
-    ],
-  ])(
-    'a fix that leaves the weak test itself unchanged is judged again: complaint %s',
-    async (_name, answer, expected, listed) => {
-      const sibling = {fullName: 'refuses a bad row', signal: 's9'};
-      const {asked, context, stop} = await audit({
-        answers: {'saves a row': answer},
-        flow,
-        routes: [
-          [WEAK],
-          [WEAK, routed('evaluate', sibling)],
-          [WEAK, routed('keep', sibling)],
-        ],
-      });
-
-      expect(stop).toBeUndefined();
-      expect(asked.filter((step) => step === 'worthiness')).toHaveLength(1);
-      expect(outcomes(context)).toEqual(expected);
-      expect(rows(context)).toEqual(listed);
-    }
-  );
 
   test('a tightened test that fails a check costs the other fix nothing', async () => {
     const {asked, commitCount, context, stop} = await audit({
@@ -196,7 +157,7 @@ describe.each(['default', 'specialist'] as const)('in the %s audit', (flow) => {
     const {context, stop} = await audit({
       flow,
       judgment: {isOk: false},
-      routes: [UNJUDGED, UNJUDGED, UNJUDGED, UNJUDGED],
+      routes: [UNJUDGED, UNJUDGED, UNJUDGED],
     });
 
     expect(stop).toBeUndefined();
@@ -206,6 +167,27 @@ describe.each(['default', 'specialist'] as const)('in the %s audit', (flow) => {
       recorded: 0,
       unjudged: 1,
     });
+  });
+
+  test('a test an earlier run left not judged is put to the test judge', async () => {
+    const {asked, context, stop} = await audit({
+      flow,
+      isClean: true,
+      routes: [
+        [
+          routed('evaluate', {
+            artifact: 'the test judge gave no verdict',
+            verdict: 'unjudged',
+          }),
+        ],
+        [routed('keep')],
+        [routed('keep')],
+      ],
+    });
+
+    expect(stop).toBeUndefined();
+    expect(asked).toEqual(['test-judge']);
+    expect(context.state.testValue).toEqual({checked: 1, recorded: 0});
   });
 
   test('a judge that changes the tree parks the run, and its head is not reviewed', async () => {
@@ -293,14 +275,10 @@ test('only the first round of a run takes a weak test: a later one may have no r
   expect(outcomes(context)).toEqual(['src/d.ts fixed', 'src/d.ts fixed']);
 });
 
-test('no later run is handed a weak test: its verdict waits in the ledger', async () => {
+test("no later run's review re-checks a weak test: its verdict waits in the ledger", async () => {
   const {context} = await audit({
     flow: 'default',
-    routes: [
-      [WEAK],
-      [routed('evaluate', TIGHTENED)],
-      [routed('keep', TIGHTENED)],
-    ],
+    routes: [[WEAK], [routed('evaluate', TIGHTENED)]],
   });
 
   expect(recheckFindings(context.state.findings).map(({file}) => file)).toEqual(

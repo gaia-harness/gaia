@@ -9,15 +9,17 @@
 //   node .gaia/scripts/audit-ledger/append-worthiness.mjs \
 //     <repo-relative-test-path> <fullName> <verdict> [artifact]
 //
-//   <verdict>   one of: keep | fix | delete
+//   <verdict>   one of: keep | fix | delete | unjudged. `unjudged` is the audit
+//               driver's own: no evaluator has judged the test at this content.
 //   [artifact]  REQUIRED for a non-keep verdict; a machine-checkable string
 //               (the cited sibling for a redundancy delete, the specific
-//               unreachable assertion / missing-interaction note for a fix).
+//               unreachable assertion / missing-interaction note for a fix,
+//               the reason for an unjudged).
 //               Omitted for keep.
 //
 // The ledger line (frozen schema the merge presence gate reads):
 //   {"schema":1,"file":"<repo-rel>","fullName":"<vitest fullName>",
-//    "signal":"sha256:...","verdict":"keep"|"fix"|"delete",
+//    "signal":"sha256:...","verdict":"keep"|"fix"|"delete"|"unjudged",
 //    "auditedAt":"<iso>","artifact":"<...>"}   (artifact optional)
 //
 // IDENTITY: `signal` is the SAME sha256-of-normalized-test-call the shared
@@ -72,7 +74,7 @@ const WORTHINESS_LEDGER_LIB = path.join(
   'worthiness-ledger.sh',
 );
 
-const VERDICTS = new Set(['keep', 'fix', 'delete']);
+const VERDICTS = new Set(['keep', 'fix', 'delete', 'unjudged']);
 
 const fail = (message, code) => {
   process.stderr.write(`append-worthiness: ${message}\n`);
@@ -89,7 +91,7 @@ if (!file || !fullName || !verdict) {
 }
 
 if (!VERDICTS.has(verdict)) {
-  fail(`unknown verdict "${verdict}" (expected keep | fix | delete)`, 3);
+  fail(`unknown verdict "${verdict}" (expected keep | fix | delete | unjudged)`, 3);
 }
 
 // Each non-keep verdict carries a machine-checkable artifact, so an all-keep

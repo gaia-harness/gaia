@@ -1,10 +1,13 @@
 import {describe, expect, test, vi} from 'vitest';
 import type {AuditFlow} from '../session.js';
 import {runWorthiness} from '../worthiness-pass.js';
+import {testOf} from '../worthiness-route.js';
+import type {RouteElement} from '../worthiness-route.js';
+import {keepJudgedTests} from '../worthiness.js';
+import type {FakeEffects} from './fake-effects.js';
 import {
   audit,
   codeTest,
-  FIRST_ROW,
   parkEarly,
   placed,
   RECORDED,
@@ -23,98 +26,87 @@ const STALE = element('delete', {
   judgedAt: '2026-01-02T00:00:00Z',
 });
 
+const recordedVerdicts = ({files}: FakeEffects): unknown =>
+  JSON.parse(files.get('/audit/unjudged/verdicts.json') ?? '[]');
+
 describe('runWorthiness', () => {
-  test('evaluates, records, routes again, and leaves a keep alone', async () => {
+  test('records a test with no verdict as not judged, with no model call, and leaves a keep alone', async () => {
     const {calls, context, effects, verbs} = setup({
-      routes: [[element('evaluate')], [element('keep')]],
+      routes: [[element('keep'), element('evaluate', {fullName: 'other'})]],
     });
 
     await runWorthiness(context);
 
-    expect(verbs).toEqual(['prune', 'route', 'record', 'route']);
-    expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({
-      agent: 'worthiness-evaluator',
-      kind: 'worthiness',
-      shape: 'agentWrite',
+    expect(verbs).toEqual(['prune', 'route', 'record']);
+    expect(calls).toHaveLength(0);
+    expect(recordedVerdicts(effects)).toEqual([
+      {
+        artifact: 'no test judge has read it since it last changed',
+        file: 'a.test.ts',
+        fullName: 'other',
+        verdict: 'unjudged',
+      },
+    ]);
+    // `--expect` would make the step refuse this verdict.
+    expect(
+      effects.runs.find(({args}) => args.includes('record'))?.args
+    ).not.toContain('--expect');
+    expect(context.state.testValue).toEqual({
+      checked: 1,
+      recorded: 0,
+      unjudged: 1,
     });
-    expect(calls[0]?.prompt).toContain('Test: a.test.ts › does a thing');
-    expect(effects.files.has('/audit/worthiness/route.json')).toBe(true);
     expect(context.state.leftovers).toEqual([]);
   });
 
-  test('the pass after a later fix asks only about a test with no verdict, in files of its own', async () => {
-    const other = {fullName: 'another'};
-    const {calls, context, effects} = setup({
-      routes: [
-        [element('keep'), element('evaluate', other)],
-        [element('keep'), element('delete', other)],
-      ],
+  test('says so when the test judge of this run gave no verdict', async () => {
+    const {context, effects} = setup({routes: [[element('evaluate')]]});
+
+    context.state.judgedTests = [
+      {
+        file: 'a.test.ts',
+        fullName: 'does a thing',
+        isNewVerdict: true,
+        route: 'evaluate',
+        signal: 'test',
+      },
+    ];
+    await runWorthiness(context);
+
+    expect(recordedVerdicts(effects)).toMatchObject([
+      {artifact: 'the test judge gave no verdict'},
+    ]);
+  });
+
+  test('counts a test the ledger already holds as not judged, and writes no second line', async () => {
+    const {context, verbs} = setup({
+      routes: [[element('evaluate', {verdict: 'unjudged'})]],
+    });
+
+    await runWorthiness(context);
+
+    expect(verbs).not.toContain('record');
+    expect(context.state.testValue).toEqual({
+      checked: 0,
+      recorded: 0,
+      unjudged: 1,
+    });
+  });
+
+  test('the pass after a later fix adds its leftovers to those of the pass before it', async () => {
+    const {context} = setup({
+      routes: [[element('keep'), element('delete', {fullName: 'another'})]],
     });
 
     context.state.testValue = {checked: 1, recorded: 1};
     await runWorthiness(context, {isAfterLaterFix: true});
 
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.prompt).toContain('Test: a.test.ts › another');
-    expect(calls[0]?.prompt).not.toContain('does a thing');
-    expect(effects.files.has('/audit/worthiness/route.json')).toBe(false);
     expect(context.state.testValue).toEqual({checked: 2, recorded: 2});
-  });
-
-  test('each pass after a later fix has files of its own', async () => {
-    const later = element('evaluate', {fullName: 'another'});
-    const {calls, context, effects} = setup({
-      routes: [[later], [later], [later], [later]],
-    });
-
-    await runWorthiness(context, {isAfterLaterFix: true});
-    // What the driver's own call leaves behind.
-    effects.files.set(`/audit/calls/${calls[0]?.step}.prompt.txt`, '');
-    await runWorthiness(context, {isAfterLaterFix: true});
-
-    const files = calls.map(
-      ({prompt}) => /Verdict file: (\S+)/.exec(prompt)?.[1]
-    );
-
-    expect(files).toHaveLength(2);
-    expect(new Set(files).size).toBe(2);
-  });
-
-  test("a second try starts without the first one's verdict file", async () => {
-    const {calls, context, effects} = setup({
-      routes: [[element('evaluate')], [element('keep')]],
-    });
-
-    await runWorthiness(context);
-
-    const [call] = calls;
-    const verdictFile = /Verdict file: (\S+)/.exec(call?.prompt ?? '')?.[1];
-
-    expect(call?.prepareRetry?.()).toBe(call?.prompt);
-    expect(effects.runs.at(-1)).toMatchObject({
-      args: ['-f', '--', verdictFile],
-      command: 'rm',
-    });
-  });
-
-  test('parks when the evaluator changes the tree', async () => {
-    const {context, verbs} = setup({
-      isCommitting: true,
-      routes: [[element('evaluate')]],
-    });
-
-    await expect(runWorthiness(context)).rejects.toMatchObject({
-      message: 'the worthiness evaluator changed the tree',
-      verdict: 'parked',
-    });
-    expect(verbs).not.toContain('record');
   });
 
   test('turns a fix and a delete verdict into leftovers without editing', async () => {
     const {context, verbs} = setup({
       routes: [
-        [element('evaluate'), element('evaluate', {fullName: 'other'})],
         [
           element('fix', {artifact: 'asserts nothing'}),
           element('delete', {artifact: 'redundant', fullName: 'other'}),
@@ -146,77 +138,36 @@ describe('runWorthiness', () => {
     expect(context.state.testValue).toEqual({checked: 2, recorded: 2});
   });
 
-  test('a test still routed to evaluate after the evaluator ran counts as unjudged, not checked', async () => {
+  test('a record step that refuses the verdict does not park, and the summary says what to do', async () => {
     const {context} = setup({
-      routes: [
-        [element('evaluate'), element('evaluate', {fullName: 'other'})],
-        [element('keep'), element('evaluate', {fullName: 'other'})],
-      ],
+      recordExit: 3,
+      routes: [[element('evaluate')]],
     });
 
     await runWorthiness(context);
 
-    expect(context.state.testValue).toEqual({
-      checked: 1,
-      recorded: 0,
-      unjudged: 1,
-    });
-    expect(context.state.leftovers).toEqual([]);
+    expect(context.state.tests).toEqual([
+      '1 changed test could not be recorded as not judged: the record step exited 3. The merge refuses until the default branch is merged in and the audit runs again.',
+    ]);
+    expect(context.state.testValue).toMatchObject({unjudged: 1});
   });
 
-  test('records a record failure and carries on', async () => {
-    const {context} = setup({
-      recordExit: 1,
-      routes: [[element('evaluate')], [element('evaluate')]],
-    });
+  test('does not publish a weak verdict older than its file, in this pass or the one after a later fix', async () => {
+    const {calls, context, verbs} = setup({routes: [[STALE], [STALE]]});
 
     await runWorthiness(context);
+    await runWorthiness(context, {isAfterLaterFix: true});
 
-    expect(context.state.tests.join('\n')).toContain(
-      'its record step exited 1'
-    );
-  });
-
-  test('does not publish a weak verdict older than its file when no new one is recorded', async () => {
-    const {context, verbs} = setup({
-      recordExit: 1,
-      routes: [[STALE], [STALE]],
-    });
-
-    await runWorthiness(context);
-
+    expect(calls).toHaveLength(0);
     expect(context.state.leftovers).toEqual([]);
     expect(verbs).not.toContain('settle');
+    // Its stored verdict already answers the merge gate.
+    expect(verbs).not.toContain('record');
     expect(context.state.testValue).toEqual({
       checked: 0,
       notJudgedAgain: 1,
       recorded: 0,
     });
-  });
-
-  test('the pass after a later fix asks again about a complaint the pass before it got no verdict on', async () => {
-    const {calls, context, verbs} = setup({
-      recordExit: 1,
-      routes: [[STALE], [STALE], [STALE], [STALE]],
-    });
-
-    await runWorthiness(context);
-    await runWorthiness(context, {isAfterLaterFix: true});
-
-    expect(calls).toHaveLength(2);
-    expect(context.state.leftovers).toEqual([]);
-    expect(verbs).not.toContain('settle');
-  });
-
-  test('asks again about a weak verdict older than its file when no review of the run did', async () => {
-    const {calls, context} = setup({
-      routes: [[STALE], [element('keep')]],
-    });
-
-    await runWorthiness(context);
-
-    expect(calls[0]?.prompt).toContain('Earlier complaint: a copy\n');
-    expect(context.state.leftovers).toEqual([]);
   });
 
   test('does not ask again about a settled test with a verdict older than its file', async () => {
@@ -258,25 +209,28 @@ describe('runWorthiness', () => {
       failure: "its route step's output did not parse",
     });
   });
-
-  test('keeps a second-route failure after evaluating', async () => {
-    const {calls, context} = setup({routes: [[element('evaluate')], 3]});
-
-    await runWorthiness(context);
-
-    expect(calls).toHaveLength(1);
-    expect(context.state.testValue).toEqual({
-      failure: 'its route step exited 3',
-    });
-  });
 });
 
-// A worthiness pass whose evaluator answers.
-const evaluating: AuditFlow = async (session) =>
-  worthinessPass({
-    ...session,
-    call: (async () => ({isOk: true})) as unknown as typeof session.call,
-  });
+const fixRowWithLostFile = async (): Promise<World> => {
+  vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+  const state = await recordedOnce();
+
+  state.effects.files.delete(RECORDED);
+
+  return state;
+};
+
+// The last pass of a run whose test judge gave the first test's verdict.
+const passAfterJudge: AuditFlow = async (session) => {
+  const judged = routed(
+    codeTest(),
+    'delete',
+    'asserts nothing'
+  ) as RouteElement;
+
+  keepJudgedTests(session, [judged], new Set([testOf(judged)]));
+  await worthinessPass(session);
+};
 
 describe('a recorded row’s class', () => {
   test('holds when the file is lost and a later run routes its test again', async () => {
@@ -295,38 +249,15 @@ describe('a recorded row’s class', () => {
   });
 
   describe('follows a new verdict', () => {
-    const PROMPT = '/machinery/.gaia/audit/prompts/worthiness.md';
     const deleted = [routed(codeTest(), 'delete', 'redundant')];
-    const toEvaluate = [routed(codeTest(), 'evaluate', '')];
     const NEW_ROW = 'worthiness/delete a.test.ts:5 does a thing: redundant';
-
-    const fixRowWithLostFile = async (): Promise<World> => {
-      vi.spyOn(process.stdout, 'write').mockReturnValue(true);
-      const state = await recordedOnce();
-
-      state.effects.files.delete(RECORDED);
-      state.effects.files.set(PROMPT, '{{VERDICT_FILE}} {{TESTS}}');
-
-      return state;
-    };
-
-    test('this run gave the unchanged test', async () => {
-      const state = await fixRowWithLostFile();
-
-      state.routes = [toEvaluate, deleted];
-
-      expect(placed(await audit(state, evaluating))).toEqual([NEW_ROW]);
-    });
 
     test('this run gave for the same reason as the last', async () => {
       const state = await fixRowWithLostFile();
 
-      state.routes = [
-        toEvaluate,
-        [routed(codeTest(), 'delete', 'asserts nothing')],
-      ];
+      state.routes = [[routed(codeTest(), 'delete', 'asserts nothing')]];
 
-      expect(placed(await audit(state, evaluating))).toEqual([
+      expect(placed(await audit(state, passAfterJudge))).toEqual([
         'worthiness/delete a.test.ts:5 does a thing: asserts nothing',
       ]);
     });
@@ -337,18 +268,6 @@ describe('a recorded row’s class', () => {
       state.routes = [deleted];
 
       expect(placed(await audit(state, worthinessPass))).toEqual([NEW_ROW]);
-    });
-
-    test('stored by a run whose second route call failed', async () => {
-      const state = await fixRowWithLostFile();
-
-      // Not a list, so the route call fails once the verdict is stored.
-      state.routes = [toEvaluate, {} as object[]];
-      expect(placed(await audit(state, evaluating))).toEqual([FIRST_ROW]);
-
-      state.effects.files.delete(RECORDED);
-      state.routes = [deleted];
-      expect(placed(await audit(state, evaluating))).toEqual([NEW_ROW]);
     });
   });
 

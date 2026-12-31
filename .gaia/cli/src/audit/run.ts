@@ -249,7 +249,7 @@ export const ciPath = async (flow: Flow): Promise<void> => {
       await proseCheck(ciFlow, `${label}-prose`, fix.before);
     });
 
-    // The pass before the wait has not read a test that fix changed.
+    // The pass before the wait has not seen a test that fix changed.
     if (fix.isCommitted) {
       await steps.runWorthiness(context, {isAfterLaterFix: true});
     }

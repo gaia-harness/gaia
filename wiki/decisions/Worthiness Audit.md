@@ -4,7 +4,7 @@ status: active
 priority: 1
 date: 2026-06-23
 created: 2026-06-23
-updated: 2026-12-29
+updated: 2026-12-31
 tags: [decision, testing, audit, quality]
 ---
 
@@ -76,14 +76,14 @@ The [[Determinism Classifier]] picks which judgment arm and evidence a test gets
 
 ### Verdict routing
 
-`gaia audit run` judges the changed tests beside its first review. When a `fix` verdict leads to a repair, and when it is only listed: [[Audit Driver#Minors the audit only lists]]. Every `delete` is a row for a person. A test that a fix changed or was meant to tighten is judged again at the end. A test left without a verdict makes the merge refuse: `.claude/skills/gaia/references/worthiness-step.md`.
+`gaia audit run` judges the changed tests beside its first review. When a `fix` verdict leads to a repair, and when it is only listed: [[Audit Driver#Minors the audit only lists]]. Every `delete` is a row for a person. The audit asks the judge only that once. A changed test that is still without a verdict for its current content, because the judge gave none or an audit fix changed the test after it, is recorded as `unjudged` and counted in the audit's summary. The next audit's judge takes it, and it does not hold the merge. A test with no line in the ledger at all makes the merge refuse: `.claude/skills/gaia/references/worthiness-step.md`.
 
 ## Audit ledger
 
-Each verdict appends one line to an append-only ledger, per tree:
+Each verdict, `unjudged` included, appends one line to an append-only ledger, per tree:
 
 ```json
-{"schema": 1, "file": "<repo-rel>", "fullName": "<vitest fullName>", "signal": "sha256:...", "verdict": "keep"|"fix"|"delete", "auditedAt": "<iso>", "artifact": "<...>"}
+{"schema": 1, "file": "<repo-rel>", "fullName": "<vitest fullName>", "signal": "sha256:...", "verdict": "keep"|"fix"|"delete"|"unjudged", "auditedAt": "<iso>", "artifact": "<...>"}
 ```
 
 - Path: `.gaia/local/worthiness-ledger/<tree_key>/worthiness.jsonl` (append-only,
@@ -99,7 +99,7 @@ Each verdict appends one line to an append-only ledger, per tree:
   to what the test executes still rotates the signal and invalidates the
   recorded verdict.
 - Each non-keep verdict carries a machine-checkable `artifact` (the cited
-  sibling for a redundancy delete, the unreachable/missing assertion for a fix),
+  sibling for a redundancy delete, the unreachable/missing assertion for a fix, the reason for an unjudged),
   so an all-keep run with no artifacts is a detectable contradiction.
 
 ## Infrastructure

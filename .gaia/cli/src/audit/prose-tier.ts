@@ -89,8 +89,8 @@ export const runProseTier = async (
 
   context.state.reviewedHead = context.preAuditHead;
 
-  // A fix above may have tightened a weak test, and the merge gate refuses a
-  // changed test that has no verdict.
+  // A fix above may have changed a test, and the merge gate refuses a changed
+  // test with no line in the ledger, which this pass writes.
   if (gitText(context, 'rev-parse', 'HEAD') !== context.preAuditHead) {
     await steps.runWorthiness(context);
   }

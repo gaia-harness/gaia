@@ -266,8 +266,7 @@ export const evaluate = async (
   context.effects.writeFile(routeFile, JSON.stringify(elements));
 
   // The evaluator writes only its verdict file, outside the tree. An edit or
-  // commit it left after the final gate would publish unchecked, and one it left
-  // beside a review would be reviewed as the pull request's.
+  // commit it left beside the review would be reviewed as the pull request's.
   const before = snapshotTree(context.effects, context.root, 'no');
   const prompt = readPrompt(context, 'worthiness', {
     TESTS: toEvaluate.map(testLines).join('\n'),

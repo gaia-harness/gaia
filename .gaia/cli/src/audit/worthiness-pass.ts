@@ -1,15 +1,16 @@
 /**
  * The last worthiness pass, after the final gate, and again after each later
- * fix. The
- * test judge beside the first review (`test-judge.ts`) has judged most tests by
- * then, so this one asks only about those with no verdict at their current
- * content, those asked again with no new verdict recorded, and the weak tests a
- * fix round says it fixed (`weak-tests.ts`).
- * Its verdicts are recorded only: a `fix` or `delete` becomes a leftover for
- * `/gaia-residue`, never an edit, and the merge-time presence check stays the
- * independent second gate.
+ * fix. It asks no model: the test judge beside the first review
+ * (`test-judge.ts`) gives the run's only verdicts. This pass lists a `fix` or
+ * `delete` among them as a leftover for `/gaia-residue`, and records each test
+ * with no verdict at its current content as `unjudged`, so the summary counts it
+ * and the next audit's test judge takes it. It edits nothing. When no fix round
+ * has run yet, the next one can still tighten a test the judge found weak
+ * (`weakTestTargets`). The merge-time presence check stays the independent second
+ * gate.
  */
-import {freshStep} from './finding-names.js';
+import path from 'node:path';
+import {plural} from './comment-format.js';
 import type {Finding, FlowContext} from './state.js';
 import {isWeakTest, logEvent} from './state.js';
 import {git} from './step-helpers.js';
@@ -17,20 +18,21 @@ import {dropWeakTests} from './weak-tests.js';
 import {testOf} from './worthiness-route.js';
 import type {RouteElement} from './worthiness-route.js';
 import {
-  evaluate,
   keepJudgedTests,
   pruneRecordedTests,
-  recordVerdicts,
   routeFirst,
   routeOnce,
   runWorthinessStep,
 } from './worthiness.js';
 
-// Routes the pass has nothing more to do with: a verdict that keeps the test,
-// a test already settled, and one still waiting for the evaluator.
+// The verdict of a test no judge has judged, as the ledger writer names it.
+const UNJUDGED = 'unjudged';
+
+// Routes that are no leftover: a verdict that keeps the test, a test already
+// settled, and one that waits for the next audit's test judge.
 const QUIET_ROUTES = new Set(['evaluate', 'keep', 'settled']);
 
-// A fixed weak test's finding, whose fix this pass judges.
+// A fixed weak test's finding.
 const isFixedWeakTest = (
   finding: Finding,
   {file, fullName}: RouteElement
@@ -40,10 +42,10 @@ const isFixedWeakTest = (
   file === finding.file &&
   fullName === finding.testName;
 
-// Asks again about a test the judge beside the review, or the pass before this
-// one, got no new verdict on, and about a weak test whose fix left it as it was,
-// as by adding a second test: its stored verdict still matches but predates the fix.
-const askAgain = (
+// Marks a verdict that is out of date: one the judge beside the review was asked
+// about again and did not renew, and one on a weak test whose fix left it as it
+// was, as by adding a second test, so it still matches but predates the fix.
+const markOutdated = (
   {state}: FlowContext,
   element: RouteElement
 ): RouteElement => {
@@ -94,67 +96,73 @@ const settleAsLeftover = (
   });
 };
 
-/** Whether every asked test has a recorded verdict. */
-const evaluateAndRecord = async (
-  context: FlowContext,
-  elements: readonly RouteElement[],
-  step: string
-): Promise<boolean> => {
-  const asked = await evaluate(context, elements, step);
-  const recordExit = recordVerdicts(context, asked);
+const unjudgedFile = (auditFolder: string): string =>
+  path.join(auditFolder, 'unjudged', 'verdicts.json');
 
-  if (!asked.isOk || recordExit !== 0) {
-    context.state.tests.push(
-      `The test value check's evaluator ${asked.isOk ? 'answered' : 'failed'} and its record step exited ${recordExit}.`
+const reasonUnjudged = (
+  {judgedTests}: FlowContext['state'],
+  element: RouteElement
+): string =>
+  (
+    judgedTests?.some(
+      (judged) =>
+        judged.isNewVerdict === true && testOf(judged) === testOf(element)
+    )
+  ) ?
+    'the test judge gave no verdict'
+  : 'no test judge has read it since it last changed';
+
+/** Records each of `elements` as not judged, unless the ledger says so already. */
+const recordUnjudged = (
+  context: FlowContext,
+  elements: readonly RouteElement[]
+): void => {
+  const toRecord = elements.filter(({verdict}) => verdict !== UNJUDGED);
+
+  if (toRecord.length === 0) return;
+
+  const {auditFolder, effects, root, state} = context;
+  const file = unjudgedFile(auditFolder);
+
+  effects.mkdir(path.dirname(file));
+  effects.writeFile(
+    file,
+    JSON.stringify(
+      toRecord.map((element) => ({
+        artifact: reasonUnjudged(state, element),
+        file: element.file,
+        fullName: element.fullName,
+        verdict: UNJUDGED,
+      }))
+    )
+  );
+
+  const {exitCode, stderr} = runWorthinessStep(context, 'record', [
+    '--root',
+    root,
+    '--verdicts',
+    file,
+  ]);
+
+  logEvent(context, {
+    kind: 'worthiness-unjudged',
+    recordExit: exitCode,
+    tests: toRecord.length,
+    ...(exitCode === 0 ? {} : {stderr: stderr.trim()}),
+  });
+
+  // The step comes from the merge base, and one from before this verdict refuses it.
+  if (exitCode !== 0) {
+    state.tests.push(
+      `${plural(toRecord.length, 'changed test')} could not be recorded as not judged: the record step exited ${exitCode}. The merge refuses until the default branch is merged in and the audit runs again.`
     );
   }
-
-  return recordExit === 0;
 };
 
-/** Asks about the tests in `routed` that need it, and routes again; `outdated` holds those asked about again that got no new verdict, each with its complaint. */
-const askEvaluator = async (
-  context: FlowContext,
-  routed: readonly RouteElement[],
-  step: string
-): Promise<
-  | undefined
-  | {
-      asked: ReadonlySet<string>;
-      elements: readonly RouteElement[];
-      outdated: ReadonlyMap<string, string>;
-    }
-> => {
-  const toAsk = routed.filter(({route}) => route === 'evaluate');
-
-  if (toAsk.length === 0) {
-    return {asked: new Set(), elements: routed, outdated: new Map()};
-  }
-
-  const isRecorded = await evaluateAndRecord(context, routed, step);
-  const elements = routeOnce(context);
-
-  // routeOnce has recorded the failure; overwriting it with a count would
-  // say no test needed checking while the evaluated ones went unjudged.
-  if (elements === undefined) return undefined;
-
-  return {
-    asked: new Set(toAsk.map(testOf)),
-    elements,
-    outdated: new Map(
-      toAsk.flatMap((element) =>
-        isRecorded || element.complaint === undefined ?
-          []
-        : [[testOf(element), element.complaint] as const]
-      )
-    ),
-  };
-};
-
-const judgeTests = async (
+const settleTests = (
   context: FlowContext,
   {isAfterLaterFix}: {isAfterLaterFix: boolean}
-): Promise<void> => {
+): void => {
   const routed =
     context.state.judgedTests === undefined ?
       routeFirst(context)
@@ -162,43 +170,27 @@ const judgeTests = async (
 
   if (routed === undefined) return;
 
-  const answer = await askEvaluator(
-    context,
-    routed.map((element) => askAgain(context, element)),
-    // Its own files, so no verdict of a pass before it is read as new.
-    isAfterLaterFix ? freshStep(context, 'worthiness-after-fix') : 'worthiness'
-  );
+  const elements = routed.map((element) => markOutdated(context, element));
+  const toJudge = elements.filter(({route}) => route === 'evaluate');
+  // One with a complaint has a verdict at its current content, which the merge
+  // gate accepts, so only the others need a line.
+  const unjudged = toJudge.filter(({complaint}) => complaint === undefined);
+  const notJudgedAgain = toJudge.length - unjudged.length;
 
-  if (answer === undefined) return;
-
-  const {asked, elements, outdated} = answer;
-
-  keepJudgedTests(
-    context,
-    elements.map((element) => {
-      const complaint = outdated.get(testOf(element));
-
-      return complaint === undefined ? element : {...element, complaint};
-    }),
-    asked
-  );
-
-  const weak = elements.filter(({route}) => !QUIET_ROUTES.has(route));
-  const pending = weak.filter((element) => !outdated.has(testOf(element)));
-  const notJudgedAgain = weak.length - pending.length;
-  // Still `evaluate` after the evaluator ran: no verdict was recorded for these.
-  const unjudged = elements.filter(({route}) => route === 'evaluate').length;
+  recordUnjudged(context, unjudged);
+  keepJudgedTests(context, elements, new Set());
 
   // The row lists it, so a finding that says it is fixed would be false.
   dropWeakTests(context, (finding) =>
     elements.some(
       (element) =>
         (element.verdict === 'fix' || element.verdict === 'delete') &&
-        !outdated.has(testOf(element)) &&
+        element.complaint === undefined &&
         isFixedWeakTest(finding, element)
     )
   );
 
+  const pending = elements.filter(({route}) => !QUIET_ROUTES.has(route));
   const head = git(context, 'rev-parse', 'HEAD');
   const raisedAt = head.exitCode === 0 ? head.stdout.trim() : undefined;
 
@@ -211,10 +203,10 @@ const judgeTests = async (
     : 0;
 
   context.state.testValue = {
-    checked: elements.length - unjudged - notJudgedAgain,
+    checked: elements.length - toJudge.length,
     recorded: recordedEarlier + pending.length,
     ...(notJudgedAgain > 0 ? {notJudgedAgain} : {}),
-    ...(unjudged > 0 ? {unjudged} : {}),
+    ...(unjudged.length > 0 ? {unjudged: unjudged.length} : {}),
   };
   logEvent(context, {
     kind: 'worthiness',
@@ -234,5 +226,5 @@ export const runWorthiness = async (
   // First, so each row sits at its test's current line before settle writes
   // beside it; the rows themselves are read back as the run publishes.
   pruneRecordedTests(context);
-  await judgeTests(context, {isAfterLaterFix});
+  settleTests(context, {isAfterLaterFix});
 };

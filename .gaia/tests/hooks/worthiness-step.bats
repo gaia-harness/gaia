@@ -534,6 +534,25 @@ ${tool##*/}: stub cause $status_code
   [ "$(jq -r 'select(.fullName == "first") | .verdict' "$LEDGER" | tr '\n' ' ')" = "fix keep " ]
 }
 
+# bats test_tags=protected
+@test "record takes unjudged only without expect, and route sends the test to evaluate again" {
+  commit_widget_edits
+  run_route
+  printf '%s' "$output" >"$BATS_TEST_TMPDIR/route.json"
+  jq -c '[.[] | {file, fullName, verdict: "unjudged", artifact: "no verdict"}]' "$BATS_TEST_TMPDIR/route.json" >"$BATS_TEST_TMPDIR/verdicts.json"
+  [ "$(jq length "$BATS_TEST_TMPDIR/verdicts.json")" -gt 0 ]
+  run bash "$STEP" record --root "$REPO" --verdicts "$BATS_TEST_TMPDIR/verdicts.json" --expect "$BATS_TEST_TMPDIR/route.json"
+  [ "$status" -eq 3 ]
+  [ ! -s "$LEDGER" ]
+
+  run bash "$STEP" record --root "$REPO" --verdicts "$BATS_TEST_TMPDIR/verdicts.json"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.verdict' "$LEDGER" | sort -u)" = unjudged ]
+  run_route
+  [ "$(field "$WIDGET" first .route)" = evaluate ]
+  [ "$(field "$WIDGET" first .verdict)" = unjudged ]
+}
+
 @test "record without expect on an uncommitted test appends at the working file's signal" {
   edit_widget_first_midbody
   jq -nc --arg f "$WIDGET" '[{file: $f, fullName: "first", verdict: "keep"}]' >"$BATS_TEST_TMPDIR/verdicts.json"
