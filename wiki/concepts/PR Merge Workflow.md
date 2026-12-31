@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-04-20
-updated: 2026-12-30
+updated: 2026-12-31
 tags: [concept, ci, review]
 ---
 
@@ -24,7 +24,24 @@ gh pr view <N> --json isCrossRepository --jq .isCrossRepository
 
 ## Run the audit
 
-Two kinds of pull request run no audit. They take the review in `.claude/skills/gaia/references/pr-review.md` instead, then merge:
+**First, ask whether the pull request is exempt.** One that changes only comments, docs or class names merges with no audit and no review. With the branch committed, `<base-branch>` the pull request's own base branch, and `<main-checkout>` and `<worktree>` as in step 5 of `#### Run it`:
+
+```bash
+git merge-base HEAD origin/<base-branch>
+```
+
+```bash
+git rev-parse HEAD
+```
+
+```bash
+<main-checkout>/.gaia/cli/gaia audit exempt --root <worktree> --base <merge-base> --head <head>
+```
+
+- **Exit 0**, `exempt <head>`: go to [[#4. Merge]]. The merge gate runs the same check itself, so there is nothing to record. Ask again after any later commit.
+- **Any other exit**: go on below. One file that is not proven sends the whole pull request there, and a comment that instructs a tool counts as code.
+
+Two more kinds of pull request run no audit. They take the review in `.claude/skills/gaia/references/pr-review.md` instead, then merge:
 
 - **Out of audit scope**: `bash .gaia/scripts/resolve-audit-members.sh` exits 0 and prints no label. A change to `.gaia/audit/path-classes.json` always takes the audit.
 - **Manifest-only bump**: titled `chore(deps):` or `chore(deps-dev):`, changes only dependency manifests, and the same script prints nothing or exactly `app`.
@@ -166,7 +183,7 @@ First, in this order (a commit from either needs a new audit):
    Wait for a `pending` one with `gh pr checks <N> --watch`. Fix any other, or record it in the pull request body under `## Red advisory checks at merge`, one line per check with the reason.
 <!-- gaia:maintainer-only:end -->
 
-Merge once the audit is clean on the current head, or the review above is complete on a pull request that takes no audit.
+Merge once one of these holds on the current head: `gaia audit exempt` proved it exempt, the audit is clean, or the review above is complete on a pull request that takes that review instead of an audit.
 
 **The interactive merge question.** With a person present and a **Fix these first** row in the audit summary, ask before any merge, whether or not a merge was asked for. First show the lines of **The cost so far** (`#### Run it`). One `AskUserQuestion`, header `Merge`, the recommended option first: `Merge it`, `Hold` (report the pull request URL and stop), `Fix these first`. When `Fix these first` is not the recommended one, recommend `Merge it`, or `Hold` while a leftover still waits on a person's decision (one with no usable file or line), and name that leftover. Whichever is recommended, name each leftover that waits, and run `Merge it` only after the person has answered them. A leftover recorded for a follow-up does not wait. `/gaia-debt`, `/update-deps`, `/gaia-cleanse` and `/gaia-fitness` never ask it.
 

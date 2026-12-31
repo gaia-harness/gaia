@@ -49,7 +49,7 @@ gate_merge_command_readable() {
 }
 
 # gate_command_names_the_record_pr: does the merge name the current branch's
-# pull request, the one resolve_pr_record read? Both bypasses read that record,
+# pull request, the one resolve_pr_record read? Every bypass reads that record,
 # so without this they prove only "this checkout is on a pull request", never
 # "on the one being merged". No positional is gh's current-branch default, the
 # same pull request. A branch name or URL denies rather than resolve one: a
@@ -149,8 +149,8 @@ ${gate_spelling_help}"
 
 # gate_require_readable_path_classes <number> <head> <base>: deny when the pull
 # request's own copy of the path classes does not read, since every later pull
-# request would then lose both bypasses and, for a copy that is there but
-# invalid, fail the audit's preflight. The copy comes from <head>, never the
+# request would then lose the out-of-scope and chore(deps) bypasses and, for a
+# copy that is there but invalid, fail the audit's preflight. The copy comes from <head>, never the
 # acting tree: a merge named by number can run from a checkout on another
 # branch. It is held to the reader it merges with: the class keys come from
 # <head>'s audit-scope.sh, read as text and never run. A <head> whose read rules
@@ -177,7 +177,7 @@ gate_require_readable_path_classes() {
   elif git -C "$root" cat-file -e "${base}:${classes_path}" 2>/dev/null; then
     reason="the branch removes ${classes_path}; restore it from its base branch"
   fi
-  [ -z "$reason" ] || gate_emit_deny "PR merge gate: pull request ${number} would merge path classes that do not read: ${reason}. Once merged, every later pull request loses both audit bypasses, and an invalid file also fails the audit's preflight. Fix the file on the branch, push, and run the audit again."
+  [ -z "$reason" ] || gate_emit_deny "PR merge gate: pull request ${number} would merge path classes that do not read: ${reason}. Once merged, every later pull request loses the out-of-scope and chore(deps) audit bypasses, and an invalid file also fails the audit's preflight. Fix the file on the branch, push, and run the audit again."
 }
 
 # gate_require_clean_record: return when the audit driver's record for the

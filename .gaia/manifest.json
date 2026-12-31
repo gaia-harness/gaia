@@ -45,6 +45,7 @@
     ".claude/hooks/lib/audit-branch-patch-records.sh": "owned",
     ".claude/hooks/lib/audit-branch-patch.sh": "owned",
     ".claude/hooks/lib/audit-bypass-stamp.sh": "owned",
+    ".claude/hooks/lib/audit-exempt.sh": "owned",
     ".claude/hooks/lib/audit-light-route-lib.sh": "owned",
     ".claude/hooks/lib/audit-loop-write-scan.sh": "owned",
     ".claude/hooks/lib/audit-machinery.sh": "owned",

@@ -5,15 +5,16 @@
 # its own. It reads the parent's globals ($root, $tree_root, $_library_directory),
 # the libraries the parent loaded, and resolve_pr_record and gate_resolve_base
 # from the bypass sibling. An audited pull request owes no review here: the
-# audit driver runs its own on the routes that have one.
+# audit driver runs its own on the routes that have one. An exempt one, which
+# changes only comments, docs or class names, owes none at all.
 #
 # Bash 3.2 compatible (macOS-default bash).
 
 # shellcheck disable=SC2034,SC2154  # the gate globals cross files: the parent and the other siblings set and read them
 
 # gate_require_pr_review: deny unless the pull request's review record is
-# complete (.claude/hooks/lib/pr-review-verdict.sh). Called on both bypass
-# allows, before the bypass stamp, so an unreviewed pull request never gets
+# complete (.claude/hooks/lib/pr-review-verdict.sh). Called on the out-of-scope and
+# chore(deps) allows, before the bypass stamp, so an unreviewed pull request never gets
 # one: the stamp is a GAIA-Audit success, which reads as a reviewed head.
 # The record lives under the main
 # checkout's run folder, found through the PR's head branch name. Only

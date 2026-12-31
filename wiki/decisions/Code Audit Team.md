@@ -4,7 +4,7 @@ status: active
 priority: 1
 date: 2026-07-09
 created: 2026-07-09
-updated: 2026-12-27
+updated: 2026-12-31
 tags: [decision, claude, audit]
 ---
 
@@ -33,7 +33,7 @@ A third `audited` set is derived at run time and never stored: each tracked `wik
 
 ## Labels
 
-Every changed path gets one label or none, in `.claude/hooks/lib/audit-scope.sh`, the shell reader every shell consumer sources (its header owns the label rules and the consumer list): no label for an out-of-scope path, `app` for an application path no audited glob claims, `audited` for everything else, so a path no class names is reviewed, never skipped. The merge gate's out-of-scope bypass needs an empty label set and its `chore(deps)` bypass an empty set or exactly `app` ([[PR Merge Workflow#Run the audit]]); the light router sends any `audited` label to the full audit ([[Audit Driver#Routes]]). One definition serves them all, so a widening moves every consumer at once. The out-of-scope bypass alone reads it, and both owners, from the merge base, so a branch that edits its own copy or shortens an owner cannot move its change out of scope; where that disagrees with the resolver, the audit record decides.
+Every changed path gets one label or none, in `.claude/hooks/lib/audit-scope.sh`, the shell reader every shell consumer sources (its header owns the label rules and the consumer list): no label for an out-of-scope path, `app` for an application path no audited glob claims, `audited` for everything else, so a path no class names is reviewed, never skipped. The merge gate's exempt bypass reads no label; its out-of-scope bypass needs an empty label set and its `chore(deps)` bypass an empty set or exactly `app` ([[PR Merge Workflow#Run the audit]]); the light router sends any `audited` label to the full audit ([[Audit Driver#Routes]]). One definition serves them all, so a widening moves every consumer at once. Of the shell reader's callers, the out-of-scope bypass alone reads it, and both owners, from the merge base, so a branch that edits its own copy or shortens an owner cannot move its change out of scope; where that disagrees with the resolver, the audit record decides.
 
 `.claude/settings.json` is a protected path, so a settings-only pull request on an adopter clone is reviewed rather than cleared by the out-of-scope bypass. So is every other `root` glob of the protected set, `.claude/skills/**`, `.claude/rules/**` and `CLAUDE.md` included.
 

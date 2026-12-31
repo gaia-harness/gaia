@@ -10,6 +10,10 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+### Changed
+
+- **A pull request that changes only comments, docs or class names merges with no audit and no review:** GAIA proves it from the files themselves, and the commit checks and CI still run. One change it cannot prove, such as a comment that instructs a tool or an edit to the files Claude reads as instructions, sends the whole pull request to the audit or review it takes today (#4725).
+
 ## [2.4.7] - 2026-12-30
 
 ### Changed

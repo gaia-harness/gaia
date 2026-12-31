@@ -2,7 +2,7 @@
 
 Contents: 1. Skip a review that already ran; 2. Read the required checks once; 3. Build the bundle and open the record; 4. Dispatch the reviewer; 5. Dispose every finding; 6. Route each fix; 7. Publish and confirm; Stop for a human.
 
-One read-only review of a pull request that `gaia audit run` does not audit. Never run it for one that it audits.
+One read-only review of a pull request that `gaia audit run` does not audit. Never run it for one that it audits, nor for one that is exempt from both (`wiki/concepts/PR Merge Workflow.md`, `## Run the audit`).
 
 `<ROOT>` is the checkout that holds the branch, `<RUN_FOLDER>` the branch's run folder as an absolute path in the main checkout (`.claude/doctrine/execution.md`, `## Run folder`), `<N>` the pull request, and `<scratch>` this session's scratchpad directory. Write no file of your own under `.gaia/local/`: the guard reads it as a change by the reviewer.
 

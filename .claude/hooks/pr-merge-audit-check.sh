@@ -15,7 +15,7 @@
 # must name the audited head with `--match-head-commit`
 # (pr-merge-audit-check-binding.sh).
 #
-# Checked in this order, the first that decides wins. Ahead of all four, while
+# Checked in this order, the first that decides wins. Ahead of them all, while
 # the autonomy switch is live, may_merge not true denies every merge
 # (pr-merge-audit-check-unattended.sh).
 #
@@ -25,7 +25,12 @@
 #      When gh cannot say whether the pull request is a fork, the gate denies as
 #      well (.claude/hooks/lib/cross-repo-refusal.sh).
 #
-#   2. Out-of-scope bypass: the label resolver
+#   2. Exempt bypass: the main checkout's `gaia audit exempt` proves, from the
+#      merge base to local HEAD, that the pull request changes only comments,
+#      docs or class names (.claude/hooks/lib/audit-exempt.sh). It owes no audit
+#      and no review, and it does not depend on the label resolver.
+#
+#   3. Out-of-scope bypass: the label resolver
 #      (.gaia/scripts/resolve-audit-members.sh) gives the diff no label, and
 #      the gate's own fail-closed re-classification of the pull request's diff
 #      agrees, by the merge base's .gaia/audit/path-classes.json and its copies
@@ -34,25 +39,25 @@
 #      folder (a hook, a .gaia script) carries a label, so it never reaches
 #      this bypass.
 #
-#   3. chore(deps) bypass: the diff's labels are none or exactly `app`, the
+#   4. chore(deps) bypass: the diff's labels are none or exactly `app`, the
 #      title matches `^chore\(deps(-dev)?\):` and the recorded file list is
 #      confined to a dependency manifest (.gaia/scripts/chore-deps-skip.sh).
 #      /update-deps runs the full quality gate before pushing.
 #
-#   A label resolver that cannot answer turns both bypasses off: an unknown
+#   A label resolver that cannot answer turns bypasses 3 and 4 off: an unknown
 #   label set is not an empty one. The record check still decides.
 #
-#   Either bypass denies when the driver's record for local HEAD exists and is
-#   not clean, when the pull request's review record is incomplete
-#   (pr-merge-audit-check-review.sh), and when the merge's `--match-head-commit`
-#   names a head other than local HEAD or it runs `--auto` without that flag,
-#   before it posts any stamp. A clean record for local HEAD sends it to the
-#   record check (4), with no review and no stamp.
+#   Every bypass denies when the driver's record for local HEAD exists and is
+#   not clean, and when the merge's `--match-head-commit` names a head other
+#   than local HEAD or it runs `--auto` without that flag, before it posts any
+#   stamp. Bypasses 3 and 4 also deny when the pull request's review record is
+#   incomplete (pr-merge-audit-check-review.sh). A clean record for local HEAD
+#   sends a bypass to the record check (5), with no review and no stamp.
 #
-#   4. The record check above. It also denies when the pull request's own copy
+#   5. The record check above. It also denies when the pull request's own copy
 #      of .gaia/audit/path-classes.json does not read.
 #
-# Both bypasses bind to the pull request the command names, and on their allow
+# Every bypass binds to the pull request the command names, and on its allow
 # this gate posts the GAIA-Audit status branch protection waits on
 # (.claude/hooks/lib/audit-bypass-stamp.sh), since no audit run posts one. An
 # audited pull request gets its status from the driver.
@@ -204,7 +209,7 @@ fi
 # main checkout's records without it.
 _library_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")/lib" 2>/dev/null && pwd)"
 _repository_root_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd)"
-_gate_libraries="audit-scope.sh audit-scope-wiki.sh audit-scope-owners.sh audit-base-provenance.sh repo-scope.sh repo-scope-segment.sh repo-scope-scan.sh repo-scope-home.sh safe-read.sh cross-repo-refusal.sh audit-bypass-stamp.sh"
+_gate_libraries="audit-scope.sh audit-scope-wiki.sh audit-scope-owners.sh audit-base-provenance.sh repo-scope.sh repo-scope-segment.sh repo-scope-scan.sh repo-scope-home.sh safe-read.sh cross-repo-refusal.sh audit-bypass-stamp.sh audit-exempt.sh"
 _gate_missing_library=''
 if [ -z "$_library_directory" ]; then
   _gate_missing_library='.claude/hooks/lib'
@@ -222,7 +227,7 @@ if [ -n "$_gate_missing_library" ]; then
   }'
   exit 0
 fi
-for _gate_library in audit-scope.sh audit-base-provenance.sh repo-scope.sh cross-repo-refusal.sh audit-bypass-stamp.sh; do
+for _gate_library in audit-scope.sh audit-base-provenance.sh repo-scope.sh cross-repo-refusal.sh audit-bypass-stamp.sh audit-exempt.sh; do
   # shellcheck source=/dev/null
   . "$_library_directory/$_gate_library"
 done
@@ -246,7 +251,7 @@ gate_emit_deny() {
 # order:
 #   pr-merge-audit-check-github.sh   the bounded gh every later GitHub read runs through
 #   pr-merge-audit-check-binding.sh  which pull request the merge names, and its audit record
-#   pr-merge-audit-check-bypass.sh   the pull-request record, both bypasses, the bypass stamp
+#   pr-merge-audit-check-bypass.sh   the pull-request record, the bypasses, the bypass stamp
 #   pr-merge-audit-check-review.sh   the PR review a bypassed pull request owes
 # A gate missing one would decide a merge without what it holds, so each
 # must exist and define its last function once sourced (bash 3.2 can stop part
@@ -301,10 +306,21 @@ root="$(gaia_resolve_main_root 2>/dev/null)" || root=""
 [ -n "$root" ] || root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 tree_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 
-# 2 and 3. The bypasses need a checkout to classify, readable path classes and
+# 2. The exempt bypass needs neither the path classes nor the labels: its command
+# reads the merge base's own. It owes no pull request review.
+if check_exempt_pr; then
+  gate_deny_unclean_bypass_record
+  resolve_pr_record
+  # shellcheck disable=SC2154  # set in pr-merge-audit-check-bypass.sh
+  gate_merge_flags_bind_head "$pr_record_number" "$sha" 'the head this bypass cleared'
+  github_status_cleared || gate_post_bypass_stamp 'skipped: comments, docs or class names only'
+  exit 0
+fi
+
+# 3 and 4. These bypasses need a checkout to classify, readable path classes and
 # an answer from the label resolver; without all three they do not fire, and
 # the record check decides.
-# An unreadable classes file turns both bypasses off in silence, so its reason
+# An unreadable classes file turns both of them off in silence, so its reason
 # (a misspelled key, say) rides on whichever deny follows. The second init runs
 # in a subshell only to read that message: the first one's state is what counts.
 scope_ready=0
@@ -315,7 +331,7 @@ if [ -n "$sha" ]; then
     gate_scope_note="$(audit_scope_init "$tree_root" 2>&1 >/dev/null | head -n 1)"
     [ -z "$gate_scope_note" ] || gate_scope_note="
 
-The bypasses did not run: ${gate_scope_note}"
+The out-of-scope and chore(deps) bypasses did not run: ${gate_scope_note}"
   fi
 fi
 if [ "$scope_ready" -eq 1 ] && gate_resolve_labels; then
@@ -338,37 +354,41 @@ if [ "$scope_ready" -eq 1 ] && gate_resolve_labels; then
     gate_post_bypass_stamp 'skipped: chore(deps) manifest-only'
     exit 0
   fi
-  # A bypass that qualified but did not bind says nothing about the pull
-  # request the merge names, which may hold a clean record of its own (another
-  # pull request merged from this checkout, or this one's moved head). The
-  # record check decides first, in a subshell so its deny does not end the
-  # hook: no output is its allow. The unbound or stale-head deny replaces only
-  # the no-record deny (its remedy, an audit, is not owed) and the unreadable-
-  # target denies (the binding failure itself). Any other record deny (parked,
-  # --auto naming no head, unfetched base) names its own fix, so it stands.
-  # shellcheck disable=SC2154  # set in pr-merge-audit-check-bypass.sh
-  if [ "$out_of_scope_unbound" -eq 1 ] || [ "$chore_deps_unbound" -eq 1 ] || [ "$bypass_head_unbound" -eq 1 ]; then
-    _gate_record_decision_exit=0
-    _gate_record_decision="$(gate_require_clean_record)" || _gate_record_decision_exit=$?
-    if [ "$_gate_record_decision_exit" -eq 0 ] && [ -z "$_gate_record_decision" ]; then
-      exit 0
-    fi
-    case "$_gate_record_decision" in
-      *' has no audit record for its head '* \
-        | *'cannot read the merge command well enough to tell which pull request it targets'* \
-        | *'not a pull request number, and this gate checks a record only'*) ;;
-      *) gate_relay_record_decision "$_gate_record_decision" "$_gate_record_decision_exit" ;;
-    esac
-    if [ "$out_of_scope_unbound" -eq 1 ]; then
-      gate_deny_unbound_bypass 'every path it changes is outside audit scope'
-    fi
-    if [ "$chore_deps_unbound" -eq 1 ]; then
-      gate_deny_unbound_bypass 'a chore(deps) pull request confined to dependency manifests'
-    fi
-    gate_deny_stale_head_bypass 'it is out of audit scope or a manifest-only chore(deps) bump'
-  fi
 fi
 
-# 4. The record check: allows, or prints the deny and exits.
+# A bypass that qualified but did not bind says nothing about the pull
+# request the merge names, which may hold a clean record of its own (another
+# pull request merged from this checkout, or this one's moved head). The
+# record check decides first, in a subshell so its deny does not end the
+# hook: no output is its allow. The unbound or stale-head deny replaces only
+# the no-record deny (its remedy, an audit, is not owed) and the unreadable-
+# target denies (the binding failure itself). Any other record deny (parked,
+# --auto naming no head, unfetched base) names its own fix, so it stands.
+# shellcheck disable=SC2154  # set in pr-merge-audit-check-bypass.sh
+if [ "$exempt_unbound" -eq 1 ] || [ "$out_of_scope_unbound" -eq 1 ] || [ "$chore_deps_unbound" -eq 1 ] || [ "$bypass_head_unbound" -eq 1 ]; then
+  _gate_record_decision_exit=0
+  _gate_record_decision="$(gate_require_clean_record)" || _gate_record_decision_exit=$?
+  if [ "$_gate_record_decision_exit" -eq 0 ] && [ -z "$_gate_record_decision" ]; then
+    exit 0
+  fi
+  case "$_gate_record_decision" in
+    *' has no audit record for its head '* \
+      | *'cannot read the merge command well enough to tell which pull request it targets'* \
+      | *'not a pull request number, and this gate checks a record only'*) ;;
+    *) gate_relay_record_decision "$_gate_record_decision" "$_gate_record_decision_exit" ;;
+  esac
+  if [ "$exempt_unbound" -eq 1 ]; then
+    gate_deny_unbound_bypass 'it changes only comments, docs or class names'
+  fi
+  if [ "$out_of_scope_unbound" -eq 1 ]; then
+    gate_deny_unbound_bypass 'every path it changes is outside audit scope'
+  fi
+  if [ "$chore_deps_unbound" -eq 1 ]; then
+    gate_deny_unbound_bypass 'a chore(deps) pull request confined to dependency manifests'
+  fi
+  gate_deny_stale_head_bypass 'it changes only comments, docs or class names, is out of audit scope, or is a manifest-only chore(deps) bump'
+fi
+
+# 5. The record check: allows, or prints the deny and exits.
 gate_require_clean_record
 exit 0

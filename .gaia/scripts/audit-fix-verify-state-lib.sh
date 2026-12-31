@@ -83,6 +83,7 @@ ENFORCEMENT_PATHS=(
   '.claude/hooks/lib/repo-scope-scan.sh'      # the merge scan the gate binds the head and --auto with
   '.claude/hooks/lib/repo-scope-home.sh'      # sourced with repo-scope.sh into the merge gate
   '.claude/hooks/lib/audit-bypass-stamp.sh'   # the merge gate's bypass stamp
+  '.claude/hooks/lib/audit-exempt.sh'         # whether a merge owes no audit, for the merge gate and the worthiness gate
   '.claude/hooks/lib/pr-review-waiver.sh'     # whether a release owes the merge gate no PR review record
   '.gaia/scripts/chore-deps-skip.sh'          # the dependency-update bypass the merge gate runs
   '.gaia/scripts/resolve-audit-members.sh'    # the label set both merge-gate bypasses test
