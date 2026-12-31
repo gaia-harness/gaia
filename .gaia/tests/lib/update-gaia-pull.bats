@@ -177,6 +177,23 @@ assert_refused() {
   [ "$status" -eq 0 ]
   [ "$(cat "$TREE/untracked.txt")" = "scratch" ]
 
+  pull_case 'pull goes to origin/main when another fetch rewrites FETCH_HEAD behind it'
+  git -C "$PUSHER" push --quiet origin main:refs/pull/9/head 2>/dev/null
+  advance_origin 2.0.4
+  local real_git
+  real_git="$(command -v git)"
+  mkdir -p "$BATS_TEST_TMPDIR/second-fetcher"
+  {
+    printf '#!/usr/bin/env bash\nreal_git=%q\n' "$real_git"
+    printf '%s\n' '"$real_git" "$@" || exit' \
+      '[ "$3" != fetch ] || "$real_git" -C "$2" fetch --quiet origin refs/pull/9/head'
+  } >"$BATS_TEST_TMPDIR/second-fetcher/git"
+  chmod +x "$BATS_TEST_TMPDIR/second-fetcher/git"
+  PATH="$BATS_TEST_TMPDIR/second-fetcher:$PATH" run bash "$SCRIPT" pull --tree "$TREE"
+  [ "$status" -eq 0 ]
+  [ "$(sed -n 1p <<<"$output")" = "PULLED 2.0.3 2.0.4" ]
+  [ "$(git -C "$TREE" rev-parse HEAD)" = "$(git -C "$ORIGIN" rev-parse main)" ]
+
   pull_case 'pull when already current prints the same version twice and LOCKFILE_CHANGED no'
   run bash "$SCRIPT" pull --tree "$TREE"
   [ "$status" -eq 0 ]
@@ -267,5 +284,5 @@ assert_refused() {
   before="$(tree_snapshot)"
   run bash "$SCRIPT" pull --tree "$TREE"
   assert_refused diverged "$before"
-  [ "$(git -C "$TREE" rev-parse FETCH_HEAD)" = "$(git -C "$ORIGIN" rev-parse main)" ]
+  [ "$(git -C "$TREE" rev-parse refs/remotes/origin/main)" = "$(git -C "$ORIGIN" rev-parse main)" ]
 }
