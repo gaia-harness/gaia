@@ -34660,6 +34660,7 @@ var whyNotProse = (candidate2) => {
 var SCRIPT_FILE = /\.[cm]?[jt]sx?$/;
 var JAVASCRIPT_FILE = /\.[cm]?jsx?$/;
 var DATA_FOLDER = /(?:^|\/)(?:[\w-]*fixtures?(?:__)?|(?:__)?snapshots?(?:__)?|testdata)\//i;
+var DATA_EXTENSION = /\.(?:csv|jsonc?|toml|ya?ml)$/i;
 var DOCUMENTATION_FILE = /\.(?:markdown|md)$/i;
 var isDocumentation = (file2) => DOCUMENTATION_FILE.test(file2) && !DATA_FOLDER.test(file2);
 var isReadByTool = (file2, comment) => DIRECTIVE.test(comment) || comment.includes(EXEMPTION_NAME) || /@(?:alias|beta|deprecated|internal|lintignore|public)\b/.test(comment) || JAVASCRIPT_FILE.test(file2) && comment.startsWith("/**") && comment.includes("@");
@@ -34914,7 +34915,6 @@ var selectGatePaths = (paths) => paths.filter((file2) => GATE_PATH_PATTERN.test(
 // src/audit/gate-changes.ts
 var MAINTAINER_NON_FRONTEND_PATTERN = /^\.gaia\/(?:cli|tests|scripts)\//;
 var HARNESS_PATTERN = /^(?:wiki|(?:.*\/)?\.(?:claude(?!\/hooks\/lib\/)|gaia(?!\/scripts\/)|githooks|github))\//s;
-var DATA_EXTENSION = /\.(?:csv|jsonc?|toml|ya?ml)$/i;
 var finalPassedHead = /* @__PURE__ */ new WeakMap();
 var changedPaths3 = (context, tier) => {
   if (tier === "final") {
@@ -42156,8 +42156,8 @@ var unofferedMachinery = (why, publicDetail) => new FixAbandoned(
   { kind: "unoffered-machinery", publicDetail }
 );
 var TEST_FOLDERS = /* @__PURE__ */ new Set(["__tests__", "tests"]);
-var OTHER_CODE_FILE = /\.(?:bash|go|py|rb|sh)$/;
-var isCodeFile = (file2) => SCRIPT_FILE.test(file2) || OTHER_CODE_FILE.test(file2);
+var TEXT_OR_IMAGE_FILE = /\.(?:avif|gif|ico|jpe?g|pdf|png|svg|txt|webp)$/i;
+var isCodeFile = (file2) => !isDocumentation(file2) && !DATA_FOLDER.test(file2) && !DATA_EXTENSION.test(file2) && !TEXT_OR_IMAGE_FILE.test(file2);
 var testedFolder = (file2) => {
   const folder = path74.posix.dirname(file2);
   return TEST_FOLDERS.has(path74.posix.basename(folder)) ? path74.posix.dirname(folder) : folder;
@@ -48097,153 +48097,6 @@ var runDefaultFlow = async (context, steps = defaultFlowSteps) => {
   settleLeftovers(context);
 };
 
-// src/audit/prose-tier.ts
-var settleStandingPriors = (context, priors) => {
-  const accepts = settlingAccepts(context.state);
-  const standing = markRunSecurity(
-    standingPriorFindings(priors, context.state.findings),
-    runSecuritySet(context.state.findings, recordedAccepts(context.state))
-  ).filter(
-    (finding) => !finding.isSecurity && !isAcceptedFinding(accepts, finding)
-  );
-  const uncounted = [];
-  settleCarriedLeftovers(
-    { findings: uncounted, leftovers: context.state.leftovers },
-    standing,
-    { accepts, isAuthored: authoredLines(context) }
-  );
-};
-var runProseTier = async (context, steps = flowSteps) => {
-  const plan = context.state.tier;
-  if (plan?.tier !== "prose") throw new Error("the plan is not the prose tier");
-  const flow = { context, heldOut: [], steps };
-  const priorFindings = plan.priorFindings.map(
-    (prior) => withCurrentRequirement(context, prior)
-  );
-  context.state.tier = { ...plan, priorFindings };
-  context.state.route = "default";
-  context.state.routeReason = plan.reason;
-  logEvent(context, { kind: "route", route: "default" });
-  carryLeftovers(context.state, plan.leftovers ?? []);
-  await reviewOnce(flow, "final-gate", await steps.repairFinalGate(context));
-  await checkingWording(
-    context,
-    async () => proseCheck(flow, "prose", plan.ancestor)
-  );
-  context.state.reviewedHead = context.preAuditHead;
-  if (gitText(context, "rev-parse", "HEAD") !== context.preAuditHead) {
-    await steps.runWorthiness(context);
-  }
-  await checkingWording(context, async () => ciPath(flow));
-  await steps.recordPreexisting(context, context.state.findings);
-  settleLeftovers(context);
-  settleStandingPriors(context, priorFindings);
-};
-
-// src/audit/follow-up-flow.ts
-var followUpSteps = {
-  admitRequirementBreaks,
-  runGate,
-  runOwedPlaywright,
-  runReview,
-  runWorthiness,
-  specialistAuditSignal,
-  waitForCi
-};
-var followUpPlan = (context, { cleanHead, kind, paths, seed }) => {
-  const since = cleanHead.slice(0, 9);
-  const plan = {
-    ancestor: cleanHead,
-    paths,
-    ...seedFields(context, seed)
-  };
-  if (kind === "review") {
-    return { ...plan, reason: `own changes since clean ${since}`, tier: "delta" };
-  }
-  delete plan.isDescriptionChanged;
-  return {
-    ...plan,
-    reason: `nothing to review since clean ${since}`,
-    tier: "settled"
-  };
-};
-var whyGateFails = async (context, steps, cleanHead) => {
-  if (!isGateAffecting(context, "final", changedPaths3(context, "final"))) {
-    return void 0;
-  }
-  startFromPassedHead(context, cleanHead);
-  const { failedStep, isPassing } = await steps.runGate(
-    context,
-    "final",
-    "follow-up"
-  );
-  return isPassing ? void 0 : `the final gate fails at its ${failedStep ?? "unknown"} step`;
-};
-var seriousFindings = ({ state }) => state.findings.filter(
-  (finding) => finding.source !== "ci" && (isCriticalOrMajor(finding) || finding.isSecurity || isFlagged(finding))
-);
-var whyReviewStops = async (context, steps) => {
-  const { range, scope } = firstReviewRange(context, { isSpecialist: false });
-  if (context.state.tier?.tier !== "delta") {
-    return "the new changes could not be scoped";
-  }
-  const findings = await steps.runReview(
-    context,
-    { label: "Review", scope, step: "follow-up-review" },
-    range
-  );
-  if (seriousFindings(context).length > 0) {
-    return "the review found more than Minors";
-  }
-  await steps.admitRequirementBreaks(context, findings);
-  return void 0;
-};
-var whyNotSettled = async (context, steps, { cleanHead, kind, seed }) => {
-  const { state } = context;
-  const gate = await whyGateFails(context, steps, cleanHead);
-  if (gate !== void 0) return gate;
-  if (kind === "review") {
-    const review = await whyReviewStops(context, steps);
-    if (review !== void 0) return review;
-  }
-  state.reviewedHead = seed.reviewed_head;
-  const ci = await steps.waitForCi(context);
-  if (ci.kind === "new-failures") return "a required check is red";
-  await steps.runOwedPlaywright(context);
-  await steps.runWorthiness(context);
-  if (kind === "review") {
-    state.signalHead = gitText(context, "rev-parse", "HEAD");
-    state.specialistAuditSignal = steps.specialistAuditSignal(
-      context,
-      state.findings
-    );
-  }
-  settleLeftovers(context);
-  if (kind === "settled") {
-    settleStandingPriors(context, seed.findings ?? []);
-  }
-  return void 0;
-};
-var settleByFollowUp = async (context, followUp, steps = followUpSteps) => {
-  const { state } = context;
-  const { kind, seed } = followUp;
-  const { earlierLeftovers, tier } = state;
-  const route = kind === "settled" ? seed.route : "default";
-  state.route = route;
-  state.routeReason = tier?.reason ?? "";
-  logEvent(context, { kind: "route", route });
-  carryLeftovers(state, seed.leftovers ?? []);
-  const reason = await whyNotSettled(context, steps, followUp);
-  if (reason === void 0) return true;
-  logEvent(context, { kind: "follow-up-refused", reason });
-  forgetPassedHead(context);
-  state.earlierLeftovers = earlierLeftovers;
-  state.reviewedHead = void 0;
-  state.tier = void 0;
-  return false;
-};
-var widenedForFollowUp = (context, plan) => plan.tier === "prose" && (openFollowUpFindings(context).length > 0 || seriousFindings(context).length > 0) ? widenedPlan("the follow-up review found more than Minors") : plan;
-
 // src/audit/unread-proof.ts
 import path100 from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
@@ -48472,9 +48325,9 @@ var cleanSeed = (context, { driver, records, route }) => {
   return why === void 0 ? { seed } : { why };
 };
 var isAncestorOf = (context, ancestor, head) => git(context, "merge-base", "--is-ancestor", ancestor, head).exitCode === 0;
-var caughtUpTree = (context, cleanHead) => {
-  if (isAncestorOf(context, context.base, cleanHead)) {
-    return { conflicted: [], tree: cleanHead };
+var catchUp = (context, head) => {
+  if (isAncestorOf(context, context.base, head)) {
+    return { isConflicted: false, tree: head };
   }
   const merged = git(
     context,
@@ -48483,11 +48336,16 @@ var caughtUpTree = (context, cleanHead) => {
     "--name-only",
     "--no-messages",
     "-z",
-    cleanHead,
+    head,
     context.base
   );
   const [tree = "", ...conflicted] = splitZStream(merged.stdout);
-  return merged.exitCode > 1 || !/^[0-9a-f]{40,64}$/.test(tree) ? void 0 : { conflicted, tree };
+  return merged.exitCode > 1 || !/^[0-9a-f]{40,64}$/.test(tree) ? void 0 : { isConflicted: conflicted.some((file2) => file2 !== CHANGELOG2), tree };
+};
+var whyCatchUpUnseen = (context, head) => {
+  const caughtUp = catchUp(context, head);
+  if (caughtUp === void 0) return "the catch-up merge could not be read";
+  return caughtUp.isConflicted ? "the branch had a conflict with its base branch" : void 0;
 };
 var changedByBoth = (context, cleanHead) => {
   const fork = git(context, "merge-base", cleanHead, context.base);
@@ -48542,30 +48400,183 @@ var planFollowUp = (context, { driver, route }) => {
   if (!isAncestorOf(context, seed.base, context.base)) {
     return refused2("the pull request has another base than the clean run read");
   }
-  const caughtUp = caughtUpTree(context, cleanHead);
+  const caughtUp = catchUp(context, cleanHead);
   const changed2 = caughtUp === void 0 ? void 0 : changedPaths(context, `${caughtUp.tree}..HEAD`);
   const shared = changedByBoth(context, cleanHead);
   if (caughtUp === void 0 || changed2 === void 0 || shared === void 0) {
     return refused2("the changes since the clean run could not be read");
   }
-  const unmarked = caughtUp.conflicted.filter(
-    (file2) => file2 !== CHANGELOG2 && !changed2.includes(file2)
-  );
-  const paths = [...changed2.filter((file2) => file2 !== CHANGELOG2), ...unmarked];
+  const paths = changed2.filter((file2) => file2 !== CHANGELOG2);
   const [need] = fullAuditNeeds(context, [
     .../* @__PURE__ */ new Set([...paths, ...shared.filter((file2) => file2 !== CHANGELOG2)])
   ]);
   if (need !== void 0) return refused2(need.reason);
+  const unseen = whyCatchUpUnseen(context, cleanHead);
+  if (unseen !== void 0) return refused2(unseen);
   if (context.isUnattendedAutonomy && paths.some(signalPathMatcher(context, tryReadEnforcementPaths(context)))) {
     return refused2(
       "a new change is on a path that asks for a specialist audit"
     );
   }
-  const kind = unmarked.length === 0 && isProven(context, caughtUp.tree, paths) ? "settled" : "review";
+  const kind = isProven(context, caughtUp.tree, paths) ? "settled" : "review";
   if (kind === "review" && route === "specialist") {
     return refused2("a specialist audit reads the new changes itself");
   }
   return { followUp: { cleanHead, kind, paths, seed }, ok: true };
+};
+
+// src/audit/prose-tier.ts
+var settleStandingPriors = (context, priors) => {
+  const accepts = settlingAccepts(context.state);
+  const standing = markRunSecurity(
+    standingPriorFindings(priors, context.state.findings),
+    runSecuritySet(context.state.findings, recordedAccepts(context.state))
+  ).filter(
+    (finding) => !finding.isSecurity && !isAcceptedFinding(accepts, finding)
+  );
+  const uncounted = [];
+  settleCarriedLeftovers(
+    { findings: uncounted, leftovers: context.state.leftovers },
+    standing,
+    { accepts, isAuthored: authoredLines(context) }
+  );
+};
+var runProseTier = async (context, steps = flowSteps) => {
+  const plan = context.state.tier;
+  if (plan?.tier !== "prose") throw new Error("the plan is not the prose tier");
+  const flow = { context, heldOut: [], steps };
+  const priorFindings = plan.priorFindings.map(
+    (prior) => withCurrentRequirement(context, prior)
+  );
+  context.state.tier = { ...plan, priorFindings };
+  context.state.route = "default";
+  context.state.routeReason = plan.reason;
+  logEvent(context, { kind: "route", route: "default" });
+  carryLeftovers(context.state, plan.leftovers ?? []);
+  await reviewOnce(flow, "final-gate", await steps.repairFinalGate(context));
+  await checkingWording(
+    context,
+    async () => proseCheck(flow, "prose", plan.ancestor)
+  );
+  context.state.reviewedHead = context.preAuditHead;
+  if (gitText(context, "rev-parse", "HEAD") !== context.preAuditHead) {
+    await steps.runWorthiness(context);
+  }
+  await checkingWording(context, async () => ciPath(flow));
+  await steps.recordPreexisting(context, context.state.findings);
+  settleLeftovers(context);
+  settleStandingPriors(context, priorFindings);
+};
+
+// src/audit/follow-up-flow.ts
+var followUpSteps = {
+  admitRequirementBreaks,
+  runGate,
+  runOwedPlaywright,
+  runReview,
+  runWorthiness,
+  specialistAuditSignal,
+  waitForCi
+};
+var followUpPlan = (context, { cleanHead, kind, paths, seed }) => {
+  const since = cleanHead.slice(0, 9);
+  const plan = {
+    ancestor: cleanHead,
+    paths,
+    ...seedFields(context, seed)
+  };
+  if (kind === "review") {
+    return { ...plan, reason: `own changes since clean ${since}`, tier: "delta" };
+  }
+  delete plan.isDescriptionChanged;
+  return {
+    ...plan,
+    reason: `nothing to review since clean ${since}`,
+    tier: "settled"
+  };
+};
+var whyGateFails = async (context, steps, cleanHead) => {
+  if (!isGateAffecting(context, "final", changedPaths3(context, "final"))) {
+    return void 0;
+  }
+  startFromPassedHead(context, cleanHead);
+  const { failedStep, isPassing } = await steps.runGate(
+    context,
+    "final",
+    "follow-up"
+  );
+  return isPassing ? void 0 : `the final gate fails at its ${failedStep ?? "unknown"} step`;
+};
+var seriousFindings = ({ state }) => state.findings.filter(
+  (finding) => finding.source !== "ci" && (isCriticalOrMajor(finding) || finding.isSecurity || isFlagged(finding))
+);
+var whyReviewStops = async (context, steps) => {
+  const { range, scope } = firstReviewRange(context, { isSpecialist: false });
+  if (context.state.tier?.tier !== "delta") {
+    return "the new changes could not be scoped";
+  }
+  const findings = await steps.runReview(
+    context,
+    { label: "Review", scope, step: "follow-up-review" },
+    range
+  );
+  if (seriousFindings(context).length > 0) {
+    return "the review found more than Minors";
+  }
+  await steps.admitRequirementBreaks(context, findings);
+  return void 0;
+};
+var whyNotSettled = async (context, steps, { cleanHead, kind, seed }) => {
+  const { state } = context;
+  const gate = await whyGateFails(context, steps, cleanHead);
+  if (gate !== void 0) return gate;
+  if (kind === "review") {
+    const review = await whyReviewStops(context, steps);
+    if (review !== void 0) return review;
+  }
+  state.reviewedHead = seed.reviewed_head;
+  const ci = await steps.waitForCi(context);
+  if (ci.kind === "new-failures") return "a required check is red";
+  await steps.runOwedPlaywright(context);
+  await steps.runWorthiness(context);
+  if (kind === "review") {
+    state.signalHead = gitText(context, "rev-parse", "HEAD");
+    state.specialistAuditSignal = steps.specialistAuditSignal(
+      context,
+      state.findings
+    );
+  }
+  settleLeftovers(context);
+  if (kind === "settled") {
+    settleStandingPriors(context, seed.findings ?? []);
+  }
+  return void 0;
+};
+var settleByFollowUp = async (context, followUp, steps = followUpSteps) => {
+  const { state } = context;
+  const { kind, seed } = followUp;
+  const { earlierLeftovers, tier } = state;
+  const route = kind === "settled" ? seed.route : "default";
+  state.route = route;
+  state.routeReason = tier?.reason ?? "";
+  logEvent(context, { kind: "route", route });
+  carryLeftovers(state, seed.leftovers ?? []);
+  const reason = await whyNotSettled(context, steps, followUp);
+  if (reason === void 0) return true;
+  logEvent(context, { kind: "follow-up-refused", reason });
+  forgetPassedHead(context);
+  state.earlierLeftovers = earlierLeftovers;
+  state.reviewedHead = void 0;
+  state.tier = void 0;
+  return false;
+};
+var widenedRerun = (context, plan) => {
+  if (plan.tier === "full") return plan;
+  if (plan.tier === "prose" && (openFollowUpFindings(context).length > 0 || seriousFindings(context).length > 0)) {
+    return widenedPlan("the follow-up review found more than Minors");
+  }
+  const unseen = whyCatchUpUnseen(context, plan.ancestor);
+  return unseen === void 0 ? plan : widenedPlan(unseen);
 };
 
 // src/audit/follow-up-run.ts
@@ -48799,7 +48810,7 @@ var auditFlow = async (session) => {
   };
   if (await isSettledByReview(context, { finish: finish2, followUp })) return;
   if (accepted === void 0) {
-    state.tier = widenedForFollowUp(context, planTier(context, planOptions));
+    state.tier = widenedRerun(context, planTier(context, planOptions));
     carryBreaksOnce(context);
   }
   logTier(context);

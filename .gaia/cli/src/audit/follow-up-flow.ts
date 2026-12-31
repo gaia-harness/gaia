@@ -8,6 +8,7 @@
 import {waitForCi} from './ci.js';
 import {runOwedPlaywright} from './fix-final-gate.js';
 import {openFollowUpFindings} from './follow-up-findings.js';
+import {whyCatchUpUnseen} from './follow-up.js';
 import type {FollowUp} from './follow-up.js';
 import {
   changedPaths,
@@ -221,15 +222,26 @@ export const settleByFollowUp = async (
   return false;
 };
 
-/** `plan`, or the full one when it is a wording check, which fixes no finding, and a follow-up check left some open or more than a Minor. */
-export const widenedForFollowUp = (
+/**
+ * `plan`, or the full one: for a wording check, which fixes no finding, when a
+ * follow-up check left some open or more than a Minor, and for any narrow plan
+ * whose changes can miss part of a catch-up.
+ */
+export const widenedRerun = (
   context: FlowContext,
   plan: TierPlan
-): TierPlan =>
-  (
+): TierPlan => {
+  if (plan.tier === 'full') return plan;
+
+  if (
     plan.tier === 'prose' &&
     (openFollowUpFindings(context).length > 0 ||
       seriousFindings(context).length > 0)
-  ) ?
-    widenedPlan('the follow-up review found more than Minors')
-  : plan;
+  ) {
+    return widenedPlan('the follow-up review found more than Minors');
+  }
+
+  const unseen = whyCatchUpUnseen(context, plan.ancestor);
+
+  return unseen === undefined ? plan : widenedPlan(unseen);
+};

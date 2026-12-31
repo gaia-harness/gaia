@@ -8,7 +8,7 @@ import path from 'node:path';
 import {porcelainZPaths} from '../util/git-status.js';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {fenceMark} from './approved-wording.js';
-import {SCRIPT_FILE} from './comment-only.js';
+import {DATA_EXTENSION, DATA_FOLDER, isDocumentation} from './comment-only.js';
 import {FixAbandoned} from './fix-abandoned.js';
 import {tryReadEnforcementPaths} from './fix-routing.js';
 import {changedPaths} from './path-classes.js';
@@ -277,11 +277,15 @@ const unofferedMachinery = (why: string, publicDetail: string): FixAbandoned =>
 
 const TEST_FOLDERS = new Set(['__tests__', 'tests']);
 
-// The code a test file can cover, beside JavaScript and TypeScript.
-const OTHER_CODE_FILE = /\.(?:bash|go|py|rb|sh)$/;
+const TEXT_OR_IMAGE_FILE = /\.(?:avif|gif|ico|jpe?g|pdf|png|svg|txt|webp)$/i;
 
+// Names what is not code: a list of languages would leave some out, and a
+// script may have no extension.
 const isCodeFile = (file: string): boolean =>
-  SCRIPT_FILE.test(file) || OTHER_CODE_FILE.test(file);
+  !isDocumentation(file) &&
+  !DATA_FOLDER.test(file) &&
+  !DATA_EXTENSION.test(file) &&
+  !TEXT_OR_IMAGE_FILE.test(file);
 
 /** The folder of the code a test file covers: its own, or the one that holds its test folder. */
 const testedFolder = (file: string): string => {

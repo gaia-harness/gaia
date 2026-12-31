@@ -19,7 +19,7 @@ import {buildBrief} from './brief.js';
 import {runDefaultFlow} from './default-flow.js';
 import {releaseExcluded} from './fix-exclude.js';
 import {runKeepingPlaywrightOwed} from './fix-final-gate.js';
-import {widenedForFollowUp} from './follow-up-flow.js';
+import {widenedRerun} from './follow-up-flow.js';
 import {
   carryBreaksOnce,
   findFollowUp,
@@ -320,7 +320,7 @@ export const auditFlow: AuditFlow = async (session) => {
   // The rerun after an accepted park runs the stages it cut short in full, a
   // wording check of the whole branch, planned above, included.
   if (accepted === undefined) {
-    state.tier = widenedForFollowUp(context, planTier(context, planOptions));
+    state.tier = widenedRerun(context, planTier(context, planOptions));
     carryBreaksOnce(context);
   }
 

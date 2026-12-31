@@ -1,6 +1,10 @@
 /** What changed for each tier of the audit's gate, and whether it can affect a step. */
 import {gitZArgs, splitZStream} from '../util/git-z.js';
-import {DATA_FOLDER, selectCodeChanges} from './comment-only.js';
+import {
+  DATA_EXTENSION,
+  DATA_FOLDER,
+  selectCodeChanges,
+} from './comment-only.js';
 import {selectGatePaths} from './gate-path-pattern.js';
 import type {GateTier} from './gate-steps.js';
 import type {FlowContext} from './state.js';
@@ -17,10 +21,6 @@ const MAINTAINER_NON_FRONTEND_PATTERN = /^\.gaia\/(?:cli|tests|scripts)\//;
 // both, such as the dev smoke test and the libraries it sources.
 const HARNESS_PATTERN =
   /^(?:wiki|(?:.*\/)?\.(?:claude(?!\/hooks\/lib\/)|gaia(?!\/scripts\/)|githooks|github))\//s;
-
-// Data a test can read outside a data folder, though the gate pattern does not
-// match it.
-const DATA_EXTENSION = /\.(?:csv|jsonc?|toml|ya?ml)$/i;
 
 // The head each run's final tier last passed on, or the clean head a follow-up
 // check starts from (`startFromPassedHead`).

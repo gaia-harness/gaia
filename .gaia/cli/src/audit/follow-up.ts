@@ -3,8 +3,8 @@
  * which kind: `settled` makes no model call, because the branch's own new
  * changes are none, or only comments and docs; `review` takes one review of
  * them. A catch-up that git merged by itself is no change of the branch's own,
- * whatever it brings in. A conflicted path is one, whatever it was resolved to.
- * Changes that cannot be read refuse, which leaves the run `tier.ts` plans.
+ * whatever it brings in. One that conflicted refuses, as do changes that cannot
+ * be read, which leaves the run `tier.ts` plans.
  */
 import {splitZStream} from '../util/git-z.js';
 import {tryReadEnforcementPaths} from './fix-routing.js';
@@ -100,17 +100,15 @@ const isAncestorOf = (
   git(context, 'merge-base', '--is-ancestor', ancestor, head).exitCode === 0;
 
 /**
- * The tree git alone makes of the clean head and the merge base, conflict
- * markers included, and the paths it conflicts on. A modify/delete or binary
- * conflict leaves no marker, so that tree alone does not show how it was
- * resolved. Undefined when git cannot make it.
+ * The tree git alone makes of `head` and the merge base, and whether it
+ * conflicts on any path but the changelog. Undefined when git cannot make it.
  */
-const caughtUpTree = (
+const catchUp = (
   context: FlowContext,
-  cleanHead: string
-): undefined | {conflicted: string[]; tree: string} => {
-  if (isAncestorOf(context, context.base, cleanHead)) {
-    return {conflicted: [], tree: cleanHead};
+  head: string
+): undefined | {isConflicted: boolean; tree: string} => {
+  if (isAncestorOf(context, context.base, head)) {
+    return {isConflicted: false, tree: head};
   }
 
   const merged = git(
@@ -120,7 +118,7 @@ const caughtUpTree = (
     '--name-only',
     '--no-messages',
     '-z',
-    cleanHead,
+    head,
     context.base
   );
   // The tree, then each conflicted path. Exit 1 is a conflict.
@@ -128,7 +126,25 @@ const caughtUpTree = (
 
   return merged.exitCode > 1 || !/^[0-9a-f]{40,64}$/.test(tree) ?
       undefined
-    : {conflicted, tree};
+    : {isConflicted: conflicted.some((file) => file !== CHANGELOG), tree};
+};
+
+/**
+ * Why a review of the changes since `head` can miss part of a catch-up: a
+ * conflict resolved to the text `head` had drops what the base branch changed
+ * there, and the diff from `head` does not show it.
+ */
+export const whyCatchUpUnseen = (
+  context: FlowContext,
+  head: string
+): string | undefined => {
+  const caughtUp = catchUp(context, head);
+
+  if (caughtUp === undefined) return 'the catch-up merge could not be read';
+
+  return caughtUp.isConflicted ?
+      'the branch had a conflict with its base branch'
+    : undefined;
 };
 
 /** The paths both the branch and what the base branch brought in since `cleanHead` change; undefined when git cannot list them. */
@@ -217,7 +233,7 @@ export const planFollowUp = (
     return refused('the pull request has another base than the clean run read');
   }
 
-  const caughtUp = caughtUpTree(context, cleanHead);
+  const caughtUp = catchUp(context, cleanHead);
   const changed =
     caughtUp === undefined ? undefined : (
       changedPaths(context, `${caughtUp.tree}..HEAD`)
@@ -228,16 +244,16 @@ export const planFollowUp = (
     return refused('the changes since the clean run could not be read');
   }
 
-  // Conflicted, yet as git left it: the branch's patch changed with no delta.
-  const unmarked = caughtUp.conflicted.filter(
-    (file) => file !== CHANGELOG && !changed.includes(file)
-  );
-  const paths = [...changed.filter((file) => file !== CHANGELOG), ...unmarked];
+  const paths = changed.filter((file) => file !== CHANGELOG);
   const [need] = fullAuditNeeds(context, [
     ...new Set([...paths, ...shared.filter((file) => file !== CHANGELOG)]),
   ]);
 
   if (need !== undefined) return refused(need.reason);
+
+  const unseen = whyCatchUpUnseen(context, cleanHead);
+
+  if (unseen !== undefined) return refused(unseen);
 
   // Only the normal rerun can turn into the specialist audit by itself.
   if (
@@ -249,10 +265,7 @@ export const planFollowUp = (
     );
   }
 
-  const kind =
-    unmarked.length === 0 && isProven(context, caughtUp.tree, paths) ?
-      'settled'
-    : 'review';
+  const kind = isProven(context, caughtUp.tree, paths) ? 'settled' : 'review';
 
   if (kind === 'review' && route === 'specialist') {
     return refused('a specialist audit reads the new changes itself');

@@ -111,25 +111,6 @@ describe('a commit after a clean run that takes one review', () => {
       {own: writing('wiki/concepts/Named.md', 'Other steps\n')},
       'review wiki/concepts/Named.md',
     ],
-    [
-      'a catch-up with a code file resolved by hand',
-      {
-        incoming: writing(FEATURE, 'export const feature = 3;\n'),
-        resolve: writing(FEATURE, 'export const feature = 4;\n'),
-      },
-      `review ${FEATURE}`,
-    ],
-    [
-      'a catch-up whose modify/delete conflict kept the side git left',
-      {
-        incoming: writing(APP, PAGE.replace('Hi', 'Bye')),
-        resolve: writing(APP, PAGE.replace('Hi', 'Bye')),
-        work: (tree) => {
-          rmSync(path.join(tree.root, APP));
-        },
-      },
-      `review ${APP}`,
-    ],
   ])('%s', (_name, since, expected) => {
     expect(outcome(since)).toBe(expected);
   });
@@ -138,6 +119,33 @@ describe('a commit after a clean run that takes one review', () => {
 describe('what leaves the run to the normal rerun', () => {
   test.each<[string, Since, string]>([
     ['its own protected path', {own: HOOK_CHANGE}, `${HOOK} is`],
+    [
+      'a conflict resolved by hand',
+      {
+        incoming: writing(FEATURE, 'export const feature = 3;\n'),
+        resolve: writing(FEATURE, 'export const feature = 4;\n'),
+      },
+      'a conflict with its base branch',
+    ],
+    [
+      "a conflict resolved to the branch's side",
+      {
+        incoming: writing(FEATURE, 'export const feature = 3;\n'),
+        resolve: writing(FEATURE, 'export const feature = 1;\n'),
+      },
+      'a conflict with its base branch',
+    ],
+    [
+      'a deletion resolved to the side git left',
+      {
+        incoming: writing(APP, PAGE.replace('Hi', 'Bye')),
+        resolve: writing(APP, PAGE.replace('Hi', 'Bye')),
+        work: (tree) => {
+          rmSync(path.join(tree.root, APP));
+        },
+      },
+      'a conflict with its base branch',
+    ],
     [
       'a protected path both sides changed',
       {

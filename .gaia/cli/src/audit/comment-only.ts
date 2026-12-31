@@ -23,10 +23,13 @@ const JAVASCRIPT_FILE = /\.[cm]?jsx?$/;
 // Files a test can read as text.
 export const DATA_FOLDER =
   /(?:^|\/)(?:[\w-]*fixtures?(?:__)?|(?:__)?snapshots?(?:__)?|testdata)\//i;
+
+// Data a test can read outside a data folder.
+export const DATA_EXTENSION = /\.(?:csv|jsonc?|toml|ya?ml)$/i;
 // Not MDX, which compiles to code.
 const DOCUMENTATION_FILE = /\.(?:markdown|md)$/i;
 
-const isDocumentation = (file: string): boolean =>
+export const isDocumentation = (file: string): boolean =>
   DOCUMENTATION_FILE.test(file) && !DATA_FOLDER.test(file);
 
 // In JavaScript a JSDoc tag can state a type, which the typecheck reads.

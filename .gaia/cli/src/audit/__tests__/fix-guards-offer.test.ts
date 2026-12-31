@@ -314,6 +314,31 @@ describe('the tree checks', () => {
     }
   );
 
+  // The finding names it, so the scope budget admits it.
+  const NEW_TEST = 'app/sessions/__tests__/new.test.ts';
+
+  test.each(['app/sessions/0004_add_role.sql', 'app/sessions/migrate'])(
+    'a default audit with no offer commits a new test of changed code in any language: %s',
+    async (code) => {
+      commit(code, 'one\n');
+      git('branch', 'merge-base');
+      commit(code, 'two\n');
+      git('branch', 'signal-read');
+
+      const {commits} = await runLaterFix(
+        unoffered('merge-base', 'signal-read'),
+        'ci',
+        () => {
+          write(NEW_TEST, 'test\n');
+        },
+        {specialist: ['app/sessions/**']},
+        [finding({direction: `add ${NEW_TEST}`, file: code})]
+      );
+
+      expect(commits).toHaveLength(1);
+    }
+  );
+
   test('a default audit with no offer refuses a new test beside only documentation and data the branch changed', async () => {
     const notes = 'app/sessions/README.md';
     const data = 'app/sessions/config.json';
@@ -332,10 +357,10 @@ describe('the tree checks', () => {
       unoffered('merge-base', 'signal-read'),
       'ci',
       () => {
-        write('app/sessions/__tests__/new.test.ts', 'test\n');
+        write(NEW_TEST, 'test\n');
       },
       {specialist: ['app/sessions/**']},
-      [finding({direction: `change ${notes}`, file: notes})]
+      [finding({direction: `add ${NEW_TEST}`, file: notes})]
     );
 
     expect(commits).toEqual([]);

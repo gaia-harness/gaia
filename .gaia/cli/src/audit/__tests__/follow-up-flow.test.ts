@@ -6,7 +6,7 @@ import {openFollowUpFindings} from '../follow-up-findings.js';
 import {
   followUpPlan,
   settleByFollowUp,
-  widenedForFollowUp,
+  widenedRerun,
 } from '../follow-up-flow.js';
 import type {FollowUpSteps} from '../follow-up-flow.js';
 import type {FollowUp} from '../follow-up.js';
@@ -289,9 +289,9 @@ describe('a check that cannot settle the run', () => {
       tier: 'prose',
     } as const;
 
-    expect(widenedForFollowUp(context, prose).tier).toBe('full');
+    expect(widenedRerun(context, prose).tier).toBe('full');
     context.state.findings.splice(0);
-    expect(widenedForFollowUp(context, prose)).toBe(prose);
+    expect(widenedRerun(context, prose)).toBe(prose);
   });
 });
 
