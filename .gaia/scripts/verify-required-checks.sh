@@ -46,7 +46,7 @@ REQUIRED_CONTEXTS=(
                                       # disarms /gaia-release until then
   "Shellcheck (tracked *.sh + *.bats)"
                                       # .github/workflows/shell-lint.yml; the
-                                      # only check that lints shell
+                                      # only check that runs shellcheck
   "Value sets"                        # .github/workflows/tests.yml; runs on
                                       # every pull request with no filter, so
                                       # a duplicate value set cannot merge
