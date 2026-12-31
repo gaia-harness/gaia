@@ -15,8 +15,8 @@
 # been skipped, and the pull request is mergeable. The merge gate decides the
 # audit, so an absent GAIA-Audit does not hold it; pr-wait-merge-green-lib.sh
 # says why. Where GitHub offers the repository no required checks, GAIA's own CI
-# jobs on the default branch stand in for them on a pull request into it, and a
-# GREEN there says so on stderr.
+# jobs stand in for them on a pull request into a branch their workflow runs for,
+# and a GREEN there says so on stderr.
 #
 # --where-unenforced, before the merge of a pull request that no audit waits
 # for: --until-green where GitHub offers the repository no required checks and
@@ -132,7 +132,7 @@ Usage: bash .gaia/scripts/$PROGRAM_NAME --pr <number> [--repo <[HOST/]OWNER/REPO
               requires has passed or been skipped and the pull request is
               mergeable, for a repository with auto-merge off. Where GitHub
               offers no required checks, GAIA's own CI jobs stand in for them
-              on a pull request into the default branch.
+              on a pull request into a branch their workflow runs for.
               An absent GAIA-Audit is left to the merge gate, and other checks
               are ignored. The caller then runs gh pr merge.
   --where-unenforced

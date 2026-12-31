@@ -8011,16 +8011,16 @@ var $ZodUnion = /* @__PURE__ */ $constructor("$ZodUnion", (inst, def) => {
   };
 });
 function handleExclusiveUnionResults(results, final, inst, ctx) {
-  const matches = [];
+  const matches2 = [];
   for (let i = 0; i < results.length; i++) {
     if (results[i].issues.length === 0)
-      matches.push(i);
+      matches2.push(i);
   }
-  if (matches.length === 1) {
-    final.value = results[matches[0]].value;
+  if (matches2.length === 1) {
+    final.value = results[matches2[0]].value;
     return final;
   }
-  if (matches.length === 0) {
+  if (matches2.length === 0) {
     final.issues.push({
       code: "invalid_union",
       input: final.value,
@@ -8034,7 +8034,7 @@ function handleExclusiveUnionResults(results, final, inst, ctx) {
       inst,
       errors: [],
       inclusive: false,
-      matches
+      matches: matches2
     });
   }
   return final;
@@ -23243,20 +23243,20 @@ function checkArrayGuards(arraySchema, guards) {
     if (guards.containsSchema) {
       const minContains = guards.minContains ?? 1;
       const ceiling = guards.maxContains !== void 0 ? guards.maxContains + 1 : Number.POSITIVE_INFINITY;
-      let matches = 0;
+      let matches2 = 0;
       for (const item of items) {
-        if (guards.containsSchema.safeParse(item).success && ++matches >= ceiling)
+        if (guards.containsSchema.safeParse(item).success && ++matches2 >= ceiling)
           break;
       }
-      if (matches < minContains) {
+      if (matches2 < minContains) {
         payload.issues.push({
           code: "custom",
-          message: `Array must contain at least ${minContains} matching ${plural(minContains)}; found ${matches}`,
+          message: `Array must contain at least ${minContains} matching ${plural(minContains)}; found ${matches2}`,
           input: items,
           continue: true
         });
       }
-      if (guards.maxContains !== void 0 && matches > guards.maxContains) {
+      if (guards.maxContains !== void 0 && matches2 > guards.maxContains) {
         payload.issues.push({
           code: "custom",
           message: `Array must contain at most ${guards.maxContains} matching ${plural(guards.maxContains)}`,
@@ -23713,7 +23713,7 @@ function visit(schema, fnOrHandlers) {
     return h ? h(node2, rewritten) : node2;
   };
   const cache = /* @__PURE__ */ new Map();
-  function run84(s) {
+  function run85(s) {
     const cached2 = cache.get(s);
     if (cached2 === RESOLVING) {
       return new $ZodLazy({
@@ -23739,21 +23739,21 @@ function visit(schema, fnOrHandlers) {
         let changed2 = false;
         const newShape = {};
         for (const k of keys) {
-          const mapped = run84(oldShape[k]);
+          const mapped = run85(oldShape[k]);
           if (mapped !== oldShape[k])
             changed2 = true;
           newShape[k] = mapped;
         }
         let newCatchall = def.catchall;
         if (def.catchall) {
-          newCatchall = run84(def.catchall);
+          newCatchall = run85(def.catchall);
           if (newCatchall !== def.catchall)
             changed2 = true;
         }
         return changed2 ? clone(s, { ...def, shape: newShape, catchall: newCatchall }) : s;
       }
       case "array": {
-        const mapped = run84(def.element);
+        const mapped = run85(def.element);
         return mapped === def.element ? s : clone(s, { ...def, element: mapped });
       }
       case "tuple": {
@@ -23761,14 +23761,14 @@ function visit(schema, fnOrHandlers) {
         let changed2 = false;
         const newItems = [];
         for (const item of oldItems) {
-          const mapped = run84(item);
+          const mapped = run85(item);
           if (mapped !== item)
             changed2 = true;
           newItems.push(mapped);
         }
         let newRest = def.rest;
         if (def.rest) {
-          newRest = run84(def.rest);
+          newRest = run85(def.rest);
           if (newRest !== def.rest)
             changed2 = true;
         }
@@ -23776,12 +23776,12 @@ function visit(schema, fnOrHandlers) {
       }
       case "record":
       case "map": {
-        const newKey = run84(def.keyType);
-        const newVal = run84(def.valueType);
+        const newKey = run85(def.keyType);
+        const newVal = run85(def.valueType);
         return newKey === def.keyType && newVal === def.valueType ? s : clone(s, { ...def, keyType: newKey, valueType: newVal });
       }
       case "set": {
-        const newVal = run84(def.valueType);
+        const newVal = run85(def.valueType);
         return newVal === def.valueType ? s : clone(s, { ...def, valueType: newVal });
       }
       case "union": {
@@ -23789,7 +23789,7 @@ function visit(schema, fnOrHandlers) {
         let changed2 = false;
         const newOptions = [];
         for (const opt of oldOptions) {
-          const mapped = run84(opt);
+          const mapped = run85(opt);
           if (mapped !== opt)
             changed2 = true;
           newOptions.push(mapped);
@@ -23797,8 +23797,8 @@ function visit(schema, fnOrHandlers) {
         return changed2 ? clone(s, { ...def, options: newOptions }) : s;
       }
       case "intersection": {
-        const newLeft = run84(def.left);
-        const newRight = run84(def.right);
+        const newLeft = run85(def.left);
+        const newRight = run85(def.right);
         return newLeft === def.left && newRight === def.right ? s : clone(s, { ...def, left: newLeft, right: newRight });
       }
       case "optional":
@@ -23810,23 +23810,23 @@ function visit(schema, fnOrHandlers) {
       case "nonoptional":
       case "promise":
       case "success": {
-        const newInner = run84(def.innerType);
+        const newInner = run85(def.innerType);
         return newInner === def.innerType ? s : clone(s, { ...def, innerType: newInner });
       }
       case "pipe": {
-        const newIn = run84(def.in);
-        const newOut = run84(def.out);
+        const newIn = run85(def.in);
+        const newOut = run85(def.out);
         return newIn === def.in && newOut === def.out ? s : clone(s, { ...def, in: newIn, out: newOut });
       }
       case "function": {
-        const newInput = run84(def.input);
-        const newOutput = run84(def.output);
+        const newInput = run85(def.input);
+        const newOutput = run85(def.output);
         return newInput === def.input && newOutput === def.output ? s : clone(s, { ...def, input: newInput, output: newOutput });
       }
       case "lazy": {
         const original = def.getter;
         const { _cachedInner, ...rest } = def;
-        return clone(s, { ...rest, getter: () => run84(original()) });
+        return clone(s, { ...rest, getter: () => run85(original()) });
       }
       // A leaf by choice: `parts` are regex fragments, not data positions.
       case "template_literal":
@@ -23857,7 +23857,7 @@ function visit(schema, fnOrHandlers) {
       }
     }
   }
-  return run84(schema);
+  return run85(schema);
 }
 
 // ../../node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/deep-partial.js
@@ -24070,10 +24070,10 @@ var isCriticalOrMajor = (finding) => finding.severity === "Critical" || finding.
 var logEvent = (context, event) => {
   appendEvent(context.effects, context.auditFolder, event);
 };
-var timeStage = async (context, name, run84) => {
+var timeStage = async (context, name, run85) => {
   const startMs = context.effects.now().getTime();
   try {
-    return await run84();
+    return await run85();
   } finally {
     const endMs = context.effects.now().getTime();
     logEvent(context, {
@@ -27292,13 +27292,13 @@ var createRuleContext = (input2) => {
     ignoredCache.set(relative, answer);
     return answer;
   };
-  const runWithBatchedIgnores = (run84) => {
+  const runWithBatchedIgnores = (run85) => {
     for (; ; ) {
       const missed = /* @__PURE__ */ new Set();
       let result;
       unanswered = missed;
       try {
-        result = [...run84()];
+        result = [...run85()];
       } finally {
         unanswered = void 0;
       }
@@ -28670,7 +28670,7 @@ var listText = (text) => defuseMarkup(text).replaceAll(/\s+/g, " ").trim();
 var codeSpan = (text) => {
   const longestRun = Math.max(
     0,
-    ...(text.match(/`+/g) ?? []).map((run84) => run84.length)
+    ...(text.match(/`+/g) ?? []).map((run85) => run85.length)
   );
   if (longestRun === 0) return `\`${text}\``;
   const fence2 = "`".repeat(longestRun + 1);
@@ -29010,7 +29010,7 @@ var isHeldBy = (set2, finding) => isFlagged(finding) || isFileCovered(set2, find
 var isCoveredBy = (set2, finding) => isFileCovered(set2, finding) || hasSecurityWords(set2, finding.summary);
 var isHeldAsSecurity = (findings, finding) => finding.isSecurity && isHeldBy(runSecuritySet(findings), finding);
 var holdsSecurity = (findings) => runSecuritySet(findings).files.size > 0;
-var withholdsNames = (run84) => run84.hasSecurityWork === true || holdsSecurity(run84.findings);
+var withholdsNames = (run85) => run85.hasSecurityWork === true || holdsSecurity(run85.findings);
 var clearOfSecurity = (findings) => {
   const set2 = runSecuritySet(findings);
   return findings.filter(
@@ -29085,8 +29085,8 @@ var filesNamed = (context, name) => {
   return listed2.exitCode === 0 ? splitZStream(listed2.stdout) : void 0;
 };
 var resolveBasename = (context, name) => {
-  const matches = filesNamed(context, name) ?? [];
-  return matches.length === 1 ? matches[0] : void 0;
+  const matches2 = filesNamed(context, name) ?? [];
+  return matches2.length === 1 ? matches2[0] : void 0;
 };
 var isOutsideTree = (relative) => relative.startsWith("/") || relative.startsWith("~") || relative.split("/").includes("..");
 var relativeTo = (context, file2) => file2.startsWith(`${context.root}/`) ? file2.slice(context.root.length + 1) : file2.replace(/^\.\//, "");
@@ -29916,10 +29916,10 @@ var scopeFolder = (file2) => {
 var appliesTo = ({ file: file2, text }, changedFiles2) => {
   const paths = readPaths(text);
   if (paths === void 0) return true;
-  const matches = (0, import_picomatch2.default)(paths, { dot: true });
+  const matches2 = (0, import_picomatch2.default)(paths, { dot: true });
   const folder = scopeFolder(file2);
   return changedFiles2.some(
-    (changed2) => matches(path15.relative(folder, changed2))
+    (changed2) => matches2(path15.relative(folder, changed2))
   );
 };
 var join = (sources) => sources.map(({ file: file2, text }) => `# ${file2}
@@ -30010,12 +30010,12 @@ var subtractBuckets = (from, part2) => part2 === void 0 ? from : {
   fresh_input: from.fresh_input - part2.fresh_input,
   output: from.output - part2.output
 };
-var ownSpend = (run84, reported, { resumed, sessionId }) => {
+var ownSpend = (run85, reported, { resumed, sessionId }) => {
   const hasTokens = Object.values(reported.usageByModel).some(
     (buckets) => Object.values(buckets).some((count) => count > 0)
   );
   if (!hasTokens && reported.cliCostUsd <= 0) return reported;
-  const spends = reportedSpends.get(run84) ?? /* @__PURE__ */ new Map();
+  const spends = reportedSpends.get(run85) ?? /* @__PURE__ */ new Map();
   const earlier = resumed === void 0 ? void 0 : spends.get(resumed);
   const usageByModel = Object.fromEntries(
     Object.entries(reported.usageByModel).map(([model, buckets]) => [
@@ -30030,7 +30030,7 @@ var ownSpend = (run84, reported, { resumed, sessionId }) => {
   ));
   const sessionCostUsd = reported.cliCostUsd <= 0 && !isRestarted ? earlier?.cliCostUsd ?? 0 : reported.cliCostUsd;
   reportedSpends.set(
-    run84,
+    run85,
     spends.set(resumed ?? sessionId, {
       cliCostUsd: sessionCostUsd,
       usageByModel: hasTokens ? reported.usageByModel : earlier?.usageByModel ?? {}
@@ -30230,9 +30230,9 @@ var ignoredAtHead = (context, files) => {
   }
 };
 var untrackedEdits = ({ effects, root }, tree, files) => {
-  const run84 = (...args) => effects.run("git", ["-C", root, ...args]);
+  const run85 = (...args) => effects.run("git", ["-C", root, ...args]);
   return files.filter(
-    (file2) => run84("cat-file", "-e", `HEAD:${file2}`).exitCode !== 0 && effects.run("ls", ["-d", path16.join(root, file2)]).exitCode === 0 && run84("hash-object", "--", file2).stdout !== run84("rev-parse", `${tree}:${file2}`).stdout
+    (file2) => run85("cat-file", "-e", `HEAD:${file2}`).exitCode !== 0 && effects.run("ls", ["-d", path16.join(root, file2)]).exitCode === 0 && run85("hash-object", "--", file2).stdout !== run85("rev-parse", `${tree}:${file2}`).stdout
   );
 };
 var moveFilesAside = (context, {
@@ -30896,19 +30896,19 @@ var exactDuration = (totalSeconds) => {
 };
 var cellText = (cell, format) => "value" in cell ? format(cell.value) : cell.missing;
 var knownOr = (value, missing) => value === void 0 ? missing : { value };
-var runCost = (run84) => {
-  if (run84.cost_usd === void 0 || run84.has_unreported_call === true) {
+var runCost = (run85) => {
+  if (run85.cost_usd === void 0 || run85.has_unreported_call === true) {
     return NOT_RECORDED;
   }
-  return run84.has_unpriced === true ? NO_PRICE : { value: run84.cost_usd };
+  return run85.has_unpriced === true ? NO_PRICE : { value: run85.cost_usd };
 };
-var runCostText = (run84) => cellText(runCost(run84), money);
-var runRow = (run84) => ({
+var runCostText = (run85) => cellText(runCost(run85), money);
+var runRow = (run85) => ({
   // The run's whole time, its wait for CI included.
-  activeSeconds: knownOr(run84.wall_seconds, NOT_KNOWN),
-  cost: runCost(run84),
-  step: runNames[run84.audit],
-  wallSeconds: knownOr(run84.wall_seconds, NOT_KNOWN)
+  activeSeconds: knownOr(run85.wall_seconds, NOT_KNOWN),
+  cost: runCost(run85),
+  step: runNames[run85.audit],
+  wallSeconds: knownOr(run85.wall_seconds, NOT_KNOWN)
 });
 var sum = (values) => values.reduce((total, value) => total + value, 0);
 var wallClock = (build2, auditSeconds, now) => {
@@ -30950,7 +30950,7 @@ var costTable = ({
   now,
   runs
 }) => {
-  const auditSeconds = sum(runs.map((run84) => run84.wall_seconds ?? 0));
+  const auditSeconds = sum(runs.map((run85) => run85.wall_seconds ?? 0));
   const wall = wallClock(build2, auditSeconds, now);
   const rows = [
     buildRow(
@@ -31105,10 +31105,10 @@ var runRow2 = (row) => ({
   isRunningAction: isRunningAction(row),
   isSkipped: row.state === "skipped"
 });
-var workflowRow = (run84, checks) => {
-  const jobs = checks.filter(({ url: url2 }) => runIdOf(url2) === runIdOf(run84.url));
-  const [startedAt = run84.startedAt] = jobs.flatMap((job) => job.startedAt ?? []).toSorted((first, second) => Date.parse(first) - Date.parse(second));
-  return { ...run84, isActionsRun: false, startedAt };
+var workflowRow = (run85, checks) => {
+  const jobs = checks.filter(({ url: url2 }) => runIdOf(url2) === runIdOf(run85.url));
+  const [startedAt = run85.startedAt] = jobs.flatMap((job) => job.startedAt ?? []).toSorted((first, second) => Date.parse(first) - Date.parse(second));
+  return { ...run85, isActionsRun: false, startedAt };
 };
 var readRows = (context, sha2, required2) => {
   const read = (suffix, filter) => {
@@ -31141,7 +31141,7 @@ var readRows = (context, sha2, required2) => {
   const checks = parseLines(runs).map((row) => runRow2(row));
   return [
     ...checks,
-    ...parseLines(workflows).map((run84) => workflowRow(runRow2(run84), checks)),
+    ...parseLines(workflows).map((run85) => workflowRow(runRow2(run85), checks)),
     ...newestPerName(parseLines(statuses).map(toRow(commitStatusState)))
   ];
 };
@@ -31753,21 +31753,21 @@ var readFenceLine = (line) => {
   return { column, indent: indent2, isListed, quoteDepth, trimmed: rest.trim() };
 };
 var leavesContainer = (opener, line) => line.quoteDepth < opener.quoteDepth || opener.isListed && line.column < opener.column;
-var closesFence = (opener, line, run84) => run84.startsWith(/^(?:`+|~+)/.exec(opener.trimmed)?.[0] ?? "") && run84 === line.trimmed && !line.isListed && line.quoteDepth === opener.quoteDepth && line.column - opener.column <= FENCE_INDENT;
-var isUnplaceable = (opener, line, run84) => opener === void 0 ? isFenceLine(line.trimmed) && line.indent > FENCE_INDENT : run84 !== "" && leavesContainer(opener, line);
+var closesFence = (opener, line, run85) => run85.startsWith(/^(?:`+|~+)/.exec(opener.trimmed)?.[0] ?? "") && run85 === line.trimmed && !line.isListed && line.quoteDepth === opener.quoteDepth && line.column - opener.column <= FENCE_INDENT;
+var isUnplaceable = (opener, line, run85) => opener === void 0 ? isFenceLine(line.trimmed) && line.indent > FENCE_INDENT : run85 !== "" && leavesContainer(opener, line);
 var fencedLines = (lines2) => {
   const fenced = /* @__PURE__ */ new Set();
   let opener;
   for (const [index, line] of lines2.entries()) {
     const read = readFenceLine(line);
-    const run84 = /^(?:`{3,}|~{3,})/.exec(read.trimmed)?.[0] ?? "";
-    if (isUnplaceable(opener, read, run84)) {
+    const run85 = /^(?:`{3,}|~{3,})/.exec(read.trimmed)?.[0] ?? "";
+    if (isUnplaceable(opener, read, run85)) {
       for (let rest = index; rest < lines2.length; rest += 1) fenced.add(rest);
       break;
     }
     if (opener === void 0) {
       if (isFenceLine(read.trimmed)) opener = read;
-    } else if (closesFence(opener, read, run84)) {
+    } else if (closesFence(opener, read, run85)) {
       opener = void 0;
     } else {
       fenced.add(index);
@@ -32582,11 +32582,11 @@ var runStep = async (context, step) => {
   const result = await runCommand(context, step);
   if (!step.fallback?.applies(result)) return judgeStep(step, result);
   const { step: fallback } = step.fallback;
-  const run84 = judgeStep(fallback, await runCommand(context, fallback));
+  const run85 = judgeStep(fallback, await runCommand(context, fallback));
   return {
-    ...run84,
+    ...run85,
     log: `===== ${fallback.name}: ${commandLineOf(fallback)}
-${run84.log}`
+${run85.log}`
   };
 };
 var readySteps = (planned) => {
@@ -32609,12 +32609,12 @@ var runTogether = async (context, ready, logFile) => {
       runs[index] = await runStep(context, step);
     }
   }
-  const failing2 = runs.filter((run84) => run84.isFailing);
-  for (const run84 of [
+  const failing2 = runs.filter((run85) => run85.isFailing);
+  for (const run85 of [
     ...runs.filter((other) => !other.isFailing),
     ...failing2.toReversed()
   ]) {
-    context.effects.appendFile(logFile, run84.log);
+    context.effects.appendFile(logFile, run85.log);
   }
   return runs;
 };
@@ -32628,7 +32628,7 @@ var runSteps = async (context, {
   const skipped2 = [];
   for (const planned of steps) {
     const runs = await runTogether(context, readySteps(planned), logFile);
-    const failed = runs.find((run84) => run84.isFailing);
+    const failed = runs.find((run85) => run85.isFailing);
     if (failed !== void 0) {
       logEvent(context, { failed: failed.name, kind: "gate", label, tier });
       if (failed.abandoned !== void 0) throw failed.abandoned.error;
@@ -32639,8 +32639,8 @@ var runSteps = async (context, {
         logFile
       };
     }
-    for (const run84 of runs) {
-      (run84.isSkipped ? skipped2 : passed).push(run84.name);
+    for (const run85 of runs) {
+      (run85.isSkipped ? skipped2 : passed).push(run85.name);
     }
   }
   logEvent(context, {
@@ -32953,7 +32953,7 @@ var runTier = async (context, {
     })
   ];
   context.stage?.("Checks");
-  const run84 = async () => {
+  const run85 = async () => {
     const result = await timeStage(
       context,
       "Checks",
@@ -32963,7 +32963,7 @@ var runTier = async (context, {
     else if (result.isPassing) recordFinalPass(context);
     return result;
   };
-  return withNewFilesMarked(context, newFiles ?? [], run84);
+  return withNewFilesMarked(context, newFiles ?? [], run85);
 };
 var runGate = async (context, tier, label) => runTier(context, { label, tier });
 var runFixGate = async (context, label, {
@@ -33112,11 +33112,11 @@ var runGh2 = (context, ...args) => {
   });
   return { isOk: result.exitCode === 0, stdout: result.stdout.trim() };
 };
-var attemptOf = (context, run84) => {
+var attemptOf = (context, run85) => {
   const { stdout } = runGh2(
     context,
     "view",
-    run84,
+    run85,
     "--json",
     "attempt,status",
     "--jq",
@@ -33125,36 +33125,36 @@ var attemptOf = (context, run84) => {
   const [, number4, status] = /^(\d+) (\w+)$/.exec(stdout) ?? [];
   return number4 === void 0 ? void 0 : { isCompleted: status === "completed", number: Number(number4) };
 };
-var restart = async (context, run84, { head, required: required2 }) => {
-  const stuck = attemptOf(context, run84);
-  if (stuck === void 0) return { isLeftCancelled: false, run: run84 };
-  const ended = { hasEnded: true, isLeftCancelled: false, run: run84 };
+var restart = async (context, run85, { head, required: required2 }) => {
+  const stuck = attemptOf(context, run85);
+  if (stuck === void 0) return { isLeftCancelled: false, run: run85 };
+  const ended = { hasEnded: true, isLeftCancelled: false, run: run85 };
   if (stuck.isCompleted) return ended;
-  const isCancelled = runGh2(context, "cancel", run84).isOk;
-  if (!isCancelled && attemptOf(context, run84)?.isCompleted === true) {
+  const isCancelled = runGh2(context, "cancel", run85).isOk;
+  if (!isCancelled && attemptOf(context, run85)?.isCompleted === true) {
     return ended;
   }
   const { state } = context;
   if (isCancelled) {
-    state.ciLeftCancelled = [...state.ciLeftCancelled ?? [], run84];
+    state.ciLeftCancelled = [...state.ciLeftCancelled ?? [], run85];
   }
   const isEnded = await pollUntil(
     context,
     CANCEL_POLLS,
-    () => attemptOf(context, run84)?.isCompleted === true
+    () => attemptOf(context, run85)?.isCompleted === true
   );
-  const replaced = isEnded ? readRows(context, head, required2)?.filter((row) => runIdOf(row.url) === run84).map(({ id }) => id) : void 0;
-  if (isStopped(context) || !runGh2(context, "rerun", run84).isOk) {
-    return { isLeftCancelled: isCancelled, run: run84 };
+  const replaced = isEnded ? readRows(context, head, required2)?.filter((row) => runIdOf(row.url) === run85).map(({ id }) => id) : void 0;
+  if (isStopped(context) || !runGh2(context, "rerun", run85).isOk) {
+    return { isLeftCancelled: isCancelled, run: run85 };
   }
-  state.ciLeftCancelled = state.ciLeftCancelled?.filter((left) => left !== run84);
-  return { isLeftCancelled: false, number: stuck.number, replaced, run: run84 };
+  state.ciLeftCancelled = state.ciLeftCancelled?.filter((left) => left !== run85);
+  return { isLeftCancelled: false, number: stuck.number, replaced, run: run85 };
 };
 var hasNewResults = (context, restarts, { head, required: required2, rows }) => {
   if (restarts.some((restarted) => restarted.replaced === void 0)) {
     return false;
   }
-  const runs = new Set(restarts.map(({ run: run84 }) => run84));
+  const runs = new Set(restarts.map(({ run: run85 }) => run85));
   const replaced = /* @__PURE__ */ new Set([
     ...rows.filter((row) => runs.has(runIdOf(row.url) ?? "")).map(({ id }) => id),
     ...restarts.flatMap((restarted) => restarted.replaced ?? [])
@@ -33170,8 +33170,8 @@ var waitForReruns = async (context, restarts, waited) => (
   // cancelled one's checks: a failure, or a skipped job that reads as a pass.
   // A run can also stay open on a job no required check waits for.
   pollUntil(context, RERUN_POLLS, () => {
-    const attempts = restarts.map(({ number: number4 = 0, run: run84 }) => {
-      const now = attemptOf(context, run84);
+    const attempts = restarts.map(({ number: number4 = 0, run: run85 }) => {
+      const now = attemptOf(context, run85);
       return now !== void 0 && now.number > number4 ? now : void 0;
     });
     if (attempts.includes(void 0)) return false;
@@ -33187,38 +33187,38 @@ var rerunStuckChecks = async (context, { head, required: required2 }) => {
   if (stuck.length === 0) return { isFinished: true, leftCancelled: [] };
   const runs = stuckRuns(rows, stuck);
   const restarts = await Promise.all(
-    runs.map(async (run84) => restart(context, run84, { head, required: required2 }))
+    runs.map(async (run85) => restart(context, run85, { head, required: required2 }))
   );
   const started = restarts.filter(({ hasEnded: hasEnded2 }) => hasEnded2 !== true);
   const isRerun = restarts.length > 0 && started.every(({ number: number4 }) => number4 !== void 0) && await waitForReruns(context, started, { head, required: required2, rows });
-  const leftCancelled = restarts.filter(({ isLeftCancelled }) => isLeftCancelled).map(({ run: run84 }) => run84);
+  const leftCancelled = restarts.filter(({ isLeftCancelled }) => isLeftCancelled).map(({ run: run85 }) => run85);
   logEvent(context, { isRerun, kind: "ci-rerun", leftCancelled, runs, stuck });
   return { isFinished: isRerun, leftCancelled };
 };
 var rerunFailedChecks = async (context, failed) => {
   const runs = [...new Set(failed.flatMap(({ url: url2 }) => runIdOf(url2) ?? []))];
   const started = await Promise.all(
-    runs.map(async (run84) => {
+    runs.map(async (run85) => {
       const isEnded = await pollUntil(
         context,
         RERUN_POLLS,
-        () => attemptOf(context, run84)?.isCompleted !== false
+        () => attemptOf(context, run85)?.isCompleted !== false
       );
-      const number4 = attemptOf(context, run84)?.number;
-      return isEnded && number4 !== void 0 && runGh2(context, "rerun", run84, "--failed").isOk ? [{ number: number4, run: run84 }] : [];
+      const number4 = attemptOf(context, run85)?.number;
+      return isEnded && number4 !== void 0 && runGh2(context, "rerun", run85, "--failed").isOk ? [{ number: number4, run: run85 }] : [];
     })
   );
   const restarts = started.flat();
   logEvent(context, {
     kind: "ci-rerun-failed",
-    runs: restarts.map(({ run: run84 }) => run84)
+    runs: restarts.map(({ run: run85 }) => run85)
   });
   if (restarts.length === 0) return "none";
   const isFinished = await pollUntil(
     context,
     RERUN_POLLS,
-    () => restarts.every(({ number: number4, run: run84 }) => {
-      const now = attemptOf(context, run84);
+    () => restarts.every(({ number: number4, run: run85 }) => {
+      const now = attemptOf(context, run85);
       return now !== void 0 && now.number > number4 && now.isCompleted;
     })
   );
@@ -33229,20 +33229,20 @@ var rerunFailedChecks = async (context, failed) => {
 var STALE_CHECK_SPACING_SECONDS = 120;
 var staleChecks = (context, rows, required2) => {
   const pending = rows.filter(({ name, state }) => state === "pending" && required2.includes(name)).flatMap(({ name, url: url2 }) => {
-    const [, run84, job] = /\/actions\/runs\/(\d+)\/job\/(\d+)/.exec(url2) ?? [];
-    return run84 === void 0 || job === void 0 ? [] : [{ job, name, run: run84 }];
+    const [, run85, job] = /\/actions\/runs\/(\d+)\/job\/(\d+)/.exec(url2) ?? [];
+    return run85 === void 0 || job === void 0 ? [] : [{ job, name, run: run85 }];
   });
   const ended = new Set(
-    [...new Set(pending.map(({ run: run84 }) => run84))].filter(
-      (run84) => attemptOf(context, run84)?.isCompleted === true
+    [...new Set(pending.map(({ run: run85 }) => run85))].filter(
+      (run85) => attemptOf(context, run85)?.isCompleted === true
     )
   );
-  return pending.filter(({ run: run84 }) => ended.has(run84));
+  return pending.filter(({ run: run85 }) => ended.has(run85));
 };
 var describeStale = (stale) => {
-  const isRunShared = new Set(stale.map(({ run: run84 }) => run84)).size < stale.length;
+  const isRunShared = new Set(stale.map(({ run: run85 }) => run85)).size < stale.length;
   const described = stale.map(
-    ({ job, name, run: run84 }) => `GitHub still lists required check ${name} as running although its Actions run ${run84} has ended; start the job again with \`gh run rerun --job ${job}\``
+    ({ job, name, run: run85 }) => `GitHub still lists required check ${name} as running although its Actions run ${run85} has ended; start the job again with \`gh run rerun --job ${job}\``
   ).join("; ");
   return isRunShared ? `${described} (GitHub restarts one job of a run at a time)` : described;
 };
@@ -33252,13 +33252,13 @@ var rerunStaleChecks = (context, stale, { names }) => {
   const left = [];
   const waiting = [];
   for (const check2 of stale) {
-    const { job, name, run: run84 } = check2;
+    const { job, name, run: run85 } = check2;
     if (names.has(name)) {
       left.push(check2);
-    } else if (restartedRuns.has(run84)) {
+    } else if (restartedRuns.has(run85)) {
       waiting.push(name);
     } else if (runGh2(context, "rerun", "--job", job).isOk) {
-      restartedRuns.add(run84);
+      restartedRuns.add(run85);
       restarted.push(name);
     } else {
       left.push(check2);
@@ -35807,9 +35807,9 @@ var withoutBlocks = (context, text) => {
     String.raw`(\n?)^${escapeRegExp(excludeStart(context))}(${escapeRegExp(ADDED_NEWLINE)})?$[\s\S]*?(?:^${escapeRegExp(excludeEnd(context))}(?:\n|$(?![\s\S]))|(?![\s\S]))`,
     "gm"
   );
-  const matches = [...text.matchAll(blocks)];
+  const matches2 = [...text.matchAll(blocks)];
   let kept = text;
-  for (const match of matches.toReversed()) {
+  for (const match of matches2.toReversed()) {
     const [block3, newline = "", added] = match;
     const after = kept.slice(match.index + block3.length);
     const separator = added !== void 0 && after === "" ? "" : newline;
@@ -36727,10 +36727,10 @@ var instructionProseFor = (context, classes) => {
   if (!classes.ok) return () => true;
   const { instruction } = classes.classes;
   if (instruction.length === 0) return () => true;
-  const matches = globMatcher(instruction);
+  const matches2 = globMatcher(instruction);
   const mentions = instructionWikiMentions(context, instruction);
   if (mentions === void 0) return () => true;
-  return (file2) => matches(file2) || file2.startsWith("wiki/") && file2.endsWith(".md") && !isNeverInstruction(file2) && mentions.includes(file2);
+  return (file2) => matches2(file2) || file2.startsWith("wiki/") && file2.endsWith(".md") && !isNeverInstruction(file2) && mentions.includes(file2);
 };
 var LINK_MODES = /* @__PURE__ */ new Set(["120000", "160000"]);
 var unprovableModePaths = (context, range) => {
@@ -37416,7 +37416,7 @@ var readRun = (context, runs, runId) => {
     cwd: context.root,
     timeoutSeconds: GH_TIMEOUT_SECONDS
   }).stdout;
-  const run84 = runs.get(runId) ?? {
+  const run85 = runs.get(runId) ?? {
     jobs: view(
       "--json",
       "jobs",
@@ -37425,8 +37425,8 @@ var readRun = (context, runs, runId) => {
     ),
     log: view("--log-failed")
   };
-  runs.set(runId, run84);
-  return run84;
+  runs.set(runId, run85);
+  return run85;
 };
 var failureLogTail = ({ jobs, log }, row, required2) => {
   const tail = tailPerJob(log.trimEnd().split("\n"), {
@@ -37494,12 +37494,12 @@ var judgeFailures = (context, checks, redOnBase) => {
         name
       });
     } else {
-      const run84 = readRun(context, runs, runId);
+      const run85 = readRun(context, runs, runId);
       const ownFindings = isRequiredWorkflow(name) ? [] : required2;
-      if (isServiceFailure(run84, name, ownFindings)) {
+      if (isServiceFailure(run85, name, ownFindings)) {
         notOurs.push(`${name}: the CI service broke before a step failed`);
       } else {
-        blamed.push({ log: failureLogTail(run84, row, ownFindings), name });
+        blamed.push({ log: failureLogTail(run85, row, ownFindings), name });
       }
     }
   }
@@ -38012,7 +38012,7 @@ var readPastRuns = (context, pr) => {
   const entries = readRunEntries(context);
   const recorded = new Set(entries.map((entry) => entry.audit_folder));
   const runs = [...entries, ...olderRuns(context, recorded)];
-  return runs.filter((run84) => pr === void 0 || run84.pr === pr).toSorted(
+  return runs.filter((run85) => pr === void 0 || run85.pr === pr).toSorted(
     (first, second) => first.started_at.localeCompare(second.started_at)
   );
 };
@@ -38021,15 +38021,15 @@ var tallyLine = (runs) => {
   const label = "Runs on this pull request, on this machine:";
   if (runs.length === 0) return `${label} none recorded`;
   const isCostLow = runs.some(
-    (run84) => run84.cost_usd === void 0 || run84.has_unpriced === true || run84.isOlderRecord === true
+    (run85) => run85.cost_usd === void 0 || run85.has_unpriced === true || run85.isOlderRecord === true
   );
   const isTimeLow = runs.some(
-    (run84) => run84.wall_seconds === void 0 || run84.isOlderRecord === true
+    (run85) => run85.wall_seconds === void 0 || run85.isOlderRecord === true
   );
-  const cost = money(sum2(runs.map((run84) => run84.cost_usd ?? 0)));
-  const wall = duration3(sum2(runs.map((run84) => run84.wall_seconds ?? 0)));
-  const notClean = runs.filter((run84) => run84.verdict !== "clean").length;
-  const unfinished = runs.filter((run84) => run84.ended_at === void 0).length;
+  const cost = money(sum2(runs.map((run85) => run85.cost_usd ?? 0)));
+  const wall = duration3(sum2(runs.map((run85) => run85.wall_seconds ?? 0)));
+  const notClean = runs.filter((run85) => run85.verdict !== "clean").length;
+  const unfinished = runs.filter((run85) => run85.ended_at === void 0).length;
   const unfinishedNote = unfinished === 0 ? "" : `, ${unfinished} of them with no recorded end`;
   return [
     `${label} ${runs.length} (${notClean} not clean${unfinishedNote})`,
@@ -38037,24 +38037,24 @@ var tallyLine = (runs) => {
     `${isTimeLow ? "at least " : ""}${wall}`
   ].join(", ");
 };
-var outcomeOf = (run84) => {
-  if (run84.ended_at === void 0) return "no recorded end";
-  return run84.stopped_on_findings === true ? "parked on findings" : run84.verdict;
+var outcomeOf = (run85) => {
+  if (run85.ended_at === void 0) return "no recorded end";
+  return run85.stopped_on_findings === true ? "parked on findings" : run85.verdict;
 };
 var NOT_KNOWN2 = "not known";
 var durationText = (seconds) => seconds === void 0 ? NOT_KNOWN2 : duration3(Math.max(0, seconds));
 var runsTable = (runs) => [
   "| Run | Outcome | Raised | Fixed | Left | Cost | Time | Without the CI wait |",
   "|---:|---|---:|---:|---:|---:|---:|---:|",
-  ...runs.map((run84, index) => {
-    const { ci_wait_seconds: wait, findings, wall_seconds: wall } = run84;
+  ...runs.map((run85, index) => {
+    const { ci_wait_seconds: wait, findings, wall_seconds: wall } = run85;
     const cells = [
       index + 1,
-      outcomeOf(run84),
+      outcomeOf(run85),
       findings?.raised ?? NOT_KNOWN2,
       findings?.fixed ?? NOT_KNOWN2,
       findings?.left ?? NOT_KNOWN2,
-      runCostText(run84),
+      runCostText(run85),
       durationText(wall),
       durationText(
         wall === void 0 || wait === void 0 ? void 0 : wall - Math.round(wait)
@@ -38063,12 +38063,12 @@ var runsTable = (runs) => [
     return `| ${cells.join(" | ")} |`;
   })
 ];
-var ciSecondsBetween = (previous, run84) => {
-  if (run84.ci_before === void 0) return void 0;
+var ciSecondsBetween = (previous, run85) => {
+  if (run85.ci_before === void 0) return void 0;
   const from = Date.parse(previous.ended_at ?? previous.started_at);
-  const to = Date.parse(run84.started_at);
+  const to = Date.parse(run85.started_at);
   return sum2(
-    run84.ci_before.map(
+    run85.ci_before.map(
       (span) => Math.max(
         0,
         Math.min(Date.parse(span.completed_at), to) - Math.max(Date.parse(span.started_at), from)
@@ -38084,16 +38084,16 @@ var elapsedLine = (runs) => {
   const seconds = Math.round(
     (Date.parse(last.ended_at) - Date.parse(first.started_at)) / 1e3
   );
-  const waits = runs.flatMap((run84, index) => {
+  const waits = runs.flatMap((run85, index) => {
     const previous = runs[index - 1];
     return [
-      run84.ci_wait_seconds,
-      ...previous === void 0 ? [] : [ciSecondsBetween(previous, run84)]
+      run85.ci_wait_seconds,
+      ...previous === void 0 ? [] : [ciSecondsBetween(previous, run85)]
     ];
   });
   const known = waits.filter((wait) => wait !== void 0);
   const without = known.length === waits.length ? `${duration3(Math.max(0, seconds - Math.round(sum2(known))))} without the CI wait` : "the CI wait is not known";
-  const bound = runs.some((run84) => run84.isOlderRecord === true) ? "at least " : "";
+  const bound = runs.some((run85) => run85.isOlderRecord === true) ? "at least " : "";
   return `From the first run's start to the clean verdict: ${bound}${duration3(seconds)}; ${without}`;
 };
 var quantile = (values, share) => {
@@ -38132,7 +38132,7 @@ var estimateLine = (runs, kind) => {
 };
 var runsLines = (context, pr) => {
   const past = readPastRuns(context);
-  const own2 = past.filter((run84) => run84.pr === pr);
+  const own2 = past.filter((run85) => run85.pr === pr);
   return [
     tallyLine(own2),
     ...own2.length === 0 ? [] : ["", ...runsTable(own2), ""],
@@ -38147,9 +38147,9 @@ var AFTER_STOP_FLAG = "--after-stop";
 var PARKS_BEFORE_STOP = 3;
 var parksInARow = (runs) => {
   let parks = 0;
-  for (const run84 of runs) {
-    if (run84.verdict === "clean" || run84.after_stop === true) parks = 0;
-    if (run84.stopped_on_findings === true) parks += 1;
+  for (const run85 of runs) {
+    if (run85.verdict === "clean" || run85.after_stop === true) parks = 0;
+    if (run85.stopped_on_findings === true) parks += 1;
   }
   return parks;
 };
@@ -41439,7 +41439,7 @@ var porcelainZPaths = (out) => {
 var APPROVED_WORDING_HEADING = "## Approved wording";
 var DESIGN_CHOICES_HEADING = "## Design choices";
 var fenceMark = (line) => /^ {0,3}(`{3,}(?!.*`)|~{3,})/.exec(line)?.[1];
-var firstUnfenced = (lines2, matches) => {
+var firstUnfenced = (lines2, matches2) => {
   let fence2;
   let openedAt = 0;
   const index = lines2.findIndex((line, at) => {
@@ -41447,7 +41447,7 @@ var firstUnfenced = (lines2, matches) => {
     if (fence2 === void 0) {
       fence2 = mark;
       openedAt = at;
-      return matches(line);
+      return matches2(line);
     }
     if (mark?.startsWith(fence2) === true && line.trim() === mark) {
       fence2 = void 0;
@@ -41455,7 +41455,7 @@ var firstUnfenced = (lines2, matches) => {
     return false;
   });
   if (index !== -1 || fence2 === void 0) return index;
-  const after = firstUnfenced(lines2.slice(openedAt + 1), matches);
+  const after = firstUnfenced(lines2.slice(openedAt + 1), matches2);
   return after === -1 ? -1 : openedAt + 1 + after;
 };
 var sectionSpan = (lines2, heading) => {
@@ -43195,7 +43195,7 @@ var answerFailure = async (session, gate, isManifestRepaired) => {
 };
 var gateWithRepairs = async (session, targets, pass = "") => {
   const stem = `fix-${session.round}${pass}`;
-  const fixGate = async (run84) => {
+  const fixGate = async (run85) => {
     noteClaimedStories(session, targets);
     const weak = targets.filter(isWeakTest);
     const weakClasses = new Set(weak.map(findingClass));
@@ -43206,7 +43206,7 @@ var gateWithRepairs = async (session, targets, pass = "") => {
       (entry) => weakClasses.has(entry.findingClass)
     );
     const gated = isWeakFixInTree ? { ...session.context, suite: void 0 } : session.context;
-    return runFixGate(gated, `${stem}-${run84}`, {
+    return runFixGate(gated, `${stem}-${run85}`, {
       manifestStep: () => releaseManifestStep(session),
       newFiles: stageablePaths(session)
     });
@@ -44581,30 +44581,30 @@ var recordFailure = (context, { logFile }) => {
   added.challengerText = "a failing test suite is not challenged";
   return added;
 };
-var recordSuite = (context, run84) => {
+var recordSuite = (context, run85) => {
   const { state, suite } = context;
   if (suite === void 0) return;
   logEvent(context, {
-    head: run84.head,
-    isPassing: run84.isPassing,
-    isTimedOut: run84.isTimedOut,
+    head: run85.head,
+    isPassing: run85.isPassing,
+    isTimedOut: run85.isTimedOut,
     kind: "suite"
   });
-  suite.last = { head: run84.head, isPassing: run84.isPassing };
-  if (!run84.isPassing) {
-    suite.finding = recordFailure(context, run84);
+  suite.last = { head: run85.head, isPassing: run85.isPassing };
+  if (!run85.isPassing) {
+    suite.finding = recordFailure(context, run85);
     return;
   }
-  state.suitePassedHead = run84.head;
-  settleSuiteOwed(context, run84.head);
+  state.suitePassedHead = run85.head;
+  settleSuiteOwed(context, run85.head);
   if (suite.finding !== void 0) suite.finding.outcome = "fixed";
 };
 var suitePark = (reason) => new AuditStop("parked", reason);
-var settleTimeout = async (context, name, { first, run: run84 }) => first.isTimedOut ? run84(context, `${name}-again`) : first;
-var runSuiteAlone = async (context, name, run84) => settleTimeout(context, name, { first: await run84(context, name), run: run84 });
-var runDueSuite = async (context, name, run84) => {
+var settleTimeout = async (context, name, { first, run: run85 }) => first.isTimedOut ? run85(context, `${name}-again`) : first;
+var runSuiteAlone = async (context, name, run85) => settleTimeout(context, name, { first: await run85(context, name), run: run85 });
+var runDueSuite = async (context, name, run85) => {
   if (isSuiteDue(context)) {
-    recordSuite(context, await runSuiteAlone(context, name, run84));
+    recordSuite(context, await runSuiteAlone(context, name, run85));
   }
 };
 var parkOnFailingSuite = (context) => {
@@ -46847,13 +46847,13 @@ var statedTexts = (requirement, sources) => {
   const longestRun = sentencesOf(requirement.quote ?? "").length + 1;
   for (let size = 1; size <= longestRun; size += 1) {
     const runs = sentences.slice(0, Math.max(sentences.length - size + 1, 0)).map((_sentence, start) => sentences.slice(start, start + size).join(" ")).filter(
-      (run84) => withQuotedSources([described], {
+      (run85) => withQuotedSources([described], {
         ...sources,
-        context: { ...sources.context, description: run84 }
+        context: { ...sources.context, description: run85 }
       }).kept.length > 0
     );
     if (runs.length > 0) {
-      return runs.map((run84) => run84.replace(CLOSING_PUNCTUATION_PATTERN, ""));
+      return runs.map((run85) => run85.replace(CLOSING_PUNCTUATION_PATTERN, ""));
     }
   }
   return [];
@@ -47857,14 +47857,14 @@ var replaceBuildCost = (context, published) => {
   const { calls, verdict, wallSeconds } = published;
   const excluded = path95.join(auditFolder, "child-sessions.txt");
   const history = readRunEntries(context);
-  const runs = history.filter((run84) => run84.pr === pr).toSorted(
+  const runs = history.filter((run85) => run85.pr === pr).toSorted(
     (first, second) => first.started_at.localeCompare(second.started_at)
   );
-  if (!history.some((run84) => run84.audit_folder === auditFolder)) {
+  if (!history.some((run85) => run85.audit_folder === auditFolder)) {
     runs.push({ audit: auditLabel(published), wall_seconds: wallSeconds });
   }
   const sessions = /* @__PURE__ */ new Set([
-    ...history.flatMap((run84) => run84.child_sessions ?? []),
+    ...history.flatMap((run85) => run85.child_sessions ?? []),
     ...calls.map((call) => spendSessionId(call))
   ]);
   sessions.delete("");
@@ -47961,19 +47961,19 @@ var offerLine = (state) => {
   if (state.route !== "default" || signal === void 0) return void 0;
   return signal.isFired ? `specialist audit offered: ${signal.reasons.join("; ")}` : "specialist audit not offered";
 };
-var closingLines = (run84, state, {
+var closingLines = (run85, state, {
   movedAside,
   securityRecord,
   summary,
   verdict
 }) => [
-  preexistingLine(run84, state, securityRecord),
+  preexistingLine(run85, state, securityRecord),
   ...droppedFixLines(state),
   exemptedLine(summary),
-  owedSuiteLine(run84, state),
+  owedSuiteLine(run85, state),
   movedAside,
   draftLine(state, verdict),
-  stopLine(run84, run84.pr),
+  stopLine(run85, run85.pr),
   offerLine(state)
 ].filter((line) => line !== void 0);
 
@@ -48747,7 +48747,7 @@ var PLAIN_MARKER = `${THREAD_MARKER} -->`;
 var KEYED_MARKER = /^<!-- gaia-audit-thread key=(\w+) -->/;
 var keyedMarker = (key) => `${THREAD_MARKER} key=${key} -->`;
 var RUN_MARKER = `${THREAD_MARKER} run=`;
-var runMarker = (run84) => `${RUN_MARKER}${run84} -->`;
+var runMarker = (run85) => `${RUN_MARKER}${run85} -->`;
 var markerKey = (body) => KEYED_MARKER.exec(body)?.[1];
 var findingText = ({
   severity,
@@ -50007,8 +50007,8 @@ var scrubForGitHubChecked = (context, text) => {
     { effects, machineryRoot, root },
     scrubbed.replaceAll(/\\([[\\\]`])/g, "$1").replaceAll(/\]\(|<br>/g, " $&")
   );
-  const matches = scan.stdout.split("\n").map((line) => /^line \d+: (.+)$/.exec(line)?.[1]).filter((match) => match !== void 0 && match !== "");
-  const isAnswered = scan.exitCode === 0 || scan.exitCode === 1 && matches.length > 0;
+  const matches2 = scan.stdout.split("\n").map((line) => /^line \d+: (.+)$/.exec(line)?.[1]).filter((match) => match !== void 0 && match !== "");
+  const isAnswered = scan.exitCode === 0 || scan.exitCode === 1 && matches2.length > 0;
   if (!isAnswered) {
     appendEvent(effects, auditFolder, {
       exitCode: scan.exitCode,
@@ -50025,7 +50025,7 @@ ${placeholder}
     };
   }
   for (const match of new Set(
-    matches.flatMap((each) => [...spellingsOf(each)])
+    matches2.flatMap((each) => [...spellingsOf(each)])
   )) {
     scrubbed = withoutReference(scrubbed, match);
   }
@@ -50043,8 +50043,8 @@ var securityTest = ({
   const set2 = runSecuritySet(state.findings, recordedAccepts(state));
   return (finding) => isFlagged(finding) || isCoveredBy(set2, finding);
 };
-var refreshThreads = (run84, github) => {
-  const { context, known, threads } = run84;
+var refreshThreads = (run85, github) => {
+  const { context, known, threads } = run85;
   const before = JSON.stringify(threads);
   const { findings } = context.state;
   const isSecurityNow = securityTest(context);
@@ -50052,7 +50052,7 @@ var refreshThreads = (run84, github) => {
     { effects: github.effects, root: context.root },
     { findings, known, threads }
   );
-  run84.known = matched;
+  run85.known = matched;
   for (const [finding, thread] of matched) {
     const { line, raisedAt, summary } = finding;
     if (isSecurityNow(finding)) thread.isSecurity = true;
@@ -50073,7 +50073,7 @@ var refreshThreads = (run84, github) => {
       (summary) => isSecurityNow({ file: file2, isSecurity, summary, trackedFile: file2 })
     );
   }
-  if (JSON.stringify(threads) !== before) saveThreads(run84, github);
+  if (JSON.stringify(threads) !== before) saveThreads(run85, github);
 };
 var markedText = ({ context }, { effects }, { marker, text }) => {
   const checked = scrubForGitHubChecked({ ...context, effects }, text);
@@ -50082,16 +50082,16 @@ ${checked.text}`;
 };
 
 // src/audit/finding-threads-answer.ts
-var lookUpIds = (run84, github) => {
-  const missing = run84.threads.filter(({ threadId }) => threadId === void 0);
+var lookUpIds = (run85, github) => {
+  const missing = run85.threads.filter(({ threadId }) => threadId === void 0);
   if (missing.length === 0) return true;
-  const opened = readOpenedThreads(github, run84.context.pullRequestId);
+  const opened = readOpenedThreads(github, run85.context.pullRequestId);
   if (opened === void 0) return false;
   for (const { key, ...ids } of opened) {
     const thread = missing.find((entry) => entry.key === key);
     if (thread !== void 0) Object.assign(thread, ids);
   }
-  saveThreads(run84, github);
+  saveThreads(run85, github);
   return true;
 };
 var isReplyOwed = ({ said, thread }) => said !== thread.said;
@@ -50114,37 +50114,37 @@ var release2 = ({ threads }, review, isSent) => {
     }
   }
 };
-var confirmReplies = async (run84, github) => {
+var confirmReplies = async (run85, github) => {
   const reviews = new Set(
-    run84.threads.flatMap(({ unconfirmed }) => unconfirmed?.review ?? [])
+    run85.threads.flatMap(({ unconfirmed }) => unconfirmed?.review ?? [])
   );
   for (const review of reviews) {
     const state = await reviewState(github, review);
     const isSettled2 = state === "sent" || state === "gone" || state === "pending" && deleteReview(github, review);
     if (isSettled2) {
-      release2(run84, review, state === "sent");
-      saveThreads(run84, github);
+      release2(run85, review, state === "sent");
+      saveThreads(run85, github);
     }
   }
 };
-var reply = async (run84, github, owed) => {
+var reply = async (run85, github, owed) => {
   const held = [];
   const replies = owed.filter(isReplyOwed).flatMap(({ said, text, thread, threadId }) => {
-    const body = markedText(run84, github, { marker: PLAIN_MARKER, text });
+    const body = markedText(run85, github, { marker: PLAIN_MARKER, text });
     const onUnconfirmed = (review) => {
       thread.unconfirmed = { review, said };
       held.push(threadId);
     };
     return body === void 0 ? [] : [{ body, onUnconfirmed, threadId }];
   });
-  const landed = await sendReplies(github, run84.context.pullRequestId, replies);
+  const landed = await sendReplies(github, run85.context.pullRequestId, replies);
   if (landed.size === 0 && held.length === 0) return;
   for (const { said, thread, threadId } of owed) {
     if (landed.has(threadId)) markSaid(thread, said);
   }
-  saveThreads(run84, github);
+  saveThreads(run85, github);
 };
-var resolve = async (run84, github, owed) => {
+var resolve = async (run85, github, owed) => {
   const changes = owed.filter(
     (entry) => !isReplyOwed(entry) && entry.isResolved !== entry.thread.isResolved
   );
@@ -50153,22 +50153,22 @@ var resolve = async (run84, github, owed) => {
   for (const { isResolved, thread, threadId } of changes) {
     if (changed2.has(threadId)) thread.isResolved = isResolved;
   }
-  saveThreads(run84, github);
+  saveThreads(run85, github);
 };
-var answerThreads = async (run84, github, published) => {
+var answerThreads = async (run85, github, published) => {
   const takeDue = () => {
-    refreshThreads(run84, github);
-    return threadsDue(run84, published);
+    refreshThreads(run85, github);
+    return threadsDue(run85, published);
   };
-  await confirmReplies(run84, github);
+  await confirmReplies(run85, github);
   if (takeDue().length === 0) return;
-  lookUpIds(run84, github);
+  lookUpIds(run85, github);
   const owed = takeDue().flatMap((due) => {
     const { threadId } = due.thread;
     return threadId === void 0 ? [] : [{ ...due, threadId }];
   });
-  await reply(run84, github, owed);
-  await resolve(run84, github, owed);
+  await reply(run85, github, owed);
+  await resolve(run85, github, owed);
 };
 
 // src/audit/finding-threads-open.ts
@@ -50378,9 +50378,9 @@ var withCommentLinks = (links, pr, commentOf) => ({
 });
 
 // src/audit/finding-threads-links.ts
-var holdersOf = (run84, thread) => [...run84?.known ?? []].filter(([, held]) => held === thread).map(([finding]) => finding);
-var commentOfRun = (run84) => ({ file: file2, lines: lines2, summary }) => {
-  const linkable = (run84?.threads ?? []).filter(
+var holdersOf = (run85, thread) => [...run85?.known ?? []].filter(([, held]) => held === thread).map(([finding]) => finding);
+var commentOfRun = (run85) => ({ file: file2, lines: lines2, summary }) => {
+  const linkable = (run85?.threads ?? []).filter(
     (thread) => thread.commentId !== void 0 && !thread.isSecurity
   );
   const threads = linkable.filter(
@@ -50388,21 +50388,21 @@ var commentOfRun = (run84) => ({ file: file2, lines: lines2, summary }) => {
   );
   const onLine = threads.find(({ line }) => lines2.includes(line));
   return (onLine ?? threads.findLast((thread) => {
-    const holders = holdersOf(run84, thread);
+    const holders = holdersOf(run85, thread);
     return lines2.every((line) => line <= 0) || threads.length === 1 && holders.length === 0 || holders.some(({ line = 0 }) => lines2.includes(line));
   }))?.commentId;
 };
-var earlyLinks = (run84, github) => {
-  const context = { effects: github.effects, root: run84.context.root };
+var earlyLinks = (run85, github) => {
+  const context = { effects: github.effects, root: run85.context.root };
   try {
     return withCommentLinks(
       rowLinks(context, {
-        head: run84.context.preAuditHead,
+        head: run85.context.preAuditHead,
         prHead: void 0,
         repository: repositoryView(context)
       }),
       github.pr,
-      commentOfRun(run84)
+      commentOfRun(run85)
     );
   } catch (error62) {
     github.onFailure("read the repository", String(error62));
@@ -50411,8 +50411,8 @@ var earlyLinks = (run84, github) => {
 };
 
 // src/audit/finding-threads-open.ts
-var placedIn = (run84, { effects, onFailure }, findings) => {
-  const context = { ...run84.context, effects };
+var placedIn = (run85, { effects, onFailure }, findings) => {
+  const context = { ...run85.context, effects };
   const { preAuditHead } = context;
   const cited = findings.flatMap((finding) => {
     const { file: file2, line, raisedAt, trackedFile } = finding;
@@ -50425,8 +50425,8 @@ var placedIn = (run84, { effects, onFailure }, findings) => {
     return shifted === void 0 ? [] : [{ file: trackedFile, finding, line: shifted }];
   });
   if (cited.length === 0) return [];
-  run84.lines ??= pullRequestLines(context, preAuditHead);
-  const { lines: lines2 } = run84;
+  run85.lines ??= pullRequestLines(context, preAuditHead);
+  const { lines: lines2 } = run85;
   if (lines2 === void 0) {
     onFailure("read the pull request diff", `git gave none at ${preAuditHead}`);
     return [];
@@ -50439,10 +50439,10 @@ var findingModels = ({ calls, machineryRoot }, { effects }) => [
     calls.filter(({ kind }) => FINDING_KINDS.has(kind)).map(({ model }) => shownModel({ effects, machineryRoot }, model)).filter((model) => model !== void 0)
   )
 ];
-var openEntries = (run84, placed) => {
+var openEntries = (run85, placed) => {
   for (const entry of placed) {
     const { file: file2, finding, line } = entry;
-    if (!run84.known.has(finding)) {
+    if (!run85.known.has(finding)) {
       const problem = statedProblem(finding.summary);
       const thread = {
         file: file2,
@@ -50451,58 +50451,58 @@ var openEntries = (run84, placed) => {
         key: randomUUID5().replaceAll("-", ""),
         line,
         problem,
-        raisedAt: run84.context.preAuditHead,
+        raisedAt: run85.context.preAuditHead,
         said: "found",
         shownProblem: problem
       };
-      run84.known.set(finding, thread);
-      run84.threads.push(thread);
-      run84.opening.push({ ...entry, thread });
+      run85.known.set(finding, thread);
+      run85.threads.push(thread);
+      run85.opening.push({ ...entry, thread });
     }
   }
 };
-var dropEntries = (run84, isDropped) => {
+var dropEntries = (run85, isDropped) => {
   const gone = new Set(
-    run84.opening.filter(isDropped).map(({ thread }) => {
-      run84.dropped.add(thread.key);
+    run85.opening.filter(isDropped).map(({ thread }) => {
+      run85.dropped.add(thread.key);
       return thread;
     })
   );
-  run84.opening = run84.opening.filter(({ thread }) => !gone.has(thread));
-  run84.threads = run84.threads.filter((thread) => !gone.has(thread));
-  for (const [finding, thread] of run84.known) {
-    if (gone.has(thread)) run84.known.delete(finding);
+  run85.opening = run85.opening.filter(({ thread }) => !gone.has(thread));
+  run85.threads = run85.threads.filter((thread) => !gone.has(thread));
+  for (const [finding, thread] of run85.known) {
+    if (gone.has(thread)) run85.known.delete(finding);
   }
 };
-var openingComments = (run84, github) => {
-  const isSecurityNow = securityTest(run84.context);
+var openingComments = (run85, github) => {
+  const isSecurityNow = securityTest(run85.context);
   const bodies = new Map(
-    run84.opening.flatMap((opening) => {
+    run85.opening.flatMap((opening) => {
       const { finding, thread } = opening;
-      const body = thread.isSecurity || isSecurityNow(finding) ? void 0 : markedText(run84, github, {
+      const body = thread.isSecurity || isSecurityNow(finding) ? void 0 : markedText(run85, github, {
         marker: keyedMarker(thread.key),
         text: findingText(finding)
       });
       return body === void 0 ? [] : [[opening, body]];
     })
   );
-  dropEntries(run84, (opening) => !bodies.has(opening));
-  saveThreads(run84, github);
+  dropEntries(run85, (opening) => !bodies.has(opening));
+  saveThreads(run85, github);
   return [...bodies].map(([{ file: file2, finding, line, thread }, body]) => {
     thread.shownProblem = statedProblem(finding.summary);
     return { body, line, path: file2 };
   });
 };
-var confirmEntries = (run84, github, reviewId) => {
-  if (run84.opening.length === 0) return;
-  for (const { thread } of run84.opening) thread.reviewId = reviewId;
-  run84.opening = [];
-  saveThreads(run84, github);
+var confirmEntries = (run85, github, reviewId) => {
+  if (run85.opening.length === 0) return;
+  for (const { thread } of run85.opening) thread.reviewId = reviewId;
+  run85.opening = [];
+  saveThreads(run85, github);
 };
-var settlePosted = (run84, { github, review: { posted } }) => {
+var settlePosted = (run85, { github, review: { posted } }) => {
   if (posted === void 0) return;
-  confirmEntries(run84, github, posted.id);
-  lookUpIds(run84, github);
+  confirmEntries(run85, github, posted.id);
+  lookUpIds(run85, github);
 };
 var linkComments = (target, relink) => {
   try {
@@ -50515,8 +50515,8 @@ var linkComments = (target, relink) => {
   }
   return false;
 };
-var openReview = (run84, target) => {
-  const { context } = run84;
+var openReview = (run85, target) => {
+  const { context } = run85;
   const { github, review } = target;
   if (github.effects.isStopped?.() === true || review.posted !== void 0 || review.isUnanswered || context.state.fixes.length > 0) {
     return;
@@ -50524,13 +50524,13 @@ var openReview = (run84, target) => {
   const { findings, tier } = context.state;
   const isSecurityNow = securityTest(context);
   const visible = findings.filter((finding) => !isSecurityNow(finding));
-  const placed = placedIn(run84, github, visible);
+  const placed = placedIn(run85, github, visible);
   if (placed.length === 0) return;
-  const links = earlyLinks(run84, github);
+  const links = earlyLinks(run85, github);
   const render = () => {
     const text = fittedBody(
       (cut) => ({
-        text: markedText(run84, github, {
+        text: markedText(run85, github, {
           marker: runMarker(review.key),
           text: renderEarlyBody({
             findings: visible,
@@ -50546,11 +50546,11 @@ var openReview = (run84, target) => {
     return text === "" ? void 0 : text;
   };
   const body = render();
-  openEntries(run84, placed);
+  openEntries(run85, placed);
   if (body === void 0) return;
-  const comments = openingComments(run84, github);
+  const comments = openingComments(run85, github);
   if (postEarlyReview(target, { body, comments, commit: context.preAuditHead })) {
-    settlePosted(run84, target);
+    settlePosted(run85, target);
     linkComments(target, render);
     collapseEarlier(target);
   }
@@ -50563,65 +50563,65 @@ var unlessThreadsFail = (github, step) => {
     return void 0;
   }
 };
-var lateComments = ({ isInterrupted, run: run84 }, github) => {
-  if (run84 === void 0 || isInterrupted) return [];
-  const { findings, fixes } = run84.context.state;
+var lateComments = ({ isInterrupted, run: run85 }, github) => {
+  if (run85 === void 0 || isInterrupted) return [];
+  const { findings, fixes } = run85.context.state;
   if (fixes.length === 0) {
-    const isSecurityNow = securityTest(run84.context);
+    const isSecurityNow = securityTest(run85.context);
     openEntries(
-      run84,
+      run85,
       placedIn(
-        run84,
+        run85,
         github,
         findings.filter((finding) => !isSecurityNow(finding))
       )
     );
   }
-  return run84.opening.length === 0 ? [] : openingComments(run84, github);
+  return run85.opening.length === 0 ? [] : openingComments(run85, github);
 };
 var postLate = (target, post) => {
   const { github } = target;
-  const { isInterrupted, render, run: run84 } = post;
+  const { isInterrupted, render, run: run85 } = post;
   const comments = unlessThreadsFail(github, () => lateComments(post, github)) ?? [];
-  const posted = render(commentOfRun(run84));
+  const posted = render(commentOfRun(run85));
   const hasComments = postSummaryReview(target, {
     body: posted.text,
     comments,
-    commit: run84?.context.preAuditHead ?? ""
+    commit: run85?.context.preAuditHead ?? ""
   });
-  if (run84 === void 0) return posted.isWithheld;
+  if (run85 === void 0) return posted.isWithheld;
   if (hasComments) {
     unlessThreadsFail(github, () => {
-      settlePosted(run84, target);
+      settlePosted(run85, target);
     });
     const isLinked = linkComments(target, () => {
-      const linked = render(commentOfRun(run84));
+      const linked = render(commentOfRun(run85));
       return linked.isWithheld ? void 0 : linked.text;
     });
     return posted.isWithheld && !isLinked;
   }
-  if (!isInterrupted && run84.opening.length > 0) {
+  if (!isInterrupted && run85.opening.length > 0) {
     unlessThreadsFail(github, () => {
-      dropEntries(run84, () => true);
-      saveThreads(run84, github);
+      dropEntries(run85, () => true);
+      saveThreads(run85, github);
     });
   }
   return posted.isWithheld;
 };
 var writeSummary = (target, post) => {
   const { github, review } = target;
-  const { render, run: run84 } = post;
+  const { render, run: run85 } = post;
   let isWithheld2;
   findReview(target);
   if (review.posted === void 0) {
     isWithheld2 = postLate(target, post);
   } else {
-    if (run84 !== void 0) {
+    if (run85 !== void 0) {
       unlessThreadsFail(github, () => {
-        settlePosted(run84, target);
+        settlePosted(run85, target);
       });
     }
-    const body = render(commentOfRun(run84));
+    const body = render(commentOfRun(run85));
     const failure2 = editReview(target, body.text);
     if (failure2 !== void 0) {
       throw new Error(`posting the audit summary failed: ${failure2}`);
@@ -50643,7 +50643,7 @@ var openRun = (context, github) => {
     github.onFailure("read the local thread file", "it cannot be read");
     return void 0;
   }
-  const run84 = {
+  const run85 = {
     context,
     dropped: /* @__PURE__ */ new Set(),
     known: /* @__PURE__ */ new Map(),
@@ -50651,18 +50651,18 @@ var openRun = (context, github) => {
     threads
   };
   if (threads.some(({ reviewId }) => reviewId === void 0)) {
-    if (!lookUpIds(run84, github)) return void 0;
+    if (!lookUpIds(run85, github)) return void 0;
     for (const { key, reviewId } of threads) {
-      if (reviewId === void 0) run84.dropped.add(key);
+      if (reviewId === void 0) run85.dropped.add(key);
     }
-    run84.threads = threads.filter(({ reviewId }) => reviewId !== void 0);
-    saveThreads(run84, github);
+    run85.threads = threads.filter(({ reviewId }) => reviewId !== void 0);
+    saveThreads(run85, github);
   }
-  return run84;
+  return run85;
 };
 var createFindingThreads = (context) => {
   const review = newAuditReview();
-  let run84;
+  let run85;
   const targetWith = (effects) => ({
     github: {
       effects,
@@ -50680,17 +50680,17 @@ var createFindingThreads = (context) => {
   });
   const guarded = async ({ github }, step) => {
     try {
-      run84 ??= openRun(context, github);
-      if (run84 !== void 0) await step(run84);
+      run85 ??= openRun(context, github);
+      if (run85 !== void 0) await step(run85);
     } catch (error62) {
       github.onFailure("update the threads", String(error62));
     }
   };
   const refreshedRun = ({ github }) => {
     try {
-      run84 ??= openRun(context, github);
-      if (run84 !== void 0) refreshThreads(run84, github);
-      return run84;
+      run85 ??= openRun(context, github);
+      if (run85 !== void 0) refreshThreads(run85, github);
+      return run85;
     } catch (error62) {
       github.onFailure("update the threads", String(error62));
       return void 0;
@@ -51491,9 +51491,9 @@ var auditInRoot = async (effects, {
     kind: "start",
     pr: options.pr
   });
-  const run84 = runStartOf(effects, options, preflight);
+  const run85 = runStartOf(effects, options, preflight);
   process.stderr.write(
-    `gaia audit: ${estimateLine(readPastRuns({ effects, mainRoot: options.mainRoot }), run84.requested_audit)}
+    `gaia audit: ${estimateLine(readPastRuns({ effects, mainRoot: options.mainRoot }), run85.requested_audit)}
 `
   );
   requireRecordFolder({ effects, mainRoot: options.mainRoot });
@@ -51504,7 +51504,7 @@ var auditInRoot = async (effects, {
         effects,
         mainRoot: options.mainRoot,
         pr: options.pr,
-        run: run84
+        run: run85
       },
       preflight.preAuditHead
     );
@@ -51691,7 +51691,7 @@ var auditInRoot = async (effects, {
         mainRoot: options.mainRoot,
         pr: options.pr,
         root: options.root,
-        run: run84,
+        run: run85,
         settleStatus: progress.settle,
         threads
       },
@@ -57061,11 +57061,11 @@ var memberFolders = (context) => {
   const include = globs2.filter((glob) => !glob.startsWith("!"));
   const exclude = globs2.filter((glob) => glob.startsWith("!")).map((glob) => glob.slice(1));
   if (include.length === 0) return [];
-  const matches = (0, import_picomatch6.default)(include, { dot: true, ignore: exclude });
+  const matches2 = (0, import_picomatch6.default)(include, { dot: true, ignore: exclude });
   const folders = /* @__PURE__ */ new Set();
   for (const tracked2 of context.allTrackedPaths) {
     const folder = path125.posix.dirname(tracked2);
-    if (tracked2.endsWith(`/${PACKAGE_FILE2}`) && !folder.split("/").includes("node_modules") && matches(folder)) {
+    if (tracked2.endsWith(`/${PACKAGE_FILE2}`) && !folder.split("/").includes("node_modules") && matches2(folder)) {
       folders.add(folder);
     }
   }
@@ -62036,7 +62036,7 @@ var unshadowed = (ts, node2, scope) => {
   );
   return [...scope.keys()].some((name) => shadowed.has(name)) ? new Map([...scope].filter(([name]) => !shadowed.has(name))) : scope;
 };
-var holds = (ts, node2, matches) => matches(node2) || (ts.forEachChild(node2, (child) => holds(ts, child, matches) || void 0) ?? false);
+var holds = (ts, node2, matches2) => matches2(node2) || (ts.forEachChild(node2, (child) => holds(ts, child, matches2) || void 0) ?? false);
 var writtenNames = (ts, file2) => {
   const names = /* @__PURE__ */ new Set();
   holds(ts, file2, (node2) => {
@@ -67089,13 +67089,13 @@ var plainSample = (value) => ({
   text: String(value)
 });
 var SAMPLE_BUILDERS = {
-  boolean: (_field, isRecord8) => plainSample(!isRecord8),
-  datetime: (_field, isRecord8) => textSample(isRecord8 ? "2026-01-01T00:00:00Z" : "2026-02-01T00:00:00Z"),
-  enum: (field2, isRecord8) => textSample(
-    (isRecord8 ? field2.enumValues.at(0) : field2.enumValues.at(-1)) ?? ""
+  boolean: (_field, isRecord9) => plainSample(!isRecord9),
+  datetime: (_field, isRecord9) => textSample(isRecord9 ? "2026-01-01T00:00:00Z" : "2026-02-01T00:00:00Z"),
+  enum: (field2, isRecord9) => textSample(
+    (isRecord9 ? field2.enumValues.at(0) : field2.enumValues.at(-1)) ?? ""
   ),
-  number: (_field, isRecord8) => plainSample(isRecord8 ? 42 : 7),
-  string: (field2, isRecord8) => textSample(`${humanize(field2.name)} ${isRecord8 ? 1 : 2}`)
+  number: (_field, isRecord9) => plainSample(isRecord9 ? 42 : 7),
+  string: (field2, isRecord9) => textSample(`${humanize(field2.name)} ${isRecord9 ? 1 : 2}`)
 };
 var sample = (field2, phase) => SAMPLE_BUILDERS[field2.kind](field2, phase === "record");
 var idSample = (field2) => field2.kind === "number" ? plainSample(1) : textSample("1");
@@ -69801,13 +69801,120 @@ var run50 = (argv, options = {}) => {
   return EXIT_CODES.OK;
 };
 
+// src/setup/runs-on-pull-request.ts
+import { readFileSync as readFileSync63 } from "node:fs";
+var SUBCOMMAND8 = "setup runs-on-pull-request";
+var HELP_TEXT44 = `Usage: gaia setup runs-on-pull-request --base <branch>
+
+  Read a GitHub Actions workflow on stdin and print whether GitHub runs it for
+  a pull request into <branch>: yes or no (exit 0), or "unknown: <why>" (exit 1).
+`;
+var HELP_TOKENS42 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var EVENT = "pull_request";
+var UnreadTriggerError = class extends Error {
+};
+var isRecord4 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+var toStrings = (value, name) => {
+  const items = Array.isArray(value) ? value : [value];
+  const strings = items.filter(
+    (item) => typeof item === "string" && item !== ""
+  );
+  if (strings.length === 0 || strings.length !== items.length) {
+    throw new UnreadTriggerError(`its ${name} is not a list of names`);
+  }
+  return strings;
+};
+var PATTERN_TOKEN = /\\.|\*\*\/|\*\*|\*|\[[^[\]]+\]|./gsu;
+var TOKEN_BODIES = {
+  "*": "[^/]*",
+  "**": ".*",
+  "**/": "(?:.*/)?",
+  // GitHub gives these two their regular expression meaning.
+  "+": "+",
+  "?": "?"
+};
+var toBody = (token) => {
+  const body = Object.hasOwn(TOKEN_BODIES, token) && TOKEN_BODIES[token];
+  if (typeof body === "string") return body;
+  if (token.length > 2 && token.startsWith("[")) return token;
+  return token.replace(/^\\(?=.)/su, "").replaceAll(/[\\^$.()|[\]{}/]/g, String.raw`\$&`);
+};
+var matches = (pattern2, branch) => {
+  const body = (pattern2.match(PATTERN_TOKEN) ?? []).map(toBody).join("");
+  try {
+    return new RegExp(`^(?:${body})$`, "u").test(branch);
+  } catch {
+    throw new UnreadTriggerError(`its branch filter ${pattern2} is not valid`);
+  }
+};
+var passesBranchFilters = (filters, branch) => {
+  const included = filters.branches;
+  const ignored = filters["branches-ignore"];
+  if (included !== void 0 && ignored !== void 0) {
+    throw new UnreadTriggerError(
+      `its ${EVENT} event has both branches and branches-ignore`
+    );
+  }
+  if (ignored !== void 0) {
+    return !toStrings(ignored, `${EVENT} branches-ignore`).some(
+      (pattern2) => matches(pattern2, branch)
+    );
+  }
+  if (included === void 0) return true;
+  const deciding = toStrings(included, `${EVENT} branches`).findLast(
+    (pattern2) => matches(pattern2.replace(/^!/, ""), branch)
+  );
+  return deciding !== void 0 && !deciding.startsWith("!");
+};
+var runsOnPullRequestInto = (workflow, branch) => {
+  const parsed2 = load(workflow, { schema: FAILSAFE_SCHEMA });
+  const triggers = isRecord4(parsed2) ? parsed2.on : void 0;
+  if (!isRecord4(triggers)) {
+    return toStrings(triggers, "`on` block").includes(EVENT);
+  }
+  if (!Object.hasOwn(triggers, EVENT)) return false;
+  const filters = triggers[EVENT];
+  if (filters === "" || filters === "null" || filters === "~") return true;
+  if (!isRecord4(filters)) {
+    throw new UnreadTriggerError(`its ${EVENT} event is not a set of filters`);
+  }
+  return passesBranchFilters(filters, branch);
+};
+var run51 = (argv, options = {}) => {
+  if (argv[0] !== void 0 && HELP_TOKENS42.has(argv[0])) {
+    process.stdout.write(HELP_TEXT44);
+    return EXIT_CODES.OK;
+  }
+  const flags = parseValueFlags(argv, { "--base": "base" });
+  const base = flags.ok ? flags.state.collected.base : void 0;
+  if (base === void 0 || base === "") {
+    structuredError({
+      code: "invalid_arguments",
+      message: flags.ok ? "--base <branch> is required" : flags.message,
+      subcommand: SUBCOMMAND8
+    });
+    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
+  }
+  const readStdin2 = options.readStdin ?? (() => readFileSync63(0, "utf8"));
+  try {
+    const isRun = runsOnPullRequestInto(readStdin2(), base);
+    process.stdout.write(isRun ? "yes\n" : "no\n");
+    return EXIT_CODES.OK;
+  } catch (error62) {
+    const reason = error62 instanceof UnreadTriggerError ? error62.message : "it is not valid YAML";
+    process.stdout.write(`unknown: ${reason}
+`);
+    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
+  }
+};
+
 // src/setup/status.ts
-var HELP_TEXT44 = `Usage: gaia setup status [--json]
+var HELP_TEXT45 = `Usage: gaia setup status [--json]
 
   Print the per-machine setup state. Without --json, prints a human-readable
   summary. With --json, prints a single JSON line consumed by tooling.
 `;
-var HELP_TOKENS42 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS43 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var printHuman4 = (output2) => {
   if (output2.complete) {
     process.stdout.write(
@@ -69830,11 +69937,11 @@ var printHuman4 = (output2) => {
   process.stdout.write(`${lines2.join("\n")}
 `);
 };
-var run51 = (argv, options = {}) => {
+var run52 = (argv, options = {}) => {
   let json2 = false;
   for (const token of argv) {
-    if (HELP_TOKENS42.has(token)) {
-      process.stdout.write(HELP_TEXT44);
+    if (HELP_TOKENS43.has(token)) {
+      process.stdout.write(HELP_TEXT45);
       return EXIT_CODES.OK;
     }
     if (token === "--json") {
@@ -69887,13 +69994,13 @@ var run51 = (argv, options = {}) => {
 };
 
 // src/setup/warn-existing-tools.ts
-import { existsSync as existsSync45, readFileSync as readFileSync63 } from "node:fs";
+import { existsSync as existsSync45, readFileSync as readFileSync64 } from "node:fs";
 import path178 from "node:path";
-var HELP_TEXT45 = `Usage: gaia setup warn-existing-tools [--json]
+var HELP_TEXT46 = `Usage: gaia setup warn-existing-tools [--json]
 
   Detect Dependabot or Renovate config files in the repo. Read-only.
 `;
-var HELP_TOKENS43 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS44 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var DEPENDABOT_PATHS = [
   [".github", "dependabot.yml"],
   [".github", "dependabot.yaml"]
@@ -69906,7 +70013,7 @@ var RENOVATE_PATHS = [
 var classifyDependabotFile = (filePath) => {
   let parsed2;
   try {
-    parsed2 = load(readFileSync63(filePath, "utf8"));
+    parsed2 = load(readFileSync64(filePath, "utf8"));
   } catch {
     return "unparseable";
   }
@@ -69928,11 +70035,11 @@ var printHuman5 = (found) => {
   process.stdout.write(`detected: ${found.join(", ")}
 `);
 };
-var run52 = (argv, options = {}) => {
+var run53 = (argv, options = {}) => {
   let json2 = false;
   for (const token of argv) {
-    if (HELP_TOKENS43.has(token)) {
-      process.stdout.write(HELP_TEXT45);
+    if (HELP_TOKENS44.has(token)) {
+      process.stdout.write(HELP_TEXT46);
       return EXIT_CODES.OK;
     }
     if (token === "--json") {
@@ -69984,19 +70091,19 @@ var run52 = (argv, options = {}) => {
 };
 
 // src/setup/write-isolation-policy.ts
-var SUBCOMMAND8 = "setup write-isolation-policy";
-var HELP_TEXT46 = `Usage: gaia setup write-isolation-policy <${ISOLATION_POLICIES.join("|")}>
+var SUBCOMMAND9 = "setup write-isolation-policy";
+var HELP_TEXT47 = `Usage: gaia setup write-isolation-policy <${ISOLATION_POLICIES.join("|")}>
 
   Write isolation_policy to .gaia/project.json (committed), merged onto the
   raw parsed config so a key a newer binary wrote survives. Creates the file
   when absent. Refuses if the file is malformed, or if the value is not one
   of: ${ISOLATION_POLICIES.join(", ")}.
 `;
-var HELP_TOKENS44 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
-var run53 = (argv, options = {}) => {
+var HELP_TOKENS45 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var run54 = (argv, options = {}) => {
   const firstArgument = argv[0];
-  if (firstArgument === void 0 || HELP_TOKENS44.has(firstArgument)) {
-    process.stdout.write(HELP_TEXT46);
+  if (firstArgument === void 0 || HELP_TOKENS45.has(firstArgument)) {
+    process.stdout.write(HELP_TEXT47);
     return firstArgument === void 0 ? EXIT_CODES.UNKNOWN_SUBCOMMAND : EXIT_CODES.OK;
   }
   const valueToken = firstArgument;
@@ -70005,7 +70112,7 @@ var run53 = (argv, options = {}) => {
     structuredError({
       code: "invalid_arguments",
       message: `unexpected argument: ${rest[0]}`,
-      subcommand: SUBCOMMAND8
+      subcommand: SUBCOMMAND9
     });
     return EXIT_CODES.UNKNOWN_SUBCOMMAND;
   }
@@ -70013,7 +70120,7 @@ var run53 = (argv, options = {}) => {
     structuredError({
       code: "invalid_arguments",
       message: `unrecognized isolation policy: ${valueToken}. Supported: ${ISOLATION_POLICIES.join(", ")}`,
-      subcommand: SUBCOMMAND8
+      subcommand: SUBCOMMAND9
     });
     return EXIT_CODES.UNKNOWN_SUBCOMMAND;
   }
@@ -70025,80 +70132,12 @@ var run53 = (argv, options = {}) => {
     structuredError({
       code: "not_a_git_repo",
       message: "gaia setup write-isolation-policy must run inside a git repository",
-      subcommand: SUBCOMMAND8
+      subcommand: SUBCOMMAND9
     });
     return EXIT_CODES.UNKNOWN_SUBCOMMAND;
   }
   try {
     updateProjectConfig(repoRoot, { isolation_policy: value });
-  } catch (error62) {
-    if (error62 instanceof ProjectConfigError && error62.kind === "malformed") {
-      structuredError({
-        code: "config_malformed",
-        message: error62.message,
-        subcommand: SUBCOMMAND8
-      });
-      return EXIT_CODES.CONFIG_INVALID;
-    }
-    structuredError({
-      code: "project_config_write_failed",
-      message: error62 instanceof Error ? error62.message : String(error62),
-      subcommand: SUBCOMMAND8
-    });
-    return EXIT_CODES.STORAGE_INACCESSIBLE;
-  }
-  process.stdout.write(`${JSON.stringify({ isolation_policy: value })}
-`);
-  return EXIT_CODES.OK;
-};
-
-// src/setup/write-sandbox-recommendation.ts
-var SUBCOMMAND9 = "setup write-sandbox-recommendation";
-var HELP_TEXT47 = `Usage: gaia setup write-sandbox-recommendation <true|false>
-
-  Write sandbox_recommended to .gaia/project.json (committed), merged onto the
-  raw parsed config so a key a newer binary wrote survives. Creates the file
-  when absent. Refuses if the file is malformed, or if the value is not
-  true or false.
-`;
-var HELP_TOKENS45 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
-var run54 = (argv, options = {}) => {
-  const firstArgument = argv[0];
-  if (firstArgument === void 0 || HELP_TOKENS45.has(firstArgument)) {
-    process.stdout.write(HELP_TEXT47);
-    return firstArgument === void 0 ? EXIT_CODES.UNKNOWN_SUBCOMMAND : EXIT_CODES.OK;
-  }
-  const rest = argv.slice(1);
-  if (rest.length > 0) {
-    structuredError({
-      code: "invalid_arguments",
-      message: `unexpected argument: ${rest[0]}`,
-      subcommand: SUBCOMMAND9
-    });
-    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
-  }
-  if (firstArgument !== "true" && firstArgument !== "false") {
-    structuredError({
-      code: "invalid_arguments",
-      message: `unrecognized value: ${firstArgument}. Supported: true, false`,
-      subcommand: SUBCOMMAND9
-    });
-    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
-  }
-  const value = firstArgument === "true";
-  let repoRoot;
-  try {
-    repoRoot = resolveRepoRoot(options.cwd ?? process.cwd());
-  } catch {
-    structuredError({
-      code: "not_a_git_repo",
-      message: `${SUBCOMMAND9.replace("setup ", "gaia setup ")} must run inside a git repository`,
-      subcommand: SUBCOMMAND9
-    });
-    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
-  }
-  try {
-    updateProjectConfig(repoRoot, { sandbox_recommended: value });
   } catch (error62) {
     if (error62 instanceof ProjectConfigError && error62.kind === "malformed") {
       structuredError({
@@ -70115,13 +70154,81 @@ var run54 = (argv, options = {}) => {
     });
     return EXIT_CODES.STORAGE_INACCESSIBLE;
   }
+  process.stdout.write(`${JSON.stringify({ isolation_policy: value })}
+`);
+  return EXIT_CODES.OK;
+};
+
+// src/setup/write-sandbox-recommendation.ts
+var SUBCOMMAND10 = "setup write-sandbox-recommendation";
+var HELP_TEXT48 = `Usage: gaia setup write-sandbox-recommendation <true|false>
+
+  Write sandbox_recommended to .gaia/project.json (committed), merged onto the
+  raw parsed config so a key a newer binary wrote survives. Creates the file
+  when absent. Refuses if the file is malformed, or if the value is not
+  true or false.
+`;
+var HELP_TOKENS46 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var run55 = (argv, options = {}) => {
+  const firstArgument = argv[0];
+  if (firstArgument === void 0 || HELP_TOKENS46.has(firstArgument)) {
+    process.stdout.write(HELP_TEXT48);
+    return firstArgument === void 0 ? EXIT_CODES.UNKNOWN_SUBCOMMAND : EXIT_CODES.OK;
+  }
+  const rest = argv.slice(1);
+  if (rest.length > 0) {
+    structuredError({
+      code: "invalid_arguments",
+      message: `unexpected argument: ${rest[0]}`,
+      subcommand: SUBCOMMAND10
+    });
+    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
+  }
+  if (firstArgument !== "true" && firstArgument !== "false") {
+    structuredError({
+      code: "invalid_arguments",
+      message: `unrecognized value: ${firstArgument}. Supported: true, false`,
+      subcommand: SUBCOMMAND10
+    });
+    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
+  }
+  const value = firstArgument === "true";
+  let repoRoot;
+  try {
+    repoRoot = resolveRepoRoot(options.cwd ?? process.cwd());
+  } catch {
+    structuredError({
+      code: "not_a_git_repo",
+      message: `${SUBCOMMAND10.replace("setup ", "gaia setup ")} must run inside a git repository`,
+      subcommand: SUBCOMMAND10
+    });
+    return EXIT_CODES.UNKNOWN_SUBCOMMAND;
+  }
+  try {
+    updateProjectConfig(repoRoot, { sandbox_recommended: value });
+  } catch (error62) {
+    if (error62 instanceof ProjectConfigError && error62.kind === "malformed") {
+      structuredError({
+        code: "config_malformed",
+        message: error62.message,
+        subcommand: SUBCOMMAND10
+      });
+      return EXIT_CODES.CONFIG_INVALID;
+    }
+    structuredError({
+      code: "project_config_write_failed",
+      message: error62 instanceof Error ? error62.message : String(error62),
+      subcommand: SUBCOMMAND10
+    });
+    return EXIT_CODES.STORAGE_INACCESSIBLE;
+  }
   process.stdout.write(`${JSON.stringify({ sandbox_recommended: value })}
 `);
   return EXIT_CODES.OK;
 };
 
 // src/setup/index.ts
-var HELP_TEXT48 = `Usage: gaia setup <subcommand> [args]
+var HELP_TEXT49 = `Usage: gaia setup <subcommand> [args]
 
   status [--json]            Print whether per-machine setup is complete.
   mark-step <step>           Record a setup step as complete.
@@ -70139,10 +70246,11 @@ var HELP_TEXT48 = `Usage: gaia setup <subcommand> [args]
   record <id> <applied|declined|not-applicable>
                                            Record a setup decision for a listed feature.
   drift [--json] [--features <path>]       List setup features with no recorded decision.
+  runs-on-pull-request --base <branch>     Say whether the workflow on stdin runs for a pull request into a branch.
   configure-dependabot-alerts --owner <o> --repo <r> [--json]
                                            Turn Dependabot alerts on and automated security fixes off, then verify both, via gh.
 `;
-var HELP_TOKENS46 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS47 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var SUBCOMMAND_HANDLERS7 = {
   "bootstrap-env": run42,
   "check-admin": run43,
@@ -70153,16 +70261,17 @@ var SUBCOMMAND_HANDLERS7 = {
   finalize: run48,
   "mark-step": run49,
   record: run50,
-  status: run51,
-  "warn-existing-tools": run52,
-  "write-isolation-policy": run53,
-  "write-sandbox-recommendation": run54
+  "runs-on-pull-request": run51,
+  status: run52,
+  "warn-existing-tools": run53,
+  "write-isolation-policy": run54,
+  "write-sandbox-recommendation": run55
 };
-var run55 = async (argv) => {
+var run56 = async (argv) => {
   const subcommand = argv[0];
   const rest = argv.slice(1);
-  if (subcommand === void 0 || HELP_TOKENS46.has(subcommand)) {
-    process.stdout.write(HELP_TEXT48);
+  if (subcommand === void 0 || HELP_TOKENS47.has(subcommand)) {
+    process.stdout.write(HELP_TEXT49);
     return EXIT_CODES.OK;
   }
   const handler = lookupOwn(SUBCOMMAND_HANDLERS7, subcommand);
@@ -70184,7 +70293,7 @@ import path187 from "node:path";
 
 // src/update-deps/advisories-enrich.ts
 var import_semver5 = __toESM(require_semver2(), 1);
-import { readFileSync as readFileSync68 } from "node:fs";
+import { readFileSync as readFileSync69 } from "node:fs";
 import path185 from "node:path";
 
 // src/update-deps/advisory-lockfile.ts
@@ -70195,11 +70304,11 @@ var LockfileReadError = class extends Error {
     this.name = "LockfileReadError";
   }
 };
-var isRecord4 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+var isRecord5 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 var isProjectDocument = (document) => {
-  if (!isRecord4(document) || !isRecord4(document.importers)) return false;
+  if (!isRecord5(document) || !isRecord5(document.importers)) return false;
   const root = document.importers["."];
-  return isRecord4(root) && !Object.hasOwn(root, "packageManagerDependencies");
+  return isRecord5(root) && !Object.hasOwn(root, "packageManagerDependencies");
 };
 var projectPackageKeys = (lockfileText) => {
   let documents;
@@ -70209,10 +70318,10 @@ var projectPackageKeys = (lockfileText) => {
     throw new LockfileReadError("pnpm-lock.yaml does not parse as YAML");
   }
   const project = documents.find((document) => isProjectDocument(document));
-  if (!isRecord4(project)) {
+  if (!isRecord5(project)) {
     throw new LockfileReadError("pnpm-lock.yaml holds no project document");
   }
-  return isRecord4(project.packages) ? Object.keys(project.packages) : [];
+  return isRecord5(project.packages) ? Object.keys(project.packages) : [];
 };
 var compareVersions = (a, b) => {
   if (import_semver2.default.valid(a) !== null && import_semver2.default.valid(b) !== null) {
@@ -70280,15 +70389,15 @@ var accept = (value) => ({
   ok: true,
   value
 });
-var isRecord5 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-var field = (value, key) => isRecord5(value) && Object.hasOwn(value, key) ? value[key] : void 0;
+var isRecord6 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+var field = (value, key) => isRecord6(value) && Object.hasOwn(value, key) ? value[key] : void 0;
 var readOptionalRange = (value) => {
   if (value === null || value === void 0) return accept(null);
   return isRangeString(value) ? accept(value) : REJECTED;
 };
 var readAlertFirstPatched = (value) => {
   if (value === null || value === void 0) return accept(null);
-  if (!isRecord5(value)) return REJECTED;
+  if (!isRecord6(value)) return REJECTED;
   const identifier = field(value, "identifier");
   if (identifier === null || identifier === void 0) return accept(null);
   return isSemverVersion(identifier) ? accept(identifier) : REJECTED;
@@ -70408,7 +70517,7 @@ var normalizePnpmAudit = (report2) => {
   const advisories = field(report2, "advisories");
   const records = [];
   let rejectedCount = 0;
-  if (!isRecord5(advisories)) return { records, rejectedCount };
+  if (!isRecord6(advisories)) return { records, rejectedCount };
   for (const entry of Object.values(advisories)) {
     const record2 = normalizeAuditAdvisory(entry);
     if (record2 === null) rejectedCount += 1;
@@ -70631,7 +70740,7 @@ import path184 from "node:path";
 import path183 from "node:path";
 
 // src/update-deps/declines.ts
-import { mkdirSync as mkdirSync18, readFileSync as readFileSync64, writeFileSync as writeFileSync10 } from "node:fs";
+import { mkdirSync as mkdirSync18, readFileSync as readFileSync65, writeFileSync as writeFileSync10 } from "node:fs";
 import path179 from "node:path";
 
 // src/update-deps/version.ts
@@ -70706,7 +70815,7 @@ var parseDeclinedRecord = (entry) => {
 var loadDeclines = (cwd) => {
   let raw;
   try {
-    raw = readFileSync64(declinedLedgerPath(cwd), "utf8");
+    raw = readFileSync65(declinedLedgerPath(cwd), "utf8");
   } catch {
     return [];
   }
@@ -70967,7 +71076,7 @@ var resolveGroupMembers = (groupName, allPackageNames) => {
 
 // src/update-deps/run-outdated.ts
 import { spawnSync as spawnSync3 } from "node:child_process";
-import { readFileSync as readFileSync65 } from "node:fs";
+import { readFileSync as readFileSync66 } from "node:fs";
 import path180 from "node:path";
 var defaultPnpmRunner = (args, options) => {
   const result = spawnSync3("pnpm", args, {
@@ -70997,7 +71106,7 @@ var compareStrings3 = (a, b) => {
   return a > b ? 1 : 0;
 };
 var readPackageJson = (cwd) => {
-  const raw = readFileSync65(path180.join(cwd, "package.json"), "utf8");
+  const raw = readFileSync66(path180.join(cwd, "package.json"), "utf8");
   return JSON.parse(raw);
 };
 var readUpdateDepsHolds = (pkg) => {
@@ -71015,7 +71124,7 @@ var readUpdateDepsHolds = (pkg) => {
 };
 var readInstalledVersion = (cwd, name) => {
   try {
-    const raw = readFileSync65(
+    const raw = readFileSync66(
       path180.join(cwd, "node_modules", name, "package.json"),
       "utf8"
     );
@@ -71066,17 +71175,17 @@ var parseOutdated = (stdout) => {
 };
 
 // src/update-deps/run-release-age.ts
-import { readFileSync as readFileSync67 } from "node:fs";
+import { readFileSync as readFileSync68 } from "node:fs";
 import path182 from "node:path";
 
 // src/update-deps/workspace-member.ts
-import { existsSync as existsSync46, readFileSync as readFileSync66 } from "node:fs";
+import { existsSync as existsSync46, readFileSync as readFileSync67 } from "node:fs";
 import path181 from "node:path";
 var CLI_WORKSPACE_MEMBER = ".gaia/cli";
 var readWorkspaceYaml = (repoRoot) => {
   try {
     return load(
-      readFileSync66(path181.join(repoRoot, "pnpm-workspace.yaml"), "utf8")
+      readFileSync67(path181.join(repoRoot, "pnpm-workspace.yaml"), "utf8")
     );
   } catch {
     return void 0;
@@ -71100,7 +71209,7 @@ var readCliWorkspaceMember = (repoRoot) => {
 var readMinimumReleaseAge = (cwd) => {
   let raw;
   try {
-    raw = readFileSync67(path182.join(cwd, "pnpm-workspace.yaml"), "utf8");
+    raw = readFileSync68(path182.join(cwd, "pnpm-workspace.yaml"), "utf8");
   } catch {
     return 0;
   }
@@ -71654,7 +71763,7 @@ var computeUpdates = (options) => {
 };
 
 // src/update-deps/run.ts
-var HELP_TEXT49 = `Usage: gaia update-deps run --emit-updates <path>
+var HELP_TEXT50 = `Usage: gaia update-deps run --emit-updates <path>
 
   Discover outdated packages via \`pnpm outdated --json\`, classify each
   into Wave A (minor/patch, batched) or Wave B (major, per-group), and
@@ -71664,7 +71773,7 @@ var HELP_TEXT49 = `Usage: gaia update-deps run --emit-updates <path>
   --emit-updates <path>   Required. JSON file to write. Parent dirs are
                           created on demand.
 `;
-var HELP_TOKENS47 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS48 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var parseArgs7 = (argv) => {
   let emitUpdates;
   for (let index = 0; index < argv.length; index += 1) {
@@ -71685,10 +71794,10 @@ var parseArgs7 = (argv) => {
   }
   return { emitUpdates };
 };
-var run56 = (argv, options = {}) => {
+var run57 = (argv, options = {}) => {
   for (const token of argv) {
-    if (HELP_TOKENS47.has(token)) {
-      process.stdout.write(HELP_TEXT49);
+    if (HELP_TOKENS48.has(token)) {
+      process.stdout.write(HELP_TEXT50);
       return EXIT_CODES.OK;
     }
   }
@@ -71728,7 +71837,7 @@ var run56 = (argv, options = {}) => {
 var readLockfileKeys = (repoRoot) => {
   try {
     return projectPackageKeys(
-      readFileSync68(path185.join(repoRoot, "pnpm-lock.yaml"), "utf8")
+      readFileSync69(path185.join(repoRoot, "pnpm-lock.yaml"), "utf8")
     );
   } catch {
     return [];
@@ -71759,7 +71868,7 @@ var lookupDeclaredRange = ({ packageName: packageName2, parent, parentVersion },
   if (result.status !== 0) return null;
   try {
     const parsed2 = JSON.parse(result.stdout);
-    const range = isRecord5(parsed2) && Object.hasOwn(parsed2, packageName2) ? parsed2[packageName2] : void 0;
+    const range = isRecord6(parsed2) && Object.hasOwn(parsed2, packageName2) ? parsed2[packageName2] : void 0;
     return isRangeString(range) ? range : null;
   } catch {
     return null;
@@ -71808,7 +71917,7 @@ var enrich = (advisories, context, offers) => {
 };
 
 // src/update-deps/advisories-read.ts
-import { readFileSync as readFileSync69 } from "node:fs";
+import { readFileSync as readFileSync70 } from "node:fs";
 import path186 from "node:path";
 
 // src/update-deps/advisory-sources.ts
@@ -71966,24 +72075,24 @@ var ALWAYS_OWNED_MANIFESTS = /* @__PURE__ */ new Set([
 ]);
 var asArray = (value) => Array.isArray(value) ? value : [];
 var namesOf = (entries) => entries.flatMap(
-  (entry) => isRecord5(entry) && typeof entry.name === "string" ? [entry.name] : []
+  (entry) => isRecord6(entry) && typeof entry.name === "string" ? [entry.name] : []
 );
 var readUpdateOffers = (filePath) => {
   if (filePath === null) return { waveA: /* @__PURE__ */ new Set(), waveB: /* @__PURE__ */ new Set() };
   let parsed2;
   try {
-    parsed2 = JSON.parse(readFileSync69(filePath, "utf8"));
+    parsed2 = JSON.parse(readFileSync70(filePath, "utf8"));
   } catch {
     return null;
   }
-  if (!isRecord5(parsed2) || !Array.isArray(parsed2.wave_a) || !Array.isArray(parsed2.wave_b)) {
+  if (!isRecord6(parsed2) || !Array.isArray(parsed2.wave_a) || !Array.isArray(parsed2.wave_b)) {
     return null;
   }
   return {
     waveA: new Set(namesOf(asArray(parsed2.wave_a))),
     waveB: new Set(
       asArray(parsed2.wave_b).flatMap(
-        (group) => namesOf(asArray(isRecord5(group) ? group.packages : void 0))
+        (group) => namesOf(asArray(isRecord6(group) ? group.packages : void 0))
       )
     )
   };
@@ -71993,14 +72102,14 @@ var readBaselineIds = (repoRoot) => {
   let parsed2;
   try {
     parsed2 = JSON.parse(
-      readFileSync69(path186.join(repoRoot, BASELINE_FILE), "utf8")
+      readFileSync70(path186.join(repoRoot, BASELINE_FILE), "utf8")
     );
   } catch {
     return ids;
   }
-  const acknowledged = isRecord5(parsed2) ? parsed2.acknowledged : void 0;
+  const acknowledged = isRecord6(parsed2) ? parsed2.acknowledged : void 0;
   for (const entry of Array.isArray(acknowledged) ? acknowledged : []) {
-    const id = isRecord5(entry) ? entry.id : void 0;
+    const id = isRecord6(entry) ? entry.id : void 0;
     if (typeof id === "number" && Number.isSafeInteger(id) && id > 0) {
       ids.add(id);
     }
@@ -72009,8 +72118,8 @@ var readBaselineIds = (repoRoot) => {
 };
 var readAcceptedGhsas = (repoRoot) => {
   const parsed2 = readWorkspaceYaml(repoRoot);
-  const auditConfig = isRecord5(parsed2) ? parsed2.auditConfig : void 0;
-  const ignored = isRecord5(auditConfig) ? auditConfig.ignoreGhsas : void 0;
+  const auditConfig = isRecord6(parsed2) ? parsed2.auditConfig : void 0;
+  const ignored = isRecord6(auditConfig) ? auditConfig.ignoreGhsas : void 0;
   return new Set(
     asArray(ignored).filter((ghsa) => typeof ghsa === "string")
   );
@@ -72101,7 +72210,7 @@ var ADVISORY_REASON_TEXT = {
 var reasonText = (tokens) => tokens.map((token) => ADVISORY_REASON_TEXT[token]).join("; ");
 
 // src/update-deps/advisories.ts
-var HELP_TEXT50 = `Usage: gaia update-deps advisories --emit <path> [--count-only] [--updates <path>]
+var HELP_TEXT51 = `Usage: gaia update-deps advisories --emit <path> [--count-only] [--updates <path>]
 
   Fetch open dependency security advisories (Dependabot alerts and
   \`pnpm audit\`, unioned), keep only validated fields, rank them, and
@@ -72114,8 +72223,8 @@ var HELP_TEXT50 = `Usage: gaia update-deps advisories --emit <path> [--count-onl
   --updates <path>   An \`update-deps run --emit-updates\` payload, used to
                      offer chain-head bumps as candidates.
 `;
-var HELP_TOKENS48 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
-var SUBCOMMAND10 = "update-deps advisories";
+var HELP_TOKENS49 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var SUBCOMMAND11 = "update-deps advisories";
 var parseArgs8 = (argv) => {
   let emit2;
   let updates = null;
@@ -72197,7 +72306,7 @@ var buildPayload = async (context, offers) => {
   };
 };
 var usageError4 = (message) => {
-  structuredError({ code: "invalid_arguments", message, subcommand: SUBCOMMAND10 });
+  structuredError({ code: "invalid_arguments", message, subcommand: SUBCOMMAND11 });
   return EXIT_CODES.INVALID_ARGUMENTS;
 };
 var resolveRootOrCwd = (cwd) => {
@@ -72207,9 +72316,9 @@ var resolveRootOrCwd = (cwd) => {
     return cwd;
   }
 };
-var run57 = async (argv, options = {}) => {
-  if (argv.some((token) => HELP_TOKENS48.has(token))) {
-    process.stdout.write(HELP_TEXT50);
+var run58 = async (argv, options = {}) => {
+  if (argv.some((token) => HELP_TOKENS49.has(token))) {
+    process.stdout.write(HELP_TEXT51);
     return EXIT_CODES.OK;
   }
   const args = parseArgs8(argv);
@@ -72227,7 +72336,7 @@ var run57 = async (argv, options = {}) => {
     structuredError({
       code: "gaia_packages",
       message: loaded.message,
-      subcommand: SUBCOMMAND10
+      subcommand: SUBCOMMAND11
     });
     return EXIT_CODES.INVALID_ARGUMENTS;
   }
@@ -72251,7 +72360,7 @@ var run57 = async (argv, options = {}) => {
     structuredError({
       code: "emit_unwritable",
       message: `cannot write advisories payload: ${args.emit}`,
-      subcommand: SUBCOMMAND10
+      subcommand: SUBCOMMAND11
     });
     return EXIT_CODES.STORAGE_INACCESSIBLE;
   }
@@ -72260,9 +72369,9 @@ var run57 = async (argv, options = {}) => {
 
 // src/update-deps/advisory-landed.ts
 var import_semver6 = __toESM(require_semver2(), 1);
-import { readFileSync as readFileSync70 } from "node:fs";
+import { readFileSync as readFileSync71 } from "node:fs";
 import path188 from "node:path";
-var HELP_TEXT51 = `Usage: gaia update-deps advisory-landed --package <name> --vulnerable-range <range>
+var HELP_TEXT52 = `Usage: gaia update-deps advisory-landed --package <name> --vulnerable-range <range>
 
   Report whether a security resolution landed: no installed version of
   <name> in the root pnpm-lock.yaml (its project document) satisfies
@@ -72271,15 +72380,15 @@ var HELP_TEXT51 = `Usage: gaia update-deps advisory-landed --package <name> --vu
   Exit 0 landed, 1 not landed, 2 on a usage error, an invalid range, or an
   unreadable lockfile (then landed is false).
 `;
-var HELP_TOKENS49 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
-var SUBCOMMAND11 = "update-deps advisory-landed";
+var HELP_TOKENS50 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var SUBCOMMAND12 = "update-deps advisory-landed";
 var NOT_LANDED_EXIT = 1;
 var printReport = (report2) => {
   process.stdout.write(`${JSON.stringify(report2)}
 `);
 };
 var refuse2 = (code, message) => {
-  structuredError({ code, message, subcommand: SUBCOMMAND11 });
+  structuredError({ code, message, subcommand: SUBCOMMAND12 });
   printReport({ installed: [], landed: false, vulnerable: [] });
   return EXIT_CODES.INVALID_ARGUMENTS;
 };
@@ -72311,14 +72420,14 @@ var readLockfile = (cwd) => {
     root = cwd;
   }
   try {
-    return readFileSync70(path188.join(root, "pnpm-lock.yaml"), "utf8");
+    return readFileSync71(path188.join(root, "pnpm-lock.yaml"), "utf8");
   } catch {
     return null;
   }
 };
-var run58 = (argv, options = {}) => {
-  if (argv.some((token) => HELP_TOKENS49.has(token))) {
-    process.stdout.write(HELP_TEXT51);
+var run59 = (argv, options = {}) => {
+  if (argv.some((token) => HELP_TOKENS50.has(token))) {
+    process.stdout.write(HELP_TEXT52);
     return EXIT_CODES.OK;
   }
   const args = parseArgs9(argv);
@@ -72352,15 +72461,15 @@ var run58 = (argv, options = {}) => {
 };
 
 // src/update-deps/check-security-override.ts
-var HELP_TEXT52 = `Usage: gaia update-deps check-security-override --key <k> --value <v> --package <name> --first-patched <version>
+var HELP_TEXT53 = `Usage: gaia update-deps check-security-override --key <k> --value <v> --package <name> --first-patched <version>
 
   Validate a security-floor override entry before it is written. Exit 0 when
   <k> is exactly <name> or <parent>><name> and <v> is exactly
   >=<version>. Exit 1 otherwise, printing {"valid": false, "reason": "..."}.
   Exit 2 on a usage error.
 `;
-var HELP_TOKENS50 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
-var SUBCOMMAND12 = "update-deps check-security-override";
+var HELP_TOKENS51 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var SUBCOMMAND13 = "update-deps check-security-override";
 var INVALID_OVERRIDE_EXIT = 1;
 var FLAGS2 = [
   "--key",
@@ -72417,9 +72526,9 @@ var problemWith = (args) => {
   }
   return null;
 };
-var run59 = (argv) => {
-  if (argv.some((token) => HELP_TOKENS50.has(token))) {
-    process.stdout.write(HELP_TEXT52);
+var run60 = (argv) => {
+  if (argv.some((token) => HELP_TOKENS51.has(token))) {
+    process.stdout.write(HELP_TEXT53);
     return EXIT_CODES.OK;
   }
   const args = parseArgs10(argv);
@@ -72427,7 +72536,7 @@ var run59 = (argv) => {
     structuredError({
       code: "invalid_arguments",
       message: args.error,
-      subcommand: SUBCOMMAND12
+      subcommand: SUBCOMMAND13
     });
     return EXIT_CODES.INVALID_ARGUMENTS;
   }
@@ -72445,9 +72554,9 @@ var run59 = (argv) => {
 };
 
 // src/update-deps/decline.ts
-import { readFileSync as readFileSync71 } from "node:fs";
+import { readFileSync as readFileSync72 } from "node:fs";
 import path189 from "node:path";
-var HELP_TEXT53 = `Usage: gaia update-deps decline [options]
+var HELP_TEXT54 = `Usage: gaia update-deps decline [options]
 
   Snooze update groups so the statusline stops counting them until a newer
   version ships or the 14-day cap elapses. Writes
@@ -72459,7 +72568,7 @@ var HELP_TEXT53 = `Usage: gaia update-deps decline [options]
                     expands to its whole companion group.
   --clear           Clear the ledger (snooze nothing). Used on "update all".
 `;
-var HELP_TOKENS51 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS52 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var takeSourceValue = (argv, index) => {
   const value = argv[index];
   if (value === void 0 || value.length === 0) {
@@ -72512,7 +72621,7 @@ var readPayload = (cwd, source) => {
   const sourcePath = path189.isAbsolute(source) ? source : path189.join(cwd, source);
   let parsed2;
   try {
-    parsed2 = JSON.parse(readFileSync71(sourcePath, "utf8"));
+    parsed2 = JSON.parse(readFileSync72(sourcePath, "utf8"));
   } catch {
     return void 0;
   }
@@ -72523,10 +72632,10 @@ var readPayload = (cwd, source) => {
   }
   return { wave_a: obj.wave_a, wave_b: obj.wave_b };
 };
-var run60 = (argv, options = {}) => {
+var run61 = (argv, options = {}) => {
   for (const token of argv) {
-    if (HELP_TOKENS51.has(token)) {
-      process.stdout.write(HELP_TEXT53);
+    if (HELP_TOKENS52.has(token)) {
+      process.stdout.write(HELP_TEXT54);
       return EXIT_CODES.OK;
     }
   }
@@ -72586,7 +72695,7 @@ var run60 = (argv, options = {}) => {
 };
 
 // src/update-deps/dismiss-alert.ts
-var HELP_TEXT54 = `Usage: gaia update-deps dismiss-alert --alert <n> --reason <tolerable_risk|not_used> --comment <text> --confirmed
+var HELP_TEXT55 = `Usage: gaia update-deps dismiss-alert --alert <n> --reason <tolerable_risk|not_used> --comment <text> --confirmed
 
   Dismiss one Dependabot alert on GitHub. Refused (no request sent)
   without --confirmed, for an invalid argument, or without a github.com
@@ -72594,8 +72703,8 @@ var HELP_TEXT54 = `Usage: gaia update-deps dismiss-alert --alert <n> --reason <t
   Prints {"dismissed": true|false, ...} as JSON. Exit 0 dismissed, 1 refused
   or failed, 2 on a usage error.
 `;
-var HELP_TOKENS52 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
-var SUBCOMMAND13 = "update-deps dismiss-alert";
+var HELP_TOKENS53 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var SUBCOMMAND14 = "update-deps dismiss-alert";
 var MAX_COMMENT_LENGTH = 280;
 var REASONS = /* @__PURE__ */ new Set(["not_used", "tolerable_risk"]);
 var ALERT_PATTERN = /^[1-9]\d*$/u;
@@ -72665,9 +72774,9 @@ var resolveWorkingRoot = (cwd) => {
     return cwd;
   }
 };
-var run61 = async (argv, options = {}) => {
-  if (argv.some((token) => HELP_TOKENS52.has(token))) {
-    process.stdout.write(HELP_TEXT54);
+var run62 = async (argv, options = {}) => {
+  if (argv.some((token) => HELP_TOKENS53.has(token))) {
+    process.stdout.write(HELP_TEXT55);
     return EXIT_CODES.OK;
   }
   const args = parseArgs12(argv);
@@ -72675,7 +72784,7 @@ var run61 = async (argv, options = {}) => {
     structuredError({
       code: "invalid_arguments",
       message: args.error,
-      subcommand: SUBCOMMAND13
+      subcommand: SUBCOMMAND14
     });
     return fail3("invalid-arguments", null, EXIT_CODES.INVALID_ARGUMENTS);
   }
@@ -72709,15 +72818,15 @@ var run61 = async (argv, options = {}) => {
 
 // src/update-deps/global-tools.ts
 import { spawnSync as spawnSync5 } from "node:child_process";
-import { readFileSync as readFileSync72 } from "node:fs";
+import { readFileSync as readFileSync73 } from "node:fs";
 import path190 from "node:path";
-var HELP_TEXT55 = `Usage: gaia update-deps global-tools
+var HELP_TEXT56 = `Usage: gaia update-deps global-tools
 
   Print {"rows":[...]} describing the tools /update-deps keeps current outside
   pnpm (playwright-cli, the react-doctor pin). Always exits 0, even when a
   probe fails.
 `;
-var HELP_TOKENS53 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS54 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var INSTALL_COMMAND = "npm install -g @playwright/cli@latest";
 var STRICT_SEMVER_PATTERN = /^\d+\.\d+\.\d+$/;
 var parseStrictSegments = (value) => STRICT_SEMVER_PATTERN.test(value.trim()) ? parseSegments(value) : null;
@@ -72768,7 +72877,7 @@ var defaultProbes = {
 var REACT_DOCTOR_PIN_FILE = ".gaia/react-doctor-version";
 var readReactDoctorPin = (repoRoot) => {
   try {
-    const pinned = readFileSync72(
+    const pinned = readFileSync73(
       path190.join(repoRoot, REACT_DOCTOR_PIN_FILE),
       "utf8"
     ).replaceAll(/\s/gu, "");
@@ -72831,9 +72940,9 @@ var computeReactDoctorRow = (input2) => {
   }
   return row("current", `up to date at ${pinned}`, decision.latest);
 };
-var run62 = (argv, options = {}) => {
-  if (argv.some((token) => HELP_TOKENS53.has(token))) {
-    process.stdout.write(HELP_TEXT55);
+var run63 = (argv, options = {}) => {
+  if (argv.some((token) => HELP_TOKENS54.has(token))) {
+    process.stdout.write(HELP_TEXT56);
     return EXIT_CODES.OK;
   }
   const probes = options.probes ?? defaultProbes;
@@ -72857,12 +72966,12 @@ var run62 = (argv, options = {}) => {
 import {
   existsSync as existsSync47,
   mkdirSync as mkdirSync21,
-  readFileSync as readFileSync73,
+  readFileSync as readFileSync74,
   rmSync as rmSync7,
   writeFileSync as writeFileSync12
 } from "node:fs";
 import path191 from "node:path";
-var HELP_TEXT56 = `Usage: gaia update-deps write-security-cache --count <n> --source <dependabot|pnpm-audit> [--reason <tokens>]
+var HELP_TEXT57 = `Usage: gaia update-deps write-security-cache --count <n> --source <dependabot|pnpm-audit> [--reason <tokens>]
 
   Rewrite securityCount, securitySource, securityUnavailableReason, and
   checkedAt in the main checkout's update-check cache, leaving every other
@@ -72871,8 +72980,8 @@ var HELP_TEXT56 = `Usage: gaia update-deps write-security-cache --count <n> --so
   Prints {"written": true|false, ...} as JSON. Exit 0 written or no-op, 1 on
   an unreadable cache, 2 on a usage error.
 `;
-var HELP_TOKENS54 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
-var SUBCOMMAND14 = "update-deps write-security-cache";
+var HELP_TOKENS55 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var SUBCOMMAND15 = "update-deps write-security-cache";
 var SOURCES = /* @__PURE__ */ new Set(["dependabot", "pnpm-audit"]);
 var COUNT_PATTERN = /^\d+$/u;
 var DEFAULT_LOCK_WAIT_MS = 1e4;
@@ -72929,7 +73038,7 @@ var acquireLock = (lockDirectory, budgetMs) => {
 };
 var releaseLock = (lockDirectory) => {
   try {
-    const owner = readFileSync73(path191.join(lockDirectory, "owner"), "utf8");
+    const owner = readFileSync74(path191.join(lockDirectory, "owner"), "utf8");
     if (owner.trim() === String(process.pid)) {
       rmSync7(lockDirectory, { force: true, recursive: true });
     }
@@ -72938,7 +73047,7 @@ var releaseLock = (lockDirectory) => {
 };
 var readCache = (cacheFile) => {
   try {
-    const parsed2 = JSON.parse(readFileSync73(cacheFile, "utf8"));
+    const parsed2 = JSON.parse(readFileSync74(cacheFile, "utf8"));
     if (typeof parsed2 !== "object" || parsed2 === null || Array.isArray(parsed2)) {
       return null;
     }
@@ -72947,9 +73056,9 @@ var readCache = (cacheFile) => {
     return null;
   }
 };
-var run63 = (argv, options = {}) => {
-  if (argv.some((token) => HELP_TOKENS54.has(token))) {
-    process.stdout.write(HELP_TEXT56);
+var run64 = (argv, options = {}) => {
+  if (argv.some((token) => HELP_TOKENS55.has(token))) {
+    process.stdout.write(HELP_TEXT57);
     return EXIT_CODES.OK;
   }
   const args = parseArgs13(argv);
@@ -72957,7 +73066,7 @@ var run63 = (argv, options = {}) => {
     structuredError({
       code: "invalid_arguments",
       message: args.error,
-      subcommand: SUBCOMMAND14
+      subcommand: SUBCOMMAND15
     });
     printResult4({ reason: "invalid-arguments", written: false });
     return EXIT_CODES.INVALID_ARGUMENTS;
@@ -73001,7 +73110,7 @@ var run63 = (argv, options = {}) => {
 };
 
 // src/update-deps/index.ts
-var HELP_TEXT57 = `Usage: gaia update-deps <subcommand> [args]
+var HELP_TEXT58 = `Usage: gaia update-deps <subcommand> [args]
 
   run --emit-updates <path>                   Discover outdated packages,
                                               classify into Wave A / Wave B,
@@ -73031,22 +73140,22 @@ var HELP_TEXT57 = `Usage: gaia update-deps <subcommand> [args]
                                               Validate a security-floor
                                               override entry.
 `;
-var HELP_TOKENS55 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS56 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var SUBCOMMAND_HANDLERS8 = {
-  advisories: run57,
-  "advisory-landed": run58,
-  "check-security-override": run59,
-  decline: run60,
-  "dismiss-alert": run61,
-  "global-tools": run62,
-  run: run56,
-  "write-security-cache": run63
+  advisories: run58,
+  "advisory-landed": run59,
+  "check-security-override": run60,
+  decline: run61,
+  "dismiss-alert": run62,
+  "global-tools": run63,
+  run: run57,
+  "write-security-cache": run64
 };
-var run64 = async (argv) => {
+var run65 = async (argv) => {
   const subcommand = argv[0];
   const rest = argv.slice(1);
-  if (subcommand === void 0 || HELP_TOKENS55.has(subcommand)) {
-    process.stdout.write(HELP_TEXT57);
+  if (subcommand === void 0 || HELP_TOKENS56.has(subcommand)) {
+    process.stdout.write(HELP_TEXT58);
     return EXIT_CODES.OK;
   }
   const handler = lookupOwn(SUBCOMMAND_HANDLERS8, subcommand);
@@ -73093,7 +73202,7 @@ var parseObject2 = (text) => {
 };
 
 // src/update/crossing-workspace.ts
-import { readdirSync as readdirSync10, readFileSync as readFileSync74 } from "node:fs";
+import { readdirSync as readdirSync10, readFileSync as readFileSync75 } from "node:fs";
 import path192 from "node:path";
 var APPS_GLOB = `${APPS_DIRECTORY}/*`;
 var PACKAGES_GLOB = `${PACKAGES_DIRECTORY}/*`;
@@ -73173,7 +73282,7 @@ var subdirectories2 = (directory) => {
 };
 var lifecycleScriptsOf = (packageJsonPath) => {
   try {
-    const parsed2 = JSON.parse(readFileSync74(packageJsonPath, "utf8"));
+    const parsed2 = JSON.parse(readFileSync75(packageJsonPath, "utf8"));
     const scripts = Object.keys(parsed2.scripts ?? {});
     return LIFECYCLE_SCRIPTS.filter((name) => scripts.includes(name));
   } catch {
@@ -73525,7 +73634,7 @@ import {
   lstatSync as lstatSync7,
   mkdirSync as mkdirSync23,
   readdirSync as readdirSync11,
-  readFileSync as readFileSync75,
+  readFileSync as readFileSync76,
   renameSync as renameSync6,
   rmSync as rmSync8,
   writeFileSync as writeFileSync14
@@ -73656,7 +73765,7 @@ var build = (root, source) => {
     if (path195.basename(relative) === DESCRIPTOR_FILE) {
       writeFileSync14(
         target,
-        renameGlobKeys(readFileSync75(path195.join(tree, relative), "utf8"))
+        renameGlobKeys(readFileSync76(path195.join(tree, relative), "utf8"))
       );
     } else {
       copyFileSync2(path195.join(tree, relative), target);
@@ -73740,14 +73849,14 @@ var runRekey = (workingDirectory, options) => {
 };
 
 // src/update/crossing.ts
-var HELP_TEXT58 = `Usage: gaia update crossing <verb>
+var HELP_TEXT59 = `Usage: gaia update crossing <verb>
 
   preflight                                   Checks the tree may cross; changes nothing.
   move                                        Moves the app and finishes the registry, descriptor, name and workspace edits.
   rekey --baseline-tag <tag> [--extra-tag <tag>]...
                                               Writes rekeyed bundle trees and rewrites decision paths.
 `;
-var HELP_TOKENS56 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS57 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var print = (outcome) => {
   if (outcome.lines.length > 0) {
     process.stdout.write(`${outcome.lines.join("\n")}
@@ -73763,12 +73872,12 @@ var usageError5 = (verb, message) => {
   });
   return EXIT_CODES.INVALID_ARGUMENTS;
 };
-var run65 = (argv) => {
+var run66 = (argv) => {
   const verb = argv[0];
   const rest = argv.slice(1);
   const workingDirectory = process.cwd();
-  if (verb === void 0 || HELP_TOKENS56.has(verb)) {
-    process.stdout.write(HELP_TEXT58);
+  if (verb === void 0 || HELP_TOKENS57.has(verb)) {
+    process.stdout.write(HELP_TEXT59);
     return EXIT_CODES.OK;
   }
   if (verb === "rekey") {
@@ -73792,7 +73901,7 @@ var run65 = (argv) => {
 
 // src/update/lockfile-command.ts
 import { execFileSync as execFileSync7 } from "node:child_process";
-import { existsSync as existsSync50, readFileSync as readFileSync76 } from "node:fs";
+import { existsSync as existsSync50, readFileSync as readFileSync77 } from "node:fs";
 import path196 from "node:path";
 
 // src/release/pnpm-lockfile-graph.ts
@@ -73992,7 +74101,7 @@ var renderHumanReport2 = (command, report2) => {
 };
 
 // src/update/lockfile-command.ts
-var HELP_TEXT59 = `Usage: gaia update lockfile-command --root <dir> [--ref <git ref>] [--json]
+var HELP_TEXT60 = `Usage: gaia update lockfile-command --root <dir> [--ref <git ref>] [--json]
 
   Prints dedupe, install or none: the pnpm command the lockfile needs after the
   tree under <dir> changed against <ref> (default HEAD). Compares the root
@@ -74003,7 +74112,7 @@ var HELP_TEXT59 = `Usage: gaia update lockfile-command --root <dir> [--ref <git 
     0  success
     1  user-correctable error (missing flag, unreadable ref, malformed file)
 `;
-var HELP_TOKENS57 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS58 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var RESOLUTION_SETTINGS = [
   "overrides",
   "allowBuilds",
@@ -74084,7 +74193,7 @@ var readWorkingTree = (root, relativePath) => {
   const absolute = path196.join(root, relativePath);
   if (!existsSync50(absolute)) return {};
   return parseText(
-    readFileSync76(absolute, "utf8"),
+    readFileSync77(absolute, "utf8"),
     relativePath.endsWith(".json") ? "json" : "yaml",
     relativePath
   );
@@ -74096,7 +74205,7 @@ var packageDirectories = (root) => {
   const registryPath = path196.join(root, ".gaia", "packages.json");
   if (existsSync50(registryPath)) {
     try {
-      const parsed2 = JSON.parse(readFileSync76(registryPath, "utf8"));
+      const parsed2 = JSON.parse(readFileSync77(registryPath, "utf8"));
       if (Array.isArray(parsed2)) {
         registered = parsed2.flatMap((entry) => {
           const entryPath2 = asRecord(entry).path;
@@ -74142,10 +74251,10 @@ var lockfileCommand = (root, ref) => {
   }
   return command;
 };
-var run66 = (argv) => {
+var run67 = (argv) => {
   const [firstArgument] = argv;
-  if (firstArgument !== void 0 && HELP_TOKENS57.has(firstArgument)) {
-    process.stdout.write(HELP_TEXT59);
+  if (firstArgument !== void 0 && HELP_TOKENS58.has(firstArgument)) {
+    process.stdout.write(HELP_TEXT60);
     return EXIT_CODES.OK;
   }
   const parsed2 = parseFlags10(argv);
@@ -74181,9 +74290,9 @@ var run66 = (argv) => {
 };
 
 // src/update/merge-package.ts
-import { existsSync as existsSync51, readFileSync as readFileSync77 } from "node:fs";
+import { existsSync as existsSync51, readFileSync as readFileSync78 } from "node:fs";
 import path197 from "node:path";
-var HELP_TEXT60 = `Usage: gaia update merge-package --baseline <file> --latest <file> --current <file> [--deferred-baseline <key>=<file>]... [--json]
+var HELP_TEXT61 = `Usage: gaia update merge-package --baseline <file> --latest <file> --current <file> [--deferred-baseline <key>=<file>]... [--json]
 
   Field-aware three-way verdict for a package.json. Reads three JSON files
   (baseline / latest tarball + working-tree current), classifies the
@@ -74201,7 +74310,7 @@ var HELP_TEXT60 = `Usage: gaia update merge-package --baseline <file> --latest <
     0  success
     1  user-correctable error (missing flag / file, malformed JSON)
 `;
-var HELP_TOKENS58 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS59 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var ENTRY_SECTIONS = [
   { name: "dependencies", versionValued: true },
   { name: "devDependencies", versionValued: true },
@@ -74297,7 +74406,7 @@ var loadPackage = (absPath, role) => {
   try {
     return {
       ok: true,
-      root: asRecord(JSON.parse(readFileSync77(absPath, "utf8")))
+      root: asRecord(JSON.parse(readFileSync78(absPath, "utf8")))
     };
   } catch (error62) {
     return {
@@ -74308,10 +74417,10 @@ var loadPackage = (absPath, role) => {
   }
 };
 var resolvePath = (cwd, value) => path197.isAbsolute(value) ? value : path197.join(cwd, value);
-var run67 = (argv, options = {}) => {
+var run68 = (argv, options = {}) => {
   const [firstArgument] = argv;
-  if (firstArgument !== void 0 && HELP_TOKENS58.has(firstArgument)) {
-    process.stdout.write(HELP_TEXT60);
+  if (firstArgument !== void 0 && HELP_TOKENS59.has(firstArgument)) {
+    process.stdout.write(HELP_TEXT61);
     return EXIT_CODES.OK;
   }
   const parsed2 = parseFlags11(argv);
@@ -74376,9 +74485,9 @@ var run67 = (argv, options = {}) => {
 };
 
 // src/update/merge-region.ts
-import { existsSync as existsSync52, readFileSync as readFileSync78 } from "node:fs";
+import { existsSync as existsSync52, readFileSync as readFileSync79 } from "node:fs";
 import path198 from "node:path";
-var HELP_TEXT61 = `Usage: gaia update merge-region --baseline <file> --latest <file> --current <file> --start-marker <text> --end-marker <text> [--json]
+var HELP_TEXT62 = `Usage: gaia update merge-region --baseline <file> --latest <file> --current <file> --start-marker <text> --end-marker <text> [--json]
 
   Region-aware three-way verdict for a marker-delimited generated region
   inside an owned file. Masks the declared region on each side (a side with
@@ -74393,7 +74502,7 @@ var HELP_TEXT61 = `Usage: gaia update merge-region --baseline <file> --latest <f
     0  success (every verdict, including malformed or absent markers)
     1  user-correctable error (missing flag / file, empty marker, unreadable file)
 `;
-var HELP_TOKENS59 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS60 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var VALUE_FLAGS5 = {
   "--baseline": "baseline",
   "--current": "current",
@@ -74487,7 +74596,7 @@ var loadRegionFile = (absPath, role) => {
     };
   }
   try {
-    return { content: readFileSync78(absPath, "utf8"), ok: true };
+    return { content: readFileSync79(absPath, "utf8"), ok: true };
   } catch (error62) {
     return {
       code: "region_read_failed",
@@ -74497,10 +74606,10 @@ var loadRegionFile = (absPath, role) => {
   }
 };
 var resolvePath2 = (cwd, value) => path198.isAbsolute(value) ? value : path198.join(cwd, value);
-var run68 = (argv, options = {}) => {
+var run69 = (argv, options = {}) => {
   const [firstArgument] = argv;
-  if (firstArgument !== void 0 && HELP_TOKENS59.has(firstArgument)) {
-    process.stdout.write(HELP_TEXT61);
+  if (firstArgument !== void 0 && HELP_TOKENS60.has(firstArgument)) {
+    process.stdout.write(HELP_TEXT62);
     return EXIT_CODES.OK;
   }
   const parsed2 = parseFlags12(argv);
@@ -74549,9 +74658,9 @@ var run68 = (argv, options = {}) => {
 };
 
 // src/update/merge-workspace.ts
-import { existsSync as existsSync53, readFileSync as readFileSync79 } from "node:fs";
+import { existsSync as existsSync53, readFileSync as readFileSync80 } from "node:fs";
 import path199 from "node:path";
-var HELP_TEXT62 = `Usage: gaia update merge-workspace --baseline <file> --latest <file> --current <file> [--deferred-baseline <key>=<file>]... [--json]
+var HELP_TEXT63 = `Usage: gaia update merge-workspace --baseline <file> --latest <file> --current <file> [--deferred-baseline <key>=<file>]... [--json]
 
   Field-aware three-way verdict for pnpm-workspace.yaml. Reads three YAML
   files (baseline / latest tarball + working-tree current), classifies the
@@ -74570,7 +74679,7 @@ var HELP_TEXT62 = `Usage: gaia update merge-workspace --baseline <file> --latest
     0  success
     1  user-correctable error (missing flag / file, malformed YAML)
 `;
-var HELP_TOKENS60 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS61 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var MANAGED_WHOLE_VALUE_KEYS = [
   "minimumReleaseAge",
   "minimumReleaseAgeStrict",
@@ -74653,7 +74762,7 @@ var loadWorkspace = (absPath, role) => {
   }
   let parsed2;
   try {
-    parsed2 = load(readFileSync79(absPath, "utf8"));
+    parsed2 = load(readFileSync80(absPath, "utf8"));
   } catch (error62) {
     return {
       code: "workspace_parse_failed",
@@ -74664,10 +74773,10 @@ var loadWorkspace = (absPath, role) => {
   return { ok: true, root: asRecord(parsed2) };
 };
 var resolvePath3 = (cwd, value) => path199.isAbsolute(value) ? value : path199.join(cwd, value);
-var run69 = (argv, options = {}) => {
+var run70 = (argv, options = {}) => {
   const [firstArgument] = argv;
-  if (firstArgument !== void 0 && HELP_TOKENS60.has(firstArgument)) {
-    process.stdout.write(HELP_TEXT62);
+  if (firstArgument !== void 0 && HELP_TOKENS61.has(firstArgument)) {
+    process.stdout.write(HELP_TEXT63);
     return EXIT_CODES.OK;
   }
   const parsed2 = parseFlags13(argv);
@@ -74729,7 +74838,7 @@ var run69 = (argv, options = {}) => {
 };
 
 // src/update/regen-regions.ts
-import { existsSync as existsSync55, readFileSync as readFileSync81, realpathSync as realpathSync15 } from "node:fs";
+import { existsSync as existsSync55, readFileSync as readFileSync82, realpathSync as realpathSync15 } from "node:fs";
 import path204 from "node:path";
 
 // src/update/regen-regions-declaration.ts
@@ -74936,7 +75045,7 @@ import {
   lstatSync as lstatSync8,
   mkdirSync as mkdirSync24,
   readdirSync as readdirSync12,
-  readFileSync as readFileSync80,
+  readFileSync as readFileSync81,
   readlinkSync,
   rmSync as rmSync9,
   symlinkSync as symlinkSync2,
@@ -75008,7 +75117,7 @@ var collectScopeDigests = (root, scopeDirs) => {
       if (!stat.isFile()) return;
       let content;
       try {
-        content = readFileSync80(abs);
+        content = readFileSync81(abs);
       } catch {
         return;
       }
@@ -75307,7 +75416,7 @@ var processRegion = (raw, index, context) => {
 };
 
 // src/update/regen-regions.ts
-var HELP_TEXT63 = `Usage: gaia update regen-regions --manifest <path> --root <dir> [--backup-dir <dir>]
+var HELP_TEXT64 = `Usage: gaia update regen-regions --manifest <path> --root <dir> [--backup-dir <dir>]
                                   [--conflicted <repo-relative-path>]...
                                   [--absent-path <repo-relative-path>]...
                                   [--skip-region <id>]... [--json]
@@ -75335,7 +75444,7 @@ var HELP_TEXT63 = `Usage: gaia update regen-regions --manifest <path> --root <di
     1  user-correctable error (missing flag / unreadable or unparseable
        --manifest / missing --root)
 `;
-var HELP_TOKENS61 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS62 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var resolvePath4 = (cwd, value) => path204.isAbsolute(value) ? value : path204.join(cwd, value);
 var loadRunInputs = (cwd, flags) => {
   const manifestPath = resolvePath4(cwd, flags.manifest);
@@ -75351,7 +75460,7 @@ var loadRunInputs = (cwd, flags) => {
   }
   let manifestRaw;
   try {
-    manifestRaw = readFileSync81(manifestPath, "utf8");
+    manifestRaw = readFileSync82(manifestPath, "utf8");
   } catch (error62) {
     structuredError({
       code: "manifest_read_failed",
@@ -75425,10 +75534,10 @@ var printHuman7 = (report2) => {
   process.stdout.write(`${lines2.join("\n")}
 `);
 };
-var run70 = (argv, options = {}) => {
+var run71 = (argv, options = {}) => {
   const [firstArgument] = argv;
-  if (firstArgument !== void 0 && HELP_TOKENS61.has(firstArgument)) {
-    process.stdout.write(HELP_TEXT63);
+  if (firstArgument !== void 0 && HELP_TOKENS62.has(firstArgument)) {
+    process.stdout.write(HELP_TEXT64);
     return EXIT_CODES.OK;
   }
   const parsed2 = parseFlags14(argv);
@@ -75496,7 +75605,7 @@ var run70 = (argv, options = {}) => {
 };
 
 // src/update/index.ts
-var HELP_TEXT64 = `Usage: gaia update <subcommand> [args]
+var HELP_TEXT65 = `Usage: gaia update <subcommand> [args]
 
   merge-package   --baseline <file> --latest <file> --current <file> [--deferred-baseline <key>=<file>]... [--json]
                                               Field-aware package.json verdict.
@@ -75511,20 +75620,20 @@ var HELP_TEXT64 = `Usage: gaia update <subcommand> [args]
   regen-regions   --manifest <path> --root <dir> [--backup-dir <dir>] [--conflicted <path>]... [--absent-path <path>]... [--skip-region <id>]... [--json]
                                               Regenerates declared generated regions via their shipped command.
 `;
-var HELP_TOKENS62 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS63 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var SUBCOMMAND_HANDLERS9 = {
-  crossing: run65,
-  "lockfile-command": run66,
-  "merge-package": run67,
-  "merge-region": run68,
-  "merge-workspace": run69,
-  "regen-regions": run70
+  crossing: run66,
+  "lockfile-command": run67,
+  "merge-package": run68,
+  "merge-region": run69,
+  "merge-workspace": run70,
+  "regen-regions": run71
 };
-var run71 = async (argv) => {
+var run72 = async (argv) => {
   const subcommand = argv[0];
   const rest = argv.slice(1);
-  if (subcommand === void 0 || HELP_TOKENS62.has(subcommand)) {
-    process.stdout.write(HELP_TEXT64);
+  if (subcommand === void 0 || HELP_TOKENS63.has(subcommand)) {
+    process.stdout.write(HELP_TEXT65);
     return EXIT_CODES.OK;
   }
   const handler = lookupOwn(SUBCOMMAND_HANDLERS9, subcommand);
@@ -75543,11 +75652,11 @@ var run71 = async (argv) => {
 // src/util/router.ts
 import { realpathSync as realpathSync16 } from "node:fs";
 import { pathToFileURL } from "node:url";
-var HELP_TOKENS63 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS64 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var createSubcommandRouter = (options) => async (argv) => {
   const subcommand = argv[0];
   const rest = argv.slice(1);
-  if (subcommand === void 0 || HELP_TOKENS63.has(subcommand)) {
+  if (subcommand === void 0 || HELP_TOKENS64.has(subcommand)) {
     process.stdout.write(options.helpText);
     return EXIT_CODES.OK;
   }
@@ -75559,14 +75668,14 @@ var createSubcommandRouter = (options) => async (argv) => {
   structuredError({ code: "unknown_subcommand", subcommand });
   return EXIT_CODES.UNKNOWN_SUBCOMMAND;
 };
-var runWhenInvokedDirectly = async (importMetaUrl, run84) => {
+var runWhenInvokedDirectly = async (importMetaUrl, run85) => {
   const invokedPath = process.argv[1];
   const isDirectRun = invokedPath !== void 0 && importMetaUrl === pathToFileURL(realpathSync16(invokedPath)).href;
   if (!isDirectRun) {
     return;
   }
   try {
-    process.exitCode = await run84(process.argv.slice(2));
+    process.exitCode = await run85(process.argv.slice(2));
   } catch (error62) {
     structuredError({
       code: "cli_internal_error",
@@ -75671,14 +75780,14 @@ var judgeMarker = (entry, comment, namedSets) => {
     return `malformed marker: ${entry.set.path}:${comment.line}`;
   }
   const reference = `${marker.path}#${marker.name}`;
-  const matches = namedSets.get(reference) ?? [];
-  const [source, ...otherMatches] = matches;
+  const matches2 = namedSets.get(reference) ?? [];
+  const [source, ...otherMatches] = matches2;
   if (source === void 0) {
     const kind = marker.kind === "subset" ? "subset" : "copy";
     return `${kind} source not found: ${site} names ${reference}`;
   }
   if (otherMatches.length > 0) {
-    const lines2 = matches.map((match) => match.set.line).toSorted((left, right) => left - right);
+    const lines2 = matches2.map((match) => match.set.line).toSorted((left, right) => left - right);
     return `ambiguous source: ${site} names ${reference}, which matches lines ${lines2.join(", ")}`;
   }
   return judgeAgainstSource(entry, marker, source);
@@ -75865,16 +75974,16 @@ var findCandidates = (readings, harnessPaths) => {
 };
 
 // src/value-sets/policy.ts
-import { existsSync as existsSync56, readFileSync as readFileSync82 } from "node:fs";
+import { existsSync as existsSync56, readFileSync as readFileSync83 } from "node:fs";
 import path206 from "node:path";
 var VALUE_SETS_CONFIG_PATH = ".gaia/value-sets.json";
 var MANIFEST_PATH = ".gaia/manifest.json";
 var NON_HARNESS_PREFIXES = ["apps/", "packages/"];
-var isRecord7 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+var isRecord8 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 var isFilled = (value) => typeof value === "string" && value.trim() !== "";
 var readText = (file2) => {
   try {
-    return readFileSync82(file2, "utf8");
+    return readFileSync83(file2, "utf8");
   } catch {
     return void 0;
   }
@@ -75886,7 +75995,7 @@ var interpretConfig2 = (text, shown2) => {
   } catch {
     return { ok: false, reason: `${shown2}: not valid JSON` };
   }
-  if (!isRecord7(parsed2)) {
+  if (!isRecord8(parsed2)) {
     return { ok: false, reason: `${shown2}: must hold a JSON object` };
   }
   if (parsed2.version !== 1) {
@@ -75905,7 +76014,7 @@ var interpretConfig2 = (text, shown2) => {
   }
   const globs2 = [];
   for (const [index, entry] of exclude.entries()) {
-    const entryRecord = isRecord7(entry) ? entry : {};
+    const entryRecord = isRecord8(entry) ? entry : {};
     if (!isFilled(entryRecord.path)) {
       return {
         ok: false,
@@ -75979,7 +76088,7 @@ var loadHarnessPaths = (policyDirectory) => {
     } catch {
       return cannotParse;
     }
-    if (!isRecord7(manifest) || !isRecord7(manifest.files)) return cannotParse;
+    if (!isRecord8(manifest) || !isRecord8(manifest.files)) return cannotParse;
     ({ files } = manifest);
   }
   if (existsSync56(path206.join(policyDirectory, MAINTAINER_MARKER_PATH))) {
@@ -76762,7 +76871,7 @@ var formatCandidates = (candidates) => `${JSON.stringify(candidates, null, 2)}
 
 // src/value-sets/scope.ts
 var import_picomatch8 = __toESM(require_picomatch2(), 1);
-import { closeSync as closeSync4, lstatSync as lstatSync9, openSync as openSync4, readFileSync as readFileSync83, readSync as readSync2 } from "node:fs";
+import { closeSync as closeSync4, lstatSync as lstatSync9, openSync as openSync4, readFileSync as readFileSync84, readSync as readSync2 } from "node:fs";
 import path207 from "node:path";
 var EXCLUDED_DIRECTORIES = /* @__PURE__ */ new Set([
   ".git",
@@ -76848,7 +76957,7 @@ var readEntry = (root, relative) => {
   let bytes;
   try {
     language = languageOf(relative, absolute);
-    bytes = language === void 0 ? Buffer.alloc(0) : readFileSync83(absolute);
+    bytes = language === void 0 ? Buffer.alloc(0) : readFileSync84(absolute);
   } catch {
     return { ok: false, reason: `cannot read ${relative}` };
   }
@@ -76891,8 +77000,8 @@ var collectScope = (options) => {
 var EXIT_CLEAN = 0;
 var EXIT_FINDINGS = 1;
 var EXIT_CANNOT_RUN = 2;
-var HELP_TOKENS64 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
-var HELP_TEXT65 = `Usage: gaia value-sets [--candidates] [--config <path> | --policy-from <dir>]
+var HELP_TOKENS65 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TEXT66 = `Usage: gaia value-sets [--candidates] [--config <path> | --policy-from <dir>]
 
   Fail when two value sets in this project's TypeScript or shell hold the same
   three or more values, or one hand-narrows another, unless a marker declares it.
@@ -76979,8 +77088,8 @@ var runValueSets = (argv, dependencies) => {
 `);
     return EXIT_CANNOT_RUN;
   };
-  if (argv.some((token) => HELP_TOKENS64.has(token))) {
-    writeOut(HELP_TEXT65);
+  if (argv.some((token) => HELP_TOKENS65.has(token))) {
+    writeOut(HELP_TEXT66);
     return EXIT_CLEAN;
   }
   const parsed2 = parseArguments5(argv);
@@ -77014,7 +77123,7 @@ var runValueSets = (argv, dependencies) => {
 `).join(""));
   return EXIT_FINDINGS;
 };
-var run72 = (argv) => runValueSets(argv, {
+var run73 = (argv) => runValueSets(argv, {
   cwd: process.cwd(),
   loadTypescript: (directory) => loadTypescript(directory, { isGated: true }),
   writeErr: (text) => process.stderr.write(text),
@@ -77022,16 +77131,16 @@ var run72 = (argv) => runValueSets(argv, {
 });
 
 // src/wiki/broken-links.ts
-import { readFileSync as readFileSync84 } from "node:fs";
+import { readFileSync as readFileSync85 } from "node:fs";
 import path208 from "node:path";
-var HELP_TEXT66 = `Usage: gaia wiki broken-links [--json]
+var HELP_TEXT67 = `Usage: gaia wiki broken-links [--json]
 
   Report [[wikilinks]] in wiki/**/*.md whose target page does not exist, with
   the file line of each. Without --json, prints one "path:line  target" line
   per finding and nothing when clean. With --json, emits
   { "broken": [ { path, line, target } ] }.
 `;
-var HELP_TOKENS65 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS66 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var FENCE_PATTERN = /^\s*(?:```|~~~)/u;
 var CODE_SPAN_PATTERN = /(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)/gu;
 var WIKILINK_PATTERN2 = /\[\[([^[\]]+)\]\]/gu;
@@ -77051,7 +77160,7 @@ var buildTargetKeys = (cwd, corpus) => {
     if (!isArchived(relPath)) {
       keys.add(path208.posix.basename(relPath, ".md").toLowerCase());
       const { body } = parseFrontmatter(
-        readFileSync84(path208.join(cwd, relPath), "utf8")
+        readFileSync85(path208.join(cwd, relPath), "utf8")
       );
       const title = firstHeading(body);
       if (title !== void 0 && title !== "") keys.add(title.toLowerCase());
@@ -77098,7 +77207,7 @@ var findBrokenLinks = (cwd) => {
   for (const relPath of corpus.filter((entry) => !shouldSkipFile2(entry))) {
     const page = scanPage(
       relPath,
-      readFileSync84(path208.join(cwd, relPath), "utf8"),
+      readFileSync85(path208.join(cwd, relPath), "utf8"),
       keys
     );
     result.broken.push(...page.broken);
@@ -77106,11 +77215,11 @@ var findBrokenLinks = (cwd) => {
   }
   return result;
 };
-var run73 = (argv, options = {}) => {
+var run74 = (argv, options = {}) => {
   let json2 = false;
   for (const token of argv) {
-    if (HELP_TOKENS65.has(token)) {
-      process.stdout.write(HELP_TEXT66);
+    if (HELP_TOKENS66.has(token)) {
+      process.stdout.write(HELP_TEXT67);
       return EXIT_CODES.OK;
     }
     if (token === "--json") {
@@ -77802,11 +77911,11 @@ var finish = (argv, options) => {
 };
 
 // src/wiki/util/statusline-cache.ts
-import { existsSync as existsSync58, readFileSync as readFileSync86 } from "node:fs";
+import { existsSync as existsSync58, readFileSync as readFileSync87 } from "node:fs";
 import path210 from "node:path";
 
 // src/wiki/state.ts
-import { existsSync as existsSync57, readdirSync as readdirSync13, readFileSync as readFileSync85, statSync as statSync18 } from "node:fs";
+import { existsSync as existsSync57, readdirSync as readdirSync13, readFileSync as readFileSync86, statSync as statSync18 } from "node:fs";
 import path209 from "node:path";
 
 // src/wiki/util/git.ts
@@ -77990,10 +78099,10 @@ var commitDetails = (sinceSha, cwd) => {
 };
 
 // src/wiki/state.ts
-var HELP_TEXT67 = `Usage: gaia wiki state [--json]
+var HELP_TEXT68 = `Usage: gaia wiki state [--json]
 `;
 var ALL_ZERO_SHA = "0".repeat(40);
-var HELP_TOKENS66 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS67 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var classifySeverity = (commitCount) => {
   if (commitCount <= 0) return "none";
   if (commitCount <= 5) return "low";
@@ -78024,7 +78133,7 @@ var countDomainPages = (wikiRoot) => {
 };
 var readStateFile2 = (statePath) => {
   if (!existsSync57(statePath)) return null;
-  const raw = readFileSync85(statePath, "utf8");
+  const raw = readFileSync86(statePath, "utf8");
   try {
     return JSON.parse(raw);
   } catch {
@@ -78088,8 +78197,8 @@ var computeWikiState = (repoRoot) => {
 var parseStateArgs = (argv, write2) => {
   let json2 = false;
   for (const token of argv) {
-    if (HELP_TOKENS66.has(token)) {
-      write2(HELP_TEXT67);
+    if (HELP_TOKENS67.has(token)) {
+      write2(HELP_TEXT68);
       return { exitCode: EXIT_CODES.OK, ok: false };
     }
     if (token === "--json") {
@@ -78105,7 +78214,7 @@ var parseStateArgs = (argv, write2) => {
   }
   return { json: json2, ok: true };
 };
-var run74 = (argv, options = {}) => {
+var run75 = (argv, options = {}) => {
   const write2 = options.write ?? ((chunk) => {
     process.stdout.write(chunk);
   });
@@ -78150,7 +78259,7 @@ var invalidateStatuslineCache = (repoRoot) => {
       CACHE_RELATIVE_PATH
     );
     if (!existsSync58(cachePath)) return;
-    const parsed2 = JSON.parse(readFileSync86(cachePath, "utf8"));
+    const parsed2 = JSON.parse(readFileSync87(cachePath, "utf8"));
     if (typeof parsed2 !== "object" || parsed2 === null || Array.isArray(parsed2))
       return;
     atomicWriteFileSync(
@@ -78165,7 +78274,7 @@ var refreshWikiDriftInCache = (repoRoot) => {
   try {
     const mainRoot = resolveMainWorktreeRoot(repoRoot);
     const cachePath = path210.join(mainRoot, CACHE_RELATIVE_PATH);
-    const parsed2 = JSON.parse(readFileSync86(cachePath, "utf8"));
+    const parsed2 = JSON.parse(readFileSync87(cachePath, "utf8"));
     if (typeof parsed2 !== "object" || parsed2 === null || Array.isArray(parsed2))
       return null;
     const driftCount = computeWikiState(mainRoot).drift_count;
@@ -78182,8 +78291,8 @@ var refreshWikiDriftInCache = (repoRoot) => {
 };
 
 // src/wiki/chain.ts
-var HELP_TOKENS67 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
-var HELP_TEXT68 = `Usage: gaia wiki chain <begin|commit|finish|refresh-nudge> [args]
+var HELP_TOKENS68 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TEXT69 = `Usage: gaia wiki chain <begin|commit|finish|refresh-nudge> [args]
 
   begin                        Refuse main/master: the run must already be
                                isolated on its own branch. No-op elsewhere.
@@ -78335,11 +78444,11 @@ var ACTIONS = {
   finish,
   "refresh-nudge": refreshNudge
 };
-var run75 = (argv, options = {}) => {
+var run76 = (argv, options = {}) => {
   const action = argv[0];
   const rest = argv.slice(1);
-  if (action === void 0 || HELP_TOKENS67.has(action)) {
-    process.stdout.write(HELP_TEXT68);
+  if (action === void 0 || HELP_TOKENS68.has(action)) {
+    process.stdout.write(HELP_TEXT69);
     return EXIT_CODES.OK;
   }
   const handler = lookupOwn(ACTIONS, action);
@@ -78353,7 +78462,7 @@ var run75 = (argv, options = {}) => {
 };
 
 // src/wiki/classify-paths.ts
-import { existsSync as existsSync59, readFileSync as readFileSync87 } from "node:fs";
+import { existsSync as existsSync59, readFileSync as readFileSync88 } from "node:fs";
 import path211 from "node:path";
 var defaultClassifyPaths = (repoRoot) => {
   const loaded = loadPackages(repoRoot);
@@ -78394,7 +78503,7 @@ var readClassifyPaths = (repoRoot) => {
   if (!existsSync59(target)) return defaults;
   let parsed2;
   try {
-    parsed2 = JSON.parse(readFileSync87(target, "utf8"));
+    parsed2 = JSON.parse(readFileSync88(target, "utf8"));
   } catch {
     return defaults;
   }
@@ -78616,7 +78725,7 @@ var resumePoints = (sinceSha, cwd) => {
 };
 
 // src/wiki/commit-classify.ts
-var HELP_TEXT69 = `Usage: gaia wiki commit-classify --since <sha> [--json]
+var HELP_TEXT70 = `Usage: gaia wiki commit-classify --since <sha> [--json]
 
   Emit a deterministic WORTHY/SKIP suggestion for every commit in
   <sha>..HEAD, every commit after its ancestors. Without --json, prints a
@@ -78624,7 +78733,7 @@ var HELP_TEXT69 = `Usage: gaia wiki commit-classify --since <sha> [--json]
   a later run list exactly the commits after it, or null when the walk finds
   no safe one.
 `;
-var HELP_TOKENS68 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS69 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var parseFlags15 = (argv) => {
   let since;
   let json2 = false;
@@ -78693,10 +78802,10 @@ var printHuman9 = (classification) => {
   process.stdout.write(`${lines2.join("\n")}
 `);
 };
-var run76 = (argv, options = {}) => {
+var run77 = (argv, options = {}) => {
   const first = argv[0];
-  if (first === void 0 || HELP_TOKENS68.has(first)) {
-    process.stdout.write(HELP_TEXT69);
+  if (first === void 0 || HELP_TOKENS69.has(first)) {
+    process.stdout.write(HELP_TEXT70);
     return first === void 0 ? EXIT_CODES.UNKNOWN_SUBCOMMAND : EXIT_CODES.OK;
   }
   const parsed2 = parseFlags15(argv);
@@ -78772,9 +78881,9 @@ var run76 = (argv, options = {}) => {
 };
 
 // src/wiki/empty-sections.ts
-import { readFileSync as readFileSync88 } from "node:fs";
+import { readFileSync as readFileSync89 } from "node:fs";
 import path212 from "node:path";
-var HELP_TEXT70 = `Usage: gaia wiki empty-sections [--json]
+var HELP_TEXT71 = `Usage: gaia wiki empty-sections [--json]
 
   Scan wiki/**/*.md (excluding wiki/meta/**) for
   LEAF headings with no body, no child heading and no non-blank, non-heading
@@ -78783,7 +78892,7 @@ var HELP_TEXT70 = `Usage: gaia wiki empty-sections [--json]
   Without --json, prints one "path:line  heading" line per finding. With
   --json, emits { "empty": [ { path, line, heading } ] }.
 `;
-var HELP_TOKENS69 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS70 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var ATX_HEADING_PATTERN = /^ {0,3}(#{1,6})(?:\s|$)/u;
 var FENCE_PATTERN2 = /^\s*(?:```|~~~)/u;
 var markLastHeadingHasContent = (headings) => {
@@ -78828,16 +78937,16 @@ var findInBody = (body, bodyLineOffset, relPath) => {
   });
 };
 var findEmptySections = (cwd) => collectWikiMarkdown(cwd).filter((filePath) => !isWikiScanExempt(filePath)).flatMap((filePath) => {
-  const content = readFileSync88(path212.join(cwd, filePath), "utf8");
+  const content = readFileSync89(path212.join(cwd, filePath), "utf8");
   const { body } = parseFrontmatter(content);
   const offset = content.split("\n").length - body.split("\n").length;
   return findInBody(body, offset, filePath);
 });
-var run77 = (argv, options = {}) => {
+var run78 = (argv, options = {}) => {
   let json2 = false;
   for (const token of argv) {
-    if (HELP_TOKENS69.has(token)) {
-      process.stdout.write(HELP_TEXT70);
+    if (HELP_TOKENS70.has(token)) {
+      process.stdout.write(HELP_TEXT71);
       return EXIT_CODES.OK;
     }
     if (token === "--json") {
@@ -78880,23 +78989,23 @@ var run77 = (argv, options = {}) => {
 };
 
 // src/wiki/frontmatter.ts
-import { readFileSync as readFileSync89 } from "node:fs";
+import { readFileSync as readFileSync90 } from "node:fs";
 import path213 from "node:path";
-var HELP_TEXT71 = `Usage: gaia wiki frontmatter [--json]
+var HELP_TEXT72 = `Usage: gaia wiki frontmatter [--json]
 
   Scan wiki/**/*.md (excluding wiki/meta/**) for pages missing required
   frontmatter. Required floor is type and status. Without --json, prints one
   "path: missing a, b" line per gap. With --json, emits
   { "gaps": [ { path, missing } ] }.
 `;
-var HELP_TOKENS70 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS71 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var REQUIRED_FIELDS = ["type", "status"];
 var hasField = (frontmatter, field2) => Object.hasOwn(frontmatter, field2) && frontmatter[field2] !== null;
 var findFrontmatterGaps = (cwd) => {
   const gaps = [];
   for (const filePath of collectWikiMarkdown(cwd)) {
     if (!isWikiScanExempt(filePath)) {
-      const content = readFileSync89(path213.join(cwd, filePath), "utf8");
+      const content = readFileSync90(path213.join(cwd, filePath), "utf8");
       const { frontmatter } = parseFrontmatter(content);
       const missing = REQUIRED_FIELDS.filter(
         (field2) => !hasField(frontmatter, field2)
@@ -78908,11 +79017,11 @@ var findFrontmatterGaps = (cwd) => {
   }
   return gaps;
 };
-var run78 = (argv, options = {}) => {
+var run79 = (argv, options = {}) => {
   let json2 = false;
   for (const token of argv) {
-    if (HELP_TOKENS70.has(token)) {
-      process.stdout.write(HELP_TEXT71);
+    if (HELP_TOKENS71.has(token)) {
+      process.stdout.write(HELP_TEXT72);
       return EXIT_CODES.OK;
     }
     if (token === "--json") {
@@ -78957,12 +79066,12 @@ var run78 = (argv, options = {}) => {
 // src/wiki/near-collisions.ts
 import { existsSync as existsSync60, readdirSync as readdirSync14, statSync as statSync19 } from "node:fs";
 import path214 from "node:path";
-var HELP_TEXT72 = `Usage: gaia wiki near-collisions [--max-distance 3]
+var HELP_TEXT73 = `Usage: gaia wiki near-collisions [--max-distance 3]
 
   Per-domain Levenshtein over slugs. Emits tab-separated rows:
   <domain>  <slugA>  <slugB>  <distance>
 `;
-var HELP_TOKENS71 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS72 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var DEFAULT_MAX_DISTANCE = 3;
 var DOMAIN_DIRS3 = DOMAIN_DIRS.filter((name) => name !== "meta");
 var SKIPPED_FILES2 = /* @__PURE__ */ new Set(["_index.md", "README.md"]);
@@ -79055,10 +79164,10 @@ var parseFlags16 = (argv) => {
   }
   return { flags: { maxDistance }, ok: true };
 };
-var run79 = (argv, options = {}) => {
+var run80 = (argv, options = {}) => {
   const first = argv[0];
-  if (first !== void 0 && HELP_TOKENS71.has(first)) {
-    process.stdout.write(HELP_TEXT72);
+  if (first !== void 0 && HELP_TOKENS72.has(first)) {
+    process.stdout.write(HELP_TEXT73);
     return EXIT_CODES.OK;
   }
   const parsed2 = parseFlags16(argv);
@@ -79094,15 +79203,15 @@ var run79 = (argv, options = {}) => {
 };
 
 // src/wiki/state-bump.ts
-import { existsSync as existsSync61, readFileSync as readFileSync90 } from "node:fs";
+import { existsSync as existsSync61, readFileSync as readFileSync91 } from "node:fs";
 import path215 from "node:path";
-var HELP_TEXT73 = `Usage: gaia wiki state-bump <field> <value>
+var HELP_TEXT74 = `Usage: gaia wiki state-bump <field> <value>
 
   Updates a single field in wiki/.state.json. Sibling fields and key order
   are preserved. <value> is parsed as JSON when it parses (numbers,
   booleans, null, arrays, objects); otherwise treated as a string.
 `;
-var HELP_TOKENS72 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS73 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var tryParseJson = (raw) => {
   try {
     return JSON.parse(raw);
@@ -79124,14 +79233,14 @@ var reorderObject = (source, field2, newValue) => {
   next[field2] = newValue;
   return next;
 };
-var run80 = (argv, options = {}) => {
+var run81 = (argv, options = {}) => {
   if (argv.length === 0) {
-    process.stdout.write(HELP_TEXT73);
+    process.stdout.write(HELP_TEXT74);
     return EXIT_CODES.UNKNOWN_SUBCOMMAND;
   }
   const first = argv[0];
-  if (first !== void 0 && HELP_TOKENS72.has(first)) {
-    process.stdout.write(HELP_TEXT73);
+  if (first !== void 0 && HELP_TOKENS73.has(first)) {
+    process.stdout.write(HELP_TEXT74);
     return EXIT_CODES.OK;
   }
   const positional = [];
@@ -79175,7 +79284,7 @@ var run80 = (argv, options = {}) => {
     });
     return EXIT_CODES.UNKNOWN_SUBCOMMAND;
   }
-  const raw = readFileSync90(statePath, "utf8");
+  const raw = readFileSync91(statePath, "utf8");
   let parsed2;
   try {
     parsed2 = JSON.parse(raw);
@@ -79207,7 +79316,7 @@ var run80 = (argv, options = {}) => {
 import { execFileSync as execFileSync10 } from "node:child_process";
 import { existsSync as existsSync62, mkdirSync as mkdirSync25 } from "node:fs";
 import path216 from "node:path";
-var HELP_TEXT74 = `Usage: gaia wiki state-init <sha>
+var HELP_TEXT75 = `Usage: gaia wiki state-init <sha>
 
   Create wiki/.state.json with {version: 1, last_evaluated_sha,
   last_evaluated_at}. Refuses if the file already exists.
@@ -79215,7 +79324,7 @@ var HELP_TEXT74 = `Usage: gaia wiki state-init <sha>
   <sha> may be any ref (full sha, short sha, branch, tag); it is
   resolved to a full 40-char sha via \`git rev-parse\`.
 `;
-var HELP_TOKENS73 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS74 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var resolveFullSha = (ref, cwd) => {
   try {
     const out = execFileSync10(
@@ -79232,14 +79341,14 @@ var resolveFullSha = (ref, cwd) => {
     return null;
   }
 };
-var run81 = (argv, options = {}) => {
+var run82 = (argv, options = {}) => {
   if (argv.length === 0) {
-    process.stdout.write(HELP_TEXT74);
+    process.stdout.write(HELP_TEXT75);
     return EXIT_CODES.UNKNOWN_SUBCOMMAND;
   }
   const first = argv[0];
-  if (first !== void 0 && HELP_TOKENS73.has(first)) {
-    process.stdout.write(HELP_TEXT74);
+  if (first !== void 0 && HELP_TOKENS74.has(first)) {
+    process.stdout.write(HELP_TEXT75);
     return EXIT_CODES.OK;
   }
   const positional = [];
@@ -79308,7 +79417,7 @@ var run81 = (argv, options = {}) => {
 };
 
 // src/wiki/index.ts
-var HELP_TEXT75 = `Usage: gaia wiki <subcommand> [args]
+var HELP_TEXT76 = `Usage: gaia wiki <subcommand> [args]
 
   state [--json]                              Drift report.
   commit-classify --since <sha> [--json]      Per-commit WORTHY/SKIP.
@@ -79324,26 +79433,26 @@ var HELP_TEXT75 = `Usage: gaia wiki <subcommand> [args]
   chain <begin|commit|finish|refresh-nudge> One-branch / one-PR orchestration of the
                                               full /gaia-wiki chain.
 `;
-var HELP_TOKENS74 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
+var HELP_TOKENS75 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var SUBCOMMAND_HANDLERS10 = {
-  "broken-links": run73,
-  chain: run75,
-  "commit-classify": run76,
+  "broken-links": run74,
+  chain: run76,
+  "commit-classify": run77,
   "dead-paths": run2,
-  "empty-sections": run77,
-  frontmatter: run78,
-  "near-collisions": run79,
+  "empty-sections": run78,
+  frontmatter: run79,
+  "near-collisions": run80,
   orphans: run7,
   "page-index": run6,
-  state: run74,
-  "state-bump": run80,
-  "state-init": run81
+  state: run75,
+  "state-bump": run81,
+  "state-init": run82
 };
-var run82 = async (argv) => {
+var run83 = async (argv) => {
   const subcommand = argv[0];
   const rest = argv.slice(1);
-  if (subcommand === void 0 || HELP_TOKENS74.has(subcommand)) {
-    process.stdout.write(HELP_TEXT75);
+  if (subcommand === void 0 || HELP_TOKENS75.has(subcommand)) {
+    process.stdout.write(HELP_TEXT76);
     return EXIT_CODES.OK;
   }
   const handler = lookupOwn(SUBCOMMAND_HANDLERS10, subcommand);
@@ -79360,7 +79469,7 @@ var run82 = async (argv) => {
 };
 
 // src/index.ts
-var HELP_TEXT76 = `Usage: gaia <subcommand> [args]
+var HELP_TEXT77 = `Usage: gaia <subcommand> [args]
 
   audit run --pr <n> [--root <abs worktree>] [--base <branch>] [--specialist] [--wording] [--after-stop] [--progress] [--keep-temp]
   audit gate-paths < <changed paths>
@@ -79405,19 +79514,19 @@ var SUBCOMMAND_HANDLERS11 = {
   "residue-tally": run34,
   sandbox: run35,
   scaffold: run40,
-  setup: run55,
-  update: run71,
-  "update-deps": run64,
-  "value-sets": run72,
-  wiki: run82
+  setup: run56,
+  update: run72,
+  "update-deps": run65,
+  "value-sets": run73,
+  wiki: run83
 };
-var run83 = createSubcommandRouter({
+var run84 = createSubcommandRouter({
   handlers: SUBCOMMAND_HANDLERS11,
-  helpText: HELP_TEXT76
+  helpText: HELP_TEXT77
 });
-await runWhenInvokedDirectly(import.meta.url, run83);
+await runWhenInvokedDirectly(import.meta.url, run84);
 export {
-  run83 as run
+  run84 as run
 };
 /*! Bundled license information:
 

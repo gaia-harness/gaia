@@ -100,9 +100,9 @@ protection_with() {
   done
   # The option ignores the job this checkout adds, and reads the list of the
   # script's own checkout.
-  printf '%s\n' '    name: Value sets' >>"$REMOTE_WORKFLOW"
+  printf '%s\n' '  five:' '    name: Value sets' 'on: pull_request' >>"$REMOTE_WORKFLOW"
   printf '%s\n' '    name: Vitest and Playwright' >>"$PROJECT/.github/workflows/tests.yml"
-  run_script jobs --owner acme --repo app --default-branch-only
+  run_script jobs --owner acme --repo app --pull-requests-into trunk
   [ "$status" -eq 0 ]
   [ "$output" = 'Value sets' ]
   cp "$REMOTE_WORKFLOW" "$PROJECT/.github/workflows/tests.yml"
@@ -135,7 +135,7 @@ protection_with() {
 
 @test "a usage error exits 2, and a missing workflow on GitHub is no job only when the checkout has none either" {
   local arguments
-  for arguments in '' 'other' 'missing' 'missing --owner acme' 'missing --owner acme --repo' 'jobs' 'jobs --owner acme --repo app --bad value' 'jobs --owner acme --repo app --local-jobs' 'missing --owner acme --repo app --default-branch-only' 'offered --owner acme' 'offered --owner acme --repo app --local-jobs'; do
+  for arguments in '' 'other' 'missing' 'missing --owner acme' 'missing --owner acme --repo' 'jobs' 'jobs --owner acme --repo app --bad value' 'jobs --owner acme --repo app --local-jobs' 'missing --owner acme --repo app --pull-requests-into trunk' 'jobs --owner acme --repo app --pull-requests-into' 'offered --owner acme' 'offered --owner acme --repo app --local-jobs'; do
     # shellcheck disable=SC2086 # each word is one argument
     run_script $arguments
     [ "$status" -eq 2 ] || { echo "'$arguments': $status"; return 1; }

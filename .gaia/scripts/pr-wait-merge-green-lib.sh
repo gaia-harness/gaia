@@ -97,22 +97,24 @@ EOF
 }
 
 # read_declared_required, with a stand-in where GitHub offers the repository no
-# required checks: the jobs /setup-gaia would register if it did. A project with
-# none of them leaves DECLARED_REQUIRED at `[]`, and so does a <base> other than
-# the default branch, since the shipped tests workflow runs only for pull
-# requests into the branch it names, `main`.
+# required checks: the jobs /setup-gaia would register if it did. A <base>
+# without them leaves DECLARED_REQUIRED at `[]`, and so does one the tests
+# workflow does not run for, where waiting for its jobs would never end.
 resolve_declared_required() {
-  local repository owner_and_name jobs=""
+  local repository jobs reason_file reason
   read_declared_required "$1" || return 1
   [ "$RULES_ARE_UNAVAILABLE" = yes ] && [ "$DECLARED_REQUIRED" = "[]" ] || return 0
-  if ! repository=$(read_api 'repos/{owner}/{repo}' '.full_name + " " + .default_branch') ||
-    { [ "${repository#* }" = "$1" ] && owner_and_name="${repository%% *}" &&
-      ! jobs=$(bash "$green_library_directory/required-ci-checks.sh" jobs --default-branch-only \
-        --owner "${owner_and_name%%/*}" --repo "${owner_and_name#*/}" 2>/dev/null); }; then
+  reason_file=$(mktemp "${TMPDIR:-/tmp}/pr-wait-merge.XXXXXX") || reason_file=/dev/null
+  if ! repository=$(read_api 'repos/{owner}/{repo}' .full_name) ||
+    ! jobs=$(bash "$green_library_directory/required-ci-checks.sh" jobs --pull-requests-into "$1" \
+      --owner "${repository%%/*}" --repo "${repository#*/}" 2>"$reason_file"); then
+    reason=$(tail -n 1 "$reason_file")
+    [ "$reason_file" = /dev/null ] || rm -f "$reason_file"
     DECLARED_REQUIRED=""
-    GREEN_BLOCKER="GitHub offers this repository no required checks, and the CI jobs that stand in for them could not be read"
+    GREEN_BLOCKER="GitHub offers this repository no required checks, and the CI jobs that stand in for them could not be read${reason:+: $reason}"
     return 1
   fi
+  [ "$reason_file" = /dev/null ] || rm -f "$reason_file"
   [ -n "$jobs" ] || return 0
   CHECKS_STAND_IN=yes
   DECLARED_REQUIRED=$(jq -Rsc 'split("\n") | map(select(. != ""))' <<<"$jobs")
@@ -146,8 +148,8 @@ unlisted_requirement_failed() {
 
 # 0 when every declared required context is present and passed or skipped. A
 # missing or pending context and an unreadable answer keep the wait going, and
-# an empty declared set makes the parent end it at once as TIMEOUT, or as
-# NO_CHECKS under --where-unenforced, with GREEN_BLOCKER saying which: green has
+# an empty declared set makes the parent end it at once: as TIMEOUT, or, under
+# --where-unenforced, as NO_CHECKS or, where GitHub offers rules, NOT_NEEDED. Green has
 # to be proved, never reported when nothing established it. The answer alone
 # decides, not gh's exit status.
 required_checks_green() {

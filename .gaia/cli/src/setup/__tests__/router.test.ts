@@ -8,6 +8,7 @@ const REPOSITORY_POLICY_VERBS = [
   'detect-remote',
   'drift',
   'record',
+  'runs-on-pull-request',
   'enable-delete-branch',
   'warn-existing-tools',
   'write-isolation-policy',
