@@ -236,7 +236,7 @@ Only when this run isolated, from `RESOLVED_ROOT`. When a `git` or `gh` command 
 
    Two parts of that page change this question: `### 4. Merge`, while a residual waits on a person's decision, puts `Leave open` first, marks it instead, and names the residual; **Fix these first** can add an option, where its `Merge it` is `Merge` and its `Hold` is `Leave open`.
 
-**Merge**: follow that page to merge, with `gh pr merge <N> --squash --delete-branch --auto --match-head-commit <full head sha>` as a call of its own, then `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --attempts 20` and the page's `## Post-merge verification before cleanup`.
+**Merge**: follow that page to merge. On a pull request that takes no audit, run the wait in its `### 4. Merge` (**CI on a pull request that takes no audit**) first, and merge only on a verdict that allows it. Merge with `gh pr merge <N> --squash --delete-branch --auto --match-head-commit <full head sha>` as a call of its own, then `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --attempts 20` and the page's `## Post-merge verification before cleanup`.
 
 **Leave open**: give the pull request's URL and, in a worktree, its path, and stop.
 

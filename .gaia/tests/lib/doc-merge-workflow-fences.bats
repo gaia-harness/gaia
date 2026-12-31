@@ -72,6 +72,9 @@ setup() {
 fence_table() {
   cat <<'TABLE'
 fork-check|--json isCrossRepository|reaches github.com for a live PR's fork flag
+exempt-merge-base|git merge-base HEAD origin/<base-branch>|names a live PR's base branch
+exempt-head|git rev-parse HEAD|prints whatever commit this checkout is on
+exempt|gaia audit exempt --root|reads a live PR's committed change
 catchup-merge|git merge --no-edit "origin/$default_branch"|merges the default branch from origin into this checkout
 run-costs|gaia audit runs --pr <N>|reads one machine's own audit records
 specialist-question|gaia audit specialist-question --pr <N>|reads a live PR's base branch from github.com

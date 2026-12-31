@@ -28,7 +28,7 @@ List the jobs the default branch still has. Never require one it lacks: that wou
 bash .gaia/scripts/required-ci-checks.sh jobs --owner <owner> --repo <repo>
 ```
 
-A non-zero exit: show the error, record nothing and stop. No line: record `not-applicable` and stop. Otherwise the lines are `<contexts>`. See whether any of them is not required yet, through branch protection or a ruleset:
+A non-zero exit: show the error, record nothing and stop. A line that the workflow does not run for pull requests into the default branch: tell the user that line, and to run `/setup-gaia` again once the change is on the default branch, record nothing and stop. No output: record `not-applicable` and stop. Otherwise the lines are `<contexts>`. See whether any of them is not required yet, through branch protection or a ruleset:
 
 ```bash
 bash .gaia/scripts/required-ci-checks.sh missing --owner <owner> --repo <repo>

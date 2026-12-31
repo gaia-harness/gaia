@@ -3,9 +3,10 @@ import {afterEach, describe, expect, test, vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 
 // `.env.example` need not list these: the local runtime always sets
-// `npm_package_version` (`pnpm`) and `NODE_ENV` (`react-router`), and
-// `COMMIT_SHA` is optional and set only by CI. A required key is
-// never exempt because CI supplies it.
+// `npm_package_version` (`pnpm`, or `server.ts` in the Docker image) and
+// `NODE_ENV` (`react-router`, or `server.ts` in production), and `COMMIT_SHA` is
+// optional and set only by CI. A required key is never exempt because CI
+// supplies it.
 const suppliedByRuntime = new Set([
   'COMMIT_SHA',
   'NODE_ENV',

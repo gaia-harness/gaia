@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pr-merge-audit-check-bypass.sh: the pull-request record, the out-of-scope and chore(deps) bypasses, and the bypass status stamp.
+# pr-merge-audit-check-bypass.sh: the pull-request record, the exempt, out-of-scope and chore(deps) bypasses, and the bypass status stamp.
 #
 # pr-merge-audit-check.sh sources it from its own directory; it is never run on
 # its own. It reads the parent's globals ($command_line, $sha, $tree_root,
@@ -20,7 +20,7 @@
 # failure (no gh, no auth, no PR for this branch, network error) leaves every
 # field empty and each consumer takes its own no-answer path.
 #
-# The consumers are the two bypasses, the bypass stamp, the PR review check,
+# The consumers are the bypasses, the bypass stamp, the PR review check,
 # gate_command_names_the_record_pr, and the record check's head and base when
 # the merge names this same pull request.
 #
@@ -67,29 +67,29 @@ resolve_pr_record() {
 # (.gaia/scripts/resolve-audit-members.sh), the same one PR Merge Workflow's
 # out-of-scope rule names. An empty set is what lets the out-of-scope bypass
 # fire. A resolver that is absent, not executable, or exits non-zero returns 1:
-# an unanswerable label query is not an empty set, so neither bypass fires and
-# the record check decides, which never needs the label set. The `cd` lives in
+# an unanswerable label query is not an empty set, so neither bypass that reads
+# the labels fires and the record check decides, which never needs the label set. The `cd` lives in
 # a command substitution, so it never reaches the rest of the hook.
 gate_labels=""
 gate_resolve_labels() {
   local resolver_exit_status=0
   if [ ! -x "${tree_root}/.gaia/scripts/resolve-audit-members.sh" ]; then
-    echo "PR merge gate: the audit label resolver is missing or not executable in the tree at ${tree_root}, so neither bypass can fire; the audit record decides." >&2
+    echo "PR merge gate: the audit label resolver is missing or not executable in the tree at ${tree_root}, so neither the out-of-scope nor the chore(deps) bypass can fire; the audit record decides." >&2
     return 1
   fi
   gate_labels="$( cd "$tree_root" && bash .gaia/scripts/resolve-audit-members.sh 2>/dev/null )" \
     || resolver_exit_status=$?
   [ "$resolver_exit_status" -eq 0 ] && return 0
-  echo "PR merge gate: .gaia/scripts/resolve-audit-members.sh exited ${resolver_exit_status} for the tree at ${tree_root}, so neither bypass can fire; the audit record decides." >&2
+  echo "PR merge gate: .gaia/scripts/resolve-audit-members.sh exited ${resolver_exit_status} for the tree at ${tree_root}, so neither the out-of-scope nor the chore(deps) bypass can fire; the audit record decides." >&2
   return 1
 }
 
 # gate_bypass_head_is_bound: does the pull request's recorded head equal local
-# HEAD? The out-of-scope bypass classifies the ACTING tree's diff, so when
+# HEAD? The exempt and out-of-scope bypasses classify the ACTING tree's diff, so when
 # another machine has pushed since, the head the remote would merge is not the
 # one classified and the bypass would clear content nobody looked at. The
 # chore(deps) bypass reads the record's title and file list but takes the same
-# binding, so neither fires when the recorded head differs from local HEAD. An
+# binding, so none fires when the recorded head differs from local HEAD. An
 # empty recorded head is no answer: it fails without the flag and the record
 # check decides. A differing head sets $bypass_head_unbound so the gate denies
 # with the pull-or-push instruction rather than an unexplained record deny.
@@ -149,7 +149,8 @@ check_chore_deps_pr() {
 # gate_resolve_base: resolve, ONCE per run, the diff base that scopes this pull
 # request's own changes, together with the provenance that says how much that
 # base deserves to be trusted. The out-of-scope bypass below reads $gate_trust,
-# $gate_anchor and $gate_base and nothing else.
+# $gate_anchor and $gate_base and nothing else; the exempt bypass reads
+# $gate_base alone, since it never clears an empty range.
 #
 # The resolution itself lives in the shared library
 # (.claude/hooks/lib/audit-base-provenance.sh), the one place tree-wide that
@@ -325,8 +326,28 @@ check_out_of_scope_pr() {
   return 0
 }
 
+# Exempt bypass: accept the merge when every change in the pull request is
+# proven to be to comments, docs or plain class names. The proof is `gaia audit
+# exempt` (lib/audit-exempt.sh), run here from the main checkout's bundle over
+# this gate's own merge base; nothing the pull request or a file claims stands
+# in for it. An unresolved base, a bundle too old to know the command, or any
+# other answer than yes leaves the merge to the checks after this one.
+#
+# Sets $exempt_unbound when the change is proven and only the command binding
+# fails, for the same reason $chore_deps_unbound exists.
+exempt_unbound=0
+check_exempt_pr() {
+  gate_resolve_base
+  audit_change_is_exempt "$tree_root" "$gate_base" "$sha" || return 1
+  if ! gate_command_names_the_record_pr; then
+    exempt_unbound=1
+    return 1
+  fi
+  gate_bypass_head_is_bound
+}
+
 # github_status_cleared: does HEAD already carry a success GAIA-Audit status?
-# Asked only before posting an out-of-scope stamp, so a bypass never overwrites
+# Asked before posting an exempt or out-of-scope stamp, so a bypass never overwrites
 # the status a clean audit posted on the same head. Any failure answers no.
 github_status_cleared() {
   local repository state

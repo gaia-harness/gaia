@@ -79,8 +79,8 @@ export const readBaseBranch = (context: CiReadContext): string | undefined => {
 type DeclaredChecks = {
   /**
    * GitHub offers the repository no required checks, so `names` holds GAIA's own
-   * CI jobs. It is empty when the project has none, or when the base branch is
-   * not the default one.
+   * CI jobs. It is empty when the base branch has none, or when their workflow
+   * does not run for a pull request into it.
    */
   isStandIn: boolean;
   /**

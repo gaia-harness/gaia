@@ -73,6 +73,36 @@ export const parseSpecialistQuestionArguments = (
   };
 };
 
+export const COMMIT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+/** Parses `exempt --root <dir> --base <commit> --head <commit>`; both commits as whole ids. */
+export const parseExemptArguments = (
+  argv: readonly string[]
+):
+  | {message: string; ok: false}
+  | {ok: true; value: {base: string; head: string; root: string}} => {
+  const parsed = parseValueFlags(argv, {
+    '--base': 'base',
+    '--head': 'head',
+    '--root': 'root',
+  });
+
+  if (!parsed.ok) return parsed;
+  if (parsed.state.json) return {message: 'unknown flag: --json', ok: false};
+
+  const {base = '', head = '', root = ''} = parsed.state.collected;
+
+  if (!path.isAbsolute(root)) {
+    return {message: '--root needs an absolute path', ok: false};
+  }
+
+  if (!COMMIT_ID.test(base) || !COMMIT_ID.test(head)) {
+    return {message: '--base and --head each need a full commit id', ok: false};
+  }
+
+  return {ok: true, value: {base, head, root}};
+};
+
 /** Parses `runs --pr <n> [--root <dir>]`. */
 export const parseRunsArguments = (
   argv: readonly string[],

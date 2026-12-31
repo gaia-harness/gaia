@@ -142,10 +142,10 @@ explain_failure() {
     printf 'merge on this plan, so do not merge. Inspect it with: gh pr checks %s\n' "$PR"
     return 0
   fi
-  printf 'a required check on PR #%s failed or was cancelled, so the queued\n' "$PR"
+  printf 'a required check on PR #%s failed or was cancelled, so it cannot\n' "$PR"
   if [ "$WORKFLOWS_VERDICT" = failed ]; then
-    printf 'merge cannot land. These workflows %s\n' "$WORKFLOWS_NOTE"
+    printf 'merge. These workflows %s\n' "$WORKFLOWS_NOTE"
   else
-    printf 'merge cannot land. Inspect it with: gh pr checks %s --required\n' "$PR"
+    printf 'merge. Inspect it with: gh pr checks %s --required\n' "$PR"
   fi
 }

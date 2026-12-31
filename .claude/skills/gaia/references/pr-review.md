@@ -2,7 +2,7 @@
 
 Contents: 1. Skip a review that already ran; 2. Read the required checks once; 3. Build the bundle and open the record; 4. Dispatch the reviewer; 5. Dispose every finding; 6. Route each fix; 7. Publish and confirm; Stop for a human.
 
-One read-only review of a pull request that `gaia audit run` does not audit. Never run it for one that it audits.
+One read-only review of a pull request that `gaia audit run` does not audit. Never run it for one that it audits, nor for one that is exempt from both (`wiki/concepts/PR Merge Workflow.md`, `## Run the audit`).
 
 `<ROOT>` is the checkout that holds the branch, `<RUN_FOLDER>` the branch's run folder as an absolute path in the main checkout (`.claude/doctrine/execution.md`, `## Run folder`), `<N>` the pull request, and `<scratch>` this session's scratchpad directory. Write no file of your own under `.gaia/local/`: the guard reads it as a change by the reviewer.
 
@@ -31,7 +31,7 @@ gh pr checks <N> --required
 When it lists no check, run `gh pr checks <N>` and treat GAIA's own CI jobs there as the required ones: the names this prints.
 
 ```bash
-bash .gaia/scripts/required-ci-checks.sh jobs --owner <owner> --repo <repo> --default-branch-only
+bash .gaia/scripts/required-ci-checks.sh jobs --owner <owner> --repo <repo> --pull-requests-into <base branch>
 ```
 
 A failing required check is handled first: read its log, run a flake again, repair a defect. A pending check does not hold the review: dispatch without waiting for it.
@@ -140,6 +140,8 @@ After every change to a disposition, and always before a merge:
 bash .gaia/scripts/pr-review-gate.sh publish --root <ROOT> --pr <N>
 bash .gaia/scripts/pr-review-gate.sh check --root <ROOT> --pr <N> --out-of-scope
 ```
+
+The check also exits 0, with no complete review, on a pull request that `gaia audit exempt` proves changes only comments, docs or class names, unless an audit record for its head exists and does not pass the merge hook's record check.
 
 Exit 0 ends the review: go back to the step that sent you here or, when none did, to `wiki/concepts/PR Merge Workflow.md` `### 4. Merge`. Exit 1 prints what is missing: do the step it belongs to, run a `git fetch` it names and check again, or tell the user and do not merge.
 

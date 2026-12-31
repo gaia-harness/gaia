@@ -3,7 +3,7 @@ type: overview
 title: GAIA Overview
 status: mature
 created: 2026-04-20
-updated: 2026-12-28
+updated: 2026-12-31
 tags: [overview, gaia]
 ---
 
@@ -37,7 +37,7 @@ apps/web/app/
 ├── components/       shared UI (button, form/*, toast, layout, ...)
 ├── hooks/            global custom hooks
 ├── languages/        TS-based i18n (en by default)
-├── middleware/       trailing-slash redirect, i18next, failed requests
+├── middleware/       same-origin check, trailing-slash redirect, i18next, failed requests
 ├── pages/            page-specific UI
 ├── routes/           thin route files (data exports, page render)
 ├── services/         api wrapper (Ky) + gaia/* domain services

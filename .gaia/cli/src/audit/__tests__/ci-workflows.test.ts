@@ -169,9 +169,9 @@ describe('readStartChecks and isNoneFailingNow', () => {
         "  'pr view '*) file=pr ;;",
         "  'pr checks '*' --required '*) exit 1 ;;",
         "  'pr checks '*) file=pr-checks ;;",
-        "  'api repos/{owner}/{repo} '*) echo o/r main; exit ;;",
+        "  'api repos/{owner}/{repo} '*) echo o/r; exit ;;",
         "  'api repos/o/r '*) echo main; exit ;;",
-        `  *'repos/o/r/contents/.github/workflows/tests.yml') cat "${folder}/tests.yml"; exit ;;`,
+        `  *'repos/o/r/contents/.github/workflows/tests.yml'*) cat "${folder}/tests.yml"; exit ;;`,
         "  'api graphql '*) file=runs ;;",
         "  'api repositories/5 '*) file=host ;;",
         "  *'/check-runs '*) file=check-runs ;;",
@@ -302,7 +302,7 @@ describe('readStartChecks and isNoneFailingNow', () => {
     );
     writeFileSync(
       path.join(folder, 'tests.yml'),
-      'jobs:\n  one:\n    name: Vitest and Playwright\n'
+      'on: pull_request\njobs:\n  one:\n    name: Vitest and Playwright\n'
     );
 
     return {

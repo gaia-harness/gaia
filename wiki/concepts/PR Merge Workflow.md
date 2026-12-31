@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-04-20
-updated: 2026-12-30
+updated: 2026-12-31
 tags: [concept, ci, review]
 ---
 
@@ -24,7 +24,24 @@ gh pr view <N> --json isCrossRepository --jq .isCrossRepository
 
 ## Run the audit
 
-Two kinds of pull request run no audit. They take the review in `.claude/skills/gaia/references/pr-review.md` instead, then merge:
+**First, ask whether the pull request is exempt.** One that changes only comments, docs or class names merges with no audit and no review. With the branch committed, `<base-branch>` the pull request's own base branch, and `<main-checkout>` and `<worktree>` as in step 5 of `#### Run it`:
+
+```bash
+git merge-base HEAD origin/<base-branch>
+```
+
+```bash
+git rev-parse HEAD
+```
+
+```bash
+<main-checkout>/.gaia/cli/gaia audit exempt --root <worktree> --base <merge-base> --head <head>
+```
+
+- **Exit 0**, `exempt <head>`: go to [[#4. Merge]]. The merge gate runs the same check itself, so there is nothing to record. Ask again after any later commit.
+- **Any other exit**: go on below. One file that is not proven sends the whole pull request there, and a comment that instructs a tool counts as code.
+
+Two more kinds of pull request run no audit. They take the review in `.claude/skills/gaia/references/pr-review.md` instead, then merge:
 
 - **Out of audit scope**: `bash .gaia/scripts/resolve-audit-members.sh` exits 0 and prints no label. A change to `.gaia/audit/path-classes.json` always takes the audit.
 - **Manifest-only bump**: titled `chore(deps):` or `chore(deps-dev):`, changes only dependency manifests, and the same script prints nothing or exactly `app`.
@@ -96,7 +113,7 @@ When the person asked for one of the two audits themselves since the last run, a
 2. Push, and start the audit at once: it reviews while CI runs, and its first fix waits for the required checks and takes the ones that failed ([[Audit Driver#CI]]).
    - When the pull request conflicts with the default branch, merge that branch in first: GitHub starts no CI on a conflicting one.
    - When `gh pr checks <N>` already shows a red check that is not required, read its job log and fix or rerun it first: the audit reads only the required ones.
-   - When the base branch requires no check but `GAIA-Audit`, and no ruleset requires a workflow, the audit has no CI to read. The same holds in a private repository on GitHub's free plan when the base branch is not the default branch, or the default branch has none of the jobs that `required-ci-checks` lists in `.gaia/setup-features.json`. First wait in the background with `gh run watch <run id>` for each workflow run `gh pr checks <N>` lists, and fix a red one. When it lists none, read it again after a minute, and go on without CI only when it still lists none five minutes after the push. When the audit then commits fixes, wait in the same way for the runs on the new head before the merge.
+   - When the base branch requires no check but `GAIA-Audit`, and no ruleset requires a workflow, the audit has no CI to read. The same holds in a private repository on GitHub's free plan when the base branch has none of the jobs that `required-ci-checks` lists in `.gaia/setup-features.json`, or `.github/workflows/tests.yml` there does not run for pull requests into it. First wait in the background with `gh run watch <run id>` for each workflow run `gh pr checks <N>` lists, and fix a red one. When it lists none, read it again after a minute, and go on without CI only when it still lists none five minutes after the push. When the audit then commits fixes, wait in the same way for the runs on the new head before the merge.
    - Before you push new commits by hand to a pull request that is out of draft and will be audited again, run `gh pr ready <N> --undo`, so CI that skips drafts does not run on every push. A clean audit marks it ready again.
 3. Run `bash .gaia/scripts/rate-limits.sh read`. Open `.claude/doctrine/rate-limit-checkpoint.md` only when a line prints `warning` or `critical`.
 4. **Checkpoint before the wait.** Rewrite `STATE.md` in `.gaia/local/runs/<branch>/` (from the default branch, `.gaia/local/runs/session-<session id>/`): what is running and its log path, the head sha, decisions in force, and what to do on each outcome. After a compaction, read it before acting.
@@ -166,7 +183,7 @@ First, in this order (a commit from either needs a new audit):
    Wait for a `pending` one with `gh pr checks <N> --watch`. Fix any other, or record it in the pull request body under `## Red advisory checks at merge`, one line per check with the reason.
 <!-- gaia:maintainer-only:end -->
 
-Merge once the audit is clean on the current head, or the review above is complete on a pull request that takes no audit.
+Merge once one of these holds on the current head: `gaia audit exempt` proved it exempt, the audit is clean, or the review above is complete on a pull request that takes that review instead of an audit.
 
 **The interactive merge question.** With a person present and a **Fix these first** row in the audit summary, ask before any merge, whether or not a merge was asked for. First show the lines of **The cost so far** (`#### Run it`). One `AskUserQuestion`, header `Merge`, the recommended option first: `Merge it`, `Hold` (report the pull request URL and stop), `Fix these first`. When `Fix these first` is not the recommended one, recommend `Merge it`, or `Hold` while a leftover still waits on a person's decision (one with no usable file or line), and name that leftover. Whichever is recommended, name each leftover that waits, and run `Merge it` only after the person has answered them. A leftover recorded for a follow-up does not wait. `/gaia-debt`, `/update-deps`, `/gaia-cleanse` and `/gaia-fitness` never ask it.
 

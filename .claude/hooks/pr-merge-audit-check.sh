@@ -15,7 +15,7 @@
 # must name the audited head with `--match-head-commit`
 # (pr-merge-audit-check-binding.sh).
 #
-# Checked in this order, the first that decides wins. Ahead of all four, while
+# Checked in this order, the first that decides wins. Ahead of them all, while
 # the autonomy switch is live, may_merge not true denies every merge
 # (pr-merge-audit-check-unattended.sh).
 #
@@ -25,7 +25,12 @@
 #      When gh cannot say whether the pull request is a fork, the gate denies as
 #      well (.claude/hooks/lib/cross-repo-refusal.sh).
 #
-#   2. Out-of-scope bypass: the label resolver
+#   2. Exempt bypass: the main checkout's `gaia audit exempt` proves, from the
+#      merge base to local HEAD, that the pull request changes only comments,
+#      docs or class names (.claude/hooks/lib/audit-exempt.sh). It owes no audit
+#      and no review, and it does not depend on the label resolver.
+#
+#   3. Out-of-scope bypass: the label resolver
 #      (.gaia/scripts/resolve-audit-members.sh) gives the diff no label, and
 #      the gate's own fail-closed re-classification of the pull request's diff
 #      agrees, by the merge base's .gaia/audit/path-classes.json and its copies
@@ -34,27 +39,28 @@
 #      folder (a hook, a .gaia script) carries a label, so it never reaches
 #      this bypass.
 #
-#   3. chore(deps) bypass: the diff's labels are none or exactly `app`, the
+#   4. chore(deps) bypass: the diff's labels are none or exactly `app`, the
 #      title matches `^chore\(deps(-dev)?\):` and the recorded file list is
 #      confined to a dependency manifest (.gaia/scripts/chore-deps-skip.sh).
 #      /update-deps runs the full quality gate before pushing.
 #
-#   A label resolver that cannot answer turns both bypasses off: an unknown
+#   A label resolver that cannot answer turns bypasses 3 and 4 off: an unknown
 #   label set is not an empty one. The record check still decides.
 #
-#   Either bypass denies when the driver's record for local HEAD exists and is
-#   not clean, when the pull request's review record is incomplete
-#   (pr-merge-audit-check-review.sh), and when the merge's `--match-head-commit`
-#   names a head other than local HEAD or it runs `--auto` without that flag,
-#   and, where GitHub offers the repository no required checks, while CI on the
-#   pull request is pending, failed or unread (pr-merge-audit-check-github.sh),
-#   all before it posts any stamp. A clean record for local HEAD sends it to the
-#   record check (4), with no review and no stamp.
+#   Every bypass denies when the driver's record for local HEAD exists and is
+#   not clean, when the merge's `--match-head-commit` names a head other than
+#   local HEAD or it runs `--auto` without that flag, and, where GitHub offers
+#   the repository no required checks, while a CI job GAIA waits for there is
+#   pending, failed or unread (pr-merge-audit-check-github.sh), all before it
+#   posts any stamp. Bypasses 3 and 4 also deny when the pull request's review
+#   record is incomplete (pr-merge-audit-check-review.sh). A clean record for
+#   local HEAD sends a bypass to the record check (5), with no review and no
+#   stamp.
 #
-#   4. The record check above. It also denies when the pull request's own copy
+#   5. The record check above. It also denies when the pull request's own copy
 #      of .gaia/audit/path-classes.json does not read.
 #
-# Both bypasses bind to the pull request the command names, and on their allow
+# Every bypass binds to the pull request the command names, and on its allow
 # this gate posts the GAIA-Audit status branch protection waits on
 # (.claude/hooks/lib/audit-bypass-stamp.sh), since no audit run posts one. An
 # audited pull request gets its status from the driver.
@@ -68,7 +74,11 @@
 # All error-prone commands are individually guarded (|| true, 2>/dev/null).
 set -uo pipefail
 
-input=$(cat)
+# A read that fails is not an empty payload, which the reader below lets through.
+input=$(cat) || {
+  printf 'BLOCKED: pr-merge-audit-check.sh cannot read its input, so this call cannot be checked. Retry the call.\n' >&2
+  exit 2
+}
 
 # jq-availability arm: refuse loudly rather than fail open when the interpreter
 # this hook reads its payload with is absent. What that buys, and the contract
@@ -112,6 +122,24 @@ tool_name=$GAIA_HOOK_TOOL_NAME
 # and make any later `command -v ...` calls in this script silently misbehave.
 command_line=$GAIA_HOOK_COMMAND
 
+# gate_emit_deny <reason>: print the deny decision for <reason> and exit. When jq
+# cannot print it, exit 2 refuses the call: empty output with exit 0 is an allow.
+gate_arm_note=""
+gate_scope_note=""
+gate_emit_deny() {
+  jq -n --arg reason "$1${gate_scope_note:-}$gate_arm_note" '{
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: $reason
+    }
+  }' || {
+    printf 'BLOCKED: %s\n' "$1${gate_scope_note:-}$gate_arm_note" >&2
+    exit 2
+  }
+  exit 0
+}
+
 # Arm the gate when this tool call carries a `gh pr merge`, through the shared
 # arming decision (.claude/hooks/lib/verb-arming.sh): the same raw start/sep
 # match this gate always paid, re-tested against a same-length view that masks
@@ -138,14 +166,7 @@ if [ -n "$_hook_library_directory" ] && [ -f "$_hook_library_directory/verb-armi
   fi
 fi
 if [ "$_verb_arming_ok" -ne 1 ]; then
-  jq -n --arg reason "PR merge gate: cannot load the shared verb-arming decision (.claude/hooks/lib/verb-arming.sh must exist, be readable, and define gaia_verb_armed). This check runs before the gate knows whether the call is a gh pr merge, so it denies every Bash tool call. Restore .claude/hooks/lib/verb-arming.sh (it ships with the framework; a missing or corrupted checkout is the usual cause) and retry." '{
-    hookSpecificOutput: {
-      hookEventName: "PreToolUse",
-      permissionDecision: "deny",
-      permissionDecisionReason: $reason
-    }
-  }'
-  exit 0
+  gate_emit_deny "PR merge gate: cannot load the shared verb-arming decision (.claude/hooks/lib/verb-arming.sh must exist, be readable, and define gaia_verb_armed). This check runs before the gate knows whether the call is a gh pr merge, so it denies every Bash tool call. Restore .claude/hooks/lib/verb-arming.sh (it ships with the framework; a missing or corrupted checkout is the usual cause) and retry."
 fi
 
 gate_verb_fragment='gh[[:space:]]+pr[[:space:]]+merge([[:space:]]|$)'
@@ -155,10 +176,21 @@ else
   exit 0
 fi
 
+# An exit no check below chose, such as bash dying because it cannot start a
+# process, would let the merge run: the harness refuses only on exit 2 or a
+# printed deny. Shell builtins only, since no process may be able to start. A
+# timeout or a kill of this hook still lets the merge run.
+# shellcheck disable=SC2329 # invoked by the EXIT trap
+_gate_refuse_broken_exit() {
+  case "$1" in 0 | 2) return 0 ;; esac
+  printf 'BLOCKED: the PR merge gate stopped (exit %s) before it reached a decision, so the merge is refused. Retry it; if this repeats, report it as a gate defect.\n' "$1" >&2
+  exit 2
+}
+trap '_gate_refuse_broken_exit "$?"' EXIT
+
 # Appended to every deny below. Only a start or first-command arm is the call's
 # own invocation; a separator or opener arm is also what a merge cited inside a
 # body or a commit message produces, so the deny must not claim one was run.
-gate_arm_note=""
 if [ "$GAIA_VERB_ARM_KIND" = sep ]; then
   gate_arm_note="
 
@@ -178,10 +210,7 @@ else
   type _gate_log_unattended_merge >/dev/null 2>&1 || _gate_unattended_failure='it did not define _gate_log_unattended_merge'
 fi
 if [ -n "$_gate_unattended_failure" ]; then
-  jq -n --arg reason "PR merge gate: cannot load the gate sibling '$_gate_unattended_file': $_gate_unattended_failure. Without it the gate cannot tell whether an unattended run is merging, so it denies. Restore it (it ships with the framework) and retry.${gate_arm_note}" '{
-    hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $reason}
-  }'
-  exit 0
+  gate_emit_deny "PR merge gate: cannot load the gate sibling '$_gate_unattended_file': $_gate_unattended_failure. Without it the gate cannot tell whether an unattended run is merging, so it denies. Restore it (it ships with the framework) and retry."
 fi
 
 # Repo-scope: this gate enforces the home repo's audit contract only. A
@@ -206,7 +235,7 @@ fi
 # main checkout's records without it.
 _library_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")/lib" 2>/dev/null && pwd)"
 _repository_root_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd)"
-_gate_libraries="audit-scope.sh audit-scope-wiki.sh audit-scope-owners.sh audit-base-provenance.sh repo-scope.sh repo-scope-segment.sh repo-scope-scan.sh repo-scope-home.sh safe-read.sh cross-repo-refusal.sh audit-bypass-stamp.sh"
+_gate_libraries="audit-scope.sh audit-scope-wiki.sh audit-scope-owners.sh audit-base-provenance.sh repo-scope.sh repo-scope-segment.sh repo-scope-scan.sh repo-scope-home.sh safe-read.sh cross-repo-refusal.sh audit-bypass-stamp.sh audit-exempt.sh"
 _gate_missing_library=''
 if [ -z "$_library_directory" ]; then
   _gate_missing_library='.claude/hooks/lib'
@@ -219,37 +248,21 @@ if [ -z "$_gate_missing_library" ] && [ ! -f "$_repository_root_directory/.gaia/
   _gate_missing_library='.gaia/scripts/main-root-lib.sh'
 fi
 if [ -n "$_gate_missing_library" ]; then
-  jq -n --arg reason "PR merge gate: cannot load ${_gate_missing_library}, so it cannot decide this merge, and it denies. Restore it (it ships with the framework; a missing or corrupted checkout is the usual cause) and retry.${gate_arm_note}" '{
-    hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $reason}
-  }'
-  exit 0
+  gate_emit_deny "PR merge gate: cannot load ${_gate_missing_library}, so it cannot decide this merge, and it denies. Restore it (it ships with the framework; a missing or corrupted checkout is the usual cause) and retry."
 fi
-for _gate_library in audit-scope.sh audit-base-provenance.sh repo-scope.sh cross-repo-refusal.sh audit-bypass-stamp.sh; do
+for _gate_library in audit-scope.sh audit-base-provenance.sh repo-scope.sh cross-repo-refusal.sh audit-bypass-stamp.sh audit-exempt.sh; do
   # shellcheck source=/dev/null
   . "$_library_directory/$_gate_library"
 done
 # shellcheck source=/dev/null
 . "$_repository_root_directory/.gaia/scripts/main-root-lib.sh"
 
-# gate_emit_deny <reason>: print the deny decision for <reason> and exit.
-gate_scope_note=""
-gate_emit_deny() {
-  jq -n --arg reason "$1${gate_scope_note:-}$gate_arm_note" '{
-    hookSpecificOutput: {
-      hookEventName: "PreToolUse",
-      permissionDecision: "deny",
-      permissionDecisionReason: $reason
-    }
-  }'
-  exit 0
-}
-
 # The rest of the gate lives in more siblings beside this file, loaded in this
 # order:
 #   pr-merge-audit-check-github.sh   the bounded gh every later GitHub read runs through, and the CI check of a bypass
 #   pr-merge-audit-check-binding.sh  which pull request the merge names, and its audit record
-#   pr-merge-audit-check-bypass.sh   the pull-request record, both bypasses, the bypass stamp
-#   pr-merge-audit-check-review.sh   the PR review a bypassed pull request owes
+#   pr-merge-audit-check-bypass.sh   the pull-request record, the bypasses, the bypass stamp
+#   pr-merge-audit-check-review.sh   the PR review an out-of-scope or chore(deps) pull request owes
 # A gate missing one would decide a merge without what it holds, so each
 # must exist and define its last function once sourced (bash 3.2 can stop part
 # way through a file it cannot parse and carry on), or the gate denies.
@@ -286,12 +299,8 @@ fi
 if _fork_deny_reason=$(gaia_cross_repo_deny_reason "$_fork_check_reference" '' \
   'PR merge gate: ' \
   "PR merge gate: cannot tell whether pull request ${_fork_check_reference:-for the current branch}" \
-  "so it denies rather than risk merging one. $(gate_gh_failure_hint) Retry." \
-  "$gate_arm_note"); then
-  jq -n --arg reason "$_fork_deny_reason" '{
-    hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $reason}
-  }'
-  exit 0
+  "so it denies rather than risk merging one. $(gate_gh_failure_hint) Retry."); then
+  gate_emit_deny "$_fork_deny_reason"
 fi
 
 # Two roots. $root, the main checkout, is WHERE the records live: the driver
@@ -303,10 +312,22 @@ root="$(gaia_resolve_main_root 2>/dev/null)" || root=""
 [ -n "$root" ] || root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 tree_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 
-# 2 and 3. The bypasses need a checkout to classify, readable path classes and
+# 2. The exempt bypass needs neither the path classes nor the labels: its command
+# reads the merge base's own.
+if check_exempt_pr; then
+  gate_deny_unclean_bypass_record
+  resolve_pr_record
+  # shellcheck disable=SC2154  # set in pr-merge-audit-check-bypass.sh
+  gate_merge_flags_bind_head "$pr_record_number" "$sha" 'the head this bypass cleared'
+  gate_require_ci_where_unenforced "$pr_record_number"
+  github_status_cleared || gate_post_bypass_stamp 'skipped: comments, docs or class names only'
+  exit 0
+fi
+
+# 3 and 4. These bypasses need a checkout to classify, readable path classes and
 # an answer from the label resolver; without all three they do not fire, and
 # the record check decides.
-# An unreadable classes file turns both bypasses off in silence, so its reason
+# An unreadable classes file turns both of them off in silence, so its reason
 # (a misspelled key, say) rides on whichever deny follows. The second init runs
 # in a subshell only to read that message: the first one's state is what counts.
 scope_ready=0
@@ -317,7 +338,7 @@ if [ -n "$sha" ]; then
     gate_scope_note="$(audit_scope_init "$tree_root" 2>&1 >/dev/null | head -n 1)"
     [ -z "$gate_scope_note" ] || gate_scope_note="
 
-The bypasses did not run: ${gate_scope_note}"
+The out-of-scope and chore(deps) bypasses did not run: ${gate_scope_note}"
   fi
 fi
 if [ "$scope_ready" -eq 1 ] && gate_resolve_labels; then
@@ -342,37 +363,12 @@ if [ "$scope_ready" -eq 1 ] && gate_resolve_labels; then
     gate_post_bypass_stamp 'skipped: chore(deps) manifest-only'
     exit 0
   fi
-  # A bypass that qualified but did not bind says nothing about the pull
-  # request the merge names, which may hold a clean record of its own (another
-  # pull request merged from this checkout, or this one's moved head). The
-  # record check decides first, in a subshell so its deny does not end the
-  # hook: no output is its allow. The unbound or stale-head deny replaces only
-  # the no-record deny (its remedy, an audit, is not owed) and the unreadable-
-  # target denies (the binding failure itself). Any other record deny (parked,
-  # --auto naming no head, unfetched base) names its own fix, so it stands.
-  # shellcheck disable=SC2154  # set in pr-merge-audit-check-bypass.sh
-  if [ "$out_of_scope_unbound" -eq 1 ] || [ "$chore_deps_unbound" -eq 1 ] || [ "$bypass_head_unbound" -eq 1 ]; then
-    _gate_record_decision_exit=0
-    _gate_record_decision="$(gate_require_clean_record)" || _gate_record_decision_exit=$?
-    if [ "$_gate_record_decision_exit" -eq 0 ] && [ -z "$_gate_record_decision" ]; then
-      exit 0
-    fi
-    case "$_gate_record_decision" in
-      *' has no audit record for its head '* \
-        | *'cannot read the merge command well enough to tell which pull request it targets'* \
-        | *'not a pull request number, and this gate checks a record only'*) ;;
-      *) gate_relay_record_decision "$_gate_record_decision" "$_gate_record_decision_exit" ;;
-    esac
-    if [ "$out_of_scope_unbound" -eq 1 ]; then
-      gate_deny_unbound_bypass 'every path it changes is outside audit scope'
-    fi
-    if [ "$chore_deps_unbound" -eq 1 ]; then
-      gate_deny_unbound_bypass 'a chore(deps) pull request confined to dependency manifests'
-    fi
-    gate_deny_stale_head_bypass 'it is out of audit scope or a manifest-only chore(deps) bump'
-  fi
 fi
 
-# 4. The record check: allows, or prints the deny and exits.
+# A bypass that qualified but did not bind ends here, allowed on the named pull
+# request's own clean record or denied; with none unbound, the check below decides.
+gate_decide_unbound_bypass
+
+# 5. The record check: allows, or prints the deny and exits.
 gate_require_clean_record
 exit 0

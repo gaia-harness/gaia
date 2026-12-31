@@ -138,6 +138,22 @@ add_worktree() {
   assert_denied_by_json
 }
 
+@test "a force push is refused for its target only when main or master is the whole ref name" {
+  local command
+  on_feature
+  for command in 'origin main' 'origin master' 'origin HEAD:main' 'origin +main' \
+    'origin refs/heads/main' 'origin feature:refs/heads/master' 'origin feature:heads/main'; do
+    echo "case: $command"
+    run_hook "git push --force $command"
+    assert_denied_by_json
+    grep -qF 'Force-push to main/master is forbidden' <<<"$output"
+  done
+  for command in fix-domain webmaster feature/main feature:fix-domain; do
+    echo "case: $command"
+    run_row "allow|feature|||git push --force origin $command"
+  done
+}
+
 @test "a plain push from main, and a refspec push naming main, are denied" {
   local row
   local rows=(
@@ -159,11 +175,11 @@ add_worktree() {
 @test "each denial states its reason and the repair it names" {
   local row branch command present_one present_two absent
   local rows=(
-    "main|git commit -m \"x\"|Work reaches 'main' only through a pull request, where the audit gate reviews it before it merges.||"
-    'main|git push|It lands local commits on the shared branch without the pull request and audit every change passes through.||'
+    "main|git commit -m \"x\"|Work reaches 'main' only through a pull request, where the merge gate checks it before it merges.||"
+    'main|git push|It lands local commits on the shared branch without the pull request every change passes through.||'
     'feature|git push --force origin main|Its history is shared, so rewriting it pulls commits out from under every clone and branch built on it.|Fix conflicts with a merge or rebase on the feature branch, then open a PR.|'
     'feature|git push origin HEAD|refspec names main, master or HEAD||Create a feature branch and open a PR'
-    'feature|git push origin HEAD|without the pull request and audit every change passes through|git push -u origin <branch-name>|'
+    'feature|git push origin HEAD|without the pull request every change passes through|git push -u origin <branch-name>|'
     'main|git push|Create a feature branch and open a PR||'
     'main|git push origin main|Create a feature branch and open a PR||refspec names main, master or HEAD'
     'second|git reset --hard HEAD~1|any commit the branch holds after it is dropped|Ask the user to run it themselves|'

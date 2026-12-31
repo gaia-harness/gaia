@@ -520,7 +520,7 @@ while IFS= read -r segment; do
   if [ "$git_subcommand" = commit ]; then
     branch=$(current_branch "$branch_directory")
     if [ "$segment_ambiguous" -eq 0 ] && [[ "$branch" == "main" || "$branch" == "master" ]]; then
-      deny "Commits to '$branch' are forbidden (wiki/concepts/Git Workflow.md). Work reaches '$branch' only through a pull request, where the audit gate reviews it before it merges. Create a feature branch first."
+      deny "Commits to '$branch' are forbidden (wiki/concepts/Git Workflow.md). Work reaches '$branch' only through a pull request, where the merge gate checks it before it merges. Create a feature branch first."
     fi
     if [ "$segment_ambiguous" -eq 1 ]; then
       ambiguous_branch=$(ambiguous_main_branch "$branch")
@@ -536,10 +536,11 @@ while IFS= read -r segment; do
     deny "A hard reset to another commit is the user's decision, not Claude's: 'git reset --hard <target>' moves this branch to that commit, so any commit the branch holds after it is dropped and uncommitted work is discarded. Ask the user to run it themselves (in a terminal, or with the ! prefix) if they want it. Allowed instead: 'git reset --hard' with no target, or HEAD, discards only uncommitted changes; 'git revert <commit>' undoes a commit while keeping history."
   fi
 
-  # 2. Block force-push when target mentions main or master.
+  # 2. Block force-push when main or master is a whole ref name in its arguments,
+  #    so a branch such as `fix-domain` or `feature/main` passes.
   if [ "$git_subcommand" = push ] \
      && [[ "$normalized_segment" =~ (--force|--force-with-lease|[[:space:]]-f([[:space:]]|$)) ]] \
-     && [[ "$push_args" =~ (main|master)([[:space:]]|$|:) ]]; then
+     && [[ "$push_args" =~ (^|[[:space:]:+])((refs/)?heads/)?(main|master)([[:space:]]|$|:) ]]; then
     deny "Force-push to main/master is forbidden (wiki/concepts/Git Workflow.md). Its history is shared, so rewriting it pulls commits out from under every clone and branch built on it. Fix conflicts with a merge or rebase on the feature branch, then open a PR."
   fi
 
@@ -594,9 +595,9 @@ while IFS= read -r segment; do
     # next attempt. The ambiguity arm is last because it is the one that
     # reports an unanswered question rather than a settled cause.
     if [ "$on_main" -eq 1 ] && [ "$segment_ambiguous" -eq 0 ]; then
-      deny "Plain 'git push' from main/master is forbidden (wiki/concepts/Git Workflow.md). It lands local commits on the shared branch without the pull request and audit every change passes through. Create a feature branch and open a PR."
+      deny "Plain 'git push' from main/master is forbidden (wiki/concepts/Git Workflow.md). It lands local commits on the shared branch without the pull request every change passes through. Create a feature branch and open a PR."
     elif [ "$refspec_main" -eq 1 ]; then
-      deny "This push's refspec names main, master or HEAD, which is forbidden from any branch (wiki/concepts/Git Workflow.md). A main or master source lands that branch's commits on the remote without the pull request and audit every change passes through, and a bare HEAD source is whatever happens to be checked out, which this guard cannot vouch for. Push the feature branch by its own name, 'git push -u origin <branch-name>', and open a PR."
+      deny "This push's refspec names main, master or HEAD, which is forbidden from any branch (wiki/concepts/Git Workflow.md). A main or master source lands that branch's commits on the remote without the pull request every change passes through, and a bare HEAD source is whatever happens to be checked out, which this guard cannot vouch for. Push the feature branch by its own name, 'git push -u origin <branch-name>', and open a PR."
     elif [ "$ambiguous_main" -eq 1 ]; then
       deny "This command names a directory this guard cannot read, so which checkout the push runs from is unknown, and one it could reach is on '$ambiguous_branch'. Plain 'git push' from main/master is forbidden (wiki/concepts/Git Workflow.md). Spell the directory literally so the guard can read it, or create a feature branch and open a PR. If this text only QUOTES a command rather than running one, the guard cannot tell the two apart: pass it through a file (--body-file, git commit -F) instead of an inline argument."
     fi

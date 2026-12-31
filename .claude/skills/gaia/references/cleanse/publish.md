@@ -21,7 +21,7 @@ Otherwise:
    gh pr create --draft --title "<commit subject>" --body-file <report-summary-file>
    ```
 
-4. Follow `wiki/concepts/PR Merge Workflow.md` to the merge. Its `## Run the audit` says whether this pull request needs the audit. One that the merge hook lets through without an audit gets the review in `.claude/skills/gaia/references/pr-review.md` instead. Never ask the interactive merge question (`wiki/concepts/PR Merge Workflow.md` `### 4. Merge`); the `audit clean` question about a leftover with no usable file or line still comes first.
+4. Follow `wiki/concepts/PR Merge Workflow.md` to the merge. Its `## Run the audit` says whether this pull request needs the audit, a review instead, or neither. Never ask the interactive merge question (`wiki/concepts/PR Merge Workflow.md` `### 4. Merge`); the `audit clean` question about a leftover with no usable file or line still comes first.
    <!-- gaia:maintainer-only:start -->
 
    Before the audit, clear that page's **CHANGELOG gate**: pruning alone usually needs no entry, a change to a rule or a concept page does. When a test in `.gaia/tests/` fails because it pinned a passage this run replaced, change the test to pin what the owner file still says, and never put the copy back.

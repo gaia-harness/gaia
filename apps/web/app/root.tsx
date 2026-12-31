@@ -10,6 +10,7 @@ import {useKeepScroll} from '~/hooks/use-keep-scroll';
 import {useTrackSubmission} from '~/hooks/use-save-preference';
 import {getLanguage, i18nextMiddleware} from '~/middleware/i18next';
 import {keepPageMiddleware} from '~/middleware/keep-page';
+import {sameOriginMiddleware} from '~/middleware/same-origin.server';
 import {trailingSlashMiddleware} from '~/middleware/trailing-slash';
 import {languageCookie} from '~/sessions.server/language';
 import State from '~/state';
@@ -21,7 +22,11 @@ import type {Route} from './+types/root';
 import {envClient} from './env.server';
 import './styles/tailwind.css';
 
-export const middleware = [trailingSlashMiddleware, i18nextMiddleware];
+export const middleware = [
+  sameOriginMiddleware,
+  trailingSlashMiddleware,
+  i18nextMiddleware,
+];
 
 export const clientMiddleware = [keepPageMiddleware];
 

@@ -4,7 +4,7 @@ status: active
 priority: 1
 date: 2026-07-09
 created: 2026-07-09
-updated: 2026-12-27
+updated: 2026-12-31
 tags: [decision, claude, audit]
 ---
 
@@ -17,13 +17,13 @@ tags: [decision, claude, audit]
 Each top-level key is one class, a list of globs:
 
 - `outOfScope`: paths outside audit scope unless an `audited` or `maintainerAudited` glob, or an owner-read glob (below), also claims them.
-- `audited` and `maintainerAudited`: paths always reviewed, including where they sit inside `outOfScope`.
+- `audited` and `maintainerAudited`: paths in audit scope, including where they sit inside `outOfScope`.
 - `releaseSkip`: `audited` globs that stop claiming a file GAIA ships (manifest class `owned`) on a branch that changes `.gaia/VERSION`, so applying a GAIA release does not audit GAIA's own files. The owner-read globs and the derived wiki set below stop claiming such a file too. The driver's preflight refuses a `releaseSkip` glob that `audited` does not spell. It and the shell reader both refuse a key that is not a class, `schema`, or a `$comment` or `_`-prefixed note.
 - `app`: application paths.
 - `lightHardFull`: paths that send a light-eligible diff to the full audit.
 - `specialist` and `maintainerSpecialist`: paths whose change offers the specialist audit.
 - `instruction`: the files Claude reads as instructions. The class labels nothing itself; it names the files the derived wiki set below is read from, and the audit driver reads it to keep instruction files off the prose tier, and the wiki pages in that set off the prose tier a rerun takes from an earlier record. Besides the files Claude loads on its own, it names Markdown Claude is handed to execute, so a wiki page such a file names is audited too. The class does not audit the instruction files themselves, so an instruction glob under an `outOfScope` glob that no `audited` glob claims, such as GAIA's templates and migration notes under `.gaia/**`, leaves an edit to those files out of audit scope, while the pages they name are audited. A class glob may not hold `?` or `[`: git and picomatch read them as wildcards, the shell glob compiler as literals, so the readers would disagree on which files match.
-- `executedWiki` and `maintainerExecutedWiki`: wiki pages whose steps Claude executes. They label nothing; a change to one keeps a wiki-only pull request, and a rerun, off the prose tier ([[Audit Driver#Routes]]). A page that instruction files name only for its facts or reasons stays off the list, and one you are unsure about goes on it.
+- `executedWiki` and `maintainerExecutedWiki`: wiki pages whose steps Claude executes. They label nothing; a change to one keeps a wiki-only pull request, and a rerun, off the prose tier ([[Audit Driver#Routes]]), and keeps the pull request from being exempt from the audit ([[PR Merge Workflow#Run the audit]]). A page that instruction files name only for its facts or reasons stays off the list, and one you are unsure about goes on it.
 
 The `maintainer*` keys exist only in GAIA's own repository: the release scrub strips them. The file ships `shared`, so an adopter's tuned globs survive `/update-gaia`. Its globs are the one enumeration; every reader below reads this file and never keeps a copy.
 
@@ -33,7 +33,7 @@ A third `audited` set is derived at run time and never stored: each tracked `wik
 
 ## Labels
 
-Every changed path gets one label or none, in `.claude/hooks/lib/audit-scope.sh`, the shell reader every shell consumer sources (its header owns the label rules and the consumer list): no label for an out-of-scope path, `app` for an application path no audited glob claims, `audited` for everything else, so a path no class names is reviewed, never skipped. The merge gate's out-of-scope bypass needs an empty label set and its `chore(deps)` bypass an empty set or exactly `app` ([[PR Merge Workflow#Run the audit]]); the light router sends any `audited` label to the full audit ([[Audit Driver#Routes]]). One definition serves them all, so a widening moves every consumer at once. The out-of-scope bypass alone reads it, and both owners, from the merge base, so a branch that edits its own copy or shortens an owner cannot move its change out of scope; where that disagrees with the resolver, the audit record decides.
+Every changed path gets one label or none, in `.claude/hooks/lib/audit-scope.sh`, the shell reader every shell consumer sources (its header owns the label rules and the consumer list): no label for an out-of-scope path, `app` for an application path no audited glob claims, `audited` for everything else, so a path no class names is reviewed, never skipped. The merge gate's exempt bypass reads no label; its out-of-scope bypass needs an empty label set and its `chore(deps)` bypass an empty set or exactly `app` ([[PR Merge Workflow#Run the audit]]); the light router sends any `audited` label to the full audit ([[Audit Driver#Routes]]). One definition serves them all, so a widening moves every consumer at once. Of the shell reader's callers, the out-of-scope bypass alone reads it, and both owners, from the merge base, so a branch that edits its own copy or shortens an owner cannot move its change out of scope; where that disagrees with the resolver, the audit record decides.
 
 `.claude/settings.json` is a protected path, so a settings-only pull request on an adopter clone is reviewed rather than cleared by the out-of-scope bypass. So is every other `root` glob of the protected set, `.claude/skills/**`, `.claude/rules/**` and `CLAUDE.md` included.
 

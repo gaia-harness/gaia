@@ -33,7 +33,7 @@ Project-scope decisions live in `.gaia/project.json` under `setup_decisions` (se
 
 ## A list that grows
 
-A release can add a check to `required-ci-checks`, and a recorded project is not undecided, so drift alone never reports it. `.gaia/scripts/required-ci-checks.sh missing` compares the list with what the default branch requires now, through branch protection or a ruleset, and names each listed check whose job is on the default branch but is not required. The update's drift step passes `--local-jobs`, so it also reports a job the update itself brings. No record of the settled checks is kept, because GitHub holds the answer.
+A release can add a check to `required-ci-checks`, and a recorded project is not undecided, so drift alone never reports it. `.gaia/scripts/required-ci-checks.sh missing` compares the list with what the default branch requires now, through branch protection or a ruleset, and names each listed check whose job is on the default branch but is not required. When the workflow does not run for pull requests into that branch it names none, because a required check that never reports blocks every merge. The update's drift step passes `--local-jobs`, so it also reports a job the update itself brings. No record of the settled checks is kept, because GitHub holds the answer.
 
 - Only an `applied` record is compared, and `/setup-gaia` compares it only where the GitHub plan offers required checks.
 - `/setup-gaia` asks an admin on the default branch, on each run until the check is required or skipped. An admin may have removed a check on purpose, so a recorded project never gets one added without a question. Skipping records `declined`, which ends the offers for later checks too, and leaves the checks already required in place.

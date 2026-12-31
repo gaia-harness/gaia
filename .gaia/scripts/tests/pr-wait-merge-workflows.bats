@@ -34,9 +34,9 @@ case "$arguments" in
     answer checks.json
     ;;
   'pr checks '*) answer checks.json ;;
-  'api repos/{owner}/{repo} '*) printf 'acme/app main\n' ;;
+  'api repos/{owner}/{repo} '*) jq -rn "{full_name: \"acme/app\", default_branch: \"${BASE_BRANCH:-main}\"} | $filter" ;;
   'api repos/acme/app '*) printf 'main\n' ;;
-  *'repos/acme/app/contents/.github/workflows/tests.yml')
+  *'repos/acme/app/contents/.github/workflows/tests.yml'*)
     cat "$STUB_DIRECTORY/tests.yml" 2>/dev/null || { echo "gh: ${WORKFLOW_FAILURE:-Not Found (HTTP 404)}" >&2; exit 1; }
     ;;
   'api graphql '*) answer runs.json ;;
@@ -201,9 +201,9 @@ on_a_free_plan() {
   : >"$STUB_DIRECTORY/none-required"
 }
 
-# The tests workflow on the default branch.
+# gaia_jobs [<branches>]: the tests workflow, run for pull requests into <branches>.
 gaia_jobs() {
-  printf '%s\n' 'jobs:' '  one:' '    name: Vitest and Playwright' '  two:' '    name: Value sets' '  three:' '    name: Run Chromatic' >"$STUB_DIRECTORY/tests.yml"
+  printf '%s\n' 'on:' '  pull_request:' "    branches: ${1:-[main]}" 'jobs:' '  one:' '    name: Vitest and Playwright' '  two:' '    name: Value sets' '  three:' '    name: Run Chromatic' >"$STUB_DIRECTORY/tests.yml"
 }
 
 # checks <Vitest bucket> <Chromatic bucket>, beside a GAIA job that passed.
@@ -318,6 +318,20 @@ STUB
   chmod +x "$STUB_DIRECTORY/bin/gh"
   expect 'nothing required' 0 NOT_NEEDED NOT_NEEDED --where-unenforced || return 1
   [ -f "$STUB_DIRECTORY/failed-once" ]
+}
+
+@test "where GitHub offers no required checks, GAIA's CI jobs stand in only on a base branch their workflow runs for" {
+  on_a_free_plan
+  checks fail fail
+  export BASE_BRANCH=master
+  gaia_jobs
+  expect 'a default branch the workflow does not name' 8 NO_CHECKS 'This says nothing about CI' --where-unenforced || return 1
+  expect 'the same, until green' 5 TIMEOUT 'no required check is declared' --until-green || return 1
+  grep -qF -- 'ref=master' "$STUB_DIRECTORY/argv.log" || { cat "$STUB_DIRECTORY/argv.log"; return 1; }
+  gaia_jobs '[main, master]'
+  expect 'a default branch it names' 4 CHECK_FAILED 'so do not merge' --where-unenforced || return 1
+  gaia_jobs '{main: yes}'
+  expect 'a trigger nobody can read' 5 TIMEOUT 'tests.yml on master runs for pull requests into it' --where-unenforced
 }
 
 # bats test_tags=protected

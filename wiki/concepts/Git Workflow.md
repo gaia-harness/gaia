@@ -14,7 +14,7 @@ The guard is **repo-scoped** via `.claude/hooks/lib/repo-scope.sh`: it governs t
 
 ## 1. Never commit directly to `main` or `master`
 
-Always work on a feature branch. Work reaches `main`/`master` only through a pull request, where the audit gate reviews it before it merges ([[PR Merge Workflow]]). If HEAD is on `main`/`master`, create one first:
+Always work on a feature branch. Work reaches `main`/`master` only through a pull request, where the merge gate checks it before it merges ([[PR Merge Workflow]]). If HEAD is on `main`/`master`, create one first:
 
 ```bash
 git switch -c <type>/<issue>-<slug>
@@ -30,7 +30,7 @@ No `--force`, `--force-with-lease`, or `-f` to `main`/`master`; upstream history
 
 ## 3. Never push directly to `main` or `master`
 
-A push from `main`/`master` lands local commits on the shared branch without the pull request and audit every change passes through.
+A push from `main`/`master` lands local commits on the shared branch without the pull request every change passes through.
 
 The hook denies several independent conditions on `git push`, each with its own message and its own repair: a plain push while HEAD sits on `main`/`master` (switch to a feature branch and open a PR); a push whose refspec names `main`, `master`, or `HEAD` as the source (bare, or before a colon), or names `main`/`master` as the destination (`feature:main`, `+feature:main`, `:main`, `heads/main`, `refs/heads/main`, `--delete refs/heads/main`), or pushes every shared branch (`:`) or a glob destination that covers `main`, from any branch (name the branch being pushed explicitly and open a PR instead); and a push the hook cannot place, because the command names a directory it cannot read and one of the checkouts that directory could name is on `main`/`master` (spell the directory literally, or create a feature branch).
 

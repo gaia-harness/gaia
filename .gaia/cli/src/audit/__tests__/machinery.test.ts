@@ -2,6 +2,7 @@ import picomatch from 'picomatch';
 import {afterEach, describe, expect, test} from 'vitest';
 import {execFileSync} from 'node:child_process';
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -316,6 +317,59 @@ const copiedPage = (input: {
 
   return existsSync(file) ? readFileSync(file, 'utf8') : undefined;
 };
+
+describe('the machinery copy', () => {
+  test("a copied script that asks GAIA's CLI finds it in the copy", () => {
+    const folder = mkdtempSync(path.join(tmpdir(), 'machinery-'));
+
+    try {
+      const machinery = materializeMachinery(realEffects, {
+        auditFolder: folder,
+        base: gitIn(REPOSITORY_ROOT, 'rev-parse', 'HEAD'),
+        root: REPOSITORY_ROOT,
+      });
+
+      expect(machinery).toMatchObject({ok: true});
+
+      writeIn(
+        folder,
+        'bin/gh',
+        String.raw`#!/usr/bin/env bash
+case "$*" in
+  *contents*) printf '%s\n' 'on: pull_request' 'jobs:' '  one:' '    name: Value sets' ;;
+  *) echo main ;;
+esac
+`
+      );
+      chmodSync(path.join(folder, 'bin/gh'), 0o755);
+
+      const jobs = execFileSync(
+        'bash',
+        [
+          path.join(folder, 'machinery/.gaia/scripts/required-ci-checks.sh'),
+          'jobs',
+          '--owner',
+          'acme',
+          '--repo',
+          'app',
+          '--pull-requests-into',
+          'main',
+        ],
+        {
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            PATH: `${path.join(folder, 'bin')}:${process.env.PATH}`,
+          },
+        }
+      );
+
+      expect(jobs).toBe('Value sets\n');
+    } finally {
+      rmSync(folder, {force: true, recursive: true});
+    }
+  });
+});
 
 describe('a branch that weakens the audit machinery', () => {
   const CHILD_LIBRARY = '.gaia/scripts/audit-code-review-child.sh';
