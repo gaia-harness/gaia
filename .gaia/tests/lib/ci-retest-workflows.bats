@@ -55,7 +55,7 @@ print(eval(sys.argv[2]))' "$WORKFLOWS/$1" "$2"
 }
 
 # bats test_tags=whole-tree
-@test "each Node-matrix required check marks cancelled legs, under the title the audit driver reads, and no other result (case table: success, failure, cancelled, skipped, empty)" {
+@test "the app and CLI required checks mark cancelled legs, under the title the audit driver reads, and no other result (case table: success, failure, cancelled, skipped, empty)" {
   require_yaml_parser
   local workflow job name legs title body result checked=0
   title="$(sed -n "s/^const CANCELLED_LEGS_TITLE = '\(.*\)';$/\1/p" "$REPO_ROOT/.gaia/cli/src/audit/ci-checks.ts")"
@@ -85,7 +85,7 @@ print(eval(sys.argv[2]))' "$WORKFLOWS/$1" "$2"
   [ -n "$title" ]
   while IFS='|' read -r workflow job name legs; do
     record="$(field "$workflow" "jobs['$job']['steps'][-1]['run']")"
-    [ "$(TESTED_COMMIT=abc TESTED_PINNED=true TESTED_26=true bash -c "$record")" = "::notice title=$title::abc" ]
+    [ "$(TESTED_COMMIT=abc TESTED_VITEST_PINNED=true TESTED_PLAYWRIGHT_PINNED=true TESTED_VITEST_26=true bash -c "$record")" = "::notice title=$title::abc" ]
     # shellcheck disable=SC2016 # a workflow expression
     [ "$(field "$workflow" "jobs['$job']['steps'][-1]['env']['TESTED_COMMIT']")" = '${{ github.sha }}' ]
     pattern="--pull-request \"\\\$PULL_REQUEST\" --head-commit \"\\\$HEAD_COMMIT\" --print (tested|commit) '$(sed 's/[().]/\\&/g' <<<"$name")'"
@@ -100,32 +100,39 @@ print(eval(sys.argv[2]))' "$WORKFLOWS/$1" "$2"
 
   [ "$(field audit-ci-tests.yml "jobs['audit-ci-tests']['steps'][-1]['if']")" = "needs.shards.result == 'success'" ]
   [ "$(field cli-tests.yml "jobs['vitest']['steps'][-1]['if']")" = "needs.cli-tests.outputs.tested_pinned == 'true' && needs.cli-tests.outputs.tested_26 == 'true'" ]
-  # The app suite's record step decides in its script, from both legs' outputs.
-  local pinned second expected
+  # The app suite's record step decides in its script, from every leg's output.
+  local leg variable variables=() overrides expected checked=0
   record="$(field tests.yml "jobs['vitest-and-playwright']['steps'][-1]['run']")"
-  for legs in pinned:PINNED 26:26; do
+  for leg in vitest_pinned playwright_pinned vitest_26; do
+    variable="TESTED_$(tr '[:lower:]' '[:upper:]' <<<"$leg")"
     # shellcheck disable=SC2016 # a workflow expression
-    [ "$(field tests.yml "jobs['vitest-and-playwright']['steps'][-1]['env']['TESTED_${legs#*:}']")" = "\${{ needs.tests.outputs.tested_${legs%:*} }}" ]
+    [ "$(field tests.yml "jobs['vitest-and-playwright']['steps'][-1]['env']['$variable']")" = "\${{ needs.tests.outputs.tested_$leg }}" ]
+    variables+=("$variable")
   done
-  while IFS='|' read -r pinned second expected; do
-    run env TESTED_COMMIT=abc TESTED_PINNED="$pinned" TESTED_26="$second" bash -c "$record"
+  # Every leg tested it, then each one alone not.
+  for leg in none "${variables[@]}"; do
+    overrides=()
+    for variable in "${variables[@]}"; do
+      if [ "$variable" = "$leg" ]; then overrides+=("$variable="); else overrides+=("$variable=true"); fi
+    done
+    run env TESTED_COMMIT=abc "${overrides[@]}" bash -c "$record"
     [ "$status" -eq 0 ]
-    [ "$output" = "$expected" ] || { echo "$pinned|$second recorded: $output"; return 1; }
-  done <<EOF
-true|true|::notice title=$title::abc
-true||
-|true|
-||
-EOF
-  while IFS='|' read -r workflow job legs gate; do
-    # Both legs exist, and each reports in its last step, so an earlier failure
+    expected=''
+    [ "$leg" != none ] || expected="::notice title=$title::abc"
+    [ "$output" = "$expected" ] || { echo "with $leg untested it recorded: $output"; return 1; }
+    checked=$((checked + 1))
+  done
+  [ "$checked" -eq 4 ]
+  local matrix
+  while IFS='^' read -r workflow job legs matrix expected gate; do
+    # Every leg exists, and each reports in its last step, so an earlier failure
     # leaves nothing to record.
-    [ "$(field "$workflow" "jobs['$legs']['strategy']['matrix']['node']")" = "['pinned', '26']" ]
+    [ "$(field "$workflow" "$matrix")" = "$expected" ]
     [ "$(field "$workflow" "jobs['$legs']['steps'][-1]['id']")" = tested ]
     [ "$(field "$workflow" "jobs['$legs']['steps'][-1]['if']")" = "$gate" ]
   done <<'EOF'
-cli-tests.yml|vitest|cli-tests|steps.release.outputs.fast != 'true'
-tests.yml|vitest-and-playwright|tests|steps.chore-deps.outputs.skip == 'false'
+cli-tests.yml^vitest^cli-tests^jobs['cli-tests']['strategy']['matrix']['node']^['pinned', '26']^steps.release.outputs.fast != 'true'
+tests.yml^vitest-and-playwright^tests^[(leg['suite'], leg['node']) for leg in jobs['tests']['strategy']['matrix']['include']]^[('vitest', 'pinned'), ('vitest', '26'), ('playwright', 'pinned')]^steps.chore-deps.outputs.skip == 'false'
 EOF
 }
 
