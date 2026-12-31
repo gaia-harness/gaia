@@ -81,7 +81,7 @@ const carrying = (
   return context;
 };
 
-test("a carried break of an audit's fix, in a caller the pull request never changed, parks the run", () => {
+test("a carried break of an audit's fix, in a caller the pull request never changed, is listed again and stays a break", () => {
   const [record] = heldRunFindings([
     newFinding({
       admittedAs: 'fix-break',
@@ -96,12 +96,12 @@ test("a carried break of an audit's fix, in a caller the pull request never chan
   context.isUnacceptedAuthored = () => false;
   addFindings(context, 'review', [{...RE_REPORT, severity: 'Minor'}]);
 
+  settleLeftovers(context);
+
   expect(context.state.findings).toEqual([
-    expect.objectContaining({admittedAs: 'fix-break'}),
+    expect.objectContaining({admittedAs: 'fix-break', outcome: 'recorded'}),
   ]);
-  expect(() => {
-    settleLeftovers(context);
-  }).toThrow('still broken');
+  expect(context.state.leftovers).toHaveLength(1);
 });
 
 test('a run an accept ends tags a finding with the reason its record kept', () => {

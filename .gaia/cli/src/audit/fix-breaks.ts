@@ -2,8 +2,8 @@
  * What the audit's own fix broke: which findings of a fix review name a break,
  * and the one rule both audits settle such a Minor by when it is not held as
  * security. One that no user would notice, or that is rare and harmless, is
- * recorded. Any other is repaired while a repair is left, and parks the run when
- * none is (`parkOnFixBreaks`).
+ * recorded. Any other is repaired while a repair is left, and listed when none
+ * is (`settleLeftovers`).
  */
 import {recordedAccepts, settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';

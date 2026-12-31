@@ -215,7 +215,7 @@ describe("the default audit's review of its own fix", () => {
     expect(fixesOf(run)).toHaveLength(1);
   });
 
-  test('parks on a break reported for a finding an earlier answer called harmless', async () => {
+  test('counts as a break one reported for a finding an earlier answer called harmless, and lists it', async () => {
     const again = {id: 'first-review#1', summary: 'still wrong'};
     const run = ownFixRun({
       reviews: [
@@ -224,9 +224,15 @@ describe("the default audit's review of its own fix", () => {
       ],
     });
 
-    await expect(run.run()).rejects.toMatchObject(
-      parkedOn(/still broken: .*first-review#1/)
-    );
+    await run.run();
+
+    expect(run.context.state.findings).toEqual([
+      expect.objectContaining({
+        admittedAs: 'fix-break',
+        id: 'first-review#1',
+        outcome: 'recorded',
+      }),
+    ]);
   });
 
   test('ends clean when the second review calls a break rare and harmless', async () => {

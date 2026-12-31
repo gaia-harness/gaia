@@ -1,4 +1,4 @@
-/** What the audit's bound leaves open: parked when a Critical, a Major or a break of its own fix, recorded for a person otherwise. */
+/** What the audit's bound leaves open: parked when a Critical, a Major or a security break of its own fix, recorded for a person otherwise. */
 import {recordedAccepts, settlingAccepts} from './accept-settle.js';
 import type {RecordedAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
@@ -13,6 +13,7 @@ import {leftStandingTag, REASON_TAGS} from './reason-tags.js';
 import type {ReasonTag} from './reason-tags.js';
 import {LEFT_STANDING} from './review-scope.js';
 import {
+  isFlagged,
   isSecurityHeldConflict,
   markRunSecurity,
   runSecuritySet,
@@ -88,7 +89,20 @@ export const unrepairedBreaks = (
 };
 
 /**
- * Parks on `unrepairedBreaks`, adding `also` to the reason. `isEveryStageRun`:
+ * The `unrepairedBreaks` that keep a run from ending clean: a Critical, a Major
+ * and any held as security. A run with no repair left lists any other Minor.
+ */
+export const blockingBreaks = (
+  findings: readonly Finding[],
+  recorded: RecordedAccepts
+): Finding[] =>
+  unrepairedBreaks(findings, recorded).filter(
+    (finding) =>
+      isCriticalOrMajor(finding) || finding.isSecurity || isFlagged(finding)
+  );
+
+/**
+ * Parks on `blockingBreaks`, adding `also` to the reason. `isEveryStageRun`:
  * see `AuditState`.
  */
 export const parkOnFixBreaks = (
@@ -98,7 +112,7 @@ export const parkOnFixBreaks = (
     isEveryStageRun = false,
   }: {also?: string; isEveryStageRun?: boolean} = {}
 ): void => {
-  const broken = unrepairedBreaks(state.findings, state);
+  const broken = blockingBreaks(state.findings, state);
   const [first] = broken;
 
   if (first === undefined) return;
@@ -132,7 +146,7 @@ const unacceptedStanding = (
 ): Finding[] => {
   const accepts = settlingAccepts(recorded);
   const set = runSecuritySet(findings);
-  const breaks = new Set(unrepairedBreaks(findings, recorded));
+  const breaks = new Set(blockingBreaks(findings, recorded));
 
   return findings.filter(
     (finding) =>
@@ -150,8 +164,8 @@ const unacceptedStanding = (
  * Whether a park at the accepted head, which the caller checks, may leave the
  * last park's accepts in force: the run started on them, stopped on no finding,
  * such as on a failing test suite, and has nothing else still standing: a
- * Critical or Major, or a break of the audit's own fix at any severity, which
- * only a full audit would meet again.
+ * Critical or Major, or a security break of the audit's own fix, which only a
+ * full audit would meet again.
  */
 export const isAcceptedParkKept = ({
   accepted,
@@ -170,7 +184,7 @@ export const isAcceptedParkKept = ({
 /**
  * What a person may accept after a park that stopped on `stopping`: accepting
  * all of it stops the park, so it also holds everything else still standing (a
- * Critical or Major, or a break of the audit's own fix at any severity), which
+ * Critical or Major, or a security break of the audit's own fix), which
  * the throw that parked never named. A park that named
  * none offers nothing. A scope-exceeded one an accept already settles
  * (`settlingAccepts`) is not standing: it would be asked for again. A
@@ -300,7 +314,7 @@ export const settleLeftovers = (context: FlowContext): void => {
 
   context.state.isEveryStageRun = true;
   parkOnLeftovers(context);
-  // A break an earlier run left, which no fix of this run took.
+  // Also takes a break an earlier run left, which no fix of this run took.
   parkOnFixBreaks(context);
 
   for (const finding of findings) {

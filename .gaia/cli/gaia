@@ -24108,7 +24108,7 @@ var recordFindingSchema = external_exports.strictObject({
   }).optional(),
   failure_scenario: external_exports.string().optional(),
   file: external_exports.string(),
-  /** A review says an audit's fix broke it, so a later run repairs it or parks. */
+  /** A review says an audit's fix broke it, so a later run takes it up again. */
   fix_break: external_exports.literal(true).optional(),
   id: external_exports.string().optional(),
   line: external_exports.number().int().optional(),
@@ -39318,11 +39318,14 @@ var unrepairedBreaks = (findings, recorded) => {
     (finding) => finding.admittedAs === "fix-break" && !isSettled(finding) && !isAcceptedFinding(accepts, finding)
   );
 };
+var blockingBreaks = (findings, recorded) => unrepairedBreaks(findings, recorded).filter(
+  (finding) => isCriticalOrMajor(finding) || finding.isSecurity || isFlagged(finding)
+);
 var parkOnFixBreaks = ({ state }, {
   also,
   isEveryStageRun = false
 } = {}) => {
-  const broken = unrepairedBreaks(state.findings, state);
+  const broken = blockingBreaks(state.findings, state);
   const [first] = broken;
   if (first === void 0) return;
   if (isEveryStageRun) state.isEveryStageRun = true;
@@ -39340,7 +39343,7 @@ var isStanding = (finding, set2) => finding.discardedTestTargets !== void 0 || i
 var unacceptedStanding = (findings, recorded) => {
   const accepts = settlingAccepts(recorded);
   const set2 = runSecuritySet(findings);
-  const breaks = new Set(unrepairedBreaks(findings, recorded));
+  const breaks = new Set(blockingBreaks(findings, recorded));
   return findings.filter(
     (finding) => breaks.has(finding) || isStanding(finding, set2) && !isSettledByCheck(finding) && !(finding.outcome === "scope-exceeded" && isAcceptedFinding(accepts, finding))
   );
@@ -47419,7 +47422,7 @@ var checkHead = async (context, steps, { fix, reviews }) => {
     await steps.runWorthiness(context, { isAfterLaterFix: true });
   }
   await steps.recordPreexisting(context, context.state.findings);
-  const isBreakLeft = unrepairedBreaks(context.state.findings, context.state).length > 0;
+  const isBreakLeft = blockingBreaks(context.state.findings, context.state).length > 0;
   const isStanding3 = isParking(context);
   const isCiSkipped = isBreakLeft || isStanding3;
   const [reviewed, beside] = await Promise.allSettled([
@@ -49866,7 +49869,7 @@ var blockingSentence = (blocking) => {
 };
 var asSentence = (text) => capitalized(asSentenceEnd(defuseMarkup(text.replaceAll(/\s+/g, " "))));
 var reasonSentence = ({ reason }) => asSentence(reason);
-var isNothingSeriousLeft = (summary, { hasSecurityLeft, severities: rowSeverities }) => summary.isUnfinishedOnly === true && summary.reviewedHead !== void 0 && !hasSecurityLeft && unrepairedBreaks(summary.findings, summary).length === 0 && rowSeverities.every((severity) => severityOf(severity) === "Minor") && ![...summary.findings, ...standingUnfixed(summary)].some(
+var isNothingSeriousLeft = (summary, { hasSecurityLeft, severities: rowSeverities }) => summary.isUnfinishedOnly === true && summary.reviewedHead !== void 0 && !hasSecurityLeft && blockingBreaks(summary.findings, summary).length === 0 && rowSeverities.every((severity) => severityOf(severity) === "Minor") && ![...summary.findings, ...standingUnfixed(summary)].some(
   (finding) => isStandingSecurity(finding) || finding.discardedTestTargets !== void 0 || isCriticalOrMajor(finding) && unfixedOutcomes.has(finding.outcome)
 );
 var reasonBesideRows = (summary) => {

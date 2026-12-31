@@ -44,7 +44,10 @@ describe.each<Route>(['default', 'light'])(
 
     test('parks and names what the second review finds broken, with no third round', async () => {
       const run = ownFixRun({
-        reviews: [[broken()], [broken({summary: 'the first row is gone'})]],
+        reviews: [
+          [broken()],
+          [broken({severity: 'Major', summary: 'the first row is gone'})],
+        ],
         route,
       });
 
@@ -72,7 +75,7 @@ describe.each<Route>(['default', 'light'])(
     });
 
     test.each(['recorded', 'polish', 'open'] as const)(
-      'parks on a break whose repair leaves it %s',
+      'waits for CI and lists a Minor break whose repair leaves it %s',
       async (outcome) => {
         const run = ownFixRun({
           leaves: {'fix-review': {outcome}},
@@ -80,11 +83,49 @@ describe.each<Route>(['default', 'light'])(
           route,
         });
 
-        await expect(run.run()).rejects.toMatchObject(
-          parkedOn(/still broken: .*own-fix-review-1#1/)
-        );
+        await run.run();
+
+        expect(run.log).toContain('ci');
+        expect(run.context.state.leftovers).toMatchObject([
+          {severity: 'Minor', summary: 'the last row is gone'},
+        ]);
       }
     );
+
+    test('lists a Minor break of a stated requirement with the tag that offers its fix', async () => {
+      const run = ownFixRun({
+        leaves: {
+          'fix-review': {
+            outcome: 'open',
+            requirement: {id: 'R1', text: 'a stated text'},
+          },
+        },
+        reviews: [[broken()], []],
+        route,
+      });
+
+      await run.run();
+
+      expect(run.context.state.leftovers).toMatchObject([
+        {tag: expect.stringMatching(/^Breaks a stated requirement:/)},
+      ]);
+    });
+
+    test('parks on a Minor security break its one repair leaves open', async () => {
+      const run = ownFixRun({
+        leaves: {
+          'fix-review': {
+            isFlaggedSecurity: true,
+            isSecurity: true,
+            outcome: 'open',
+          },
+        },
+        reviews: [[broken()], []],
+        route,
+      });
+
+      await expect(run.run()).rejects.toMatchObject(parkedOn(/still broken/));
+    });
 
     const missedAs = (severity: string) => {
       const missed = reported({

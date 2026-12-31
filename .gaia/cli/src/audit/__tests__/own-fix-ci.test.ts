@@ -53,7 +53,7 @@ describe("the default audit's own fix and CI", () => {
         undefined,
       ],
       leaves: {'fix-review': {outcome: 'open'}},
-      reviews: [[broken()]],
+      reviews: [[broken({severity: 'Major'})]],
     });
 
     await expect(run.run()).rejects.toMatchObject(
@@ -148,7 +148,11 @@ describe("the default audit's own fix and CI", () => {
   test('parks on a break the review of a CI fix finds once both reviews are spent', async () => {
     const run = ownFixRun({
       ci: [{kind: 'green'}, RED],
-      reviews: [[broken()], [], [broken({summary: 'the first row is gone'})]],
+      reviews: [
+        [broken()],
+        [],
+        [broken({severity: 'Major', summary: 'the first row is gone'})],
+      ],
     });
 
     await expect(run.run()).rejects.toMatchObject(
@@ -160,7 +164,11 @@ describe("the default audit's own fix and CI", () => {
   test('names the check still red beside a break the last review finds', async () => {
     const run = ownFixRun({
       ci: [{kind: 'green'}, RED, RED],
-      reviews: [[broken()], [], [broken({summary: 'the first row is gone'})]],
+      reviews: [
+        [broken()],
+        [],
+        [broken({severity: 'Major', summary: 'the first row is gone'})],
+      ],
     });
 
     await expect(run.run()).rejects.toMatchObject(
@@ -391,7 +399,10 @@ describe("the default audit's own fix and CI", () => {
   test('names a break no review is left to repair beside a CI wait that parks', async () => {
     const run = ownFixRun({
       ci: [{kind: 'green'}, {kind: 'parks'}],
-      reviews: [[broken()], [broken({summary: 'the first row is gone'})]],
+      reviews: [
+        [broken()],
+        [broken({severity: 'Major', summary: 'the first row is gone'})],
+      ],
     });
 
     await expect(run.run()).rejects.toMatchObject(

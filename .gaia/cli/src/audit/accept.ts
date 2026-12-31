@@ -6,7 +6,7 @@ import {z} from 'zod';
  * accept can only name a finding of the PR's last park that no later publish
  * has cleared. A rerun on an accepted park that
  * ends on the same head, stops on no finding and leaves nothing else standing
- * (a Critical or Major, or a break of the audit's own fix at any severity)
+ * (a Critical or Major, or a security break of the audit's own fix)
  * keeps that park's findings under `kept` (`isAcceptedParkKept`). The UserPromptSubmit grant hook
  * (`.claude/hooks/audit-loop-grant.sh`) records a typed `audit-accept <pr> <n>: <reason>` to `accept-<head>.json`, copying
  * each finding it names from the stopping file, never from the prompt. Claude's tools

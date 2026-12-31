@@ -39,6 +39,7 @@ import type {FixOutcome} from './fix.js';
 import {runFix} from './fix.js';
 import {flowSteps} from './flow-steps.js';
 import {
+  blockingBreaks,
   parkOnFixBreaks,
   parkOnLeftovers,
   parkOnStanding,
@@ -151,10 +152,10 @@ const checkHead = async (
 
   await steps.recordPreexisting(context, context.state.findings);
 
-  // A break already left unrepaired, as by the fix of one an earlier run left,
-  // parks the run unless a repair takes it.
+  // A blocking break already left unrepaired, as by the fix of one an earlier run
+  // left, parks the run unless a repair takes it.
   const isBreakLeft =
-    unrepairedBreaks(context.state.findings, context.state).length > 0;
+    blockingBreaks(context.state.findings, context.state).length > 0;
   const isStanding = isParking(context);
   const isCiSkipped = isBreakLeft || isStanding;
   const [reviewed, beside] = await Promise.allSettled([
@@ -205,7 +206,8 @@ const checkHead = async (
 
 // What the one repair takes. It also takes a CI failure an earlier fix left
 // open, and a break left unrepaired (as by the first fix of one an earlier run
-// left), which would else park the run before the second review read the repair.
+// left): a blocking one would else park the run before the second review read the
+// repair, and a Minor would go unrepaired.
 const repairTargets = (
   context: FlowContext,
   {
@@ -225,8 +227,8 @@ const repairTargets = (
 // Checks the head until nothing is left to fix. What the first review of the
 // audit's own commits and CI found takes one fix. A check red on a commit the
 // audit pushed gets up to `MAXIMUM_CI_FIXES`, whatever reviews are spent:
-// `reviewOwnFixes` reads each fix, and once the reviews are spent a break it does
-// not record parks the run. A CI fix that commits nothing on a head whose check
+// `reviewOwnFixes` reads each fix, and once the reviews are spent a blocking
+// break (`blockingBreaks`) parks the run. A CI fix that commits nothing on a head whose check
 // was not seen to pass ends the run.
 const settleHead = async (
   context: FlowContext,

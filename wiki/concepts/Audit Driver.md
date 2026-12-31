@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-12-07
-updated: 2026-12-30
+updated: 2026-12-31
 tags: [concept, audit, review]
 ---
 
@@ -88,11 +88,11 @@ Commit every file the branch needs before the audit. The checks read a file that
 
 A default audit reviews what it committed, unless that changed only comments and docs. The lighter specialist route does the same for its first fix. The reviewer is a new read-only session that never sees what the fixer said. `.gaia/audit/prompts/review-own-fix.md` says what it reports.
 
-A run makes at most two of these reviews, with one repair between them. A fix of a red required check is reviewed past that bound. A break found when no repair is left parks the run, unless it is a Minor the audit only lists.
+A run makes at most two of these reviews, with one repair between them. A fix of a red required check is reviewed past that bound. A break found when no repair is left parks the run when it is a Critical, a Major or a security finding. A Minor is listed.
 
-A Minor that the audit's own fix broke is only listed when it is rare and harmless or no user would notice it. Any other is repaired while the run has a repair left, and parks the run when it has none. For a Minor not held as a security finding, the full specialist audit follows the same rule in every review of a fix.
+A Minor that the audit's own fix broke is listed without a repair when it is rare and harmless or no user would notice it. Any other is repaired while the run has a repair left, and listed when it has none: tagged with the stated requirement it breaks, when it breaks one. For a Minor not held as a security finding, the full specialist audit follows the same rule in every review of a fix.
 
-- **The next run** takes up a break that was still there when the run parked. No other parked finding is held this way, nor is a break held as a security finding: when the next run audits in full, such a finding counts again only when the new review raises it.
+- **The next run** takes up a break that was still there when the run ended, parked or clean. No other parked finding is held this way, nor is a break held as a security finding: when the next run audits in full, such a finding counts again only when the new review raises it.
 - **An earlier record that cannot be read**: when the reason names one, every run keeps parking until a person moves or deletes that file.
 
 ## Minors the audit only lists

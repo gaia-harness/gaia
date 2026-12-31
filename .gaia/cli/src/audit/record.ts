@@ -46,7 +46,7 @@ const recordFindingSchema = z.strictObject({
     .optional(),
   failure_scenario: z.string().optional(),
   file: z.string(),
-  /** A review says an audit's fix broke it, so a later run repairs it or parks. */
+  /** A review says an audit's fix broke it, so a later run takes it up again. */
   fix_break: z.literal(true).optional(),
   id: z.string().optional(),
   line: z.number().int().optional(),

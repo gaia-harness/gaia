@@ -86,7 +86,7 @@ const lightFixes = async (
     targets: readonly Finding[]
   ): Promise<Finding[]> => {
     await fixAndHold(flow, label, openFindings(targets));
-    // Before the judge: a break left here parks the run whatever the ruling.
+    // Before the judge: a blocking break left here parks the run whatever the ruling.
     parkOnFixBreaks(context);
     await judgeStanding(
       {...flow, isSecurityTestsOnly: label === 'fix-review'},
