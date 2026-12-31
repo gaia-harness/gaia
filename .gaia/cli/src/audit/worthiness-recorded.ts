@@ -17,6 +17,7 @@ import {WORTHINESS_CLASS_PREFIX} from './record.js';
 import type {AuditState, FlowContext, Leftover} from './state.js';
 import {lines, parseJson} from './step-helpers.js';
 import {newestRecord} from './tier.js';
+import {isFixedWeakTest} from './worthiness-pass.js';
 import type {JudgedTest} from './worthiness-route.js';
 import {pruneRecordedTests, recordedFile} from './worthiness.js';
 import type {PruneContext} from './worthiness.js';
@@ -217,14 +218,21 @@ export const refreshTestRows = (context: PruneContext): void => {
         .filter(isWanted)
         .map((judged) => testKey(judged.file, judged.fullName, judged.signal))
     );
-  const keptKeys = judgedKeys(({route}) => route === 'keep');
+  // A verdict this run's own fix outdated goes too: the summary lists that test
+  // as fixed, so a row for it would say it is still weak.
+  const goneKeys = judgedKeys(
+    (judged) =>
+      judged.route === 'keep' ||
+      (judged.complaint !== undefined &&
+        state.findings.some((finding) => isFixedWeakTest(finding, judged)))
+  );
   const standing = before.filter((line) => {
     const row = parseRow(line);
 
-    return row === undefined || !keptKeys.has(rowKey(row));
+    return row === undefined || !goneKeys.has(rowKey(row));
   });
   const own = state.leftovers.filter(isTestRow);
-  const supersededKeys = new Set([...keptKeys, ...own.map(keyOf)]);
+  const supersededKeys = new Set([...goneKeys, ...own.map(keyOf)]);
   const missing = missingFrom(parseRows(standing), [
     ...own,
     ...earlier

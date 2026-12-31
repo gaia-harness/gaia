@@ -46,7 +46,9 @@ jobs:
     needs: [tests]
     if: always()
     steps:
-      - run: test "$RESULT" = success
+      - env:
+          RESULT: \${{ needs.tests.result }}
+        run: test "$RESULT" = success
   other:
     name: Not required
     steps:
@@ -94,10 +96,74 @@ describe('the commands a required check stands for', () => {
     ['may fail', 'continue-on-error: true'],
     ['never runs', 'if: false'],
     ['runs only by hand', "if: github.event_name == 'workflow_dispatch'"],
+    ['runs only on main', "if: github.ref == 'refs/heads/main'"],
+    ['skips pull requests', "if: github.event_name != 'pull_request'"],
+    [
+      'waits for a label',
+      "if: contains(github.event.pull_request.labels.*.name, 'e2e')",
+    ],
+    [
+      'joins a holding term to an unknown one',
+      "if: always() && (github.ref == 'refs/heads/main')",
+    ],
+    ['runs in one package', 'working-directory: apps/web'],
   ])('a step that %s stands for nothing', (_name, line) => {
     const text = SPLIT.replace("if: matrix.suite == 'vitest'", line);
 
     expect(requiredCommands(text, [REQUIRED])).not.toContain('pnpm test:ci');
+  });
+
+  test.each([
+    [
+      'the job',
+      '  tests:\n',
+      '  tests:\n    defaults: {run: {working-directory: apps/web}}\n',
+    ],
+    [
+      'the workflow',
+      'jobs:\n',
+      'defaults: {run: {working-directory: apps/web}}\njobs:\n',
+    ],
+  ])(
+    'a step stands for nothing when %s sets another working directory',
+    (_name, at, replacement) => {
+      const text = SPLIT.replace(at, replacement);
+
+      expect(requiredCommands(text, [REQUIRED])).not.toContain('pnpm test:ci');
+    }
+  );
+
+  test.each([
+    ['has no condition', 'if: always()', 'timeout-minutes: 2'],
+    ['never reads its result', 'needs.tests.result', 'github.sha'],
+  ])(
+    'a needed job stands for nothing when the required job %s',
+    (_name, at, replacement) => {
+      const text = SPLIT.replace(at, replacement);
+
+      expect(requiredCommands(text, [REQUIRED])).toEqual([
+        'test "$RESULT" = success',
+      ]);
+    }
+  );
+
+  test('one required job that runs both suites itself stands for both', () => {
+    const text = `
+on: [pull_request]
+jobs:
+  vitest-and-playwright:
+    name: ${REQUIRED}
+    steps:
+      - if: steps.filter.outputs.code == 'true'
+        run: pnpm test:ci
+      - if: steps.filter.outputs.code == 'true'
+        run: ${PLAYWRIGHT}
+`;
+
+    expect(requiredCommands(text, [REQUIRED])).toEqual([
+      'pnpm test:ci',
+      PLAYWRIGHT,
+    ]);
   });
 });
 

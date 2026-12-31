@@ -553,6 +553,19 @@ ${tool##*/}: stub cause $status_code
   [ "$(field "$WIDGET" first .verdict)" = unjudged ]
 }
 
+@test "record writes an unjudged line at the named signal of two tests that share a name" {
+  printf '%s\n' "" "test('first', () => {" "  expect(4).toBe(4);" "});" >>"$REPO/$WIDGET"
+  local signals later_signal
+  signals="$(signal_of "$WIDGET" first)"
+  [ "$(wc -l <<<"$signals" | tr -d ' ')" = 2 ]
+  later_signal="$(tail -n 1 <<<"$signals")"
+  jq -nc --arg f "$WIDGET" --arg s "$later_signal" \
+    '[{file: $f, fullName: "first", signal: $s, verdict: "unjudged", artifact: "no verdict"}]' >"$BATS_TEST_TMPDIR/verdicts.json"
+  run bash "$STEP" record --root "$REPO" --verdicts "$BATS_TEST_TMPDIR/verdicts.json"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.signal' "$LEDGER")" = "$later_signal" ]
+}
+
 @test "record without expect on an uncommitted test appends at the working file's signal" {
   edit_widget_first_midbody
   jq -nc --arg f "$WIDGET" '[{file: $f, fullName: "first", verdict: "keep"}]' >"$BATS_TEST_TMPDIR/verdicts.json"

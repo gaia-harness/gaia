@@ -28,14 +28,16 @@ import {
 // The verdict of a test no judge has judged, as the ledger writer names it.
 const UNJUDGED = 'unjudged';
 
+const NOT_RECORDED = 'could not be recorded as not judged';
+
 // Routes that are no leftover: a verdict that keeps the test, a test already
 // settled, and one that waits for the next audit's test judge.
 const QUIET_ROUTES = new Set(['evaluate', 'keep', 'settled']);
 
-// A fixed weak test's finding.
-const isFixedWeakTest = (
+/** Whether `finding` is the fixed weak-test finding of that test. */
+export const isFixedWeakTest = (
   finding: Finding,
-  {file, fullName}: RouteElement
+  {file, fullName}: Pick<RouteElement, 'file' | 'fullName'>
 ): boolean =>
   isWeakTest(finding) &&
   finding.outcome === 'fixed' &&
@@ -118,10 +120,13 @@ const recordUnjudged = (
   elements: readonly RouteElement[]
 ): void => {
   const toRecord = elements.filter(({verdict}) => verdict !== UNJUDGED);
+  const {auditFolder, effects, root, state} = context;
+
+  // Each pass tries every unrecorded test again, so its note replaces the last.
+  state.tests = state.tests.filter((note) => !note.includes(NOT_RECORDED));
 
   if (toRecord.length === 0) return;
 
-  const {auditFolder, effects, root, state} = context;
   const file = unjudgedFile(auditFolder);
 
   effects.mkdir(path.dirname(file));
@@ -132,6 +137,8 @@ const recordUnjudged = (
         artifact: reasonUnjudged(state, element),
         file: element.file,
         fullName: element.fullName,
+        // Tells apart two tests in one file that share a name.
+        signal: element.signal,
         verdict: UNJUDGED,
       }))
     )
@@ -154,7 +161,7 @@ const recordUnjudged = (
   // The step comes from the merge base, and one from before this verdict refuses it.
   if (exitCode !== 0) {
     state.tests.push(
-      `${plural(toRecord.length, 'changed test')} could not be recorded as not judged: the record step exited ${exitCode}. The merge refuses until each has a verdict, by .claude/skills/gaia/references/worthiness-step.md.`
+      `${plural(toRecord.length, 'changed test')} ${NOT_RECORDED}: the record step exited ${exitCode}. The merge refuses until each has a verdict, by .claude/skills/gaia/references/worthiness-step.md.`
     );
   }
 };

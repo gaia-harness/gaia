@@ -4,6 +4,7 @@ import {runFix} from '../fix.js';
 import {recheckFindings} from '../review-scope.js';
 import {addFindings} from '../review.js';
 import {weakTestTargets} from '../weak-tests.js';
+import {refreshTestRows} from '../worthiness-recorded.js';
 import type {RouteElement} from '../worthiness-route.js';
 import {NO_FIX, raisedAgain, rerun, STANDING} from './accepted-park-world.js';
 import {
@@ -110,6 +111,35 @@ describe.each(['default', 'specialist'] as const)('in the %s audit', (flow) => {
     expect(outcomes(context)).toEqual(['src/d.ts fixed', 'src/c.ts fixed']);
     expect(rows(context)).toEqual([]);
     expect(context.state.testValue).toMatchObject({notJudgedAgain: 1});
+  });
+
+  test('a row recorded earlier for a test this run fixed, but left as it was, is dropped', async () => {
+    const {context} = await audit({flow, routes: [[WEAK], [WEAK]]});
+    const file = '/run/recorded-residuals.jsonl';
+    const row = JSON.stringify({
+      fullName: 'saves a row',
+      line: 1,
+      path: 'src/c.ts',
+      reason: ARTIFACT,
+      signal: 's1',
+      source: 'worthiness',
+    });
+    const written = new Map([[file, `${row}\n`]]);
+
+    refreshTestRows({
+      ...context,
+      effects: {
+        ...context.effects,
+        readFile: (name) => written.get(name),
+        writeFile: (name, text) => {
+          written.set(name, text);
+        },
+      },
+      runFolder: '/run',
+    });
+
+    expect(written.get(file)).toBe('');
+    expect(rows(context)).toEqual([]);
   });
 
   test('a tightened test that fails a check costs the other fix nothing', async () => {

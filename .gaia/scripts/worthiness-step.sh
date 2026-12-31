@@ -26,7 +26,8 @@
 # record takes the verdict unjudged only without --expect: the audit driver writes
 # it for a test no evaluator has judged at its current content, and an evaluator,
 # whose verdicts are recorded with --expect, may not answer it. route sends such a
-# test to evaluate again.
+# test to evaluate again. An unjudged entry's optional signal picks its test among
+# those in one file that share a name.
 #
 # route prints a JSON array, one element per test the selection library emits:
 # {file, fullName, signal, firstLine, authored, route, verdict, artifact, judgedAt}.
@@ -211,7 +212,7 @@ build_routes() {
 }
 
 cmd_record() {
-  local root='' verdicts='' expect='' ledger_path missing count index file name verdict artifact
+  local root='' verdicts='' expect='' ledger_path missing count index file name verdict artifact signal
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --root) require_value "$1" "$#"; root="$(absolute "$2")"; shift 2 ;;
@@ -245,8 +246,10 @@ cmd_record() {
     name="$(jq -r ".[$index].fullName" "$verdicts")"
     verdict="$(jq -r ".[$index].verdict" "$verdicts")"
     artifact="$(jq -r ".[$index].artifact // empty" "$verdicts")"
+    # Only an unjudged entry names a signal: an evaluator judges by name.
+    signal="$(jq -r ".[$index] | select(.verdict == \"unjudged\") | .signal // empty" "$verdicts")"
     if [ -n "$artifact" ]; then
-      node "$writer_script" "$file" "$name" "$verdict" "$artifact" || die_input "the ledger writer refused $file > $name"
+      node "$writer_script" "$file" "$name" "$verdict" "$artifact" ${signal:+"$signal"} || die_input "the ledger writer refused $file > $name"
     else
       node "$writer_script" "$file" "$name" "$verdict" || die_input "the ledger writer refused $file > $name"
     fi

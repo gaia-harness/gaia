@@ -35076,18 +35076,52 @@ var MANIFEST2 = /(?:^|\/)(?:package\.json|gaia\.package\.json)$/;
 var asList = (value) => (Array.isArray(value) ? value : [value]).filter(
   (entry) => typeof entry === "string"
 );
-var mayRunOnPullRequest = (condition) => condition !== false && !(typeof condition === "string" && (/^\s*(?:\$\{\{\s*)?false\b/.test(condition) || condition.includes("github.event_name") && !condition.includes("pull_request")));
-var isBlocking = (entry) => mayRunOnPullRequest(entry.if) && (entry["continue-on-error"] === void 0 || entry["continue-on-error"] === false);
-var readJob = ([id, job]) => {
+var HOLDING_TERM = /^(?:true|always\(\)|!\s*cancelled\(\)|github\.event_name\s*==\s*'pull_request'|(?:matrix|steps\.[\w-]+\.outputs)\.[\w-]+\s*==\s*'[^']*')$/;
+var splitOutside = (expression, operator) => {
+  const parts = [];
+  let part2 = "";
+  let depth = 0;
+  for (const token of expression.split(/(\(|\)|&&|\|\|)/)) {
+    if (token === "(") depth += 1;
+    if (token === ")") depth -= 1;
+    if (token === operator && depth === 0) {
+      parts.push(part2.trim());
+      part2 = "";
+    } else {
+      part2 += token;
+    }
+  }
+  return [...parts, part2.trim()];
+};
+var isHolding = (expression) => {
+  const alternatives = splitOutside(expression, "||");
+  if (alternatives.length > 1) return alternatives.some(isHolding);
+  const terms = splitOutside(expression, "&&");
+  if (terms.length > 1) return terms.every(isHolding);
+  return expression.startsWith("(") && expression.endsWith(")") ? isHolding(expression.slice(1, -1).trim()) : HOLDING_TERM.test(expression);
+};
+var runsOnPullRequest = (condition) => condition === void 0 || condition === true || typeof condition === "string" && isHolding(
+  condition.trim().replace(/^\$\{\{([\s\S]*)\}\}$/, "$1").trim()
+);
+var isBlocking = (entry) => runsOnPullRequest(entry.if) && (entry["continue-on-error"] === void 0 || entry["continue-on-error"] === false);
+var RUNS_AFTER_A_FAILURE = /always\(\)|!\s*cancelled\(\)/;
+var defaultFolder = ({ defaults }) => isRecord(defaults) && isRecord(defaults.run) ? defaults.run["working-directory"] : void 0;
+var isAtRoot = (folder) => folder === void 0 || folder === "." || folder === "./";
+var readJob = ([id, job], workflowFolder) => {
   if (!isRecord(job)) return [];
-  const steps = Array.isArray(job.steps) ? job.steps.filter(isRecord) : [];
+  const steps = (Array.isArray(job.steps) ? job.steps.filter(isRecord) : []).filter(isBlocking);
+  const folder = defaultFolder(job) ?? workflowFolder;
+  const isFollowing = typeof job.if === "string" && RUNS_AFTER_A_FAILURE.test(job.if);
+  const read = JSON.stringify(steps);
   return [
     {
+      follows: isFollowing ? asList(job.needs).filter(
+        (needed) => read.includes(`needs.${needed}.result`)
+      ) : [],
       id,
       isBlocking: isBlocking(job),
       name: typeof job.name === "string" ? job.name : id,
-      needs: asList(job.needs),
-      runs: steps.filter(isBlocking).map(({ run: run84 }) => typeof run84 === "string" ? run84.trim() : "").filter((run84) => run84 !== "")
+      runs: steps.filter((step) => isAtRoot(step["working-directory"] ?? folder)).map(({ run: run84 }) => typeof run84 === "string" ? run84.trim() : "").filter((run84) => run84 !== "")
     }
   ];
 };
@@ -35109,11 +35143,15 @@ var requiredCommands = (text, required2) => {
   if (!isRecord(workflow) || !isRecord(workflow.jobs) || !isStartedByPullRequest(workflow.on)) {
     return [];
   }
-  const jobs = Object.entries(workflow.jobs).flatMap(readJob);
+  const workflowFolder = defaultFolder(workflow);
+  const jobs = Object.entries(workflow.jobs).flatMap(
+    (entry) => readJob(entry, workflowFolder)
+  );
   const reached = new Set(jobs.filter(({ name }) => required2.includes(name)));
   for (const job of reached) {
     for (const needed of jobs) {
-      if (job.needs.includes(needed.id)) reached.add(needed);
+      if (job.isBlocking && job.follows.includes(needed.id))
+        reached.add(needed);
     }
   }
   return [...reached].flatMap((job) => job.isBlocking ? job.runs : []);
@@ -45964,6 +46002,7 @@ var runReviewPair = async (context, call, range) => {
 // src/audit/worthiness-pass.ts
 import path92 from "node:path";
 var UNJUDGED = "unjudged";
+var NOT_RECORDED2 = "could not be recorded as not judged";
 var QUIET_ROUTES = /* @__PURE__ */ new Set(["evaluate", "keep", "settled"]);
 var isFixedWeakTest = (finding, { file: file2, fullName }) => isWeakTest(finding) && finding.outcome === "fixed" && file2 === finding.file && fullName === finding.testName;
 var markOutdated = ({ state }, element2) => {
@@ -46004,8 +46043,9 @@ var reasonUnjudged = ({ judgedTests }, element2) => judgedTests?.some(
 ) ? "the test judge gave no verdict" : "no test judge has read it since it last changed";
 var recordUnjudged = (context, elements) => {
   const toRecord = elements.filter(({ verdict }) => verdict !== UNJUDGED);
-  if (toRecord.length === 0) return;
   const { auditFolder, effects, root, state } = context;
+  state.tests = state.tests.filter((note) => !note.includes(NOT_RECORDED2));
+  if (toRecord.length === 0) return;
   const file2 = unjudgedFile(auditFolder);
   effects.mkdir(path92.dirname(file2));
   effects.writeFile(
@@ -46015,6 +46055,8 @@ var recordUnjudged = (context, elements) => {
         artifact: reasonUnjudged(state, element2),
         file: element2.file,
         fullName: element2.fullName,
+        // Tells apart two tests in one file that share a name.
+        signal: element2.signal,
         verdict: UNJUDGED
       }))
     )
@@ -46033,7 +46075,7 @@ var recordUnjudged = (context, elements) => {
   });
   if (exitCode !== 0) {
     state.tests.push(
-      `${plural2(toRecord.length, "changed test")} could not be recorded as not judged: the record step exited ${exitCode}. The merge refuses until each has a verdict, by .claude/skills/gaia/references/worthiness-step.md.`
+      `${plural2(toRecord.length, "changed test")} ${NOT_RECORDED2}: the record step exited ${exitCode}. The merge refuses until each has a verdict, by .claude/skills/gaia/references/worthiness-step.md.`
     );
   }
 };
@@ -46674,13 +46716,15 @@ var refreshTestRows = (context) => {
   const judgedKeys = (isWanted) => new Set(
     (state.judgedTests ?? []).filter(isWanted).map((judged) => testKey(judged.file, judged.fullName, judged.signal))
   );
-  const keptKeys = judgedKeys(({ route }) => route === "keep");
+  const goneKeys = judgedKeys(
+    (judged) => judged.route === "keep" || judged.complaint !== void 0 && state.findings.some((finding) => isFixedWeakTest(finding, judged))
+  );
   const standing = before.filter((line) => {
     const row = parseRow(line);
-    return row === void 0 || !keptKeys.has(rowKey(row));
+    return row === void 0 || !goneKeys.has(rowKey(row));
   });
   const own2 = state.leftovers.filter(isTestRow);
-  const supersededKeys = /* @__PURE__ */ new Set([...keptKeys, ...own2.map(keyOf)]);
+  const supersededKeys = /* @__PURE__ */ new Set([...goneKeys, ...own2.map(keyOf)]);
   const missing = missingFrom(parseRows(standing), [
     ...own2,
     ...earlier.filter(isTestRow).filter((entry) => !supersededKeys.has(keyOf(entry)))

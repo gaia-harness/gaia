@@ -26,11 +26,19 @@ const MEMBER_FOLDER = /^(?:apps|packages)\/[^/]+(?=\/)/;
 const MANIFEST = /(?:^|\/)(?:package\.json|gaia\.package\.json)$/;
 
 type Job = {
+  /**
+   * The needed jobs this one stands for: it runs whatever they concluded and
+   * reads their result. Any other needed job's failure leaves this one skipped,
+   * which the CI wait reads as passed, or unnoticed.
+   */
+  follows: readonly string[];
   id: string;
   isBlocking: boolean;
   name: string;
-  needs: readonly string[];
-  /** Each step's whole `run` text, for the steps whose failure fails the job. */
+  /**
+   * Each step's whole `run` text, for the steps that run at the repository root
+   * and whose failure fails the job.
+   */
   runs: readonly string[];
 };
 
@@ -39,35 +47,101 @@ const asList = (value: unknown): string[] =>
     (entry): entry is string => typeof entry === 'string'
   );
 
-// Any other condition, such as one on what changed or on a matrix leg, is taken
-// to hold: the job's own check has to be green on the commit either way.
-const mayRunOnPullRequest = (condition: unknown): boolean =>
-  condition !== false &&
-  !(
-    typeof condition === 'string' &&
-    (/^\s*(?:\$\{\{\s*)?false\b/.test(condition) ||
-      (condition.includes('github.event_name') &&
-        !condition.includes('pull_request')))
-  );
+// The terms known to hold on a pull request. A matrix or step-output test is one
+// leg's or one change's gate, taken as open. A skipped step leaves its job green,
+// so any other term is unknown.
+const HOLDING_TERM =
+  /^(?:true|always\(\)|!\s*cancelled\(\)|github\.event_name\s*==\s*'pull_request'|(?:matrix|steps\.[\w-]+\.outputs)\.[\w-]+\s*==\s*'[^']*')$/;
+
+// The parts of `expression` that `operator` joins outside every parenthesis.
+const splitOutside = (expression: string, operator: string): string[] => {
+  const parts: string[] = [];
+  let part = '';
+  let depth = 0;
+
+  for (const token of expression.split(/(\(|\)|&&|\|\|)/)) {
+    if (token === '(') depth += 1;
+    if (token === ')') depth -= 1;
+
+    if (token === operator && depth === 0) {
+      parts.push(part.trim());
+      part = '';
+    } else {
+      part += token;
+    }
+  }
+
+  return [...parts, part.trim()];
+};
+
+const isHolding = (expression: string): boolean => {
+  const alternatives = splitOutside(expression, '||');
+
+  if (alternatives.length > 1) return alternatives.some(isHolding);
+
+  const terms = splitOutside(expression, '&&');
+
+  if (terms.length > 1) return terms.every(isHolding);
+
+  return expression.startsWith('(') && expression.endsWith(')') ?
+      isHolding(expression.slice(1, -1).trim())
+    : HOLDING_TERM.test(expression);
+};
+
+const runsOnPullRequest = (condition: unknown): boolean =>
+  condition === undefined ||
+  condition === true ||
+  (typeof condition === 'string' &&
+    isHolding(
+      condition
+        .trim()
+        .replace(/^\$\{\{([\s\S]*)\}\}$/, '$1')
+        .trim()
+    ));
 
 const isBlocking = (entry: Record<string, unknown>): boolean =>
-  mayRunOnPullRequest(entry.if) &&
+  runsOnPullRequest(entry.if) &&
   (entry['continue-on-error'] === undefined ||
     entry['continue-on-error'] === false);
 
-const readJob = ([id, job]: [string, unknown]): Job[] => {
+const RUNS_AFTER_A_FAILURE = /always\(\)|!\s*cancelled\(\)/;
+
+const defaultFolder = ({defaults}: Record<string, unknown>): unknown =>
+  isRecord(defaults) && isRecord(defaults.run) ?
+    defaults.run['working-directory']
+  : undefined;
+
+const isAtRoot = (folder: unknown): boolean =>
+  folder === undefined || folder === '.' || folder === './';
+
+const readJob = (
+  [id, job]: [string, unknown],
+  workflowFolder: unknown
+): Job[] => {
   if (!isRecord(job)) return [];
 
-  const steps = Array.isArray(job.steps) ? job.steps.filter(isRecord) : [];
+  const steps = (
+    Array.isArray(job.steps) ?
+      job.steps.filter(isRecord)
+    : []).filter(isBlocking);
+  const folder = defaultFolder(job) ?? workflowFolder;
+  const isFollowing =
+    typeof job.if === 'string' && RUNS_AFTER_A_FAILURE.test(job.if);
+  const read = JSON.stringify(steps);
 
   return [
     {
+      follows:
+        isFollowing ?
+          asList(job.needs).filter((needed) =>
+            read.includes(`needs.${needed}.result`)
+          )
+        : [],
       id,
       isBlocking: isBlocking(job),
       name: typeof job.name === 'string' ? job.name : id,
-      needs: asList(job.needs),
       runs: steps
-        .filter(isBlocking)
+        .filter((step) => isAtRoot(step['working-directory'] ?? folder))
         .map(({run}) => (typeof run === 'string' ? run.trim() : ''))
         .filter((run) => run !== ''),
     },
@@ -97,7 +171,7 @@ const readWorkflow = (text: string): unknown => {
 
 /**
  * The commands a required check stands for: each whole `run` text of the jobs in
- * `text`, a workflow, that `required` names and of the jobs those need.
+ * `text`, a workflow, that `required` names and of the needed jobs those follow.
  */
 export const requiredCommands = (
   text: string,
@@ -113,13 +187,17 @@ export const requiredCommands = (
     return [];
   }
 
-  const jobs = Object.entries(workflow.jobs).flatMap(readJob);
+  const workflowFolder = defaultFolder(workflow);
+  const jobs = Object.entries(workflow.jobs).flatMap((entry) =>
+    readJob(entry, workflowFolder)
+  );
   const reached = new Set(jobs.filter(({name}) => required.includes(name)));
 
   // A set visits what is added to it while it is walked.
   for (const job of reached) {
     for (const needed of jobs) {
-      if (job.needs.includes(needed.id)) reached.add(needed);
+      if (job.isBlocking && job.follows.includes(needed.id))
+        reached.add(needed);
     }
   }
 

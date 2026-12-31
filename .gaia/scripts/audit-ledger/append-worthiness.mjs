@@ -7,9 +7,11 @@
 //
 // Invocation:
 //   node .gaia/scripts/audit-ledger/append-worthiness.mjs \
-//     <repo-relative-test-path> <fullName> <verdict> [artifact]
+//     <repo-relative-test-path> <fullName> <verdict> [artifact] [signal]
 //
-//   <verdict>   one of: keep | fix | delete | unjudged. `unjudged` is the audit
+//   [signal]    picks the test among those that share <fullName>; without it the
+//               first one is taken.
+//   <verdict>  one of: keep | fix | delete | unjudged. `unjudged` is the audit
 //               driver's own: no evaluator has judged the test at this content.
 //   [artifact]  REQUIRED for a non-keep verdict; a machine-checkable string
 //               (the cited sibling for a redundancy delete, the specific
@@ -81,11 +83,11 @@ const fail = (message, code) => {
   process.exit(code);
 };
 
-const [file, fullName, verdict, artifact] = process.argv.slice(2);
+const [file, fullName, verdict, artifact, wantedSignal] = process.argv.slice(2);
 
 if (!file || !fullName || !verdict) {
   fail(
-    'usage: append-worthiness.mjs <repo-rel-test-path> <fullName> <verdict> [artifact]',
+    'usage: append-worthiness.mjs <repo-rel-test-path> <fullName> <verdict> [artifact] [signal]',
     2,
   );
 }
@@ -120,7 +122,12 @@ const signal = signalNdjson
       return null;
     }
   })
-  .find((entry) => entry && entry.fullName === fullName)?.signal;
+  .find(
+    (entry) =>
+      entry &&
+      entry.fullName === fullName &&
+      (!wantedSignal || entry.signal === wantedSignal),
+  )?.signal;
 
 if (!signal) {
   fail(`no test named "${fullName}" found in ${file}`, 6);

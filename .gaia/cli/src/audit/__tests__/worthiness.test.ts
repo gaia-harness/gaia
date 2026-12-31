@@ -44,6 +44,7 @@ describe('runWorthiness', () => {
         artifact: 'no test judge has read it since it last changed',
         file: 'a.test.ts',
         fullName: 'other',
+        signal: 'test',
         verdict: 'unjudged',
       },
     ]);
@@ -150,6 +151,22 @@ describe('runWorthiness', () => {
       '1 changed test could not be recorded as not judged: the record step exited 3. The merge refuses until each has a verdict, by .claude/skills/gaia/references/worthiness-step.md.',
     ]);
     expect(context.state.testValue).toMatchObject({unjudged: 1});
+  });
+
+  test('keeps one note for the tests it could not record, with the latest count', async () => {
+    const {context} = setup({
+      recordExit: 3,
+      routes: [
+        [element('evaluate')],
+        [element('evaluate'), element('evaluate', {fullName: 'other'})],
+      ],
+    });
+
+    await runWorthiness(context);
+    await runWorthiness(context, {isAfterLaterFix: true});
+
+    expect(context.state.tests).toHaveLength(1);
+    expect(context.state.tests[0]).toMatch(/^2 changed tests could not be/);
   });
 
   test('does not publish a weak verdict older than its file, in this pass or the one after a later fix', async () => {
