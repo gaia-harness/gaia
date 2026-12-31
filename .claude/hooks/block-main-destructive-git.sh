@@ -536,10 +536,11 @@ while IFS= read -r segment; do
     deny "A hard reset to another commit is the user's decision, not Claude's: 'git reset --hard <target>' moves this branch to that commit, so any commit the branch holds after it is dropped and uncommitted work is discarded. Ask the user to run it themselves (in a terminal, or with the ! prefix) if they want it. Allowed instead: 'git reset --hard' with no target, or HEAD, discards only uncommitted changes; 'git revert <commit>' undoes a commit while keeping history."
   fi
 
-  # 2. Block force-push when target mentions main or master.
+  # 2. Block force-push when main or master is a whole ref name in its arguments,
+  #    so a branch such as `fix-domain` or `feature/main` passes.
   if [ "$git_subcommand" = push ] \
      && [[ "$normalized_segment" =~ (--force|--force-with-lease|[[:space:]]-f([[:space:]]|$)) ]] \
-     && [[ "$push_args" =~ (main|master)([[:space:]]|$|:) ]]; then
+     && [[ "$push_args" =~ (^|[[:space:]:+])((refs/)?heads/)?(main|master)([[:space:]]|$|:) ]]; then
     deny "Force-push to main/master is forbidden (wiki/concepts/Git Workflow.md). Its history is shared, so rewriting it pulls commits out from under every clone and branch built on it. Fix conflicts with a merge or rebase on the feature branch, then open a PR."
   fi
 

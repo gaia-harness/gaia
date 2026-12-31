@@ -151,9 +151,7 @@ type QueueAutoMergeOptions = {
 /**
  * Push the wiki branch, open its PR as a draft (ready on a private repository
  * that refuses drafts) or reuse the one already open for it, require
- * `pr-review-gate.sh check` to pass (a complete PR review with no audit record
- * of the head, an audit record of it that passes the merge check, or a proof that
- * the pull request changes only comments, docs or class names), require CI to
+ * `pr-review-gate.sh check` to pass (its header says when it does), require CI to
  * have passed where GitHub offers the repository no required checks, post the
  * out-of-scope stamp on a head that carries no `GAIA-Audit` status (a success is
  * kept; any other state stops the land, below), mark the PR ready, and queue
