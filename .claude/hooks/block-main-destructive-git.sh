@@ -266,7 +266,7 @@ gaia_payload_agent_read "$payload"
 subagent_git_restricted=0
 if [ "$GAIA_PAYLOAD_AGENT_PRESENT" -eq 1 ]; then
   subagent_git_restricted=1
-  if subagent_git_own_tree_command "$GAIA_PAYLOAD_AGENT_ID" "$command"; then
+  if subagent_git_own_tree_command "$GAIA_PAYLOAD_AGENT_ID" "${joined_command:-$command}"; then
     subagent_git_restricted=0
   fi
 fi
