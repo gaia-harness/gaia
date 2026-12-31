@@ -89,7 +89,6 @@ gate_require_ci_where_unenforced() {
   # shellcheck disable=SC2154  # the parent sets _repository_root_directory
   local number="$1" script="$_repository_root_directory/.gaia/scripts/pr-wait-merge.sh"
   local output_file error_file run_status=0 seconds verdict='' reason='' next_step
-  local wait_command="bash .gaia/scripts/pr-wait-merge.sh --pr ${number} --where-unenforced --attempts 20"
   seconds=$(($(_audit_github_deadline_seconds) * 4))
   [ "$seconds" -le $((gate_gh_budget_seconds - SECONDS)) ] || seconds=$((gate_gh_budget_seconds - SECONDS))
   if [ "$seconds" -le 0 ]; then
@@ -116,5 +115,5 @@ gate_require_ci_where_unenforced() {
   esac
   gate_emit_deny "PR merge gate: pull request ${number} takes no audit, and this gate could not confirm that its CI lets it merge${verdict:+ (${verdict})}. ${reason:-The check gave no reason (exit ${run_status}).}
 
-To unblock: ${next_step} with \`${wait_command}\`. Retry the merge when that prints GREEN or NOT_NEEDED. On NO_CHECKS, first do what wiki/concepts/PR Merge Workflow.md (### 4. Merge) says for it."
+To unblock: ${next_step} with \`bash .gaia/scripts/pr-wait-merge.sh --pr ${number} --where-unenforced --attempts 20\`. Retry the merge when that prints GREEN or NOT_NEEDED. On NO_CHECKS, first do what wiki/concepts/PR Merge Workflow.md (### 4. Merge) says for it."
 }
