@@ -47,7 +47,7 @@ An `overrides:` key in `pnpm-workspace.yaml` settles a peer-dependency conflict 
 
 ### Peer conflicts
 
-`pnpm peers check` lists them and exits 1 when there are any. An error with no list means that the check failed, not that there are none: in a wave, go on with the next step, and report that peer conflicts were not checked.
+`pnpm peers check` lists them and exits 1 when there are any. An error with no list means that the check failed, not that there are none: in a wave, go on with the next step, and say with the quality gate's result that peer conflicts were not checked.
 
 A project can carry a conflict from before the run. So run the check right before the first install or removal as well as after each one, and act only on a new conflict: one whose workspace member, peer and wanting package are not together in that first list. A different version number alone does not make it new.
 
