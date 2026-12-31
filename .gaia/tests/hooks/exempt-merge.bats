@@ -195,6 +195,26 @@ EOF
 }
 
 # bats test_tags=protected
+@test "the worthiness gate refuses when it cannot list the tests in scope or read one's name or signal (case table)" {
+  local tool pattern expected cases=0
+  link_signal_helper "$REPO"
+  mgf_commit "$TEST_PATH" "$(test_source 'a label' 2)"
+  while IFS='|' read -r tool pattern expected; do
+    cases=$((cases + 1))
+    fail_tool "$tool" "$pattern" every
+    run_refused "$WORTHINESS_HOOK" || { echo "case $tool $pattern"; return 1; }
+    grep -qF -- "$expected" <<<"$stderr$output" || { echo "case $tool $pattern: $stderr$output"; return 1; }
+    rm "${FAILING_PATH%%:*}/failed"
+  done <<'EOF'
+mktemp|*worthiness-records-*|cannot create a temporary file
+jq|*.classification*|cannot read the determinism classifier's answer
+jq|*.fullName*|cannot read the name or signal
+jq|*.signal*|cannot read the name or signal
+EOF
+  [ "$cases" -eq 4 ]
+}
+
+# bats test_tags=protected
 @test "the merge gate refuses when it dies before a decision, attended or unattended" {
   local payload='{"tool_name":"Bash","tool_input":{"command":"gh pr merge 12 --squash"}}' run_kind
   exempt_pull_request

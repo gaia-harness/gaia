@@ -64,6 +64,8 @@
 #   - a classifier or signal helper that is present and cannot run (no
 #     `typescript`, a crash, an unreadable file) -> deny, naming the cause.
 #     Skipping could empty the scan and allow a merge nothing checked.
+#   - no temporary file for the tests in scope, or a jq that cannot read one of
+#     them -> exit 2.
 #   - the load, classifier and extractor failures deny through
 #     deny_with_reason below. The SCOPE paragraph above covers what is in scope.
 #
@@ -134,6 +136,13 @@ deny_with_reason() {
     exit 2
   }
   exit 0
+}
+
+# refuse_unchecked_tests <cause>: refuse the merge without starting jq, which
+# may be the tool that failed. A test left out of the check would be allowed.
+refuse_unchecked_tests() {
+  printf 'BLOCKED: the worthiness presence gate %s, so this merge cannot be checked. Retry the merge.\n' "$1" >&2
+  exit 2
 }
 
 # Arm the gate when this tool call carries a `gh pr merge`, through the shared
@@ -307,7 +316,8 @@ WORTHINESS_SELECTION_CLASSIFIER="$classifier_script"
 # shellcheck disable=SC2034
 WORTHINESS_SELECTION_ERE="$(worthiness_selection_scope_ere)"
 
-records_file=$(mktemp "${TMPDIR:-/tmp}/worthiness-records-XXXXXX") || exit 0
+records_file=$(mktemp "${TMPDIR:-/tmp}/worthiness-records-XXXXXX") \
+  || refuse_unchecked_tests 'cannot create a temporary file for the tests in scope'
 walk_status=0
 worthiness_selection_walk "$tree_root" "$base" >"$records_file" || walk_status=$?
 if [ "$walk_status" -ne 0 ]; then
@@ -320,8 +330,11 @@ offenders=""
 
 while IFS=$'\t' read -r relative_path line; do
   [ -n "$line" ] || continue
-  full=$(printf '%s' "$line" | jq -r '.fullName // empty' 2>/dev/null || true)
-  signal=$(printf '%s' "$line" | jq -r '.signal // empty' 2>/dev/null || true)
+  if ! full=$(printf '%s' "$line" | jq -r '.fullName // empty' 2>/dev/null) \
+     || ! signal=$(printf '%s' "$line" | jq -r '.signal // empty' 2>/dev/null); then
+    rm -f "$records_file"
+    refuse_unchecked_tests "cannot read the name or signal of a test in $relative_path"
+  fi
   [ -n "$full" ] && [ -n "$signal" ] || continue
 
   # Require >=1 ledger line with schema 1, this file, this fullName, and this
