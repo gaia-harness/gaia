@@ -172,6 +172,20 @@ Merge once the audit is clean on the current head, or the review above is comple
 
 Without such a row, or with nobody present, merge if asked to; otherwise report the pull request as ready, with the lines of **The cost so far** when a person is present, and stop. Do either only once no leftover waits on a person's decision, as above.
 
+**CI on a pull request that takes no audit.** An audit waits for CI, and a review does not. On a private repository on GitHub's free plan GitHub holds no merge either, so run this right before each merge of a pull request that takes no audit:
+
+```bash
+bash .gaia/scripts/pr-wait-merge.sh --where-unenforced --pr <N> --attempts 20
+```
+
+- `NOT_NEEDED` or `GREEN` (exit 0): merge.
+- `NO_CHECKS` (8): GAIA has no CI job to read here. Wait with `gh run watch` as step 2 of `#### Run it` describes, then merge, and never say that CI passed.
+- `CHECK_FAILED` (4): report the failed job and do not merge.
+- `TIMEOUT` (5): do not merge. Run it again while a job is still running; otherwise report the reason it prints.
+- Any other: do not merge, and follow **Act on the verdict** in [[#Post-merge verification before cleanup]].
+
+The merge hook makes the same check and denies a merge that it does not allow.
+
 A pull request merged from the GitHub UI can wait on `GAIA-Audit` forever (a raw Dependabot one, for example). Run `gh pr merge <N>` on it here once.
 
 <!-- gaia:maintainer-only:start -->

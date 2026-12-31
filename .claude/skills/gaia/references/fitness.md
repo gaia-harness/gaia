@@ -146,7 +146,7 @@ Ask once with `AskUserQuestion`, header `Publish fixes?`, "Fitness healed <N> fi
 
    It commits, pushes, opens a draft pull request and prints its number. When it fails, end the run with its `fitness-publish: failed:` line: never retry, force-push or amend.
 3. **Open PR only** ends here: give the number, and say that it is a draft and that no merge was tried.
-4. **Publish**: follow `wiki/concepts/PR Merge Workflow.md` to the merge. Its `## Run the audit` says whether this pull request needs the audit. One that the merge hook lets through without an audit gets the review in `.claude/skills/gaia/references/pr-review.md` instead. Never ask the interactive merge question (`wiki/concepts/PR Merge Workflow.md` `### 4. Merge`); the `audit clean` question about a leftover with no usable file or line still comes first. Merge in a Bash call of its own, with this command, all its options included:
+4. **Publish**: follow `wiki/concepts/PR Merge Workflow.md` to the merge. Its `## Run the audit` says whether this pull request needs the audit. One that the merge hook lets through without an audit gets the review in `.claude/skills/gaia/references/pr-review.md` instead. Never ask the interactive merge question (`wiki/concepts/PR Merge Workflow.md` `### 4. Merge`); the `audit clean` question about a leftover with no usable file or line still comes first. On a pull request that takes no audit, run the wait in `wiki/concepts/PR Merge Workflow.md` `### 4. Merge` (**CI on a pull request that takes no audit**) first, and merge only on a verdict that allows it. Merge in a Bash call of its own, with this command, all its options included:
 
    ```bash
    gh pr merge <N> --squash --delete-branch --auto --match-head-commit <full head sha>

@@ -27,7 +27,7 @@ answer() {
   [ -f "$STUB_DIRECTORY/$1" ] && jq -rc "$filter" "$STUB_DIRECTORY/$1"
 }
 case "$arguments" in
-  'pr view '*) printf 'OPEN\tMERGEABLE\t%s\n' "${BASE_BRANCH:-main}" ;;
+  'pr view '*) printf 'OPEN\t%s\t%s\n' "${MERGEABLE:-MERGEABLE}" "${BASE_BRANCH:-main}" ;;
   # gh lists no required check on a branch that requires none.
   'pr checks '*' --required '*)
     [ ! -f "$STUB_DIRECTORY/none-required" ] || { echo "no required checks reported on the 'x' branch" >&2; exit 1; }
@@ -262,4 +262,68 @@ checks() {
     expect "$refusal, plain" 5 TIMEOUT 'the rules of the base branch could not be read' || return 1
     expect "$refusal, until green" 5 TIMEOUT 'the required checks declared for main (branch protection and rulesets) could not be read' --until-green || return 1
   done
+}
+
+# bats test_tags=protected
+@test "--where-unenforced waits for GAIA's CI jobs where GitHub offers no required checks" {
+  on_a_free_plan
+  gaia_jobs
+  checks pass fail
+  expect 'passed, an optional one red' 0 GREEN "GAIA's own CI jobs stood in" --where-unenforced || return 1
+  checks pending pass
+  expect 'pending' 5 TIMEOUT 'not yet present and passed: Vitest and Playwright' --where-unenforced || return 1
+  checks fail pass
+  expect 'failed' 4 CHECK_FAILED 'so do not merge' --where-unenforced || return 1
+  printf '[]\n' >"$STUB_DIRECTORY/checks.json"
+  expect 'none registered' 5 TIMEOUT 'not yet present and passed: Vitest and Playwright, Value sets' --where-unenforced || return 1
+  rm "$STUB_DIRECTORY/tests.yml"
+  WORKFLOW_FAILURE='Server Error (HTTP 500)' expect 'unread job list' 5 TIMEOUT 'could not be read' --where-unenforced
+}
+
+@test "--where-unenforced ends at once, claiming nothing about CI, when no job stands in" {
+  on_a_free_plan
+  checks fail fail
+  expect 'no such job' 8 NO_CHECKS 'This says nothing about CI' --where-unenforced || return 1
+  gaia_jobs
+  BASE_BRANCH=feat/part-1 expect 'another base' 8 NO_CHECKS 'This says nothing about CI' --where-unenforced || return 1
+  [ "$(grep -c '^pr view' "$STUB_DIRECTORY/argv.log")" -eq 2 ]
+}
+
+@test "--where-unenforced answers NOT_NEEDED, whatever the pull request's state, where GitHub offers required checks" {
+  runs "$(suite 1 "$HOST" FAILURE)"
+  printf '%s\n' '[{"name":"build","bucket":"fail"}]' >"$STUB_DIRECTORY/checks.json"
+  expect 'required checks and a workflow, both failed' 0 NOT_NEEDED NOT_NEEDED --where-unenforced || return 1
+  MERGEABLE=CONFLICTING expect 'a conflict' 0 NOT_NEEDED NOT_NEEDED --where-unenforced || return 1
+  printf '[]\n' >"$STUB_DIRECTORY/rules.json"
+  printf '{}\n' >"$STUB_DIRECTORY/protection.json"
+  expect 'nothing required' 0 NOT_NEEDED NOT_NEEDED --where-unenforced || return 1
+  # The pull request and the rules, and nothing else.
+  [ "$(sort -u "$STUB_DIRECTORY/argv.log" | grep -cvE '^pr view |/rules/branches/|^api repositories/')" -eq 0 ]
+}
+
+@test "--where-unenforced answers NOT_NEEDED when the rules are first read late in an attempt" {
+  printf '[]\n' >"$STUB_DIRECTORY/rules.json"
+  printf '{}\n' >"$STUB_DIRECTORY/protection.json"
+  # The first read of the rules fails, and each later one answers.
+  mv "$STUB_DIRECTORY/bin/gh" "$STUB_DIRECTORY/gh-answering"
+  cat >"$STUB_DIRECTORY/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  *'/rules/branches/'*)
+    [ -f "$STUB_DIRECTORY/failed-once" ] || { : >"$STUB_DIRECTORY/failed-once"; exit 1; }
+    ;;
+esac
+exec "$STUB_DIRECTORY/gh-answering" "$@"
+STUB
+  chmod +x "$STUB_DIRECTORY/bin/gh"
+  expect 'nothing required' 0 NOT_NEEDED NOT_NEEDED --where-unenforced || return 1
+  [ -f "$STUB_DIRECTORY/failed-once" ]
+}
+
+# bats test_tags=protected
+@test "--where-unenforced holds while the rules cannot be read" {
+  gaia_jobs
+  checks pass pass
+  printf '%s' '{"message":"Resource not accessible by personal access token","status":"403"}' >"$STUB_DIRECTORY/rules.json.error"
+  expect 'a missing permission' 5 TIMEOUT 'could not be read' --where-unenforced
 }
