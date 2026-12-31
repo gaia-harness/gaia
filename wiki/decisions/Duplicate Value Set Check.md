@@ -100,7 +100,3 @@ In this order:
 2. Derive the other shape from it (`.filter`, `.slice`, a spread, `typeof X[number]`), or in shell source one library both scripts use. A derived set holds no literals and is never read.
 3. Keep a literal set that must stay a copy, or must hold fewer values, with a marker per `.claude/rules/single-source-of-truth.md` `## Code`.
 4. Exclude a path that holds deliberate frozen data with an entry and a reason in `.gaia/value-sets.json`.
-
-## See also
-
-[[Quality Gate]] runs the check as its first step.
