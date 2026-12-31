@@ -22,8 +22,8 @@ A later run on the same pull request reviews only what changed since an earlier 
 
 After a clean run, a later run is a **follow-up check** when it safely can be. It fixes nothing:
 
-- **No model call** when the branch's own changes since are none, or only `CHANGELOG.md`, JavaScript or TypeScript comments, and docs that Claude does not read as instructions. A catch-up merge that git made by itself is no change of the branch's own.
-- **One review** of the branch's own new changes otherwise, except with `--specialist`, which takes the normal later run. It lists a Minor.
+- **No model call** when the branch's own changes since are none, or only `CHANGELOG.md`, JavaScript or TypeScript comments, and docs that no tool reads and Claude does not read as instructions. A catch-up merge that git made by itself is no change of the branch's own.
+- **One review** of the branch's own new changes otherwise, which lists a Minor. With `--specialist`, the normal later run takes its place.
 - A Critical, Major or security finding, a failing final gate step or a red required check turns it into the normal later run above, in the same run. So does a changed protected or enforcement path, unless only the base branch changed it, and a clean verdict that rested on accepted findings.
 
 <!-- gaia:maintainer-only:start -->

@@ -3,8 +3,8 @@
  * which kind: `settled` makes no model call, because the branch's own new
  * changes are none, or only comments and docs; `review` takes one review of
  * them. A catch-up that git merged by itself is no change of the branch's own,
- * whatever it brings in. Whatever cannot be read refuses, which leaves the run
- * `tier.ts` plans.
+ * whatever it brings in. Changes that cannot be read refuse, which leaves the
+ * run `tier.ts` plans.
  */
 import {tryReadEnforcementPaths} from './fix-routing.js';
 import {changedPaths} from './path-classes.js';
