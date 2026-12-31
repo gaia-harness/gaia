@@ -17,6 +17,7 @@ process.env.npm_package_version ??= packageJson.version;
 
 // Docker kills a container 10 seconds after it asks it to stop.
 const STOP_LIMIT_IN_MILLISECONDS = 5000;
+const SILENT_CONNECTION_LIMIT_IN_MILLISECONDS = 1000;
 
 // Read before the build is imported: the build loads `.env`, and the port comes
 // from the real environment only.
@@ -120,10 +121,13 @@ const closeConnections = () => {
   isStopping = true;
 
   // On Node 24, `server.close` waits for a connection that has sent nothing,
-  // such as a browser's preconnect.
-  for (const socket of connections) {
-    if (socket.bytesRead === 0) socket.destroy();
-  }
+  // such as a browser's preconnect. A request sent just before the stop can
+  // still be unread, so the connection gets time to deliver it.
+  setTimeout(() => {
+    for (const socket of connections) {
+      if (socket.bytesRead === 0) socket.destroy();
+    }
+  }, SILENT_CONNECTION_LIMIT_IN_MILLISECONDS);
 
   for (const response of responsesInProgress) {
     closeAfterResponse(response);
