@@ -37134,7 +37134,7 @@ var whyRerunNeedsFullAudit = (context, {
     range: `${ancestor}..HEAD`
   });
 };
-var whyFixNeedsFullReview = (context, { needs, range }) => whyNotNarrowable(context, { kinds: [bundleKind], needs, range });
+var whyChangesNeedFullReview = (context, { needs, range }) => whyNotNarrowable(context, { kinds: [bundleKind], needs, range });
 
 // src/audit/tier-prose.ts
 import path52 from "node:path";
@@ -44810,7 +44810,7 @@ var planFixReview = (context, fix) => {
     return { reasons: ["the fix paths could not be read"] };
   const needs = fullAuditNeeds(context, paths);
   if (needs.length === 0) return { fullFiles: [], paths };
-  const why = whyFixNeedsFullReview(context, { needs, range });
+  const why = whyChangesNeedFullReview(context, { needs, range });
   if (why !== void 0) {
     return { reasons: [.../* @__PURE__ */ new Set([...needs.map(({ reason }) => reason), why])] };
   }
@@ -46436,10 +46436,13 @@ var planFollowUp = (context, { driver, route }) => {
     return refused2("the changes since the clean run could not be read");
   }
   const { from: reviewFrom, paths } = own2;
-  const [need] = fullAuditNeeds(context, [
+  const needs = fullAuditNeeds(context, [
     .../* @__PURE__ */ new Set([...paths, ...shared.filter((file2) => file2 !== CHANGELOG2)])
   ]);
-  if (need !== void 0) return refused2(need.reason);
+  const blocking = needs.find(
+    ({ protectedFile = "" }) => !CLI_BUNDLES.includes(protectedFile)
+  );
+  if (blocking !== void 0) return refused2(blocking.reason);
   const unseen = whyCatchUpUnseen(context, cleanHead);
   if (unseen !== void 0) return refused2(unseen);
   if (context.isUnattendedAutonomy && paths.some(signalPathMatcher(context, tryReadEnforcementPaths(context)))) {
@@ -46451,6 +46454,11 @@ var planFollowUp = (context, { driver, route }) => {
   if (kind === "review" && route === "specialist") {
     return refused2("a specialist audit reads the new changes itself");
   }
+  const unprovenBundle = whyChangesNeedFullReview(context, {
+    needs,
+    range: `${reviewFrom}..HEAD`
+  });
+  if (unprovenBundle !== void 0) return refused2(unprovenBundle);
   return { followUp: { cleanHead, kind, paths, reviewFrom, seed }, ok: true };
 };
 

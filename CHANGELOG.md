@@ -12,7 +12,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Changed
 
-- **A commit after a clean audit no longer costs a second audit:** when your branch only caught up with its base branch, or changed only JavaScript or TypeScript comments and docs that are not instructions, `gaia audit run` settles the new commit with no model call. Other new changes take one review. A serious finding, a red check, a change to a protected file or a finding a person ever accepted on the pull request leads to the usual rerun, and so does a catch-up merge that conflicted outside `CHANGELOG.md` and GAIA's own CLI bundles, which gets a review of the whole branch (#4727, #4744).
+- **A commit after a clean audit no longer costs a second audit:** when your branch only caught up with its base branch, or changed only JavaScript or TypeScript comments and docs that are not instructions, `gaia audit run` settles the new commit with no model call. Other new changes take one review. A serious finding, a red check, a change to a protected file (GAIA's own CLI bundles aside, when a rebuild proves them) or a finding a person ever accepted on the pull request leads to the usual rerun, and so does a catch-up merge that conflicted outside `CHANGELOG.md` and GAIA's own CLI bundles, which gets a review of the whole branch (#4727, #4744).
 - **Fewer needless audit parks and dropped fixes:** an audit no longer parks on a finding the code already repairs, nor drops a fix because it adds a test of code your branch already changed (#4741, #4748).
 
 ### Fixed

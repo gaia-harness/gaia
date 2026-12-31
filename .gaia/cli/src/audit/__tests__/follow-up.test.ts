@@ -1,5 +1,5 @@
 import {afterAll, beforeAll, describe, expect, test} from 'vitest';
-import {rmSync} from 'node:fs';
+import {chmodSync, rmSync} from 'node:fs';
 import path from 'node:path';
 import {CLI_BUNDLE_CHECK} from '../machinery.js';
 import type {TierPlan} from '../tier.js';
@@ -11,7 +11,7 @@ import {
   normalRerunCases,
 } from './follow-up-cases.js';
 import type {FollowUpWorld, Since} from './follow-up-world.js';
-import {FEATURE, followUpWorld, writing} from './follow-up-world.js';
+import {FEATURE, followUpWorld, HOOK, writing} from './follow-up-world.js';
 
 let world: FollowUpWorld;
 
@@ -139,6 +139,12 @@ const inOrder =
     for (const edit of edits) edit(tree);
   };
 
+const remove =
+  (file: string): NonNullable<Since['own']> =>
+  (tree) => {
+    rmSync(path.join(tree.root, file));
+  };
+
 describe("a commit that puts back the base branch's change", () => {
   const incoming = writing(APP, PAGE.replace('Hi', 'Bye'));
 
@@ -158,6 +164,64 @@ describe("a commit that puts back the base branch's change", () => {
 
     expect(world.rerun(since).taken.tier).toBe('delta');
     expect(world.shown(since, 'rerun')).toMatch(/^-.*Bye/m);
+  });
+});
+
+describe('a catch-up after which both sides changed the CLI and its bundle', () => {
+  const BUNDLE = '.gaia/cli/gaia';
+  const ours = writing('.gaia/cli/src/ours.ts', 'ours();\n');
+  const theirs = writing('.gaia/cli/src/theirs.ts', 'theirs();\n');
+  const since: Since = {
+    incoming: inOrder(theirs, writing(BUNDLE, 'theirs();\n')),
+    own: writing('docs/data.json', '{}\n'),
+    resolve: writing(BUNDLE, 'ours();\ntheirs();\n'),
+    work: inOrder(
+      // Stands in for the rebuild: a bundle is its source files joined.
+      writing(
+        CLI_BUNDLE_CHECK,
+        'cat .gaia/cli/src/ours.ts .gaia/cli/src/theirs.ts | cmp -s - .gaia/cli/gaia\n'
+      ),
+      ours,
+      writing(BUNDLE, 'ours();\n')
+    ),
+  };
+
+  test('takes the check when the bundle is a rebuild of its source', () => {
+    expect(outcome(since)).toBe(`review ${BUNDLE} docs/data.json`);
+  });
+
+  test.each<[string, Since, string]>([
+    [
+      'the bundle is no rebuild of its source',
+      {resolve: writing(BUNDLE, 'ours();\n')},
+      'its rebuild check did not pass',
+    ],
+    ['the bundle is gone', {own: remove(BUNDLE)}, 'its rebuild check did not'],
+    [
+      'the bundle changes its file mode',
+      {
+        own: ({root}) => {
+          chmodSync(path.join(root, BUNDLE), 0o755);
+        },
+      },
+      'changes its file mode',
+    ],
+    [
+      'another protected path changed too',
+      {own: HOOK_CHANGE, resolve: writing(BUNDLE, 'ours();\n')},
+      `${HOOK} is`,
+    ],
+    [
+      'a specialist audit reads the changes, with no rebuild first',
+      {
+        record: {route: 'specialist'},
+        resolve: writing(BUNDLE, 'ours();\n'),
+        route: 'specialist',
+      },
+      'reads the new changes itself',
+    ],
+  ])('refuses when %s', (_name, change, expected) => {
+    expect(outcome({...since, ...change})).toContain(expected);
   });
 });
 
@@ -193,12 +257,6 @@ test('the narrow rerun reads a new change to a file the base branch left alone o
 const SPLIT = 'apps/web/app/split';
 const ROWS = 'export const rows = [1, 2, 3, 4, 5, 6, 7, 8];\n';
 const COLUMNS = "export const columns = ['a', 'b', 'c', 'd', 'e'];\n";
-
-const remove =
-  (file: string): NonNullable<Since['own']> =>
-  (tree) => {
-    rmSync(path.join(tree.root, file));
-  };
 
 /** The branch moves one folder's files to two, while the base branch adds one to it. */
 const renameSplit = {

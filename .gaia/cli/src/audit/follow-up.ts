@@ -16,7 +16,7 @@ import {signalPathMatcher} from './signal.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {git} from './step-helpers.js';
-import {fullAuditNeeds} from './tier-paths.js';
+import {fullAuditNeeds, whyChangesNeedFullReview} from './tier-paths.js';
 import {
   findSeed,
   hasUnreadStories,
@@ -379,11 +379,14 @@ export const planFollowUp = (
   }
 
   const {from: reviewFrom, paths} = own;
-  const [need] = fullAuditNeeds(context, [
+  const needs = fullAuditNeeds(context, [
     ...new Set([...paths, ...shared.filter((file) => file !== CHANGELOG)]),
   ]);
+  const blocking = needs.find(
+    ({protectedFile = ''}) => !CLI_BUNDLES.includes(protectedFile)
+  );
 
-  if (need !== undefined) return refused(need.reason);
+  if (blocking !== undefined) return refused(blocking.reason);
 
   const unseen = whyCatchUpUnseen(context, cleanHead);
 
@@ -404,6 +407,14 @@ export const planFollowUp = (
   if (kind === 'review' && route === 'specialist') {
     return refused('a specialist audit reads the new changes itself');
   }
+
+  // Last, so a rebuild is paid for only when nothing else refuses.
+  const unprovenBundle = whyChangesNeedFullReview(context, {
+    needs,
+    range: `${reviewFrom}..HEAD`,
+  });
+
+  if (unprovenBundle !== undefined) return refused(unprovenBundle);
 
   return {followUp: {cleanHead, kind, paths, reviewFrom, seed}, ok: true};
 };

@@ -24,7 +24,7 @@ After a clean run, a later run is a **follow-up check** when it safely can be. I
 
 - **No model call** when the branch's own changes since are none, or only `CHANGELOG.md`, JavaScript or TypeScript comments, and docs that no tool reads and Claude does not read as instructions. A catch-up merge that git made by itself is no change of the branch's own.
 - **One review** of the branch's own new changes otherwise, which lists a Minor. With `--specialist`, the normal later run takes its place.
-- A Critical, Major or security finding, a failing final gate step or a red required check turns it into the normal later run above, in the same run. So does a changed protected or enforcement path, unless only the base branch changed it. Once a person has accepted a finding on the pull request, or when such a conflict makes the later run review the whole branch, the normal later run takes its place.
+- A Critical, Major or security finding, a failing final gate step or a red required check turns it into the normal later run above, in the same run. So does a changed protected or enforcement path, unless only the base branch changed it or it is one of GAIA's own CLI bundles, proven to be a rebuild of its source. Once a person has accepted a finding on the pull request, or when such a conflict makes the later run review the whole branch, the normal later run takes its place.
 
 <!-- gaia:maintainer-only:start -->
 The kinds of protected path that a normal later run may still review narrowly are `narrowableKinds` in `.gaia/cli/src/audit/tier-paths.ts`. Score a new kind on the [[Audit Reliability Floor]] before you add it. For what starts a follow-up check and what ends one, read `follow-up.ts` and `follow-up-flow.ts` in `.gaia/cli/src/audit/`.

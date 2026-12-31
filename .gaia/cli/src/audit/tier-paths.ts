@@ -346,12 +346,12 @@ export const whyRerunNeedsFullAudit = (
 };
 
 /**
- * Why the review of a fix over `range`, which ends at HEAD, must read the whole
- * branch for `needs`, undefined when each is a CLI bundle proven to be a
+ * Why the review of the changes over `range`, which ends at HEAD, must read the
+ * whole branch for `needs`, undefined when each is a CLI bundle proven to be a
  * rebuild of its source. Protected prose is not let past here, as it is for a
  * rerun.
  */
-export const whyFixNeedsFullReview = (
+export const whyChangesNeedFullReview = (
   context: FlowContext,
   {needs, range}: {needs: readonly FullAuditNeed[]; range: string}
 ): string | undefined =>

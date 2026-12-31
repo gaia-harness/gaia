@@ -18,7 +18,7 @@ import {clearOfSecurity, findingFile, holdsSecurity} from './run-security.js';
 import type {Finding, FlowContext} from './state.js';
 import {logEvent, PR_BODY_FILE} from './state.js';
 import {git} from './step-helpers.js';
-import {fullAuditNeeds, whyFixNeedsFullReview} from './tier-paths.js';
+import {fullAuditNeeds, whyChangesNeedFullReview} from './tier-paths.js';
 import {hasDeltaPrompt, widenedPlan} from './tier.js';
 
 export type ScopedRange = {range: string; scope?: ReviewScope};
@@ -212,7 +212,7 @@ const planFixReview = (context: FlowContext, fix: FixSpan): FixReviewPlan => {
 
   if (needs.length === 0) return {fullFiles: [], paths};
 
-  const why = whyFixNeedsFullReview(context, {needs, range});
+  const why = whyChangesNeedFullReview(context, {needs, range});
 
   if (why !== undefined) {
     return {reasons: [...new Set([...needs.map(({reason}) => reason), why])]};
