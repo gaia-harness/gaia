@@ -103,4 +103,4 @@ In this order:
 
 ## See also
 
-[[Quality Gate]] runs the check as its first step. [[Shell Testing and CI]] describes the CI jobs.
+[[Quality Gate]] runs the check as its first step.
