@@ -69,13 +69,12 @@ export const changedPaths = (
   return [...splitZStream(tracked.stdout), ...splitZStream(untracked.stdout)];
 };
 
-export const isGateAffecting = (
+/** The paths among `paths` that can affect a step of the tier. */
+export const affectingPaths = (
   context: FlowContext,
   tier: GateTier,
-  paths: readonly string[] | undefined
-): boolean => {
-  if (paths === undefined) return true;
-
+  paths: readonly string[]
+): string[] => {
   // After a pass the final tier's paths are already only the code changed since
   // it, and a file outside the gate pattern there can still change the build,
   // unless it sits in a harness folder.
@@ -88,13 +87,20 @@ export const isGateAffecting = (
     : selectGatePaths(paths);
 
   if (tier === 'final' && context.isMaintainerRepo) {
-    return affecting.some(
+    return affecting.filter(
       (file) => !MAINTAINER_NON_FRONTEND_PATTERN.test(file)
     );
   }
 
-  return affecting.length > 0;
+  return affecting;
 };
+
+export const isGateAffecting = (
+  context: FlowContext,
+  tier: GateTier,
+  paths: readonly string[] | undefined
+): boolean =>
+  paths === undefined || affectingPaths(context, tier, paths).length > 0;
 
 /**
  * Whether the uncommitted fix changed code. Ask it at a step's turn, since the

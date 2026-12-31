@@ -4,7 +4,7 @@ status: active
 priority: 1
 date: 2026-04-20
 created: 2026-04-20
-updated: 2026-12-30
+updated: 2026-12-31
 tags: [decision, ci, quality]
 ---
 
@@ -93,6 +93,13 @@ When an audit will read it:
 
 ## The audit's tiers
 
-`gaia audit run` runs these steps itself: a fix tier after each of its fixes and a final tier once before its worthiness pass, both without step 2. A fix proven to change only comments skips steps 3 and 5, and makes no final tier that already passed run again. Where a specialist audit that does not take the lighter route ([[Audit Driver#Routes]]) reviews each fix, step 5 runs after every fix's commit, beside its review, and also before the commit of a fix that tightens a weak test; the run cannot end clean until the run beside the review passes.
+`gaia audit run` runs these steps itself: a fix tier after each of its fixes and a final tier once before its worthiness pass, both without step 2. A fix proven to change only comments skips steps 3 and 5, and makes no final tier that already passed run again. Where a specialist audit that does not take the lighter route ([[Audit Driver#Routes]]) reviews each fix, a full step 5 runs after every fix's commit, beside its review, and also before the commit of a fix that tightens a weak test; the run cannot end clean until the run beside the review passes.
+
+The audit does not repeat the two slowest checks when CI runs them. A fix then runs only the tests related to it, by the `test:lint-staged` script, in place of step 5's full suite, and the final tier leaves out step 6's Playwright run. The run waits for CI on the commit it pushed, and takes a failure there as a finding to fix. It leaves a check to CI only when all of this holds, and else runs it locally:
+
+- A required check of the pull request, or a job that check needs, has a workflow step whose whole `run` is that command: `pnpm test:ci` for the suite, and `pnpm pw` or the app's own `playwright test` for Playwright.
+- The pull request changes nothing under `.github/`, and that workflow has no path filter on `pull_request`.
+- Every code change is inside a folder under `apps/` or `packages/`. For the suite this is the fix, for Playwright the whole pull request.
+- For the suite, each package with a `test:ci` script also has a `test:lint-staged` script that runs the same tests for the changed files only.
 
 See [[Pre-commit Hooks]], [[Stories as Tests]], [[PR Merge Workflow]].

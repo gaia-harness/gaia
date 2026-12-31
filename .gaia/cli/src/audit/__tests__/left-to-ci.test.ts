@@ -1,0 +1,290 @@
+import {afterEach, beforeEach, describe, expect, test} from 'vitest';
+import {mkdirSync, mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import type {Effects} from '../effects.js';
+import {realEffects} from '../effects.js';
+import {runGate} from '../gate.js';
+import {isSuiteLeftToCi, requiredCommands} from '../left-to-ci.js';
+import type {FlowContext} from '../state.js';
+import {newSuiteState} from '../suite.js';
+import {fakeEffects, ok} from './fake-effects.js';
+import {flowContext, scriptedCalls} from './fix-world.js';
+import {
+  git,
+  REAL_CLI_TIMEOUT_MILLISECONDS,
+  write,
+} from './gate-manifest-repo.js';
+
+const REQUIRED = 'Vitest and Playwright';
+const PLAYWRIGHT = 'pnpm -C apps/web exec playwright test --pass-with-no-tests';
+const WORKFLOW = '.github/workflows/tests.yml';
+const APP_FILE = 'apps/web/app/a.ts';
+const RELATED =
+  'pnpm -r --if-present --no-bail --workspace-concurrency=1 run test:lint-staged';
+
+// One leg for each suite, behind the job that carries the required name.
+const SPLIT = `
+on:
+  pull_request:
+    branches: [main]
+jobs:
+  tests:
+    name: App suite (\${{ matrix.suite }})
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    strategy:
+      matrix:
+        suite: [vitest, playwright]
+    steps:
+      - uses: actions/checkout@v7
+      - if: matrix.suite == 'vitest'
+        run: pnpm test:ci
+      - if: matrix.suite == 'playwright'
+        run: ${PLAYWRIGHT}
+  gather:
+    name: ${REQUIRED}
+    needs: [tests]
+    if: always()
+    steps:
+      - run: test "$RESULT" = success
+  other:
+    name: Not required
+    steps:
+      - run: pnpm other
+`;
+
+describe('the commands a required check stands for', () => {
+  test("GAIA's own workflow runs both suites under its required check", () => {
+    const text = readFileSync(
+      path.resolve(import.meta.dirname, '../../../../..', WORKFLOW),
+      'utf8'
+    );
+
+    expect(requiredCommands(text, [REQUIRED])).toEqual(
+      expect.arrayContaining(['pnpm test:ci', PLAYWRIGHT])
+    );
+  });
+
+  test('a job that needs a matrix stands for each leg, and for no other job', () => {
+    expect(requiredCommands(SPLIT, [REQUIRED])).toEqual([
+      'test "$RESULT" = success',
+      'pnpm test:ci',
+      PLAYWRIGHT,
+    ]);
+  });
+
+  test.each([
+    ['no check of it is required', SPLIT, ['Another check']],
+    ['it does not parse', 'jobs: [', [REQUIRED]],
+    [
+      'a path filter can keep it from starting',
+      SPLIT.replace('branches: [main]', 'paths: [apps/**]'),
+      [REQUIRED],
+    ],
+    [
+      'no pull request starts it',
+      SPLIT.replace('pull_request:', 'push:'),
+      [REQUIRED],
+    ],
+  ])('a workflow stands for nothing when %s', (_name, text, required) => {
+    expect(requiredCommands(text, required)).toEqual([]);
+  });
+
+  test.each([
+    ['may fail', 'continue-on-error: true'],
+    ['never runs', 'if: false'],
+    ['runs only by hand', "if: github.event_name == 'workflow_dispatch'"],
+  ])('a step that %s stands for nothing', (_name, line) => {
+    const text = SPLIT.replace("if: matrix.suite == 'vitest'", line);
+
+    expect(requiredCommands(text, [REQUIRED])).not.toContain('pnpm test:ci');
+  });
+});
+
+let scratch = '';
+
+beforeEach(() => {
+  scratch = mkdtempSync(path.join(tmpdir(), 'left-to-ci-'));
+});
+
+afterEach(() => {
+  rmSync(scratch, {force: true, recursive: true});
+});
+
+const WEB_SCRIPTS = {
+  'test:ci': 'vitest --run --passWithNoTests --bail 1',
+  'test:lint-staged': 'vitest --run --changed --passWithNoTests --bail 1',
+};
+
+/** A pull request that changed one app file, with one more change to it uncommitted. */
+const setup = ({
+  branchFiles = {},
+  fixFiles = {},
+  required = [REQUIRED],
+  webScripts = WEB_SCRIPTS,
+}: {
+  branchFiles?: Record<string, string>;
+  fixFiles?: Record<string, string>;
+  required?: readonly string[];
+  webScripts?: Record<string, string>;
+} = {}): {context: FlowContext; ran: string[]} => {
+  const root = path.join(scratch, 'repo');
+  const ran: string[] = [];
+
+  git(scratch, 'init', '-q', '-b', 'main', root);
+  git(root, 'config', 'user.email', 't@example.com');
+  git(root, 'config', 'user.name', 't');
+  git(root, 'config', 'commit.gpgsign', 'false');
+  write(
+    root,
+    'package.json',
+    JSON.stringify({scripts: {pw: 'pnpm -C apps/web pw'}})
+  );
+  write(root, '.gaia/packages.json', '[{"name":"web","path":"apps/web"}]');
+  write(root, 'apps/web/package.json', JSON.stringify({scripts: webScripts}));
+  write(root, WORKFLOW, SPLIT);
+  write(root, APP_FILE, 'export const one = 1;\n');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-q', '-m', 'init');
+
+  const base = git(root, 'rev-parse', 'HEAD').trim();
+
+  for (const [file, text] of Object.entries({
+    [APP_FILE]: 'export const one = 2;\n',
+    ...branchFiles,
+  })) {
+    write(root, file, text);
+  }
+
+  git(root, 'add', '-A');
+  git(root, 'commit', '-q', '-m', 'change');
+
+  for (const [file, text] of Object.entries({
+    [APP_FILE]: 'export const one = 3;\n',
+    ...fixFiles,
+  })) {
+    write(root, file, text);
+  }
+
+  mkdirSync(path.join(scratch, 'audit'));
+
+  const run: Effects['run'] = (command, args, options) => {
+    if (command === 'gh') return ok('main\n');
+
+    return args.includes('read-required') ?
+        ok(`${JSON.stringify(required)}\nno\n`)
+      : realEffects.run(command, args, options);
+  };
+  const context = flowContext(fakeEffects(), scriptedCalls([]).call, {
+    auditFolder: path.join(scratch, 'audit'),
+    base,
+    effects: {
+      ...realEffects,
+      run,
+      runAsync: async (command, args) => {
+        ran.push([command, ...args].join(' '));
+
+        return ok();
+      },
+    },
+    mainRoot: path.join(scratch, 'main'),
+    root,
+  });
+
+  return {context, ran};
+};
+
+const hasRun = (ran: readonly string[], command: string): boolean =>
+  ran.some((line) => line.endsWith(command));
+
+describe(
+  'a check the audit leaves to CI',
+  {timeout: REAL_CLI_TIMEOUT_MILLISECONDS},
+  () => {
+    test('is the full suite of a fix, which runs its related tests here', async () => {
+      const {context, ran} = setup();
+
+      await runGate(context, 'fix', 'fix-1-1');
+
+      expect(hasRun(ran, RELATED)).toBe(true);
+      expect(hasRun(ran, 'pnpm test:ci')).toBe(false);
+    });
+
+    test('is the suite beside a fix review too, with the related tests in the gate', async () => {
+      const {context, ran} = setup();
+
+      context.suite = newSuiteState();
+      await runGate(context, 'fix', 'fix-1-1');
+
+      expect(hasRun(ran, RELATED)).toBe(true);
+    });
+
+    test('is Playwright in the final tier, which still builds', async () => {
+      const {context, ran} = setup();
+
+      await runGate(context, 'final', 'final-1');
+
+      expect(hasRun(ran, 'pnpm pw')).toBe(false);
+      expect(hasRun(ran, 'pnpm build')).toBe(true);
+    });
+
+    test.each([
+      ['no required check runs them', {required: ['Another check']}],
+      ['nothing is required', {required: []}],
+      [
+        'the pull request changes a workflow',
+        {branchFiles: {'.github/workflows/other.yml': 'on: push\n'}},
+      ],
+    ])('is none when %s', async (_name, options) => {
+      const {context, ran} = setup(options);
+
+      await runGate(context, 'fix', 'fix-1-1');
+      await runGate(context, 'final', 'final-1');
+
+      expect(hasRun(ran, 'pnpm test:ci')).toBe(true);
+      expect(hasRun(ran, 'pnpm pw')).toBe(true);
+      expect(hasRun(ran, RELATED)).toBe(false);
+    });
+
+    test('is not Playwright when the pull request changes code outside the app folders', async () => {
+      const {context, ran} = setup({
+        branchFiles: {'tools/build.ts': 'export {};\n'},
+      });
+
+      await runGate(context, 'final', 'final-1');
+
+      expect(hasRun(ran, 'pnpm pw')).toBe(true);
+    });
+
+    test.each([
+      [
+        'the fix changes code outside the app folders',
+        {fixFiles: {'tools/build.ts': 'export {};\n'}},
+      ],
+      [
+        'the package has no related-tests script',
+        {webScripts: {'test:ci': 'vitest --run'}},
+      ],
+      [
+        "the fix changes only a manifest, which CI's suite can skip",
+        {
+          fixFiles: {
+            [APP_FILE]: 'export const one = 2;\n',
+            'apps/web/package.json': JSON.stringify({
+              dependencies: {a: '1'},
+              scripts: WEB_SCRIPTS,
+            }),
+          },
+        },
+      ],
+    ])('is not the suite when %s', (_name, options) => {
+      expect(isSuiteLeftToCi(setup(options).context)).toBe(false);
+    });
+
+    test('is still the suite when the fix also edits docs elsewhere', () => {
+      const {context} = setup({fixFiles: {'wiki/page.md': 'Text.\n'}});
+
+      expect(isSuiteLeftToCi(context)).toBe(true);
+    });
+  }
+);

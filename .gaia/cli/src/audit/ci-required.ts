@@ -1,7 +1,7 @@
 /** The checks and workflows the pull request's base branch requires. */
+import {runBounded} from './bounded-run.js';
 import type {CiReadContext} from './ci-workflows.js';
 import {requiredLibrary} from './ci-workflows.js';
-import {runBounded} from './gate.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {GH_TIMEOUT_SECONDS} from './step-helpers.js';

@@ -524,7 +524,8 @@ export type FlowContext = {
   /**
    * Set in a flow that runs the full test suite beside its fix reviews. A fix's
    * gate then runs the suite only when the fix it checks tightens a weak test;
-   * absent runs it before each commit.
+   * absent runs it before each commit. A suite left to CI (`left-to-ci.ts`)
+   * runs in neither place.
    */
   suite?: SuiteState;
   /**

@@ -1,0 +1,265 @@
+/**
+ * Which checks the audit leaves to CI. It leaves one only when it can tell that
+ * a required check of the pull request runs the same command on the commit the
+ * audit pushes, since the run then waits for that check and takes a failure as a
+ * finding. Whatever it cannot tell keeps the local run.
+ */
+import {load as parseYaml} from 'js-yaml';
+import path from 'node:path';
+import {gitZArgs, splitZStream} from '../util/git-z.js';
+import {readRequiredNames} from './ci-required.js';
+import {selectCodeChanges} from './comment-only.js';
+import {isSubsetOfSuite} from './commit-checks.js';
+import {affectingPaths, changedPaths as tierPaths} from './gate-changes.js';
+import {changedPaths} from './path-classes.js';
+import type {FlowContext} from './state.js';
+import {logEvent} from './state.js';
+import {git, isRecord, parseJson, showAt} from './step-helpers.js';
+
+const WORKFLOW_FOLDER = '.github/workflows/';
+
+// CI's own filter runs the app's checks for a change in these folders. It also
+// counts a few files outside them, which this does not try to follow.
+const MEMBER_FOLDER = /^(?:apps|packages)\/[^/]+(?=\/)/;
+
+// CI skips its suite for a dependency update that changes nothing but manifests.
+const MANIFEST = /(?:^|\/)(?:package\.json|gaia\.package\.json)$/;
+
+type Job = {
+  id: string;
+  isBlocking: boolean;
+  name: string;
+  needs: readonly string[];
+  /** Each step's whole `run` text, for the steps whose failure fails the job. */
+  runs: readonly string[];
+};
+
+const asList = (value: unknown): string[] =>
+  (Array.isArray(value) ? value : [value]).filter(
+    (entry): entry is string => typeof entry === 'string'
+  );
+
+// Any other condition, such as one on what changed or on a matrix leg, is taken
+// to hold: the job's own check has to be green on the commit either way.
+const mayRunOnPullRequest = (condition: unknown): boolean =>
+  condition !== false &&
+  !(
+    typeof condition === 'string' &&
+    (/^\s*(?:\$\{\{\s*)?false\b/.test(condition) ||
+      (condition.includes('github.event_name') &&
+        !condition.includes('pull_request')))
+  );
+
+const isBlocking = (entry: Record<string, unknown>): boolean =>
+  mayRunOnPullRequest(entry.if) &&
+  (entry['continue-on-error'] === undefined ||
+    entry['continue-on-error'] === false);
+
+const readJob = ([id, job]: [string, unknown]): Job[] => {
+  if (!isRecord(job)) return [];
+
+  const steps = Array.isArray(job.steps) ? job.steps.filter(isRecord) : [];
+
+  return [
+    {
+      id,
+      isBlocking: isBlocking(job),
+      name: typeof job.name === 'string' ? job.name : id,
+      needs: asList(job.needs),
+      runs: steps
+        .filter(isBlocking)
+        .map(({run}) => (typeof run === 'string' ? run.trim() : ''))
+        .filter((run) => run !== ''),
+    },
+  ];
+};
+
+// A workflow with a path filter may not start, so it proves nothing.
+const isStartedByPullRequest = (triggers: unknown): boolean => {
+  if (!isRecord(triggers)) return asList(triggers).includes('pull_request');
+
+  if (!Object.hasOwn(triggers, 'pull_request')) return false;
+
+  const options = triggers.pull_request;
+
+  return (
+    !isRecord(options) || !('paths' in options || 'paths-ignore' in options)
+  );
+};
+
+const readWorkflow = (text: string): unknown => {
+  try {
+    return parseYaml(text);
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * The commands a required check stands for: each whole `run` text of the jobs in
+ * `text`, a workflow, that `required` names and of the jobs those need.
+ */
+export const requiredCommands = (
+  text: string,
+  required: readonly string[]
+): string[] => {
+  const workflow = readWorkflow(text);
+
+  if (
+    !isRecord(workflow) ||
+    !isRecord(workflow.jobs) ||
+    !isStartedByPullRequest(workflow.on)
+  ) {
+    return [];
+  }
+
+  const jobs = Object.entries(workflow.jobs).flatMap(readJob);
+  const reached = new Set(jobs.filter(({name}) => required.includes(name)));
+
+  // A set visits what is added to it while it is walked.
+  for (const job of reached) {
+    for (const needed of jobs) {
+      if (job.needs.includes(needed.id)) reached.add(needed);
+    }
+  }
+
+  return [...reached].flatMap((job) => (job.isBlocking ? job.runs : []));
+};
+
+const readCommands = (context: FlowContext): string[] => {
+  const {base} = context;
+  const branch = changedPaths(context, `${base}...HEAD`);
+
+  // GitHub runs the workflows as the pull request leaves them, and a branch that
+  // edits one is the case where the text here is least sure to say what runs.
+  if (
+    branch === undefined ||
+    branch.some((file) => file.startsWith('.github/'))
+  ) {
+    return [];
+  }
+
+  const listed = git(
+    context,
+    ...gitZArgs('ls-tree', ['--name-only', 'HEAD', '--', WORKFLOW_FOLDER])
+  );
+  const files = splitZStream(listed.stdout).filter((file) =>
+    /\.ya?ml$/.test(file)
+  );
+
+  if (listed.exitCode !== 0 || files.length === 0) return [];
+
+  const required = readRequiredNames(context) ?? [];
+
+  return required.length === 0 ?
+      []
+    : files.flatMap((file) =>
+        requiredCommands(showAt(context, 'HEAD', file) ?? '', required)
+      );
+};
+
+// What CI runs does not change within a run: no fix of the audit's may edit a
+// workflow, and a branch that does leaves nothing to CI.
+const commandsOfRun = new WeakMap<FlowContext['state'], readonly string[]>();
+
+const ciCommands = (context: FlowContext): readonly string[] => {
+  const known = commandsOfRun.get(context.state);
+
+  if (known !== undefined) return known;
+
+  const commands = readCommands(context);
+
+  commandsOfRun.set(context.state, commands);
+
+  return commands;
+};
+
+// Whether CI's own filters run its app checks for a change of `paths`, and for
+// every one of them, so that a later commit cannot leave one out.
+const isRunFor = (paths: readonly string[] | undefined): boolean =>
+  paths !== undefined &&
+  paths.every((file) => MEMBER_FOLDER.test(file)) &&
+  paths.some((file) => !MANIFEST.test(file));
+
+const scriptsOf = (
+  {effects, root}: FlowContext,
+  folder: string
+): Record<string, unknown> => {
+  const manifest = parseJson(
+    effects.readFile(path.join(root, folder, 'package.json')) ?? ''
+  );
+
+  return isRecord(manifest) && isRecord(manifest.scripts) ?
+      manifest.scripts
+    : {};
+};
+
+// Whether the related tests stand in for the suite in every package the change
+// or the registry names: one with a suite and no such script would go untested.
+const hasRelatedTests = (
+  context: FlowContext,
+  paths: readonly string[]
+): boolean => {
+  const registry = parseJson(
+    context.effects.readFile(path.join(context.root, '.gaia/packages.json')) ??
+      ''
+  );
+  const registered = (Array.isArray(registry) ? registry : []).map(
+    (entry: unknown) => (isRecord(entry) ? entry.path : undefined)
+  );
+  const folders = new Set([
+    ...asList(registered),
+    ...paths.flatMap((file) => MEMBER_FOLDER.exec(file)?.[0] ?? []),
+  ]);
+  const tested = [...folders]
+    .map((folder) => scriptsOf(context, folder))
+    .filter((scripts) => scripts['test:ci'] !== undefined);
+
+  return tested.length > 0 && tested.every(isSubsetOfSuite);
+};
+
+/**
+ * Whether the uncommitted fix leaves the full test suite to CI, so its gate runs
+ * the related tests only. The answer is the same from the gate to the commit.
+ */
+export const isSuiteLeftToCi = (context: FlowContext): boolean => {
+  const changed = tierPaths(context, 'fix');
+
+  if (changed === undefined) return false;
+
+  const paths = selectCodeChanges(context, changed, {since: 'HEAD'});
+
+  return (
+    isRunFor(paths) &&
+    hasRelatedTests(context, paths) &&
+    ciCommands(context).includes('pnpm test:ci')
+  );
+};
+
+const PLAYWRIGHT_SCRIPT = /^pnpm -C (?<folder>\S+) pw$/;
+
+/** Whether the final tier leaves Playwright to CI, which runs it without the root `pw` script's Storybook lock. */
+export const isPlaywrightLeftToCi = (context: FlowContext): boolean => {
+  const paths = tierPaths(context, 'final');
+
+  if (!isRunFor(paths && affectingPaths(context, 'final', paths))) return false;
+
+  const script = scriptsOf(context, '.').pw;
+  const folder =
+    typeof script === 'string' ?
+      PLAYWRIGHT_SCRIPT.exec(script)?.groups?.folder
+    : undefined;
+  const commands = ciCommands(context);
+  const isLeft =
+    commands.includes('pnpm pw') ||
+    (folder !== undefined &&
+      [
+        `pnpm -C ${folder} pw`,
+        `pnpm -C ${folder} exec playwright test`,
+        `pnpm -C ${folder} exec playwright test --pass-with-no-tests`,
+      ].some((command) => commands.includes(command)));
+
+  if (isLeft) logEvent(context, {check: 'e2e', kind: 'left-to-ci'});
+
+  return isLeft;
+};
