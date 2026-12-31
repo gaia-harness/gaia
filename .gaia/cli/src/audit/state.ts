@@ -161,6 +161,8 @@ export type Finding = {
   isRareAndHarmless?: boolean;
   /** A check of the brief did not confirm the requirement it claimed (a failed call included), so a later raise cannot give it one back. */
   isRequirementRejected?: boolean;
+  /** True while a check of `requirement` has not answered, as when a rate limit stopped it; false once one has. */
+  isRequirementUnchecked?: boolean;
   /** A diverted security finding: its detail stays in the local record. */
   isSecurity: boolean;
   /** Only another finding's words mark it security, not its own flag or its file; set with the mark. */
@@ -201,6 +203,11 @@ export type Finding = {
   unnoticedNote?: string;
   /** The `unsettled` line a carried finding's record kept. */
   unsettled?: string;
+  /**
+   * The weak test a fix review listed as still weak when it raised this finding,
+   * with that test's scenario from before (`weak-test-report.ts`).
+   */
+  weakTestBehind?: {failureScenario: string; id: string};
   /** What the review of an audit's fix says: whether this worked before that fix. */
   workedBefore?: boolean;
 };

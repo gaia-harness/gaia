@@ -18,10 +18,11 @@ import type {AuditState, FlowContext, Leftover} from './state.js';
 import {isWeakTest} from './state.js';
 import {lines, parseJson} from './step-helpers.js';
 import {newestRecord} from './tier.js';
-import {dropWeakTests, isWeakTestOf} from './weak-tests.js';
+import {dropWeakTests, isWeak, isWeakTestOf} from './weak-tests.js';
 import {parseRoutes, testOf} from './worthiness-route.js';
 import type {JudgedTest} from './worthiness-route.js';
 import {
+  isTreeAsLeft,
   pruneRecordedTests,
   recordedFile,
   runWorthinessStep,
@@ -210,7 +211,8 @@ const unchangedWeakRows = (context: PruneContext): TestRow[] => {
     (finding) => finding.outcome === 'fixed' && isWeakTest(finding)
   );
 
-  if (fixed.length === 0) return [];
+  // A tree the run did not leave may not hold the pushed rewrite.
+  if (fixed.length === 0 || !isTreeAsLeft(context)) return [];
 
   const current =
     parseRoutes(
@@ -224,8 +226,10 @@ const unchangedWeakRows = (context: PruneContext): TestRow[] => {
   const signals = new Set(current.map((element) => testOf(element)));
 
   return fixed.flatMap((finding): TestRow[] => {
-    const judged = (judgedTests ?? firstRoute ?? []).find((known) =>
-      isWeakTestOf(finding, known)
+    // Only a standing weak verdict: a later pass keeps a rewritten test at its
+    // new signal with none.
+    const judged = (judgedTests ?? firstRoute ?? []).find(
+      (known: JudgedTest) => isWeak(known) && isWeakTestOf(finding, known)
     );
 
     if (judged === undefined || !signals.has(testOf(judged))) return [];

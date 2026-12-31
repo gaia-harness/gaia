@@ -1,14 +1,18 @@
+// gaia-line-limit: exempt until this file is split
 import {describe, expect, test} from 'vitest';
 import {AuditStop} from '../audit-stop.js';
+import {carryFixBreaks} from '../carried-breaks.js';
 import {startOwnFixReviews, takeLaterReview} from '../own-fix-review.js';
 import {callResult} from './challenge-fixtures.js';
 import {write} from './gate-manifest-repo.js';
 import type {OwnFixRun, Route} from './own-fix-world.js';
 import {
   broken,
+  BROKEN,
   fixesOf,
   ownFixRun,
   parkedOn,
+  recordAt,
   RED,
   reported,
   SOURCE,
@@ -190,6 +194,63 @@ describe.each<Route>(['default', 'light'])(
         {summary: 'the list is gone'},
         {summary: 'the last row is gone'},
       ]);
+    });
+
+    test('keeps the claim of a break whose requirement check never answered, and the next run checks it', async () => {
+      const text = 'the list keeps every row';
+      const stopped = ownFixRun({
+        reviews: [[broken({requirement: {id: 'R1', text}})]],
+        route,
+      });
+      const review = stopped.context.call;
+
+      stopped.context.state.requirements = [
+        {id: 'R1', source: 'issue #1', text},
+      ];
+
+      stopped.context.call = async (spec) => {
+        if (spec.kind !== 'dispute') return review(spec);
+
+        throw new AuditStop('interrupted', 'rate limit');
+      };
+
+      await expect(stopped.run()).rejects.toMatchObject({
+        verdict: 'interrupted',
+      });
+      expect(
+        stopped.context.state.findings.find(
+          ({admittedAs}) => admittedAs === 'fix-break'
+        )?.requirement
+      ).toEqual({id: 'R1', text});
+
+      const next = ownFixRun({
+        leaves: {review: {outcome: 'open'}},
+        reviews: [[]],
+        route,
+      });
+      const asked: string[] = [];
+      const nextReview = next.context.call;
+
+      next.context.state.requirements = [{id: 'R1', source: 'issue #1', text}];
+
+      next.context.call = async (spec) => {
+        if (spec.kind !== 'dispute') return nextReview(spec);
+
+        asked.push(spec.label);
+
+        return callResult({result: `BRIEF-REQUIRES: "${text}"`});
+      };
+      recordAt(next, next.context.preAuditHead, {
+        findings: [{...BROKEN, requirement: {id: 'R1', text}}],
+      });
+      carryFixBreaks(next.context);
+
+      await next.run();
+
+      expect(asked).toEqual([expect.stringContaining('Requirement check')]);
+      expect(
+        next.context.state.findings.find(({id}) => id === BROKEN.id)
+      ).toMatchObject({admittedAs: 'fix-break', requirement: {text}});
     });
 
     test('parks on a Minor security break its one repair leaves open', async () => {

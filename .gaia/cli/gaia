@@ -35086,7 +35086,10 @@ import path40 from "node:path";
 var WORKFLOW_FOLDER = ".github/workflows/";
 var MEMBER_FOLDER = /^(?:apps|packages)\/[^/]+(?=\/)/;
 var MANIFEST2 = /(?:^|\/)(?:package\.json|gaia\.package\.json)$/;
-var HOLDING_TERM = /^(?:true|always\(\)|!\s*cancelled\(\)|github\.event_name\s*==\s*'pull_request'|matrix\.[\w-]+\s*==\s*'[^']*'|steps\.[\w-]+\.outputs\.[\w-]+(?:\s*[!=]=\s*'[^']*')?)$/;
+var CERTAIN_TERM = /^(?:true|always\(\)|!\s*cancelled\(\)|github\.event_name\s*==\s*'pull_request')$/;
+var OPEN_TERM = /^(?:matrix\.[\w-]+\s*==\s*'[^']*'|steps\.[\w-]+\.outputs\.[\w-]+(?:\s*[!=]=\s*'[^']*')?)$/;
+var isCertainTerm = (term) => CERTAIN_TERM.test(term);
+var isHoldingTerm = (term) => isCertainTerm(term) || OPEN_TERM.test(term);
 var splitOutside = (expression, operator) => {
   const parts = [];
   let part2 = "";
@@ -35103,22 +35106,32 @@ var splitOutside = (expression, operator) => {
   }
   return [...parts, part2.trim()];
 };
-var isHolding = (expression) => {
+var isHolding = (expression, isTerm) => {
+  const holds2 = (part2) => isHolding(part2, isTerm);
   const alternatives = splitOutside(expression, "||");
-  if (alternatives.length > 1) return alternatives.some(isHolding);
+  if (alternatives.length > 1) return alternatives.some(holds2);
   const terms = splitOutside(expression, "&&");
-  if (terms.length > 1) return terms.every(isHolding);
-  return expression.startsWith("(") && expression.endsWith(")") ? isHolding(expression.slice(1, -1).trim()) : HOLDING_TERM.test(expression);
+  if (terms.length > 1) return terms.every(holds2);
+  return expression.startsWith("(") && expression.endsWith(")") ? holds2(expression.slice(1, -1).trim()) : isTerm(expression);
 };
-var runsOnPullRequest = (condition) => condition === void 0 || condition === true || typeof condition === "string" && isHolding(
-  condition.trim().replace(/^\$\{\{([\s\S]*)\}\}$/, "$1").trim()
+var runsOnPullRequest = (condition, isTerm = isHoldingTerm) => condition === void 0 || condition === true || typeof condition === "string" && isHolding(
+  condition.trim().replace(/^\$\{\{([\s\S]*)\}\}$/, "$1").trim(),
+  isTerm
 );
 var isBlocking = (entry) => runsOnPullRequest(entry.if) && (entry["continue-on-error"] === void 0 || entry["continue-on-error"] === false);
 var RUNS_AFTER_A_FAILURE = /always\(\)|!\s*cancelled\(\)/;
 var defaultFolder = ({ defaults }) => isRecord(defaults) && isRecord(defaults.run) ? defaults.run["working-directory"] : void 0;
 var isAtRoot = (folder) => folder === void 0 || folder === "." || folder === "./";
-var failsUnlessSucceeded = ({ env, run: run84 }, needed) => {
-  if (typeof run84 !== "string") return false;
+var MAY_EXIT_GREEN = /\bexit\b(?!\s+[1-9])/;
+var OPENS_CONDITION = /^(?:case|elif|else|for|if|select|until|while)\b|(?:\bdo|\bthen|&&|\|\||[(\\{|])$/;
+var exitsUnconditionally = (block3) => {
+  const exit = block3.findIndex((line) => /^exit [1-9]/.test(line));
+  return exit !== -1 && !block3.slice(0, exit).some((line) => OPENS_CONDITION.test(line));
+};
+var failsUnlessSucceeded = ({ env, if: condition, run: run84 }, needed) => {
+  if (typeof run84 !== "string" || !runsOnPullRequest(condition, isCertainTerm)) {
+    return false;
+  }
   const escaped = needed.replaceAll(/[^\w-]/g, String.raw`\$&`);
   const expression = String.raw`\$\{\{\s*needs\.${escaped}\.result\s*\}\}`;
   const holdsResult = new RegExp(`^${expression}$`);
@@ -35138,7 +35151,7 @@ var failsUnlessSucceeded = ({ env, run: run84 }, needed) => {
   const start = lines2.findIndex((line) => guard2.test(line));
   const rest = lines2.slice(start + 1).map((line) => line.trim());
   const end = rest.indexOf("fi");
-  return start !== -1 && end !== -1 && !lines2.some((line) => line.trim().startsWith("exit 0")) && rest.slice(0, end).some((line) => /^exit [1-9]/.test(line));
+  return start !== -1 && end !== -1 && !lines2.some((line) => MAY_EXIT_GREEN.test(line)) && exitsUnconditionally(rest.slice(0, end));
 };
 var readJob = ([id, job], workflowFolder) => {
   if (!isRecord(job)) return [];
@@ -35216,7 +35229,7 @@ var ciCommands = (context) => {
   commandsAtHead.set(context.state, { commands, head });
   return commands;
 };
-var isRunFor = (paths) => paths !== void 0 && paths.every((file2) => MEMBER_FOLDER.test(file2)) && paths.some((file2) => !MANIFEST2.test(file2));
+var isRunFor = (code, changed2 = code) => code !== void 0 && changed2 !== void 0 && code.every((file2) => MEMBER_FOLDER.test(file2)) && changed2.some((file2) => MEMBER_FOLDER.test(file2) && !MANIFEST2.test(file2));
 var scriptsOf = ({ effects, root }, folder) => {
   const manifest = parseJson(
     effects.readFile(path40.join(root, folder, "package.json")) ?? ""
@@ -35245,14 +35258,16 @@ var isSuiteLeftToCi = (context) => {
 };
 var PLAYWRIGHT_SCRIPT = /^pnpm -C (?<folder>\S+) pw$/;
 var playwrightLeft = /* @__PURE__ */ new WeakSet();
-var isPlaywrightOwed = (context) => playwrightLeft.has(context.state) && editsGithubFolder(context);
-var isPlaywrightLeftToCi = (context) => {
+var isBranchRunByCi = (context) => {
   const paths = changedPaths(context, `${context.base}...HEAD`);
-  if (!isRunFor(
-    paths && selectCodeChanges(context, paths, { since: context.base, until: "HEAD" })
-  )) {
-    return false;
-  }
+  return isRunFor(
+    paths && selectCodeChanges(context, paths, { since: context.base, until: "HEAD" }),
+    paths
+  );
+};
+var isPlaywrightOwed = (context) => playwrightLeft.has(context.state) && (editsGithubFolder(context) || !isBranchRunByCi(context));
+var isPlaywrightLeftToCi = (context) => {
+  if (!isBranchRunByCi(context)) return false;
   const script2 = scriptsOf(context, ".").pw;
   const folder = typeof script2 === "string" ? PLAYWRIGHT_SCRIPT.exec(script2)?.groups?.folder : void 0;
   const commands = ciCommands(context);
@@ -37412,7 +37427,7 @@ var settleBreak = (context, finding, { isMissed, isNew }) => {
     [finding],
     runSecuritySet(context.state.findings, recordedAccepts(context.state))
   );
-  if (isNew && finding.admittedAs !== "requirement" && finding.admittedAs !== "fix-break") {
+  if (isNew && finding.admittedAs !== "requirement" && finding.admittedAs !== "fix-break" && finding.isRequirementUnchecked !== true) {
     delete finding.requirement;
   }
   const note = finding.unnoticedNote;
@@ -37457,18 +37472,49 @@ var settleMinorBreaks = (context, answer) => {
 
 // src/audit/weak-test-report.ts
 var isWeakTestReport = (entry) => typeof entry.id === "string" && entry.id.startsWith(`${TEST_VALUE_SOURCE}#`) && entry.worked_before !== true && entry.security !== true && !isSecurityCategory(entry) && (entry.requirement === void 0 || entry.requirement === null) && (isGradedNote(entry) || namedSeverity(entry.severity) === "Minor");
+var NOT_HELD_NOTE = "the review of the audit's fix says it did not hold: recorded, not repaired";
 var recordStillWeak = ({ findings }, entry) => {
   const finding = findings.find(
-    ({ id, outcome, source }) => id === entry.id && outcome === "fixed" && isWeakTest({ source })
+    ({ id, source }) => id === entry.id && isWeakTest({ source })
   );
-  if (finding === void 0) return;
+  if (finding === void 0) return void 0;
+  if (isWeakTestReport(entry)) {
+    for (const other of findings) {
+      if (other.weakTestBehind?.id === finding.id) delete other.weakTestBehind;
+    }
+  }
+  if (finding.outcome !== "fixed") return void 0;
+  const behind = {
+    failureScenario: finding.failureScenario,
+    id: finding.id
+  };
   if (entry.security !== true && !isSecurityCategory(entry)) {
     finding.failureScenario = [entry.failure_scenario, entry.summary].map(stringOrEmpty).find((text) => text.trim() !== "") ?? finding.failureScenario;
   }
-  recordReviewed(finding, {
-    note: "the review of the audit's fix says it did not hold: recorded, not repaired",
-    tag: REASON_TAGS.anotherRun
-  });
+  recordReviewed(finding, { note: NOT_HELD_NOTE, tag: REASON_TAGS.anotherRun });
+  return behind;
+};
+var takeWeakTestReport = (state, { entry, marks }) => {
+  if (entry.worked_before !== true) {
+    const behind = recordStillWeak(state, entry);
+    if (behind !== void 0) marks.set(entry, { weakTestBehind: behind });
+  }
+  return !isWeakTestReport(entry);
+};
+var restoreRepairedWeakTests = ({
+  findings
+}) => {
+  for (const { outcome, weakTestBehind } of findings) {
+    const weak = findings.find(
+      ({ id, source }) => id === weakTestBehind?.id && isWeakTest({ source })
+    );
+    if (outcome === "fixed" && weak?.outcome === "recorded") {
+      weak.outcome = "fixed";
+      weak.failureScenario = weakTestBehind?.failureScenario ?? weak.failureScenario;
+      weak.notes = weak.notes.filter((note) => note !== NOT_HELD_NOTE);
+      delete weak.recordedTag;
+    }
+  }
 };
 
 // src/audit/review.ts
@@ -37594,12 +37640,10 @@ var addFindings = (context, source, raw) => {
   const adopted = [];
   const keyed = /* @__PURE__ */ new Set();
   const entries = /* @__PURE__ */ new Map();
+  const marks = /* @__PURE__ */ new Map();
   const added = raw.filter(
     (entry) => entry !== null && typeof entry === "object" && !Array.isArray(entry)
-  ).map(withSecurityMark).filter((entry) => {
-    if (entry.worked_before !== true) recordStillWeak(context.state, entry);
-    return !isWeakTestReport(entry);
-  }).filter((entry) => {
+  ).map(withSecurityMark).filter((entry) => takeWeakTestReport(context.state, { entry, marks })).filter((entry) => {
     const reReport = absorbReReport(context, entry, tracked2);
     if (reReport === void 0) return true;
     if (entry.security === true) reFlagged.push(reReport.original);
@@ -37638,7 +37682,8 @@ var addFindings = (context, source, raw) => {
       source,
       summary: summaryOf(entry),
       ...trackedFile === void 0 ? {} : { trackedFile },
-      ...isUnlisted ? { isUnlisted: true } : {}
+      ...isUnlisted ? { isUnlisted: true } : {},
+      ...marks.get(entry)
     };
     setFixFiles(finding, entry.fix_files);
     claimRequirement(context, finding, entry.requirement);
@@ -39530,6 +39575,7 @@ var settleLeftovers = (context) => {
     findings,
     runSecuritySet(findings, recordedAccepts(context.state))
   );
+  restoreRepairedWeakTests(context.state);
   context.state.isEveryStageRun = true;
   parkOnLeftovers(context);
   parkOnFixBreaks(context);
@@ -39576,8 +39622,9 @@ var admitOne = async (context, finding, treeBefore) => {
     why: `the review says it breaks requirement ${finding.requirement?.id ?? ""}, "${finding.requirement?.text ?? ""}". A real requirement can be named for an unrelated defect, so answer BRIEF-REQUIRES only when that requirement itself demands this repair.`
   });
   const isAdmitted = reply2 !== void 0 && briefVerdict(reply2)?.keyword === "BRIEF-REQUIRES";
+  finding.isRequirementUnchecked = false;
   if (isAdmitted) {
-    finding.admittedAs = "requirement";
+    if (finding.admittedAs !== "fix-break") finding.admittedAs = "requirement";
     const files = repliedFixFiles(reply2);
     if (files !== void 0) setFixFiles(finding, files);
   } else {
@@ -39590,16 +39637,27 @@ var admitOne = async (context, finding, treeBefore) => {
     kind: "requirement-check"
   });
 };
+var uncheckedCarriedBreaks = (context) => {
+  const { carriedBreaks = [], findings } = context.state;
+  return findings.filter(
+    (finding) => finding.admittedAs === "fix-break" && finding.outcome === "open" && finding.requirement !== void 0 && finding.isRequirementUnchecked === void 0 && !isCriticalOrMajor(finding) && !isSecurityHeld(context, finding) && carriedBreaks.some(({ id }) => id === finding.id)
+  );
+};
 var admitRequirementBreaks = async (context, findings, { isBreak: isBreak2 = false } = {}) => {
   const claiming = findings.filter(
     ({ requirement }) => requirement !== void 0
   );
-  if (claiming.length === 0) return;
-  const siblings = unchangedSiblings(context, claiming);
-  const asked = claiming.filter(
-    (finding) => needsAdmission(context, finding, { isBreak: isBreak2, siblings })
-  );
+  const siblings = claiming.length === 0 ? [] : unchangedSiblings(context, claiming);
+  const asked = [
+    .../* @__PURE__ */ new Set([
+      ...claiming.filter(
+        (finding) => needsAdmission(context, finding, { isBreak: isBreak2, siblings })
+      ),
+      ...uncheckedCarriedBreaks(context)
+    ])
+  ];
   if (asked.length === 0) return;
+  for (const finding of asked) finding.isRequirementUnchecked = true;
   const treeBefore = snapshotTree(context.effects, context.root);
   const [failure2] = await settleEach(
     asked,
@@ -43061,11 +43119,12 @@ var runWorthinessStep = ({ effects, machineryRoot }, verb, args) => effects.run(
 var recordedFile = (runFolder) => path82.join(runFolder, "recorded-residuals.jsonl");
 var pruneReportSchema = external_exports.object({ unread: external_exports.array(external_exports.string()) });
 var unreadFiles = (stdout) => pruneReportSchema.safeParse(parseJson(stdout.trim())).data?.unread;
+var isTreeAsLeft = (context) => !isHeadMoved(context) && git(context, "diff", "--quiet", "HEAD").exitCode === 0;
 var pruneRecordedTests = (context) => {
   const { effects, root, runFolder } = context;
   const file2 = recordedFile(runFolder);
   const held = effects.readFile(file2);
-  if (isHeadMoved(context) || git(context, "diff", "--quiet", "HEAD").exitCode !== 0) {
+  if (!isTreeAsLeft(context)) {
     logEvent(context, { kind: "worthiness-prune-skipped" });
     return { text: held, unread: void 0 };
   }
@@ -45038,7 +45097,7 @@ var reviewOwnFixes = async ({
     for (const finding of judged) {
       const isNew = !earlier.has(finding);
       const isBroken = isBrokenByFix(finding);
-      if (isNew && finding.admittedAs !== "requirement") {
+      if (isNew && finding.admittedAs !== "requirement" && finding.isRequirementUnchecked !== true) {
         delete finding.requirement;
       }
       if (isBroken && isHarmless(finding)) {
@@ -46838,7 +46897,7 @@ var unchangedWeakRows = (context) => {
   const fixed = findings.filter(
     (finding) => finding.outcome === "fixed" && isWeakTest(finding)
   );
-  if (fixed.length === 0) return [];
+  if (fixed.length === 0 || !isTreeAsLeft(context)) return [];
   const current = parseRoutes(
     runWorthinessStep(context, "route", [
       "--root",
@@ -46850,7 +46909,7 @@ var unchangedWeakRows = (context) => {
   const signals = new Set(current.map((element2) => testOf(element2)));
   return fixed.flatMap((finding) => {
     const judged = (judgedTests ?? firstRoute ?? []).find(
-      (known) => isWeakTestOf(finding, known)
+      (known) => isWeak(known) && isWeakTestOf(finding, known)
     );
     if (judged === void 0 || !signals.has(testOf(judged))) return [];
     return [

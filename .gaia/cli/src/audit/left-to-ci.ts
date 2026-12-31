@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- gaia-line-limit: this file is due a split */
 // gaia-line-limit: exempt until this file is split
 /**
  * Which checks the audit leaves to CI. It leaves one only when it can tell that
@@ -50,11 +51,20 @@ type Job = {
   runs: readonly string[];
 };
 
-// The terms known to hold on a pull request. A matrix or step-output test is one
-// leg's or one change's gate, taken as open. A skipped step leaves its job green,
-// so any other term is unknown.
-const HOLDING_TERM =
-  /^(?:true|always\(\)|!\s*cancelled\(\)|github\.event_name\s*==\s*'pull_request'|matrix\.[\w-]+\s*==\s*'[^']*'|steps\.[\w-]+\.outputs\.[\w-]+(?:\s*[!=]=\s*'[^']*')?)$/;
+// The terms certain to hold on a pull request.
+const CERTAIN_TERM =
+  /^(?:true|always\(\)|!\s*cancelled\(\)|github\.event_name\s*==\s*'pull_request')$/;
+
+// For a suite step or its job, a matrix or step-output test is also taken as
+// open: it is one leg's or one change's gate. A skipped step leaves its job
+// green, so any other term is unknown.
+const OPEN_TERM =
+  /^(?:matrix\.[\w-]+\s*==\s*'[^']*'|steps\.[\w-]+\.outputs\.[\w-]+(?:\s*[!=]=\s*'[^']*')?)$/;
+
+const isCertainTerm = (term: string): boolean => CERTAIN_TERM.test(term);
+
+const isHoldingTerm = (term: string): boolean =>
+  isCertainTerm(term) || OPEN_TERM.test(term);
 
 // The parts of `expression` that `operator` joins outside every parenthesis.
 const splitOutside = (expression: string, operator: string): string[] => {
@@ -77,21 +87,28 @@ const splitOutside = (expression: string, operator: string): string[] => {
   return [...parts, part.trim()];
 };
 
-const isHolding = (expression: string): boolean => {
+const isHolding = (
+  expression: string,
+  isTerm: (term: string) => boolean
+): boolean => {
+  const holds = (part: string): boolean => isHolding(part, isTerm);
   const alternatives = splitOutside(expression, '||');
 
-  if (alternatives.length > 1) return alternatives.some(isHolding);
+  if (alternatives.length > 1) return alternatives.some(holds);
 
   const terms = splitOutside(expression, '&&');
 
-  if (terms.length > 1) return terms.every(isHolding);
+  if (terms.length > 1) return terms.every(holds);
 
   return expression.startsWith('(') && expression.endsWith(')') ?
-      isHolding(expression.slice(1, -1).trim())
-    : HOLDING_TERM.test(expression);
+      holds(expression.slice(1, -1).trim())
+    : isTerm(expression);
 };
 
-const runsOnPullRequest = (condition: unknown): boolean =>
+const runsOnPullRequest = (
+  condition: unknown,
+  isTerm = isHoldingTerm
+): boolean =>
   condition === undefined ||
   condition === true ||
   (typeof condition === 'string' &&
@@ -99,7 +116,8 @@ const runsOnPullRequest = (condition: unknown): boolean =>
       condition
         .trim()
         .replace(/^\$\{\{([\s\S]*)\}\}$/, '$1')
-        .trim()
+        .trim(),
+      isTerm
     ));
 
 const isBlocking = (entry: Record<string, unknown>): boolean =>
@@ -117,13 +135,33 @@ const defaultFolder = ({defaults}: Record<string, unknown>): unknown =>
 const isAtRoot = (folder: unknown): boolean =>
   folder === undefined || folder === '.' || folder === './';
 
+// An `exit` whose status is not a written non-zero number can end the script
+// green.
+const MAY_EXIT_GREEN = /\bexit\b(?!\s+[1-9])/;
+
+// A line that can make a later line of its block conditional.
+const OPENS_CONDITION =
+  /^(?:case|elif|else|for|if|select|until|while)\b|(?:\bdo|\bthen|&&|\|\||[(\\{|])$/;
+
+const exitsUnconditionally = (block: readonly string[]): boolean => {
+  const exit = block.findIndex((line) => /^exit [1-9]/.test(line));
+
+  return (
+    exit !== -1 &&
+    !block.slice(0, exit).some((line) => OPENS_CONDITION.test(line))
+  );
+};
+
 // Whether `step` is known to fail on any result of the job `needed` but
 // `success`. A step that only prints or posts the result leaves its job green.
 const failsUnlessSucceeded = (
-  {env, run}: Record<string, unknown>,
+  {env, if: condition, run}: Record<string, unknown>,
   needed: string
 ): boolean => {
-  if (typeof run !== 'string') return false;
+  // A matrix or step-output gate, open for a suite step, can skip this one.
+  if (typeof run !== 'string' || !runsOnPullRequest(condition, isCertainTerm)) {
+    return false;
+  }
 
   const escaped = needed.replaceAll(/[^\w-]/g, String.raw`\$&`);
   const expression = String.raw`\$\{\{\s*needs\.${escaped}\.result\s*\}\}`;
@@ -161,8 +199,8 @@ const failsUnlessSucceeded = (
   return (
     start !== -1 &&
     end !== -1 &&
-    !lines.some((line) => line.trim().startsWith('exit 0')) &&
-    rest.slice(0, end).some((line) => /^exit [1-9]/.test(line))
+    !lines.some((line) => MAY_EXIT_GREEN.test(line)) &&
+    exitsUnconditionally(rest.slice(0, end))
   );
 };
 
@@ -306,12 +344,17 @@ const ciCommands = (context: FlowContext): readonly string[] => {
   return commands;
 };
 
-// Whether CI's own filters run its app checks for a change of `paths`, and for
-// every one of them, so that a later commit cannot leave one out.
-const isRunFor = (paths: readonly string[] | undefined): boolean =>
-  paths !== undefined &&
-  paths.every((file) => MEMBER_FOLDER.test(file)) &&
-  paths.some((file) => !MANIFEST.test(file));
+// Whether CI's own filters run its app checks for a change whose code is `code`,
+// and for every file of it, so that a later commit cannot leave one out. CI reads
+// `changed`, comment-only files included, to tell a dependency update.
+const isRunFor = (
+  code: readonly string[] | undefined,
+  changed = code
+): boolean =>
+  code !== undefined &&
+  changed !== undefined &&
+  code.every((file) => MEMBER_FOLDER.test(file)) &&
+  changed.some((file) => MEMBER_FOLDER.test(file) && !MANIFEST.test(file));
 
 const scriptsOf = (
   {effects, root}: FlowContext,
@@ -373,27 +416,29 @@ const PLAYWRIGHT_SCRIPT = /^pnpm -C (?<folder>\S+) pw$/;
 // The runs whose final tier left Playwright to CI.
 const playwrightLeft = new WeakSet<FlowContext['state']>();
 
+// The whole pull request's code: CI compares with its last green commit, and a
+// root data file the gate pattern leaves out can still change what runs.
+const isBranchRunByCi = (context: FlowContext): boolean => {
+  const paths = changedPaths(context, `${context.base}...HEAD`);
+
+  return isRunFor(
+    paths &&
+      selectCodeChanges(context, paths, {since: context.base, until: 'HEAD'}),
+    paths
+  );
+};
+
 /**
- * Whether Playwright was left to CI and the branch has since edited `.github/`,
- * where CI may no longer run it.
+ * Whether Playwright was left to CI and the branch has since edited `.github/`
+ * or code outside the app folders, where CI may no longer run it.
  */
 export const isPlaywrightOwed = (context: FlowContext): boolean =>
-  playwrightLeft.has(context.state) && editsGithubFolder(context);
+  playwrightLeft.has(context.state) &&
+  (editsGithubFolder(context) || !isBranchRunByCi(context));
 
 /** Whether the final tier leaves Playwright to CI. */
 export const isPlaywrightLeftToCi = (context: FlowContext): boolean => {
-  // The whole pull request's code: CI compares with its last green commit, and
-  // a root data file the gate pattern leaves out can still change what runs.
-  const paths = changedPaths(context, `${context.base}...HEAD`);
-
-  if (
-    !isRunFor(
-      paths &&
-        selectCodeChanges(context, paths, {since: context.base, until: 'HEAD'})
-    )
-  ) {
-    return false;
-  }
+  if (!isBranchRunByCi(context)) return false;
 
   const script = scriptsOf(context, '.').pw;
   const folder =

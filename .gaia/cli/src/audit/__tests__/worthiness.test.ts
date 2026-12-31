@@ -1,5 +1,6 @@
 import {describe, expect, test, vi} from 'vitest';
 import type {AuditFlow} from '../session.js';
+import type {Finding} from '../state.js';
 import {TEST_VALUE_SOURCE} from '../state.js';
 import {runWorthiness} from '../worthiness-pass.js';
 import {refreshTestRows} from '../worthiness-recorded.js';
@@ -31,6 +32,31 @@ const STALE = element('delete', {
 const recordedVerdicts = ({files}: FakeEffects): unknown =>
   JSON.parse(files.get('/audit/unjudged/verdicts.json') ?? '[]');
 
+const WEAK_BEFORE_FIX = {
+  artifact: 'asserts nothing',
+  authored: true,
+  file: 'a.test.ts',
+  firstLine: 5,
+  fullName: 'does a thing',
+  route: 'fix',
+  signal: 'test',
+  verdict: 'fix',
+} as const;
+
+const fixedWeakTest = (): Finding => ({
+  category: 'worthiness/fix',
+  failureScenario: 'asserts nothing',
+  file: 'a.test.ts',
+  id: 'test-value#1',
+  isSecurity: false,
+  notes: [],
+  outcome: 'fixed',
+  severity: 'Minor',
+  source: TEST_VALUE_SOURCE,
+  summary: 'Weak test: does a thing',
+  testName: 'does a thing',
+});
+
 describe('a run that parks before its last pass', () => {
   test.each([
     ['lists a weak test its fix left as it was', 'test', 1],
@@ -38,36 +64,40 @@ describe('a run that parks before its last pass', () => {
   ])('%s', (_name, signal, rows) => {
     const {context} = setup({routes: [[element('fix', {signal})]]});
 
-    context.state.judgedTests = [
-      {
-        artifact: 'asserts nothing',
-        file: 'a.test.ts',
-        firstLine: 5,
-        fullName: 'does a thing',
-        route: 'fix',
-        signal: 'test',
-      },
-    ];
-    context.state.findings = [
-      {
-        category: 'worthiness/fix',
-        failureScenario: 'asserts nothing',
-        file: 'a.test.ts',
-        id: 'test-value#1',
-        isSecurity: false,
-        notes: [],
-        outcome: 'fixed',
-        severity: 'Minor',
-        source: TEST_VALUE_SOURCE,
-        summary: 'Weak test: does a thing',
-        testName: 'does a thing',
-      },
-    ];
+    context.state.judgedTests = [WEAK_BEFORE_FIX];
+    context.state.findings = [fixedWeakTest()];
 
     refreshTestRows(context);
 
     expect(context.state.leftovers).toHaveLength(rows);
     expect(context.state.findings).toHaveLength(1 - rows);
+  });
+
+  test('keeps a rewritten weak test as fixed once the last pass has read it again', async () => {
+    const rewritten = element('evaluate', {signal: 'rewritten'});
+    const {context} = setup({routes: [[rewritten], [rewritten]]});
+
+    context.state.judgedTests = [WEAK_BEFORE_FIX];
+    context.state.findings = [fixedWeakTest()];
+
+    await runWorthiness(context);
+    refreshTestRows(context);
+
+    expect(context.state.leftovers).toEqual([]);
+    expect(context.state.findings).toHaveLength(1);
+  });
+
+  test('lists no weak test from a tree whose HEAD the run did not leave', () => {
+    const {context} = setup({routes: [[element('fix')]]});
+
+    context.preAuditHead = 'c'.repeat(40);
+    context.state.judgedTests = [WEAK_BEFORE_FIX];
+    context.state.findings = [fixedWeakTest()];
+
+    refreshTestRows(context);
+
+    expect(context.state.leftovers).toEqual([]);
+    expect(context.state.findings).toHaveLength(1);
   });
 });
 

@@ -22,7 +22,7 @@ const canGuardWeakTests = ({effects, machineryRoot}: FlowContext): boolean =>
 
 // By the stored verdict, not the route: one an earlier run listed routes
 // `settled`. A verdict asked about again with no answer is outdated.
-const isWeak = ({authored, complaint, verdict}: JudgedTest): boolean =>
+export const isWeak = ({authored, complaint, verdict}: JudgedTest): boolean =>
   authored === true && verdict === 'fix' && complaint === undefined;
 
 /** Takes `isGone` weak tests out of the run's findings. */

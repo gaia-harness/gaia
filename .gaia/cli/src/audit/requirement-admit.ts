@@ -49,8 +49,11 @@ const admitOne = async (
   const isAdmitted =
     reply !== undefined && briefVerdict(reply)?.keyword === 'BRIEF-REQUIRES';
 
+  finding.isRequirementUnchecked = false;
+
   if (isAdmitted) {
-    finding.admittedAs = 'requirement';
+    // A break an earlier run left stays one.
+    if (finding.admittedAs !== 'fix-break') finding.admittedAs = 'requirement';
 
     const files = repliedFixFiles(reply);
 
@@ -67,10 +70,28 @@ const admitOne = async (
   });
 };
 
+// The breaks an earlier run left whose claim its record does not call admitted:
+// a check that never answered may be why, so each is asked.
+const uncheckedCarriedBreaks = (context: FlowContext): Finding[] => {
+  const {carriedBreaks = [], findings} = context.state;
+
+  return findings.filter(
+    (finding) =>
+      finding.admittedAs === 'fix-break' &&
+      finding.outcome === 'open' &&
+      finding.requirement !== undefined &&
+      finding.isRequirementUnchecked === undefined &&
+      !isCriticalOrMajor(finding) &&
+      !isSecurityHeld(context, finding) &&
+      carriedBreaks.some(({id}) => id === finding.id)
+  );
+};
+
 /**
  * Admits to the fix each open finding whose stated requirement a second reading
  * of the brief agrees it breaks. Any other answer, and a call that failed,
- * takes the claim back, so the finding is handled as one that made none.
+ * takes the claim back, so the finding is handled as one that made none. A call
+ * that stops the run leaves the claim marked unchecked.
  * With `isBreak`, `findings` are Minors the audit's own fix broke.
  */
 export const admitRequirementBreaks = async (
@@ -82,14 +103,20 @@ export const admitRequirementBreaks = async (
     ({requirement}) => requirement !== undefined
   );
 
-  if (claiming.length === 0) return;
-
-  const siblings = unchangedSiblings(context, claiming);
-  const asked = claiming.filter((finding) =>
-    needsAdmission(context, finding, {isBreak, siblings})
-  );
+  const siblings =
+    claiming.length === 0 ? [] : unchangedSiblings(context, claiming);
+  const asked = [
+    ...new Set([
+      ...claiming.filter((finding) =>
+        needsAdmission(context, finding, {isBreak, siblings})
+      ),
+      ...uncheckedCarriedBreaks(context),
+    ]),
+  ];
 
   if (asked.length === 0) return;
+
+  for (const finding of asked) finding.isRequirementUnchecked = true;
 
   const treeBefore = snapshotTree(context.effects, context.root);
   const [failure] = await settleEach(asked, async (finding) =>

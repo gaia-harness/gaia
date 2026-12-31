@@ -217,6 +217,50 @@ jobs:
     expect(requiredCommands(text, [REQUIRED])).toEqual([]);
   });
 
+  test.each(["steps.check.outputs.skip != 'true'", "matrix.suite == 'vitest'"])(
+    'a needed job stands for nothing when its result step is gated on %s',
+    (condition) => {
+      const text = SPLIT.replace(
+        '      - env:\n',
+        `      - if: ${condition}\n        env:\n`
+      );
+
+      expect(requiredCommands(text, [REQUIRED])).not.toContain('pnpm test:ci');
+    }
+  );
+
+  const guardScript = (...lines: string[]): string =>
+    SPLIT.replace(
+      'run: test "$RESULT" = success',
+      ['run: |', ...lines].join('\n          ')
+    );
+  const GUARD = 'if [ "$RESULT" != "success" ]; then';
+
+  test('a needed job counts when a top-level guard on its result exits non-zero', () => {
+    const text = guardScript(GUARD, '  echo "failed"', '  exit 1', 'fi');
+
+    expect(requiredCommands(text, [REQUIRED])).toContain('pnpm test:ci');
+  });
+
+  test.each([
+    [
+      'exits green mid-line',
+      ['[ "$RESULT" = cancelled ] && exit 0', GUARD, '  exit 1', 'fi'],
+    ],
+    ['has a bare exit', ['true || exit', GUARD, '  exit 1', 'fi']],
+    [
+      'exits only in a nested block',
+      [GUARD, '  if [ -n "$CI" ]; then', '    exit 1', '  fi', 'fi'],
+    ],
+  ])(
+    'a needed job stands for nothing when the guard script %s',
+    (_name, lines) => {
+      expect(requiredCommands(guardScript(...lines), [REQUIRED])).not.toContain(
+        'pnpm test:ci'
+      );
+    }
+  );
+
   test('one required job that runs both suites itself stands for both', () => {
     const text = `
 on: [pull_request]
@@ -414,6 +458,32 @@ describe(
       await runOwedPlaywright(context);
 
       expect(hasRun(ran, 'pnpm pw')).toBe(true);
+    });
+
+    test('is owed again, and run, once a later fix changes code outside the app folders', async () => {
+      const {context, ran} = setup();
+      const {root} = context;
+
+      await runGate(context, 'final', 'final-1');
+      write(root, 'tools/build.ts', 'export {};\n');
+      git(root, 'add', '-A');
+      git(root, 'commit', '-q', '-m', 'fix');
+      await runOwedPlaywright(context);
+
+      expect(hasRun(ran, 'pnpm pw')).toBe(true);
+    });
+
+    test('is Playwright when the pull request changes only comments in the app', async () => {
+      const {context, ran} = setup({
+        branchFiles: {
+          [APP_FILE]: '// Why it is one.\nexport const one = 1;\n',
+        },
+        fixFiles: {[APP_FILE]: '// Why it is one.\nexport const one = 1;\n'},
+      });
+
+      await runGate(context, 'final', 'final-1');
+
+      expect(hasRun(ran, 'pnpm pw')).toBe(false);
     });
 
     test.each([

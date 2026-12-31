@@ -1,3 +1,4 @@
+// gaia-line-limit: exempt until this file is split
 import {describe, expect, test} from 'vitest';
 import {readFileSync, rmSync} from 'node:fs';
 import path from 'node:path';
@@ -194,6 +195,19 @@ describe("the default audit's review of its own fix", () => {
         expect(byText(run, 'the last row is gone')).toBeDefined();
       }
     );
+
+    test('lists the test as fixed once a later round repairs the finding raised beside it', async () => {
+      const run = ownFixRun({
+        findings: [{severity: 'Minor'}, weak],
+        reviews: [[reported({id: weak.id, severity: 'Major'})], []],
+      });
+
+      await run.run();
+
+      expect(byText(run, 'the last row is gone')?.outcome).toBe('fixed');
+      expect(byText(run, weak.summary)?.outcome).toBe('fixed');
+      expect(run.context.state.leftovers).toEqual([]);
+    });
 
     const secret = 'any visitor can read the admin token';
 

@@ -297,11 +297,12 @@ const settleBreak = (
 
   // No check of the brief has read what this review claims a new finding
   // breaks, unless one admitted it. A break settled before held only an admitted
-  // claim.
+  // claim. One whose check never answered is kept for the next run to ask.
   if (
     isNew &&
     finding.admittedAs !== 'requirement' &&
-    finding.admittedAs !== 'fix-break'
+    finding.admittedAs !== 'fix-break' &&
+    finding.isRequirementUnchecked !== true
   ) {
     delete finding.requirement;
   }

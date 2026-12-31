@@ -204,8 +204,13 @@ export const reviewOwnFixes = async (
       const isNew = !earlier.has(finding);
       const isBroken = isBrokenByFix(finding);
 
-      // A new finding keeps only a claim the brief's check has confirmed.
-      if (isNew && finding.admittedAs !== 'requirement') {
+      // A new finding keeps only a claim the brief's check has confirmed, or one
+      // whose check never answered, which the next run asks.
+      if (
+        isNew &&
+        finding.admittedAs !== 'requirement' &&
+        finding.isRequirementUnchecked !== true
+      ) {
         delete finding.requirement;
       }
 

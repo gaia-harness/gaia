@@ -22,6 +22,7 @@ import type {RunSecuritySet} from './run-security.js';
 import type {AuditState, Finding, FlowContext, Leftover} from './state.js';
 import {isCriticalOrMajor, isSettledByCheck, PR_BODY_FILE} from './state.js';
 import {withUnreadReason} from './unread-reason.js';
+import {restoreRepairedWeakTests} from './weak-test-report.js';
 
 /** A confirmed Critical whose only fix edits a protected path. */
 export const isProtectedCritical = (finding: Finding): boolean =>
@@ -311,6 +312,9 @@ export const settleLeftovers = (context: FlowContext): void => {
     findings,
     runSecuritySet(findings, recordedAccepts(context.state))
   );
+
+  // Here, so a review that reopened the repair has already had its say.
+  restoreRepairedWeakTests(context.state);
 
   context.state.isEveryStageRun = true;
   parkOnLeftovers(context);
