@@ -705,6 +705,7 @@
     "apps/web/public/site.webmanifest": "owned",
     "apps/web/react-compiler.config.ts": "owned",
     "apps/web/react-router.config.ts": "owned",
+    "apps/web/server.ts": "owned",
     "apps/web/stylelint.config.mjs": "owned",
     "apps/web/test/action-paths.test.ts": "owned",
     "apps/web/test/axe-tags.ts": "owned",
@@ -896,7 +897,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-31T08:20:35.171Z",
+  "generated": "2026-12-31T08:37:22.696Z",
   "regions": [],
   "version": "2.4.7"
 }
