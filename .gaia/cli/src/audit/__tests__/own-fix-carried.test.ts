@@ -8,8 +8,10 @@ import {findingRow} from '../comment-finding-row.js';
 import {settleCarriedLeftovers} from '../leftover-settle.js';
 import {replacedFindings} from '../parked-minors.js';
 import {leftStandingTag, REASON_TAGS} from '../reason-tags.js';
+import {ownFixRecordFields} from '../record.js';
 import {admitRequirementBreaks} from '../requirement-admit.js';
 import {addFindings} from '../review.js';
+import type {Finding} from '../state.js';
 import {callResult} from './challenge-fixtures.js';
 import {write} from './gate-manifest-repo.js';
 import {closeRecords, keepRecords} from './own-fix-records-world.js';
@@ -372,6 +374,32 @@ test('publishes no claim of a carried break before this run has checked it', () 
 
   expect(run.context.state.leftovers).toHaveLength(1);
   expect(run.context.state.leftovers[0]?.requirement).toBeUndefined();
+});
+
+test('starts no repair of a rare and harmless carried break whose claim the brief rejects', async () => {
+  const text = 'the list keeps every row';
+  const run = ownFixRun({findings: [], reviews: [[]]});
+  const review = run.context.call;
+  const marks = ownFixRecordFields({
+    admittedAs: 'fix-break',
+    isRareAndHarmless: true,
+  } as Finding);
+
+  run.context.state.requirements = [{id: 'R1', source: 'issue #1', text}];
+  run.context.call = async (spec) =>
+    spec.kind === 'dispute' ?
+      callResult({result: 'BRIEF-SILENT'})
+    : review(spec);
+  recordAt(run, run.context.preAuditHead, {
+    findings: [{...BROKEN, ...marks, requirement: {id: 'R1', text}}],
+  });
+  carryFixBreaks(run.context);
+  await run.run();
+
+  expect(fixesOf(run)).toEqual([]);
+  expect(run.context.state.findings).toMatchObject([
+    {id: BROKEN.id, outcome: 'recorded'},
+  ]);
 });
 
 test('carries a Minor break a clean run listed into the next run', () => {

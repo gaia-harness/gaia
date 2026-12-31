@@ -60,6 +60,8 @@ const recordFindingSchema = z.strictObject({
     .string()
     .regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)
     .optional(),
+  /** A break is rare and harmless, so a later run records it when the brief rejects its claim. */
+  rare_and_harmless: z.literal(true).optional(),
   /** Why a review recorded it, as its row's reason tag. */
   recorded_tag: z
     .custom<ReasonTag>((value) =>
@@ -111,14 +113,38 @@ export const carriedRequirement = ({
       requirement: {id: requirement.id, text: requirement.text},
     };
 
-/** What a record keeps of a finding's break mark and of the reason a review recorded it. */
+/** What a record keeps of a finding's break marks and of the reason a review recorded it. */
 export const ownFixRecordFields = ({
   admittedAs,
+  isRareAndHarmless,
   recordedTag,
-}: Finding): Pick<RecordFinding, 'fix_break' | 'recorded_tag'> => ({
+}: Finding): Pick<
+  RecordFinding,
+  'fix_break' | 'rare_and_harmless' | 'recorded_tag'
+> => ({
   ...(admittedAs === 'fix-break' ? {fix_break: true} : {}),
+  ...(admittedAs === 'fix-break' && isRareAndHarmless === true ?
+    {rare_and_harmless: true}
+  : {}),
   ...(recordedTag === undefined ? {} : {recorded_tag: recordedTag}),
 });
+
+/**
+ * A record's finding as a reviewer is handed it: what is left out is the
+ * driver's own, kept in the record for a later run.
+ */
+export const reviewerFields = ({
+  category: _category,
+  failure_scenario: _failureScenario,
+  fix_break: _fixBreak,
+  notes: _notes,
+  question: _question,
+  raised_at: _raisedAt,
+  rare_and_harmless: _rareAndHarmless,
+  recorded_tag: _recordedTag,
+  unsettled: _unsettled,
+  ...finding
+}: RecordFinding) => finding;
 
 /**
  * A leftover no finding raised, such as a check that could not run. A rerun

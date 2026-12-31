@@ -24121,6 +24121,8 @@ var recordFindingSchema = external_exports.strictObject({
   question: external_exports.string().optional(),
   /** The head `line` counts in; older records carry none. */
   raised_at: external_exports.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/).optional(),
+  /** A break is rare and harmless, so a later run records it when the brief rejects its claim. */
+  rare_and_harmless: external_exports.literal(true).optional(),
   /** Why a review recorded it, as its row's reason tag. */
   recorded_tag: external_exports.custom(
     (value) => Object.values(REASON_TAGS).includes(value)
@@ -24154,11 +24156,25 @@ var carriedRequirement = ({
 };
 var ownFixRecordFields = ({
   admittedAs,
+  isRareAndHarmless,
   recordedTag
 }) => ({
   ...admittedAs === "fix-break" ? { fix_break: true } : {},
+  ...admittedAs === "fix-break" && isRareAndHarmless === true ? { rare_and_harmless: true } : {},
   ...recordedTag === void 0 ? {} : { recorded_tag: recordedTag }
 });
+var reviewerFields = ({
+  category: _category,
+  failure_scenario: _failureScenario,
+  fix_break: _fixBreak,
+  notes: _notes,
+  question: _question,
+  raised_at: _raisedAt,
+  rare_and_harmless: _rareAndHarmless,
+  recorded_tag: _recordedTag,
+  unsettled: _unsettled,
+  ...finding
+}) => finding;
 var recordLeftoverSchema = external_exports.strictObject({
   class: external_exports.string(),
   line: external_exports.number().int(),
@@ -32468,6 +32484,7 @@ var carriedFields = (prior) => ({
   ...carriedDeferral(prior),
   ...carriedRequirement(prior),
   ...prior.fix_break === true ? { admittedAs: "fix-break" } : {},
+  ...prior.rare_and_harmless === true ? { isRareAndHarmless: true } : {},
   ...prior.recorded_tag === void 0 ? {} : { recordedTag: prior.recorded_tag },
   file: prior.file,
   id: prior.id,
@@ -34063,19 +34080,7 @@ var writeScopeFiles = (context, {
   context.effects.writeFile(
     priorFindingsFile,
     `${JSON.stringify(
-      priorFindings.map(
-        ({
-          category: _category,
-          failure_scenario: _failureScenario,
-          fix_break: _fixBreak,
-          notes: _notes,
-          question: _question,
-          raised_at: _raisedAt,
-          recorded_tag: _recordedTag,
-          unsettled: _unsettled,
-          ...finding
-        }) => finding
-      ),
+      priorFindings.map((prior) => reviewerFields(prior)),
       null,
       2
     )}
@@ -39900,6 +39905,9 @@ var admitOne = async (context, finding, treeBefore) => {
   } else {
     delete finding.requirement;
     finding.isRequirementRejected = true;
+    if (finding.admittedAs === "fix-break" && isHarmless(finding)) {
+      recordHarmlessBreak(finding);
+    }
   }
   logEvent(context, {
     finding: finding.id,

@@ -6,6 +6,7 @@ import {settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
 import {askBrief, briefVerdict} from './brief-dispute.js';
 import {settleEach} from './challenge.js';
+import {isHarmless, recordHarmlessBreak} from './fix-breaks.js';
 import {repliedFixFiles, setFixFiles} from './fix-files.js';
 import {unchangedSiblings} from './fix-siblings.js';
 import {isFixableMinor, isSecurityHeld} from './minor-rubric.js';
@@ -64,6 +65,12 @@ const admitOne = async (
   } else {
     delete finding.requirement;
     finding.isRequirementRejected = true;
+
+    // Only a break an earlier run left, or one that gained its claim since, is
+    // asked here with its mark already on.
+    if (finding.admittedAs === 'fix-break' && isHarmless(finding)) {
+      recordHarmlessBreak(finding);
+    }
   }
 
   logEvent(context, {

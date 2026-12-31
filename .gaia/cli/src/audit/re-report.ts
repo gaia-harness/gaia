@@ -185,6 +185,7 @@ export const carriedFields = (
   ...carriedDeferral(prior),
   ...carriedRequirement(prior),
   ...(prior.fix_break === true ? {admittedAs: 'fix-break'} : {}),
+  ...(prior.rare_and_harmless === true ? {isRareAndHarmless: true} : {}),
   ...(prior.recorded_tag === undefined ?
     {}
   : {recordedTag: prior.recorded_tag}),
