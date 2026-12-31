@@ -171,8 +171,9 @@ add_worktree() {
 }
 
 # Claude Code strips wrappers such as `timeout` and `nohup` before it matches a
-# rule, so these rules refuse the wrapped pushes the hook does not read.
-# `refs/heads/main` and `+main` are left to the hook.
+# rule, so these rules refuse a wrapped lease push of `main` or `master`, which
+# the hook does not read. A wrapped push of `refs/heads/main` or `+main` is not
+# refused.
 # bats test_tags=protected
 @test "the lease deny rules match main or master only as a whole branch name" {
   REPO_ROOT=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)

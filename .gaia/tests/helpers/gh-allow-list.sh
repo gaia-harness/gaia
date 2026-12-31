@@ -7,6 +7,10 @@
 #
 # API:
 #   gh_command_is_allowed COMMAND
+#   gh_command_matches_rule COMMAND RULE
+#
+# `gh_command_matches_rule` returns 0 when RULE, the text inside `Bash(...)`,
+# matches COMMAND. It takes any command, not only `gh`, and reads no file.
 #
 # Returns 0 when a `Bash(...)` allow rule matches COMMAND and no `ask` or `deny`
 # `Bash(...)` rule does, 1 otherwise. A `<prefix>:*` rule matches at a word
