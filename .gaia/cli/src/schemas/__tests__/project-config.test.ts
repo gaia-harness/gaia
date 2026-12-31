@@ -72,16 +72,6 @@ describe('ProjectConfigSchema', () => {
       },
       name: `fitness_commit_threshold ${JSON.stringify(value)} reads as absent without malforming`,
     })),
-    ...[true, false].map((value) => ({
-      expected: {shellcheck: value, version: 1},
-      input: {shellcheck: value},
-      name: `${JSON.stringify(value)} reads as itself`,
-    })),
-    ...['false', 0, null].map((value) => ({
-      expected: {isolation_policy: 'prefer-branch', version: 1},
-      input: {isolation_policy: 'prefer-branch', shellcheck: value},
-      name: `${JSON.stringify(value)} reads as absent without malforming`,
-    })),
   ])('ProjectConfigSchema: $name', ({expected, input}) => {
     expect(ProjectConfigSchema.parse(input)).toEqual(expected);
   });
@@ -228,19 +218,13 @@ describe('updateProjectConfig at the write boundary', () => {
       patch: {isolation_policy: 'prefer-branch'},
     },
     {
-      expected: {shellcheck: false, version: 1},
-      initial: {version: 1},
-      name: 'the write boundary accepts a boolean',
-      patch: {shellcheck: false},
-    },
-    {
       expected: {
         isolation_policy: 'prefer-branch',
         shellcheck: false,
         version: 1,
       },
       initial: {shellcheck: false, version: 1},
-      name: 'another writer keeps the opt-out',
+      name: 'a key this version does not know, such as an old shellcheck opt-out, is kept',
       patch: {isolation_policy: 'prefer-branch'},
     },
   ])('$name', ({expected, initial, patch}) => {
@@ -257,10 +241,6 @@ describe('updateProjectConfig at the write boundary', () => {
     {
       name: 'a non-object setup_decisions is refused and nothing is written',
       patch: {setup_decisions: 'applied'},
-    },
-    {
-      name: 'the write boundary refuses a shellcheck value that is not a boolean',
-      patch: {shellcheck: 'off'},
     },
   ])('$name', ({patch}) => {
     const before = JSON.stringify({version: 1});

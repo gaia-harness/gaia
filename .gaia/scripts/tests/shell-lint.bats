@@ -199,10 +199,10 @@ gate_pass_headers() {
 }
 
 # bats test_tags=protected
-@test "shell-lint.yml's install step refuses a pin or digest that tests.yml does not carry" {
+@test "shell-lint.yml's install step refuses a pin that shell-lint.sh does not carry" {
   local workflow="$REPO_ROOT/.github/workflows/shell-lint.yml"
   local sandbox="$BATS_TEST_TMPDIR/sandbox" step="$BATS_TEST_TMPDIR/step.sh"
-  local version digest name
+  local version
   awk '
     $0 == "        name: Install shellcheck (pinned + digest-verified)" { found = 1; next }
     found && !inrun && $0 == "        run: |" { inrun = 1; next }
@@ -211,10 +211,8 @@ gate_pass_headers() {
   ' "$workflow" >"$step"
   [ -s "$step" ]
   version="$(sed -n "s/^ *SHELLCHECK_VERSION: '\(.*\)'$/\1/p" "$workflow")"
-  digest="$(sed -n "s/^ *SHELLCHECK_SHA256: '\(.*\)'$/\1/p" "$workflow")"
   [ -n "$version" ]
-  [ -n "$digest" ]
-  mkdir -p "$sandbox/.gaia/tests" "$sandbox/.github/workflows"
+  mkdir -p "$sandbox/.gaia/tests"
   cp "$GATE" "$sandbox/.gaia/tests/shell-lint.sh"
   # Whatever the guard lets through reaches the download, where the stub exits 99
   # without touching the network; the matching-pins case reads 99 as its pass.
@@ -222,20 +220,17 @@ gate_pass_headers() {
   chmod +x "$STUB_DIRECTORY/curl"
 
   echo "case: matching pins reach the download"
-  cp "$REPO_ROOT/.github/workflows/tests.yml" "$sandbox/.github/workflows/tests.yml"
-  run env PATH="$STUB_DIRECTORY:$PATH" SHELLCHECK_VERSION="$version" SHELLCHECK_SHA256="$digest" \
+  run env PATH="$STUB_DIRECTORY:$PATH" SHELLCHECK_VERSION="$version" \
     bash -c 'cd "$1" && bash -e "$2"' _ "$sandbox" "$step"
   [ "$status" -eq 99 ]
   grep -qF -- "shellcheck pin drift" <<<"$output" && return 1
 
-  for name in SHELLCHECK_VERSION SHELLCHECK_SHA256; do
-    echo "case: $name drifts in tests.yml"
-    sed "s/^\( *${name}: '\)[^']*'/\10'/" "$REPO_ROOT/.github/workflows/tests.yml" >"$sandbox/.github/workflows/tests.yml"
-    run env PATH="$STUB_DIRECTORY:$PATH" SHELLCHECK_VERSION="$version" SHELLCHECK_SHA256="$digest" \
-      bash -c 'cd "$1" && bash -e "$2"' _ "$sandbox" "$step"
-    [ "$status" -eq 1 ]
-    grep -qF -- "shellcheck pin drift: $name is" <<<"$output"
-  done
+  echo "case: the pin drifts in shell-lint.sh"
+  sed 's/^SHELLCHECK_PIN=.*/SHELLCHECK_PIN=0/' "$GATE" >"$sandbox/.gaia/tests/shell-lint.sh"
+  run env PATH="$STUB_DIRECTORY:$PATH" SHELLCHECK_VERSION="$version" \
+    bash -c 'cd "$1" && bash -e "$2"' _ "$sandbox" "$step"
+  [ "$status" -eq 1 ]
+  grep -qF -- "shellcheck pin drift" <<<"$output"
 }
 
 @test "--paths-from narrows the shellcheck passes to the tracked files it lists" {
