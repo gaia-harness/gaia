@@ -36,7 +36,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 - **The statusline is right again after an update that keeps the version number:** after you synced a local GAIA build of the version you already had, or moved from one to its release, the statusline could show old values for up to 6 hours. It now refreshes once the update is in your main checkout (#4708).
 - **The merge check no longer lets a merge through when it cannot start a program it needs:** on an overloaded machine, for example, the check that holds a merge until its audit is clean could fail to print its refusal, and the merge went ahead. It now refuses the merge and says why (#4725).
 - **`/setup-gaia` no longer requires CI checks that never run on your default branch:** when that branch is not `main` and `.github/workflows/tests.yml` still names `main`, it offered to require jobs that could never report, which would block every pull request. It now requires none of them and tells you which line to change; after that change, run `/setup-gaia` again (#4725).
-- **Claude can force-push a feature branch whose name ends in `main` or `master`:** after a rebase, `git push --force` of a branch such as `fix-domain` was refused as a force push to main. It now goes through, and a force push to `main` or `master` itself is still refused (#4736).
+- **Claude can force-push a feature branch with `main` or `master` in its name:** after a rebase, a force push of a branch such as `fix-domain` could be refused as a force push to main, with `git push --force` or with `--force-with-lease`. Both now go through, and a force push to `main` or `master` itself is still refused (#4736, #4737).
 
 ### Added
 

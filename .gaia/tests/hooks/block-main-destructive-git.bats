@@ -139,18 +139,21 @@ add_worktree() {
 }
 
 @test "a force push is refused for its target only when main or master is the whole ref name" {
-  local command
+  local command flag
   on_feature
-  for command in 'origin main' 'origin master' 'origin HEAD:main' 'origin +main' \
-    'origin refs/heads/main' 'origin feature:refs/heads/master' 'origin feature:heads/main'; do
-    echo "case: $command"
-    run_hook "git push --force $command"
-    assert_denied_by_json
-    grep -qF 'Force-push to main/master is forbidden' <<<"$output"
-  done
-  for command in fix-domain webmaster feature/main feature:fix-domain; do
-    echo "case: $command"
-    run_row "allow|feature|||git push --force origin $command"
+  for flag in --force --force-with-lease; do
+    for command in 'origin main' 'origin master' 'origin HEAD:main' 'origin HEAD:master' \
+      'origin +main' 'origin +master' 'origin refs/heads/main' 'origin refs/heads/master' \
+      'origin feature:refs/heads/master' 'origin feature:heads/main'; do
+      echo "case: $flag $command"
+      run_hook "git push $flag $command"
+      assert_denied_by_json
+      grep -qF 'Force-push to main/master is forbidden' <<<"$output"
+    done
+    for command in fix-domain maintenance webmaster feature/main feature:fix-domain; do
+      echo "case: $flag $command"
+      run_row "allow|feature|||git push $flag origin $command"
+    done
   done
 }
 
