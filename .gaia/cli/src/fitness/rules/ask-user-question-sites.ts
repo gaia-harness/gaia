@@ -56,11 +56,13 @@ const NEUTRAL =
 // label or "the", with a case word in the sentence; or a bullet with a case word
 // under "Recommend:". Any other phrasing is warned about on purpose, since matching
 // free wording passes sites that recommend nothing.
-// Closing quotes, `*` and `)` may stand between the punctuation and the space.
-// Those marks end the sentence only when the next word does not start with a
-// lowercase letter, so "(etc.) when" stays one sentence.
+// Closing quotes, backticks, `*` and `)` may stand between the punctuation and
+// the space. `.`, `!`, `?` and any punctuation before those marks end the
+// sentence only when the next word does not start with a lowercase letter, so
+// "e.g. lint" and "(etc.) when" stay one sentence. A bullet or a line opening
+// with "Recommend" starts a new one, since the line above may end unpunctuated.
 const SENTENCE_END =
-  /[!.;?](?=\s|$)|[!.;?]["'”’*)]+(?=\s+[^\sa-z]|\s*$)|\n(?=[\t ]*[*-] )/;
+  /;(?=\s|$)|(?:[!.?]|[!.;?]["'`”’*)]+)(?=\s+[^\sa-z]|\s*$)|\n(?=[\t ]*(?:[*-] |\**Recommend\b))/;
 const LIST_ITEM = /^\s*[*-] /;
 const RECOMMEND_LEAD_IN = /(?:^|[,:(])\s*\**recommend\**:\**\s*$/i;
 // Reads a sentence with each whitespace run collapsed to one space.

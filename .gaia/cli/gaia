@@ -54608,7 +54608,7 @@ var OPTIONS_CLAUSE = /\boptions?\b[:,]?\s*(?:[-*]\s*|\d+\.\s*)?[`*“"](?!AskUse
 var HEADER_WORD = /\bheader\b/gi;
 var HUMAN_ONLY = /human-only/i;
 var NEUTRAL = /recommends? nothing|no recommendation|no option is|no option marked|neither marked|never carries the recommended mark/i;
-var SENTENCE_END = /[!.;?](?=\s|$)|[!.;?]["'”’*)]+(?=\s+[^\sa-z]|\s*$)|\n(?=[\t ]*[*-] )/;
+var SENTENCE_END = /;(?=\s|$)|(?:[!.?]|[!.;?]["'`”’*)]+)(?=\s+[^\sa-z]|\s*$)|\n(?=[\t ]*(?:[*-] |\**Recommend\b))/;
 var LIST_ITEM = /^\s*[*-] /;
 var RECOMMEND_LEAD_IN = /(?:^|[,:(])\s*\**recommend\**:\**\s*$/i;
 var RECOMMEND_IMPERATIVE = /(?:^|[,:(]| otherwise,?)\s*(?:[*-] )?\**recommend\** (?:the\b|[`"“]|\*\*)/i;
