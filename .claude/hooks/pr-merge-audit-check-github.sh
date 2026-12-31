@@ -116,5 +116,5 @@ gate_require_ci_where_unenforced() {
   esac
   gate_emit_deny "PR merge gate: pull request ${number} takes no audit, and this gate could not confirm that its CI lets it merge${verdict:+ (${verdict})}. ${reason:-The check gave no reason (exit ${run_status}).}
 
-To unblock: ${next_step} with \`${wait_command}\`. Retry the merge when that prints GREEN, NOT_NEEDED or NO_CHECKS."
+To unblock: ${next_step} with \`${wait_command}\`. Retry the merge when that prints GREEN or NOT_NEEDED. On NO_CHECKS, first do what wiki/concepts/PR Merge Workflow.md (### 4. Merge) says for it."
 }
