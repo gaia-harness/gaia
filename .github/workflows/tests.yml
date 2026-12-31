@@ -17,10 +17,10 @@ permissions: {}
 
 jobs:
   # Vitest and Playwright run as separate legs, so they run at the same time.
-  # The typecheck, lint, Knip and Storybook build steps run in the Playwright
-  # leg: it is the shorter one, so they do not lengthen the run. `pinned` is the
-  # Node that .node-version pins. The job below this one carries the required
-  # check name and reads this result.
+  # The typecheck, lint and Knip steps run in the Playwright leg: it is the
+  # shorter one, so they do not lengthen the run. `pinned` is the Node that
+  # .node-version pins. The job below this one carries the required check name
+  # and reads this result.
   # gaia:maintainer-only:start
   # A further Vitest leg runs on `26`: one leg per end of the supported Node
   # range (engines.node is `^24.15.0 || >=26.0.0`).
@@ -29,7 +29,7 @@ jobs:
     name: App suite (${{ matrix.suite }}, Node ${{ matrix.node }})
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     strategy:
-      # Each leg reports in full, so one failure does not hide the other's.
+      # Each leg reports in full, so one failure does not hide another's.
       fail-fast: false
       matrix:
         include:

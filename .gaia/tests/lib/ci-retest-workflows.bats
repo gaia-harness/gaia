@@ -55,7 +55,7 @@ print(eval(sys.argv[2]))' "$WORKFLOWS/$1" "$2"
 }
 
 # bats test_tags=whole-tree
-@test "each Node-matrix required check marks cancelled legs, under the title the audit driver reads, and no other result (case table: success, failure, cancelled, skipped, empty)" {
+@test "each matrix-leg required check marks cancelled legs, under the title the audit driver reads, and no other result (case table: success, failure, cancelled, skipped, empty)" {
   require_yaml_parser
   local workflow job name legs title body result checked=0
   title="$(sed -n "s/^const CANCELLED_LEGS_TITLE = '\(.*\)';$/\1/p" "$REPO_ROOT/.gaia/cli/src/audit/ci-checks.ts")"

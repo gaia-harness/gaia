@@ -34,9 +34,9 @@ scrub_workflow() {
   [ "$(field "[(leg['suite'], leg['node']) for leg in jobs['tests']['strategy']['matrix']['include']]")" = "[('vitest', 'pinned'), ('playwright', 'pinned')]" ]
   [ "$(field "list(jobs['tests']['outputs'])")" = "['tested_vitest_pinned', 'tested_playwright_pinned']" ]
   [ "$(field "jobs['vitest-and-playwright']['name']")" = "Vitest and Playwright" ]
-  grep -qE "tested_vitest_26|TESTED_VITEST_26|'26'|[Bb]oth Node" "$SCRUBBED" && { echo "a second leg survives the scrub" >&2; return 1; }
+  grep -qE "tested_vitest_26|TESTED_VITEST_26|'26'|[Bb]oth Node" "$SCRUBBED" && { echo "the Node 26 leg survives the scrub" >&2; return 1; }
 
-  # No step condition: the script decides, from the one output the leg sets.
+  # No step condition: the script decides, from the outputs the legs set.
   [ "$(field "jobs['vitest-and-playwright']['steps'][-1].get('if')")" = None ]
   record="$(field "jobs['vitest-and-playwright']['steps'][-1]['run']")"
   run env TESTED_COMMIT=abc TESTED_VITEST_PINNED=true TESTED_PLAYWRIGHT_PINNED=true bash -c "$record"
