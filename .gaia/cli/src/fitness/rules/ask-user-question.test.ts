@@ -60,6 +60,7 @@ describe('recommendation rule', () => {
       0,
     ],
     ['When a leftover waits, recommend `Hold`.', 0],
+    ['Recommend the full run (lint, types, etc.) when a gate changed.', 0],
     ['Recommend **Hold** only when a leftover waits.', 0],
     ['**The question.** Recommend `Hold` when a leftover waits.', 0],
     ['**Recommend `Hold`.** Record the answer when the run ends.', 1],

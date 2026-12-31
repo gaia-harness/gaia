@@ -57,7 +57,10 @@ const NEUTRAL =
 // under "Recommend:". Any other phrasing is warned about on purpose, since matching
 // free wording passes sites that recommend nothing.
 // Closing quotes, `*` and `)` may stand between the punctuation and the space.
-const SENTENCE_END = /[!.;?]["'”’*)]*(?=\s|$)|\n(?=[\t ]*[*-] )/;
+// Those marks end the sentence only when the next word does not start with a
+// lowercase letter, so "(etc.) when" stays one sentence.
+const SENTENCE_END =
+  /[!.;?](?=\s|$)|[!.;?]["'”’*)]+(?=\s+[^\sa-z]|\s*$)|\n(?=[\t ]*[*-] )/;
 const LIST_ITEM = /^\s*[*-] /;
 const RECOMMEND_LEAD_IN = /(?:^|[,:(])\s*\**recommend\**:\**\s*$/i;
 // Reads a sentence with each whitespace run collapsed to one space.
