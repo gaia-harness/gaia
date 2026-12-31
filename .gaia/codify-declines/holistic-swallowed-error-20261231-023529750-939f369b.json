@@ -1,0 +1,8 @@
+{
+  "format_version": 1,
+  "finding_class": "holistic/swallowed-error",
+  "declined_at": "2026-12-31T02:35:29.750Z",
+  "declined_at_pr_count": 9,
+  "declined_at_audited_pr_count": 839,
+  "tally_schema_version": 9
+}
