@@ -37274,8 +37274,160 @@ var scopePrompt = (context, scope) => {
   ].join("\n\n");
 };
 
+// src/audit/fix-breaks.ts
+var recordReviewed = (finding, { note, tag }) => {
+  finding.outcome = "recorded";
+  finding.recordedTag = tag;
+  finding.notes.push(note);
+  if (finding.admittedAs === "fix-break") delete finding.admittedAs;
+};
+var isBreak = ({ workedBefore }, isNew) => isNew ? workedBefore !== false : workedBefore === true;
+var isHarmless = (finding) => finding.isRareAndHarmless === true && !finding.isSecurity && !isCriticalOrMajor(finding);
+var isBreakRepair = ({ admittedAs }) => admittedAs === "fix-break";
+var gitFile = ({ file: file2, trackedFile }) => trackedFile ?? file2;
+var isSameProblem = (first, second) => statedProblem(first.summary) === statedProblem(second.summary);
+var isWritten = (context, after, finding) => {
+  const { line } = finding;
+  const file2 = gitFile(finding);
+  return line !== void 0 && file2 !== void 0 && lineAt(context, { file: file2, line, raisedAt: after }, context.preAuditHead) === void 0;
+};
+var isSameBreak = (context, after, { broken, finding }) => {
+  const { line } = finding;
+  const file2 = gitFile(finding);
+  if (isSameProblem(finding, broken) || context.state.carriedBreaks?.some(({ id }) => id === broken.id) === true || line === void 0 || broken.line === void 0 || file2 === void 0) {
+    return true;
+  }
+  const hunks = hunksBetween(context, {
+    file: file2,
+    from: after,
+    to: context.preAuditHead
+  });
+  const isBesideEdit = hunks?.some(
+    ({ removed, start }) => removed === 0 ? line === start || line === start + 1 : line >= start - 1 && line <= start + removed
+  );
+  return isBesideEdit !== false || lineAt(
+    context,
+    { file: gitFile(broken), line: broken.line, raisedAt: broken.raisedAt },
+    after
+  ) === line;
+};
+var unnamedRepairs = (context, after) => {
+  const { findings } = context.state;
+  const isSecurityRun2 = holdsSecurity(findings);
+  const fixed = isSecurityRun2 ? findings.filter(
+    (finding) => finding.outcome === "fixed" && !isWeakTest(finding)
+  ) : [];
+  const repairedBreaks = fixed.filter(isBreakRepair);
+  const repairedFiles = new Set(
+    fixed.filter((finding) => !isBreakRepair(finding)).map(findingFile)
+  );
+  return {
+    isMissedBreakRepair: (finding) => finding.isFromFix !== true && repairedBreaks.some(
+      (broken) => findingFile(broken) === findingFile(finding) ? isSameBreak(context, after, { broken, finding }) : isSameProblem(broken, finding) || isWritten(context, after, finding)
+    ),
+    // In the file it was to repair, or, for a hole only half closed, a
+    // security finding in any file.
+    mayBeMissedRepair: (finding) => repairedFiles.has(findingFile(finding)) || isSecurityRun2 && isFlagged(finding)
+  };
+};
+var recordHarmlessBreak = (finding) => {
+  delete finding.requirement;
+  if (finding.admittedAs === "requirement") delete finding.admittedAs;
+  recordReviewed(finding, {
+    note: "an audit's fix broke it: rare and harmless, recorded",
+    tag: REASON_TAGS.rareAndHarmless
+  });
+};
+var isMissedRepair = (finding, { isMissedBreakRepair, mayBeMissedRepair }) => isMissedBreakRepair(finding) || finding.workedBefore !== true && finding.isFromFix !== true && mayBeMissedRepair(finding);
+var keepsUnnoticed = (finding, { isMissedBreakRepair, mayBeMissedRepair }) => {
+  if (!isUnnoticed(finding)) return false;
+  const isMissed = isMissedRepair(finding, {
+    isMissedBreakRepair,
+    mayBeMissedRepair
+  });
+  if (isMissed)
+    reopenUnnoticed(finding, "it may be a repair that did not hold");
+  return !isMissed;
+};
+var answeredFindings = (found, earlier) => [
+  .../* @__PURE__ */ new Set([
+    ...found,
+    ...[...earlier].filter(
+      ({ outcome, workedBefore }) => outcome === "open" && workedBefore === true
+    )
+  ])
+];
+var beforeFixReview = ({
+  state
+}) => {
+  for (const finding of state.findings) delete finding.workedBefore;
+  return new Set(state.findings);
+};
+var isMinorBreak = (finding, { earlier, isEachAnswered, repairs }) => {
+  const isNew = !earlier.has(finding);
+  return isBreak(finding, isNew && isEachAnswered) || isNew && repairs.isMissedBreakRepair(finding);
+};
+var heldBreaks = /* @__PURE__ */ new WeakMap();
+var isUnsettledMinor = (context, finding) => finding.outcome === "open" && finding.file !== PR_BODY_FILE && !isCriticalOrMajor(finding) && !isAcceptedFinding(settlingAccepts(context.state), finding);
+var settleBreak = (context, finding, { isMissed, isNew }) => {
+  heldBreaks.delete(finding);
+  markRunSecurity(
+    [finding],
+    runSecuritySet(context.state.findings, recordedAccepts(context.state))
+  );
+  if (isNew && finding.admittedAs !== "requirement" && finding.admittedAs !== "fix-break") {
+    delete finding.requirement;
+  }
+  const note = finding.unnoticedNote;
+  if (note !== void 0 && !isMissed && !finding.isSecurity && !isSecurityCategory(finding) && finding.requirement === void 0) {
+    recordReviewed(finding, { note, tag: REASON_TAGS.unnoticed });
+  } else if (isHarmless(finding)) recordHarmlessBreak(finding);
+  else finding.admittedAs = "fix-break";
+};
+var settleHeldBreaks = (context) => {
+  for (const finding of context.state.findings) {
+    const held = heldBreaks.get(finding);
+    if (held !== void 0 && isUnsettledMinor(context, finding) && !isSecurityHeld(context, finding)) {
+      settleBreak(context, finding, held);
+    }
+  }
+};
+var minorBreaks = (context, { found, ...answer }) => {
+  const { earlier, repairs } = answer;
+  return answeredFindings(found, earlier).filter((finding) => {
+    const isKept = !earlier.has(finding) && keepsUnnoticed(finding, repairs);
+    return !isKept && isUnsettledMinor(context, finding) && isMinorBreak(finding, answer);
+  });
+};
+var newMinorBreaks = (context, answer) => minorBreaks(context, answer).filter(
+  (finding) => !answer.earlier.has(finding) && !isHarmless(finding)
+);
+var settleMinorBreaks = (context, answer) => {
+  const { earlier, repairs } = answer;
+  for (const finding of minorBreaks(context, answer)) {
+    const isNew = !earlier.has(finding);
+    const answered = {
+      isMissed: isNew && isMissedRepair(finding, repairs),
+      isNew
+    };
+    if (isSecurityHeld(context, finding)) heldBreaks.set(finding, answered);
+    else settleBreak(context, finding, answered);
+  }
+};
+
 // src/audit/weak-test-report.ts
 var isWeakTestReport = (entry) => typeof entry.id === "string" && entry.id.startsWith(`${TEST_VALUE_SOURCE}#`) && entry.worked_before !== true && entry.security !== true && !isSecurityCategory(entry) && (entry.requirement === void 0 || entry.requirement === null) && (isGradedNote(entry) || namedSeverity(entry.severity) === "Minor");
+var recordStillWeak = ({ findings }, entry) => {
+  const finding = findings.find(
+    ({ id, outcome, source }) => id === entry.id && outcome === "fixed" && isWeakTest({ source })
+  );
+  if (finding === void 0) return;
+  finding.failureScenario = [entry.failure_scenario, entry.summary].map(stringOrEmpty).find((text) => text.trim() !== "") ?? finding.failureScenario;
+  recordReviewed(finding, {
+    note: "the review of the audit's fix says it did not hold: recorded, not repaired",
+    tag: REASON_TAGS.anotherRun
+  });
+};
 
 // src/audit/review.ts
 var CHECKLIST_DIRECTORY = ".gaia/audit/checklists";
@@ -37402,7 +37554,11 @@ var addFindings = (context, source, raw) => {
   const entries = /* @__PURE__ */ new Map();
   const added = raw.filter(
     (entry) => entry !== null && typeof entry === "object" && !Array.isArray(entry)
-  ).map(withSecurityMark).filter((entry) => !isWeakTestReport(entry)).filter((entry) => {
+  ).map(withSecurityMark).filter((entry) => {
+    if (!isWeakTestReport(entry)) return true;
+    recordStillWeak(context.state, entry);
+    return false;
+  }).filter((entry) => {
     const reReport = absorbReReport(context, entry, tracked2);
     if (reReport === void 0) return true;
     if (entry.security === true) reFlagged.push(reReport.original);
@@ -39110,140 +39266,6 @@ var checkDirection = async (context, finding) => {
   return check2 === void 0 || isLeftToFixer(finding, check2) ? void 0 : badDirection(context, finding, check2);
 };
 
-// src/audit/fix-breaks.ts
-var recordReviewed = (finding, { note, tag }) => {
-  finding.outcome = "recorded";
-  finding.recordedTag = tag;
-  finding.notes.push(note);
-  if (finding.admittedAs === "fix-break") delete finding.admittedAs;
-};
-var isBreak = ({ workedBefore }, isNew) => isNew ? workedBefore !== false : workedBefore === true;
-var isHarmless = (finding) => finding.isRareAndHarmless === true && !finding.isSecurity && !isCriticalOrMajor(finding);
-var isBreakRepair = ({ admittedAs }) => admittedAs === "fix-break";
-var gitFile = ({ file: file2, trackedFile }) => trackedFile ?? file2;
-var isSameProblem = (first, second) => statedProblem(first.summary) === statedProblem(second.summary);
-var isWritten = (context, after, finding) => {
-  const { line } = finding;
-  const file2 = gitFile(finding);
-  return line !== void 0 && file2 !== void 0 && lineAt(context, { file: file2, line, raisedAt: after }, context.preAuditHead) === void 0;
-};
-var isSameBreak = (context, after, { broken, finding }) => {
-  const { line } = finding;
-  const file2 = gitFile(finding);
-  if (isSameProblem(finding, broken) || context.state.carriedBreaks?.some(({ id }) => id === broken.id) === true || line === void 0 || broken.line === void 0 || file2 === void 0) {
-    return true;
-  }
-  const hunks = hunksBetween(context, {
-    file: file2,
-    from: after,
-    to: context.preAuditHead
-  });
-  const isBesideEdit = hunks?.some(
-    ({ removed, start }) => removed === 0 ? line === start || line === start + 1 : line >= start - 1 && line <= start + removed
-  );
-  return isBesideEdit !== false || lineAt(
-    context,
-    { file: gitFile(broken), line: broken.line, raisedAt: broken.raisedAt },
-    after
-  ) === line;
-};
-var unnamedRepairs = (context, after) => {
-  const { findings } = context.state;
-  const isSecurityRun2 = holdsSecurity(findings);
-  const fixed = isSecurityRun2 ? findings.filter(
-    (finding) => finding.outcome === "fixed" && !isWeakTest(finding)
-  ) : [];
-  const repairedBreaks = fixed.filter(isBreakRepair);
-  const repairedFiles = new Set(
-    fixed.filter((finding) => !isBreakRepair(finding)).map(findingFile)
-  );
-  return {
-    isMissedBreakRepair: (finding) => finding.isFromFix !== true && repairedBreaks.some(
-      (broken) => findingFile(broken) === findingFile(finding) ? isSameBreak(context, after, { broken, finding }) : isSameProblem(broken, finding) || isWritten(context, after, finding)
-    ),
-    // In the file it was to repair, or, for a hole only half closed, a
-    // security finding in any file.
-    mayBeMissedRepair: (finding) => repairedFiles.has(findingFile(finding)) || isSecurityRun2 && isFlagged(finding)
-  };
-};
-var recordHarmlessBreak = (finding) => {
-  delete finding.requirement;
-  if (finding.admittedAs === "requirement") delete finding.admittedAs;
-  recordReviewed(finding, {
-    note: "an audit's fix broke it: rare and harmless, recorded",
-    tag: REASON_TAGS.rareAndHarmless
-  });
-};
-var isMissedRepair = (finding, { isMissedBreakRepair, mayBeMissedRepair }) => isMissedBreakRepair(finding) || finding.workedBefore !== true && finding.isFromFix !== true && mayBeMissedRepair(finding);
-var keepsUnnoticed = (finding, { isMissedBreakRepair, mayBeMissedRepair }) => {
-  if (!isUnnoticed(finding)) return false;
-  const isMissed = isMissedRepair(finding, {
-    isMissedBreakRepair,
-    mayBeMissedRepair
-  });
-  if (isMissed)
-    reopenUnnoticed(finding, "it may be a repair that did not hold");
-  return !isMissed;
-};
-var answeredFindings = (found, earlier) => [
-  .../* @__PURE__ */ new Set([
-    ...found,
-    ...[...earlier].filter(
-      ({ outcome, workedBefore }) => outcome === "open" && workedBefore === true
-    )
-  ])
-];
-var beforeFixReview = ({
-  state
-}) => {
-  for (const finding of state.findings) delete finding.workedBefore;
-  return new Set(state.findings);
-};
-var isMinorBreak = (finding, { earlier, isEachAnswered, repairs }) => {
-  const isNew = !earlier.has(finding);
-  return isBreak(finding, isNew && isEachAnswered) || isNew && repairs.isMissedBreakRepair(finding);
-};
-var heldBreaks = /* @__PURE__ */ new WeakMap();
-var isUnsettledMinor = (context, finding) => finding.outcome === "open" && finding.file !== PR_BODY_FILE && !isCriticalOrMajor(finding) && !isAcceptedFinding(settlingAccepts(context.state), finding);
-var settleBreak = (context, finding, { isMissed, isNew }) => {
-  heldBreaks.delete(finding);
-  markRunSecurity(
-    [finding],
-    runSecuritySet(context.state.findings, recordedAccepts(context.state))
-  );
-  if (isNew && finding.admittedAs !== "requirement") {
-    delete finding.requirement;
-  }
-  const note = finding.unnoticedNote;
-  if (note !== void 0 && !isMissed && !finding.isSecurity && !isSecurityCategory(finding) && finding.requirement === void 0) {
-    recordReviewed(finding, { note, tag: REASON_TAGS.unnoticed });
-  } else if (isHarmless(finding)) recordHarmlessBreak(finding);
-  else finding.admittedAs = "fix-break";
-};
-var settleHeldBreaks = (context) => {
-  for (const finding of context.state.findings) {
-    const held = heldBreaks.get(finding);
-    if (held !== void 0 && isUnsettledMinor(context, finding) && !isSecurityHeld(context, finding)) {
-      settleBreak(context, finding, held);
-    }
-  }
-};
-var settleMinorBreaks = (context, { found, ...answer }) => {
-  const { earlier, repairs } = answer;
-  for (const finding of answeredFindings(found, earlier)) {
-    const isNew = !earlier.has(finding);
-    const isKept = isNew && keepsUnnoticed(finding, repairs);
-    if (!isKept && isUnsettledMinor(context, finding) && isMinorBreak(finding, answer)) {
-      const answered = {
-        isMissed: isNew && isMissedRepair(finding, repairs),
-        isNew
-      };
-      if (isSecurityHeld(context, finding)) heldBreaks.set(finding, answered);
-      else settleBreak(context, finding, answered);
-    }
-  }
-};
-
 // src/audit/authored-lines.ts
 var ADDED_HUNK = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm;
 var addedLineRanges = (diff) => [...diff.matchAll(ADDED_HUNK)].map((hunk) => {
@@ -39502,6 +39524,47 @@ var settleCarriedLeftovers = (state, standing, {
       )
     );
   }
+};
+
+// src/audit/requirement-admit.ts
+var needsAdmission = (context, finding, { isBreak: isBreak2, siblings }) => finding.outcome === "open" && finding.requirement !== void 0 && finding.admittedAs === void 0 && finding.file !== PR_BODY_FILE && finding.source !== PROSE_SOURCE && !isAcceptedFinding(settlingAccepts(context.state), finding) && !isSecurityHeld(context, finding) && (siblings.includes(finding) || !isCriticalOrMajor(finding) && (isBreak2 || !isFixableMinor(context, finding)));
+var admitOne = async (context, finding, treeBefore) => {
+  const reply2 = await askBrief(context, finding, {
+    label: "Requirement check",
+    treeBefore,
+    why: `the review says it breaks requirement ${finding.requirement?.id ?? ""}, "${finding.requirement?.text ?? ""}". A real requirement can be named for an unrelated defect, so answer BRIEF-REQUIRES only when that requirement itself demands this repair.`
+  });
+  const isAdmitted = reply2 !== void 0 && briefVerdict(reply2)?.keyword === "BRIEF-REQUIRES";
+  if (isAdmitted) {
+    finding.admittedAs = "requirement";
+    const files = repliedFixFiles(reply2);
+    if (files !== void 0) setFixFiles(finding, files);
+  } else {
+    delete finding.requirement;
+    finding.isRequirementRejected = true;
+  }
+  logEvent(context, {
+    finding: finding.id,
+    isAdmitted,
+    kind: "requirement-check"
+  });
+};
+var admitRequirementBreaks = async (context, findings, { isBreak: isBreak2 = false } = {}) => {
+  const claiming = findings.filter(
+    ({ requirement }) => requirement !== void 0
+  );
+  if (claiming.length === 0) return;
+  const siblings = unchangedSiblings(context, claiming);
+  const asked = claiming.filter(
+    (finding) => needsAdmission(context, finding, { isBreak: isBreak2, siblings })
+  );
+  if (asked.length === 0) return;
+  const treeBefore = snapshotTree(context.effects, context.root);
+  const [failure2] = await settleEach(
+    asked,
+    async (finding) => admitOne(context, finding, treeBefore)
+  );
+  if (failure2 !== void 0) throw failure2;
 };
 
 // src/audit/judge.ts
@@ -43739,8 +43802,12 @@ var dropWeakTests = ({ state }, isGone) => {
     }
   }
 };
+var isWeakTestOf = (finding, { file: file2, fullName }) => isWeakTest(finding) && file2 === finding.file && fullName === finding.testName;
 var dropUnfixedWeakTests = (context) => {
-  dropWeakTests(context, ({ outcome }) => outcome !== "fixed");
+  dropWeakTests(
+    context,
+    ({ outcome, recordedTag }) => outcome !== "fixed" && recordedTag === void 0
+  );
 };
 var weakTestTargets = (context) => {
   const { findings, firstRoute, fixes, judgedTests } = context.state;
@@ -44299,47 +44366,6 @@ var runProseCheck = async (context, since, steps = proseCheckSteps) => {
   );
 };
 
-// src/audit/requirement-admit.ts
-var needsAdmission = (context, finding, siblings) => finding.outcome === "open" && finding.requirement !== void 0 && finding.admittedAs === void 0 && finding.file !== PR_BODY_FILE && finding.source !== PROSE_SOURCE && !isAcceptedFinding(settlingAccepts(context.state), finding) && !isSecurityHeld(context, finding) && (siblings.includes(finding) || !isCriticalOrMajor(finding) && !isFixableMinor(context, finding));
-var admitOne = async (context, finding, treeBefore) => {
-  const reply2 = await askBrief(context, finding, {
-    label: "Requirement check",
-    treeBefore,
-    why: `the review says it breaks requirement ${finding.requirement?.id ?? ""}, "${finding.requirement?.text ?? ""}". A real requirement can be named for an unrelated defect, so answer BRIEF-REQUIRES only when that requirement itself demands this repair.`
-  });
-  const isAdmitted = reply2 !== void 0 && briefVerdict(reply2)?.keyword === "BRIEF-REQUIRES";
-  if (isAdmitted) {
-    finding.admittedAs = "requirement";
-    const files = repliedFixFiles(reply2);
-    if (files !== void 0) setFixFiles(finding, files);
-  } else {
-    delete finding.requirement;
-    finding.isRequirementRejected = true;
-  }
-  logEvent(context, {
-    finding: finding.id,
-    isAdmitted,
-    kind: "requirement-check"
-  });
-};
-var admitRequirementBreaks = async (context, findings) => {
-  const claiming = findings.filter(
-    ({ requirement }) => requirement !== void 0
-  );
-  if (claiming.length === 0) return;
-  const siblings = unchangedSiblings(context, claiming);
-  const asked = claiming.filter(
-    (finding) => needsAdmission(context, finding, siblings)
-  );
-  if (asked.length === 0) return;
-  const treeBefore = snapshotTree(context.effects, context.root);
-  const [failure2] = await settleEach(
-    asked,
-    async (finding) => admitOne(context, finding, treeBefore)
-  );
-  if (failure2 !== void 0) throw failure2;
-};
-
 // src/audit/scoped-review.ts
 var wholeBranch = (context) => ({
   range: `${context.base}...HEAD`
@@ -44866,17 +44892,21 @@ var reviewFix = async (flow, step, fix) => {
       await settleTimeout(context, step, { first: suiteRun, run: steps.runSuite })
     );
   }
-  const settleBreaks = () => {
-    settleMinorBreaks(context, {
+  const settleBreaks = async () => {
+    const answer = {
       earlier,
       found,
       isEachAnswered: isAsked && !isWider,
       repairs
+    };
+    await admitRequirementBreaks(context, newMinorBreaks(context, answer), {
+      isBreak: true
     });
+    settleMinorBreaks(context, answer);
   };
-  settleBreaks();
+  await settleBreaks();
   await challenge(flow, unchallenged);
-  settleBreaks();
+  await settleBreaks();
   return found;
 };
 
@@ -44944,14 +44974,27 @@ var reviewOwnFixes = async ({
   const judged = answeredFindings(found, earlier).filter(
     (finding) => earlier.has(finding) || !keepsUnnoticed(finding, repairs)
   );
-  for (const finding of judged) {
+  const isBrokenByFix = (finding) => {
     const isNew = !earlier.has(finding);
-    if (isNew) delete finding.requirement;
-    const isBroken = [
+    return [
       isBreak(finding, isNew),
       isNew && isMissedBreakRepair(finding),
       isSeriousFixCode(finding)
     ].includes(true);
+  };
+  await admitRequirementBreaks(
+    context,
+    judged.filter(
+      (finding) => !earlier.has(finding) && isBrokenByFix(finding) && !isHarmless(finding) && !isCriticalOrMajor(finding)
+    ),
+    { isBreak: true }
+  );
+  for (const finding of judged) {
+    const isNew = !earlier.has(finding);
+    const isBroken = isBrokenByFix(finding);
+    if (isNew && finding.admittedAs !== "requirement") {
+      delete finding.requirement;
+    }
     if (isBroken && isHarmless(finding)) {
       recordHarmlessBreak(finding);
     } else if (isBroken) {
@@ -46007,9 +46050,18 @@ import path92 from "node:path";
 var UNJUDGED = "unjudged";
 var NOT_RECORDED2 = "could not be recorded as not judged";
 var QUIET_ROUTES = /* @__PURE__ */ new Set(["evaluate", "keep", "settled"]);
-var isFixedWeakTest = (finding, { file: file2, fullName }) => isWeakTest(finding) && finding.outcome === "fixed" && file2 === finding.file && fullName === finding.testName;
 var markOutdated = ({ state }, element2) => {
-  const complaint = state.judgedTests?.find((judged) => testOf(judged) === testOf(element2))?.complaint ?? (element2.verdict === "fix" ? state.findings.find((finding) => isFixedWeakTest(finding, element2))?.failureScenario : void 0);
+  const isLeftWeak = element2.verdict === "fix" && state.findings.some((finding) => isWeakTestOf(finding, element2));
+  if (isLeftWeak) {
+    return {
+      ...element2,
+      complaint: void 0,
+      route: element2.route === "settled" ? "settled" : "fix"
+    };
+  }
+  const complaint = state.judgedTests?.find(
+    (judged) => testOf(judged) === testOf(element2)
+  )?.complaint;
   return complaint === void 0 ? element2 : { ...element2, complaint, route: "evaluate" };
 };
 var settleAsLeftover = (context, element2, raisedAt) => {
@@ -46094,7 +46146,7 @@ var settleTests = (context, { isAfterLaterFix }) => {
   dropWeakTests(
     context,
     (finding) => elements.some(
-      (element2) => (element2.verdict === "fix" || element2.verdict === "delete") && element2.complaint === void 0 && isFixedWeakTest(finding, element2)
+      (element2) => (element2.verdict === "fix" || element2.verdict === "delete") && element2.complaint === void 0 && isWeakTestOf(finding, element2)
     )
   );
   const pending = elements.filter(({ route }) => !QUIET_ROUTES.has(route));
@@ -46719,15 +46771,13 @@ var refreshTestRows = (context) => {
   const judgedKeys = (isWanted) => new Set(
     (state.judgedTests ?? []).filter(isWanted).map((judged) => testKey(judged.file, judged.fullName, judged.signal))
   );
-  const goneKeys = judgedKeys(
-    (judged) => judged.route === "keep" || judged.complaint !== void 0 && state.findings.some((finding) => isFixedWeakTest(finding, judged))
-  );
+  const keptKeys = judgedKeys(({ route }) => route === "keep");
   const standing = before.filter((line) => {
     const row = parseRow(line);
-    return row === void 0 || !goneKeys.has(rowKey(row));
+    return row === void 0 || !keptKeys.has(rowKey(row));
   });
   const own2 = state.leftovers.filter(isTestRow);
-  const supersededKeys = /* @__PURE__ */ new Set([...goneKeys, ...own2.map(keyOf)]);
+  const supersededKeys = /* @__PURE__ */ new Set([...keptKeys, ...own2.map(keyOf)]);
   const missing = missingFrom(parseRows(standing), [
     ...own2,
     ...earlier.filter(isTestRow).filter((entry) => !supersededKeys.has(keyOf(entry)))
@@ -46757,6 +46807,16 @@ var refreshTestRows = (context) => {
     ...parseRows(current).map((row) => asLeftover(row, sources))
   ];
   state.earlierLeftovers = earlier.filter((entry) => !isWorthinessRow(entry));
+  const listed = state.leftovers.filter(isTestRow);
+  dropWeakTests(
+    { state },
+    (finding) => finding.outcome === "fixed" && listed.some(
+      (entry) => isWeakTestOf(finding, {
+        file: entry.path,
+        fullName: entry.test.fullName
+      })
+    )
+  );
   if (current.length < recorded.length)
     effects.writeFile(file2, asText(current));
 };

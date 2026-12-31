@@ -89,7 +89,7 @@ describe("the default audit's review of its own fix", () => {
       summary: 'Weak test: saves a row',
     };
 
-    test('is told of the fix, and leaves a report that it did not hold to the test judge', async () => {
+    test('is told of the fix, and lists the test as still weak when it reports that it did not hold', async () => {
       const run = ownFixRun({
         findings: [{severity: 'Minor'}, weak],
         reviews: [[reported({id: weak.id, worked_before: false})]],
@@ -108,7 +108,10 @@ describe("the default audit's review of its own fix", () => {
       expect(handed).toContain(weak.summary);
       expect(fixesOf(run)).toHaveLength(1);
       expect(run.context.state.findings).toHaveLength(2);
-      expect(byText(run, weak.summary)?.outcome).toBe('fixed');
+      expect(byText(run, weak.summary)?.outcome).toBe('recorded');
+      expect(run.context.state.leftovers).toMatchObject([
+        {impact: 'the list loses its last row', summary: weak.summary},
+      ]);
     });
 
     test('keeps a report that a required case is still unproven', async () => {

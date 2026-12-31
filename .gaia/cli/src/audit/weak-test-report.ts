@@ -1,8 +1,11 @@
 /** What a fix review says of a weak test's fix. */
+import {recordReviewed} from './fix-breaks.js';
 import {namedSeverity} from './named-severity.js';
 import {isGradedNote} from './note-finding.js';
-import {TEST_VALUE_SOURCE} from './state.js';
-import {isSecurityCategory} from './step-helpers.js';
+import {REASON_TAGS} from './reason-tags.js';
+import type {AuditState} from './state.js';
+import {isWeakTest, TEST_VALUE_SOURCE} from './state.js';
+import {isSecurityCategory, stringOrEmpty} from './step-helpers.js';
 
 /**
  * Whether a fix review's `entry` only says that a weak test's fix did not hold.
@@ -19,3 +22,25 @@ export const isWeakTestReport = (entry: Record<string, unknown>): boolean =>
   !isSecurityCategory(entry) &&
   (entry.requirement === undefined || entry.requirement === null) &&
   (isGradedNote(entry) || namedSeverity(entry.severity) === 'Minor');
+
+/** Lists the weak test `entry` reports on as still weak, with the review's reason. */
+export const recordStillWeak = (
+  {findings}: Pick<AuditState, 'findings'>,
+  entry: Record<string, unknown>
+): void => {
+  const finding = findings.find(
+    ({id, outcome, source}) =>
+      id === entry.id && outcome === 'fixed' && isWeakTest({source})
+  );
+
+  if (finding === undefined) return;
+
+  finding.failureScenario =
+    [entry.failure_scenario, entry.summary]
+      .map(stringOrEmpty)
+      .find((text) => text.trim() !== '') ?? finding.failureScenario;
+  recordReviewed(finding, {
+    note: "the review of the audit's fix says it did not hold: recorded, not repaired",
+    tag: REASON_TAGS.anotherRun,
+  });
+};

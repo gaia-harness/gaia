@@ -1,5 +1,6 @@
 import {describe, expect, test} from 'vitest';
 import {startOwnFixReviews, takeLaterReview} from '../own-fix-review.js';
+import {callResult} from './challenge-fixtures.js';
 import {write} from './gate-manifest-repo.js';
 import type {OwnFixRun, Route} from './own-fix-world.js';
 import {
@@ -103,6 +104,28 @@ describe.each<Route>(['default', 'light'])(
         reviews: [[broken()], []],
         route,
       });
+
+      await run.run();
+
+      expect(run.context.state.leftovers).toMatchObject([
+        {tag: expect.stringMatching(/^Breaks a stated requirement:/)},
+      ]);
+    });
+
+    test('lists a Minor break with the requirement the review itself names, once the brief confirms it', async () => {
+      const text = 'the list keeps every row';
+      const run = ownFixRun({
+        leaves: {'fix-review': {outcome: 'open'}},
+        reviews: [[broken({requirement: {id: 'R1', text}})], []],
+        route,
+      });
+      const review = run.context.call;
+
+      run.context.state.requirements = [{id: 'R1', source: 'issue #1', text}];
+      run.context.call = async (spec) =>
+        spec.kind === 'dispute' ?
+          callResult({result: `BRIEF-REQUIRES: "${text}"`})
+        : review(spec);
 
       await run.run();
 

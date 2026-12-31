@@ -100,7 +100,7 @@ describe.each(['default', 'specialist'] as const)('in the %s audit', (flow) => {
     }
   );
 
-  test('a fix that leaves the weak test itself unchanged is not judged again, and its old verdict is not listed', async () => {
+  test('a weak test whose fix left it as it was is listed as weak, and not also as fixed', async () => {
     const {asked, context, stop} = await audit({
       flow,
       routes: [[WEAK], [WEAK]],
@@ -108,13 +108,16 @@ describe.each(['default', 'specialist'] as const)('in the %s audit', (flow) => {
 
     expect(stop).toBeUndefined();
     expect(asked.filter((step) => !isFix(step))).toEqual([]);
-    expect(outcomes(context)).toEqual(['src/d.ts fixed', 'src/c.ts fixed']);
-    expect(rows(context)).toEqual([]);
-    expect(context.state.testValue).toMatchObject({notJudgedAgain: 1});
+    expect(outcomes(context)).toEqual(['src/d.ts fixed']);
+    expect(rows(context)).toEqual([LISTED]);
+    expect(context.state.testValue).not.toHaveProperty('notJudgedAgain');
   });
 
-  test('a row recorded earlier for a test this run fixed, but left as it was, is dropped', async () => {
-    const {context} = await audit({flow, routes: [[WEAK], [WEAK]]});
+  test('a run that ends before its last pass does not show an earlier row beside a fixed finding of that test', async () => {
+    const {context} = await audit({
+      flow,
+      routes: [[WEAK], [routed('evaluate', TIGHTENED)]],
+    });
     const file = '/run/recorded-residuals.jsonl';
     const row = JSON.stringify({
       fullName: 'saves a row',
@@ -125,6 +128,9 @@ describe.each(['default', 'specialist'] as const)('in the %s audit', (flow) => {
       source: 'worthiness',
     });
     const written = new Map([[file, `${row}\n`]]);
+
+    // As the first route left it.
+    context.state.judgedTests = [WEAK as RouteElement];
 
     refreshTestRows({
       ...context,
@@ -138,8 +144,10 @@ describe.each(['default', 'specialist'] as const)('in the %s audit', (flow) => {
       runFolder: '/run',
     });
 
-    expect(written.get(file)).toBe('');
-    expect(rows(context)).toEqual([]);
+    expect(rows(context)).toEqual([
+      `worthiness/residual saves a row: ${ARTIFACT}`,
+    ]);
+    expect(outcomes(context)).toEqual(['src/d.ts fixed']);
   });
 
   test('a tightened test that fails a check costs the other fix nothing', async () => {
@@ -303,6 +311,32 @@ test('only the first round of a run takes a weak test: a later one may have no r
   );
 
   expect(outcomes(context)).toEqual(['src/d.ts fixed', 'src/d.ts fixed']);
+});
+
+test('a later fix round keeps a weak test whose fix a review said did not hold', async () => {
+  const {context} = await audit({
+    flow: 'default',
+    routes: [[WEAK], [routed('evaluate', TIGHTENED)]],
+  });
+
+  addFindings(context, 'fix-review', [
+    {
+      failure_scenario: 'it still passes when the save throws',
+      file: 'src/c.ts',
+      id: 'test-value#1',
+      severity: 'Minor',
+      worked_before: false,
+    },
+  ]);
+  await runFix(
+    context,
+    'ci',
+    addFindings(context, 'ci', [
+      {file: 'src/d.ts', line: 1, severity: 'Major', summary: 'check x fails'},
+    ])
+  );
+
+  expect(outcomes(context)).toContain('src/c.ts recorded');
 });
 
 test("no later run's review re-checks a weak test: its verdict waits in the ledger", async () => {

@@ -18,11 +18,12 @@ import {
 } from './state.js';
 import {snapshotTree} from './tree-check.js';
 
-// Whether only the exception for a broken requirement gets `finding` a fix.
+// Whether only the exception for a broken requirement gets `finding` a fix, or
+// (`isBreak`) its claim tags the row of an audit's own break.
 const needsAdmission = (
   context: FlowContext,
   finding: Finding,
-  siblings: readonly Finding[]
+  {isBreak, siblings}: {isBreak: boolean; siblings: readonly Finding[]}
 ): boolean =>
   finding.outcome === 'open' &&
   finding.requirement !== undefined &&
@@ -32,7 +33,8 @@ const needsAdmission = (
   !isAcceptedFinding(settlingAccepts(context.state), finding) &&
   !isSecurityHeld(context, finding) &&
   (siblings.includes(finding) ||
-    (!isCriticalOrMajor(finding) && !isFixableMinor(context, finding)));
+    (!isCriticalOrMajor(finding) &&
+      (isBreak || !isFixableMinor(context, finding))));
 
 const admitOne = async (
   context: FlowContext,
@@ -69,10 +71,13 @@ const admitOne = async (
  * Admits to the fix each open finding whose stated requirement a second reading
  * of the brief agrees it breaks. Any other answer, and a call that failed,
  * takes the claim back, so the finding is handled as one that made none.
+ * With `isBreak`, `findings` are Minors the audit's own fix broke, and each is
+ * asked about although a fix takes it anyway.
  */
 export const admitRequirementBreaks = async (
   context: FlowContext,
-  findings: readonly Finding[]
+  findings: readonly Finding[],
+  {isBreak = false}: {isBreak?: boolean} = {}
 ): Promise<void> => {
   const claiming = findings.filter(
     ({requirement}) => requirement !== undefined
@@ -82,7 +87,7 @@ export const admitRequirementBreaks = async (
 
   const siblings = unchangedSiblings(context, claiming);
   const asked = claiming.filter((finding) =>
-    needsAdmission(context, finding, siblings)
+    needsAdmission(context, finding, {isBreak, siblings})
   );
 
   if (asked.length === 0) return;

@@ -38,7 +38,7 @@ import {markSecuritySeen} from './security-seen.js';
 import type {Finding, FlowContext, Severity} from './state.js';
 import {headCommit, parseArray, stringOrEmpty} from './step-helpers.js';
 import {recordUnnoticed} from './unnoticed-minor.js';
-import {isWeakTestReport} from './weak-test-report.js';
+import {isWeakTestReport, recordStillWeak} from './weak-test-report.js';
 
 const CHECKLIST_DIRECTORY = '.gaia/audit/checklists';
 
@@ -300,7 +300,13 @@ export const addFindings = (
         entry !== null && typeof entry === 'object' && !Array.isArray(entry)
     )
     .map(withSecurityMark)
-    .filter((entry) => !isWeakTestReport(entry))
+    .filter((entry) => {
+      if (!isWeakTestReport(entry)) return true;
+
+      recordStillWeak(context.state, entry);
+
+      return false;
+    })
     .filter((entry) => {
       const reReport = absorbReReport(context, entry, tracked);
 

@@ -40,11 +40,24 @@ export const dropWeakTests = (
   }
 };
 
-/** Takes out the weak tests a fix round did not fix. */
+/** Whether `finding` is the weak-test finding of that test. */
+export const isWeakTestOf = (
+  finding: Finding,
+  {file, fullName}: Pick<JudgedTest, 'file' | 'fullName'>
+): boolean =>
+  isWeakTest(finding) && file === finding.file && fullName === finding.testName;
+
+/**
+ * Takes out the weak tests a fix round did not fix, but not one an earlier
+ * round fixed and a review then recorded as still weak.
+ */
 export const dropUnfixedWeakTests = (
   context: Pick<FlowContext, 'state'>
 ): void => {
-  dropWeakTests(context, ({outcome}) => outcome !== 'fixed');
+  dropWeakTests(
+    context,
+    ({outcome, recordedTag}) => outcome !== 'fixed' && recordedTag === undefined
+  );
 };
 
 /**

@@ -7,6 +7,7 @@ import {AuditStop} from './audit-stop.js';
 import {confirmedFindings} from './challenge.js';
 import {
   beforeFixReview,
+  newMinorBreaks,
   settleMinorBreaks,
   unnamedRepairs,
 } from './fix-breaks.js';
@@ -346,20 +347,25 @@ export const reviewFix = async (
     );
   }
 
-  const settleBreaks = (): void => {
-    settleMinorBreaks(context, {
+  const settleBreaks = async (): Promise<void> => {
+    const answer = {
       earlier,
       found,
       isEachAnswered: isAsked && !isWider,
       repairs,
+    };
+
+    await admitRequirementBreaks(context, newMinorBreaks(context, answer), {
+      isBreak: true,
     });
+    settleMinorBreaks(context, answer);
   };
 
   // Before a challenger can stop the run, whose record then holds the marks, and
   // again for a break the challengers lowered to Minor.
-  settleBreaks();
+  await settleBreaks();
   await challenge(flow, unchallenged);
-  settleBreaks();
+  await settleBreaks();
 
   return found;
 };

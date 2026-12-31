@@ -296,8 +296,13 @@ const settleBreak = (
   );
 
   // No check of the brief has read what this review claims a new finding
-  // breaks, unless the challenge step admitted it.
-  if (isNew && finding.admittedAs !== 'requirement') {
+  // breaks, unless one admitted it. A break settled before held only an admitted
+  // claim.
+  if (
+    isNew &&
+    finding.admittedAs !== 'requirement' &&
+    finding.admittedAs !== 'fix-break'
+  ) {
     delete finding.requirement;
   }
 
@@ -330,6 +335,35 @@ export const settleHeldBreaks = (context: FlowContext): void => {
   }
 };
 
+const minorBreaks = (
+  context: FlowContext,
+  {found, ...answer}: FixReviewAnswer
+): Finding[] => {
+  const {earlier, repairs} = answer;
+
+  return answeredFindings(found, earlier).filter((finding) => {
+    const isKept = !earlier.has(finding) && keepsUnnoticed(finding, repairs);
+
+    return (
+      !isKept &&
+      isUnsettledMinor(context, finding) &&
+      isMinorBreak(finding, answer)
+    );
+  });
+};
+
+/**
+ * The new breaks `settleMinorBreaks` would list or repair, whose stated
+ * requirement the brief has to confirm before it settles them.
+ */
+export const newMinorBreaks = (
+  context: FlowContext,
+  answer: FixReviewAnswer
+): Finding[] =>
+  minorBreaks(context, answer).filter(
+    (finding) => !answer.earlier.has(finding) && !isHarmless(finding)
+  );
+
 /**
  * Settles each open Minor a fix review of the specialist audit says the fix
  * broke, by the rule at the top of this file. Its Critical and Major breaks take
@@ -338,26 +372,18 @@ export const settleHeldBreaks = (context: FlowContext): void => {
  */
 export const settleMinorBreaks = (
   context: FlowContext,
-  {found, ...answer}: FixReviewAnswer
+  answer: FixReviewAnswer
 ): void => {
   const {earlier, repairs} = answer;
 
-  for (const finding of answeredFindings(found, earlier)) {
+  for (const finding of minorBreaks(context, answer)) {
     const isNew = !earlier.has(finding);
-    const isKept = isNew && keepsUnnoticed(finding, repairs);
+    const answered = {
+      isMissed: isNew && isMissedRepair(finding, repairs),
+      isNew,
+    };
 
-    if (
-      !isKept &&
-      isUnsettledMinor(context, finding) &&
-      isMinorBreak(finding, answer)
-    ) {
-      const answered = {
-        isMissed: isNew && isMissedRepair(finding, repairs),
-        isNew,
-      };
-
-      if (isSecurityHeld(context, finding)) heldBreaks.set(finding, answered);
-      else settleBreak(context, finding, answered);
-    }
+    if (isSecurityHeld(context, finding)) heldBreaks.set(finding, answered);
+    else settleBreak(context, finding, answered);
   }
 };

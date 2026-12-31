@@ -11,6 +11,7 @@ import {REASON_TAGS} from '../reason-tags.js';
 import {reviewFix} from '../run-repair.js';
 import {runReview} from '../run-review.js';
 import type {Finding} from '../state.js';
+import {callResult} from './challenge-fixtures.js';
 import {summary as auditSummary} from './comment-fixtures.js';
 import {
   auditWorld,
@@ -79,6 +80,26 @@ describe('the specialist audit', () => {
 
     expect(recorded?.recordedTag).toBe(REASON_TAGS.rareAndHarmless);
     expect(recorded?.requirement).toBeUndefined();
+  });
+
+  test('keeps the requirement the review names once the brief confirms it', async () => {
+    const text = 'the list keeps every row';
+    const run = harness({
+      reviews: {
+        'fix-review-1': [{...BREAK, requirement: {id: 'R1', text}}],
+        review: [MAJOR],
+      },
+    });
+
+    run.context.state.requirements = [{id: 'R1', source: 'issue #1', text}];
+    run.context.call = async () =>
+      callResult({result: `BRIEF-REQUIRES: "${text}"`});
+
+    expect(await stopOf(run)).toBeUndefined();
+    expect(byId(run.context, 'fix-review-1#1')?.requirement).toEqual({
+      id: 'R1',
+      text,
+    });
   });
 
   test('neither repairs nor parks on one held as security', async () => {

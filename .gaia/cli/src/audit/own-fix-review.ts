@@ -19,6 +19,7 @@ import {changedPaths} from './path-classes.js';
 import {hasOwnFixPrompt} from './prompt-parts.js';
 import {REASON_TAGS} from './reason-tags.js';
 import type {ReasonTag} from './reason-tags.js';
+import {admitRequirementBreaks} from './requirement-admit.js';
 import {withReopened} from './run-repair.js';
 import type {runReview} from './run-review.js';
 import {isFlagged} from './run-security.js';
@@ -174,17 +175,36 @@ export const reviewOwnFixes = async (
     (finding) => earlier.has(finding) || !keepsUnnoticed(finding, repairs)
   );
 
-  for (const finding of judged) {
+  const isBrokenByFix = (finding: Finding): boolean => {
     const isNew = !earlier.has(finding);
 
-    // No check of the brief reads what this review claims a new finding breaks.
-    if (isNew) delete finding.requirement;
-
-    const isBroken = [
+    return [
       isBreak(finding, isNew),
       isNew && isMissedBreakRepair(finding),
       isSeriousFixCode(finding),
     ].includes(true);
+  };
+
+  await admitRequirementBreaks(
+    context,
+    judged.filter(
+      (finding) =>
+        !earlier.has(finding) &&
+        isBrokenByFix(finding) &&
+        !isHarmless(finding) &&
+        !isCriticalOrMajor(finding)
+    ),
+    {isBreak: true}
+  );
+
+  for (const finding of judged) {
+    const isNew = !earlier.has(finding);
+    const isBroken = isBrokenByFix(finding);
+
+    // A new finding keeps only a claim the brief's check has confirmed.
+    if (isNew && finding.admittedAs !== 'requirement') {
+      delete finding.requirement;
+    }
 
     if (isBroken && isHarmless(finding)) {
       recordHarmlessBreak(finding);

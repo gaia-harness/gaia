@@ -11,10 +11,10 @@
  */
 import path from 'node:path';
 import {plural} from './comment-format.js';
-import type {Finding, FlowContext} from './state.js';
-import {isWeakTest, logEvent} from './state.js';
+import type {FlowContext} from './state.js';
+import {logEvent} from './state.js';
 import {git} from './step-helpers.js';
-import {dropWeakTests} from './weak-tests.js';
+import {dropWeakTests, isWeakTestOf} from './weak-tests.js';
 import {testOf} from './worthiness-route.js';
 import type {RouteElement} from './worthiness-route.js';
 import {
@@ -34,30 +34,29 @@ const NOT_RECORDED = 'could not be recorded as not judged';
 // settled, and one that waits for the next audit's test judge.
 const QUIET_ROUTES = new Set(['evaluate', 'keep', 'settled']);
 
-/** Whether `finding` is the fixed weak-test finding of that test. */
-export const isFixedWeakTest = (
-  finding: Finding,
-  {file, fullName}: Pick<RouteElement, 'file' | 'fullName'>
-): boolean =>
-  isWeakTest(finding) &&
-  finding.outcome === 'fixed' &&
-  file === finding.file &&
-  fullName === finding.testName;
-
-// Marks a verdict that is out of date: one the judge beside the review was asked
-// about again and did not renew, and one on a weak test whose fix left it as it
-// was, as by adding a second test, so it still matches but predates the fix.
+// The verdict on a weak test this run's fix left as it was, as by adding a second
+// test, stands: it was given at the content the test still has. Any other that
+// the judge beside the review was asked about again and did not renew is out of
+// date.
 const markOutdated = (
   {state}: FlowContext,
   element: RouteElement
 ): RouteElement => {
-  const complaint =
-    state.judgedTests?.find((judged) => testOf(judged) === testOf(element))
-      ?.complaint ??
-    (element.verdict === 'fix' ?
-      state.findings.find((finding) => isFixedWeakTest(finding, element))
-        ?.failureScenario
-    : undefined);
+  const isLeftWeak =
+    element.verdict === 'fix' &&
+    state.findings.some((finding) => isWeakTestOf(finding, element));
+
+  if (isLeftWeak) {
+    return {
+      ...element,
+      complaint: undefined,
+      route: element.route === 'settled' ? 'settled' : 'fix',
+    };
+  }
+
+  const complaint = state.judgedTests?.find(
+    (judged) => testOf(judged) === testOf(element)
+  )?.complaint;
 
   return complaint === undefined ? element : (
       {...element, complaint, route: 'evaluate'}
@@ -187,13 +186,13 @@ const settleTests = (
   recordUnjudged(context, unjudged);
   keepJudgedTests(context, elements, new Set());
 
-  // The row lists it, so a finding that says it is fixed would be false.
+  // The row lists it, so its finding would list it twice, or as fixed.
   dropWeakTests(context, (finding) =>
     elements.some(
       (element) =>
         (element.verdict === 'fix' || element.verdict === 'delete') &&
         element.complaint === undefined &&
-        isFixedWeakTest(finding, element)
+        isWeakTestOf(finding, element)
     )
   );
 

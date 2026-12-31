@@ -48,7 +48,7 @@ export const UNREAD_TEST_SOURCE = 'unread-test';
 export const isSettledByCheck = ({source}: Pick<Finding, 'source'>): boolean =>
   source === SUITE_SOURCE || source === UNREAD_TEST_SOURCE;
 
-/** Whether `finding` is a weak test: only the test judge says whether its fix holds. */
+/** Whether `finding` is a weak test. */
 export const isWeakTest = ({source}: Pick<Finding, 'source'>): boolean =>
   source === TEST_VALUE_SOURCE;
 
