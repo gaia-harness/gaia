@@ -27,7 +27,10 @@ import {recordLeft} from './prose-check.js';
 import {NO_FIX_LANDED} from './prose-repeats.js';
 import {foldTriedMinors} from './re-raised-minors.js';
 import {isCarriedJudged} from './re-report.js';
-import {admitRequirementBreaks} from './requirement-admit.js';
+import {
+  admitRequirementBreaks,
+  trackGainedClaims,
+} from './requirement-admit.js';
 import {fixReviewRange, isRecheckedOnceFixed} from './scoped-review.js';
 import {isRecordedPreexisting} from './security-record.js';
 import {fulfilledOrThrow} from './side-by-side.js';
@@ -296,6 +299,7 @@ export const reviewFix = async (
   const isAsked = hasOwnFixPrompt(context, {isWider});
   const repairs = unnamedRepairs(context, fix.after);
   const earlier = beforeFixReview(context);
+  const gainedClaims = trackGainedClaims(context);
   // One for both reading calls: either can start while a file of the suite, or
   // one the other call left, is there.
   const treeBefore = snapshotTree(context.effects, context.root);
@@ -358,8 +362,12 @@ export const reviewFix = async (
     try {
       await admitRequirementBreaks(
         context,
-        minorBreaksToCheck(context, answer),
-        {isBreak: true}
+        [
+          ...minorBreaksToCheck(context, answer),
+          ...found.filter((finding) => !isCriticalOrMajor(finding)),
+          ...gainedClaims(),
+        ],
+        {isOwnFixReview: true}
       );
     } finally {
       settleMinorBreaks(context, answer);

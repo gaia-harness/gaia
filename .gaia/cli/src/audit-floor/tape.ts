@@ -43,7 +43,7 @@ const lineRangeSchema = z.tuple([z.number().int(), z.number().int()]);
 export type LineRange = z.infer<typeof lineRangeSchema>;
 
 /**
- * The lines of each path one scoped review shows, in the diff from `from` to
+ * The lines of each path one review scoped to the changes since `from` shows, at
  * the head it read, or `isWidened` when the driver reviewed the whole branch
  * instead.
  */

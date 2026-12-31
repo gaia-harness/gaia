@@ -12,7 +12,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Changed
 
-- **A commit after a clean audit no longer costs a second audit:** when your branch only caught up with its base branch, or changed only JavaScript or TypeScript comments and docs that are not instructions, `gaia audit run` settles the new commit with no model call. Other new changes take one review. A serious finding, a red check, a change to a protected file or a finding a person ever accepted on the pull request leads to the usual rerun, and so does a catch-up merge that conflicted outside `CHANGELOG.md` and GAIA's own CLI bundles, which gets a review of the whole branch (#4727, #4744).
+- **A commit after a clean audit no longer costs a second audit:** when your branch only caught up with its base branch, or changed only JavaScript or TypeScript comments and docs that are not instructions, `gaia audit run` settles the new commit with no model call. Other new changes take one review. A serious finding, a red check, a change to a protected file or a finding a person ever accepted on the pull request leads to the usual rerun, and so does a catch-up merge that conflicted outside `CHANGELOG.md` and GAIA's own CLI bundles, which gets a review of the whole branch. In GAIA's own repository, a CLI bundle proven to be a rebuild of its source does not count as a changed protected file, and needs no review of its own (#4727, #4744).
 - **Fewer needless audit parks and dropped fixes:** an audit no longer parks on a finding the code already repairs, nor drops a fix because it adds a test of code your branch already changed (#4741, #4748).
 
 ### Removed
@@ -21,7 +21,10 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Fixed
 
-- **GAIA's checks now read a command that is split over lines with a backslash:** a force push to main, a hard reset or a commit that skips the hooks was refused on one line and let through when it was split. A `gh pr merge` split after another command also got past the audit check, and split pull request commands got past the title, draft and fork checks (#4760, #4764).
+- **GAIA's checks now read a command that is split over lines with a backslash:** a force push to main, a hard reset or a commit that skips the hooks was refused on one line and let through when it was split. A `gh pr merge` split after another command also got past the audit check, and split pull request commands got past the title, draft and fork checks (#4760, #4764). `git stash pop` or `drop` of your branch's own entry is no longer refused because the same command also holds a `$( )`.
+- **The audit repairs a requirement it finds broken while it checks its own fixes:** such a Minor was only listed, with no word that it breaks a stated requirement. `gaia audit run` now checks the claim against the brief and repairs the Minor while it has a repair left, and otherwise lists it with the requirement it breaks (#4723).
+- **An unattended audit no longer ends clean on a Major in a protected file:** when a later review raised a Minor there to Major, the run listed it. It now stops for a person, as for any other Major it may not fix (#4712).
+- **The pull request review of a narrow specialist rerun no longer misses a change your branch took back:** a commit that put a file back to its state before a catch-up merge, which undoes the base branch's change, was left out of that review (#4767).
 
 ## [2.4.8] - 2026-12-31
 

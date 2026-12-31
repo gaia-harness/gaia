@@ -25,6 +25,8 @@ import {write} from './gate-manifest-repo.js';
 import {broken, byText, fixesOf, ownFixRun, SOURCE} from './own-fix-world.js';
 import {byId, harness, MAJOR, MINOR, raise, stopOf} from './run-harness.js';
 
+const STATED = {id: 'R1', text: 'a stated text'};
+
 const LISTED_BREAK = {admittedAs: 'fix-break', outcome: 'recorded'};
 
 describe('the specialist audit', () => {
@@ -61,7 +63,7 @@ describe('the specialist audit', () => {
     expect(byId(run.context, 'fix-review-1#1')?.outcome).toBe('recorded');
   });
 
-  test('records a rare and harmless one without the requirement nothing checked', async () => {
+  test('records a rare and harmless one without the requirement the brief does not confirm', async () => {
     const run = harness({
       reviews: {
         'fix-review-1': [
@@ -74,6 +76,8 @@ describe('the specialist audit', () => {
         review: [MAJOR],
       },
     });
+
+    run.context.call = async () => callResult({result: 'BRIEF-SILENT'});
 
     expect(await stopOf(run)).toBeUndefined();
 
@@ -101,6 +105,26 @@ describe('the specialist audit', () => {
       id: 'R1',
       text,
     });
+  });
+
+  test('has the claim of a new Minor the fix did not break checked', async () => {
+    const text = 'the list keeps every row';
+    const run = harness({
+      reviews: {
+        'fix-review-1': [
+          {...MINOR, requirement: {id: 'R1', text}, workedBefore: false},
+        ],
+        review: [MAJOR],
+      },
+    });
+
+    run.context.state.requirements = [{id: 'R1', source: 'issue #1', text}];
+    run.context.isUnacceptedAuthored = () => true;
+    run.context.call = async () => callResult({result: 'BRIEF-SILENT'});
+
+    await stopOf(run);
+
+    expect(byId(run.context, 'fix-review-1#1')?.requirement).toBeUndefined();
   });
 
   test('has the claim of an earlier finding it broke checked, and marks it unchecked until then', () => {
@@ -308,26 +332,32 @@ describe('the specialist audit', () => {
     expect(held.admittedAs).toBe('fix-break');
   });
 
-  test.each<[string, Partial<Finding>, boolean]>([
-    ['an earlier finding reported again', {}, true],
+  test.each<[string, Partial<Finding>, boolean, Partial<Finding>]>([
     [
-      'a new one the challenge step admitted',
-      {admittedAs: 'requirement'},
+      'records an earlier one, without a requirement nothing checked',
+      {},
+      true,
+      {outcome: 'recorded', recordedTag: REASON_TAGS.rareAndHarmless},
+    ],
+    [
+      'repairs a new one whose requirement the brief confirmed',
+      {admittedAs: 'requirement', isRequirementUnchecked: false},
       false,
+      {admittedAs: 'fix-break', outcome: 'open', requirement: STATED},
+    ],
+    [
+      'repairs an earlier one whose confirmed requirement has no mark',
+      {admittedAs: 'requirement'},
+      true,
+      {admittedAs: 'fix-break', outcome: 'open', requirement: STATED},
     ],
   ])(
-    'records a rare and harmless break under that reason for %s',
-    (_name, overrides, isEarlier) => {
+    'of the rare and harmless breaks, %s',
+    (_name, overrides, isEarlier, expected) => {
       const {context} = harness({});
-      const [held] = raise(context, 'review', [
-        {
-          ...BREAK,
-          ...overrides,
-          isRareAndHarmless: true,
-          requirement: {id: 'R1', text: 'a stated text'},
-        },
+      const found = raise(context, 'review', [
+        {...BREAK, ...overrides, isRareAndHarmless: true, requirement: STATED},
       ]);
-      const found = held === undefined ? [] : [held];
 
       settleMinorBreaks(context, {
         earlier: new Set(isEarlier ? found : []),
@@ -336,9 +366,9 @@ describe('the specialist audit', () => {
         repairs: unnamedRepairs(context, 'c1'),
       });
 
-      expect(held?.recordedTag).toBe(REASON_TAGS.rareAndHarmless);
-      expect(held?.requirement).toBeUndefined();
-      expect(held?.admittedAs).toBeUndefined();
+      const {admittedAs, outcome, recordedTag, requirement} = found[0] ?? {};
+
+      expect({admittedAs, outcome, recordedTag, requirement}).toEqual(expected);
     }
   );
 

@@ -4,6 +4,7 @@
  */
 import path from 'node:path';
 import {unfinishedPark} from './audit-stop.js';
+import {ownMergeDiffSince} from './follow-up.js';
 import {readPrompt} from './model.js';
 import {recheckRunFindings, writeReviewScope} from './review-scope.js';
 import {holdsSecurity} from './run-security.js';
@@ -19,9 +20,10 @@ export const script = (context: FlowContext, name: string): string =>
 /**
  * A narrow run whose earlier records ran a PR review narrows the bundle to
  * the changes since the head that review read, and returns the re-check
- * instruction the reviewer's prompt takes. Any other run, and a run that
- * holds a security finding, reviews the whole pull request, as does one whose
- * delta cannot be written.
+ * instruction the reviewer's prompt takes. Those changes hold a file a commit put
+ * back to its state before a catch-up merge, which only the diff from git's own
+ * merge shows. Any other run, and a run that holds a security finding, reviews
+ * the whole pull request, as does one whose delta cannot be written.
  */
 const narrowToDelta = (
   context: FlowContext,
@@ -40,15 +42,37 @@ const narrowToDelta = (
 
   const since = plan.prReviewedHead;
   // Read now, not at planning: a fix of this run may have committed since.
-  const paths = branchChangesSince(context, since);
+  const sincePaths = branchChangesSince(context, since);
+
+  if (sincePaths === undefined) return;
+
+  // This reviewer judges the changelog, which a review of code need not read.
+  const also = ownMergeDiffSince(context, since, {
+    isChangelogKept: true,
+    shown: sincePaths,
+  });
+
+  if (also === undefined) return;
+
+  const paths = [...new Set([...sincePaths, ...also.paths])];
 
   // With no path the delta would be empty, so the whole pull request is read.
-  if (paths === undefined || paths.length === 0) return;
+  if (paths.length === 0) return;
 
   const scope = writeReviewScope(context, {
+    also,
     from: since,
+    // In a file in both, the diff from `since` to HEAD would repeat the branch's
+    // hunks, so what the base branch brought in is diffed up to git's own merge.
+    // A conflicted file is not: any conflict markers would show as added lines.
+    incoming: {
+      paths: sincePaths.filter(
+        (file) => also.paths.includes(file) && !also.conflicted.includes(file)
+      ),
+      to: also.from,
+    },
     label: 'pr-review',
-    paths,
+    paths: sincePaths.filter((file) => !also.paths.includes(file)),
     priorFindings: [
       ...recheckRunFindings(context.state.findings),
       // Only this reviewer can see the body the seed's findings are about.
@@ -82,7 +106,11 @@ const narrowToDelta = (
   // overrides it.
   context.effects.appendFile(
     path.join(bundle, 'bundle.md'),
-    `\ndiff.patch and changed-files.txt start at ${head}, not at the merge base above.\n`
+    `\ndiff.patch and changed-files.txt start at ${head}, not at the merge base above.${
+      also.paths.length === 0 ?
+        ''
+      : ` For these files diff.patch starts at git's own merge of ${head} and the base branch instead: ${also.paths.map((file) => JSON.stringify(file)).join(', ')}. For one that git merged without a conflict and HEAD also changes from ${head}, diff.patch also shows what that merge changed since ${head}. A generated file is only named there.`
+    }\n`
   );
   context.effects.appendFile(
     path.join(bundle, 'spec.md'),

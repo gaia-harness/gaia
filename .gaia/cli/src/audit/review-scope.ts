@@ -1,7 +1,7 @@
 /** What a scoped review reads, and the findings a run leaves for the next. */
 import path from 'node:path';
 import {isFixerNote, unsettledQuestion} from './finding-notes.js';
-import {ownFixRecordFields} from './record.js';
+import {ownFixRecordFields, reviewerFields} from './record.js';
 import type {RecordFinding} from './record.js';
 import {isAdmittedClaim} from './requirement-claim.js';
 import type {Finding, FlowContext} from './state.js';
@@ -160,24 +160,10 @@ const writeScopeFiles = (
   );
 
   context.effects.writeFile(contextFile, content);
-  // What is left out here is the driver's own, kept in the record for a later
-  // run: a reviewer is handed the findings without it.
   context.effects.writeFile(
     priorFindingsFile,
     `${JSON.stringify(
-      priorFindings.map(
-        ({
-          category: _category,
-          failure_scenario: _failureScenario,
-          fix_break: _fixBreak,
-          notes: _notes,
-          question: _question,
-          raised_at: _raisedAt,
-          recorded_tag: _recordedTag,
-          unsettled: _unsettled,
-          ...finding
-        }) => finding
-      ),
+      priorFindings.map((prior) => reviewerFields(prior)),
       null,
       2
     )}\n`
@@ -189,7 +175,8 @@ const writeScopeFiles = (
 /**
  * Writes the changed hunks of `paths` between two revisions, each widened to
  * its enclosing function or section, and the earlier findings, for a scoped
- * review; `also` adds the hunks of its own paths from its own revision. Files
+ * review; `also` adds the hunks of its own paths from its own revision, and
+ * `incoming` those of its paths between `from` and its own `to`. Files
  * the merge base marks generated are listed by name only. Undefined when git
  * cannot read a diff or the merge base's attributes, or reads a shown file as
  * binary.
@@ -199,6 +186,7 @@ export const writeReviewScope = (
   {
     also = {from: '', paths: []},
     from,
+    incoming = {paths: [], to: ''},
     label,
     paths,
     priorFindings,
@@ -206,6 +194,7 @@ export const writeReviewScope = (
   }: {
     also?: {from: string; paths: readonly string[]};
     from: string;
+    incoming?: {paths: readonly string[]; to: string};
     label: string;
     paths: readonly string[];
     priorFindings: readonly PriorFinding[];
@@ -218,14 +207,19 @@ export const writeReviewScope = (
 
   // The merge base's attributes, never the reviewed revision's: a branch that
   // marks its own file generated would otherwise hide its content.
-  const all = [...new Set([...paths, ...also.paths])];
+  const all = [...new Set([...paths, ...also.paths, ...incoming.paths])];
   const generated = generatedPaths(context, context.base, all);
 
   if (generated === undefined) return undefined;
 
-  const diffs = [{from, paths}, also].flatMap((span) => {
+  const spans = [
+    {from, paths, to},
+    {...incoming, from},
+    {...also, to},
+  ];
+  const diffs = spans.flatMap((span) => {
     const shown = span.paths.filter((file) => !generated.has(file));
-    const options = {...span, attributesFile, paths: shown, to};
+    const options = {...span, attributesFile, paths: shown};
 
     // With no path, git would diff the whole range.
     return shown.length === 0 ?

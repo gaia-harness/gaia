@@ -52,6 +52,11 @@ describe('what may be a note', () => {
     ['no worst outcome', {worst_outcome: undefined}, false],
     ['a security flag', {security: true}, true],
     ['a security category', {category: 'Security'}, true],
+    [
+      'a stated requirement',
+      {requirement: {id: 'R1', text: 'a stated text'}},
+      false,
+    ],
   ])('one with %s is a Minor', (_name, overrides, isSecurity) => {
     const {found, noteFindings} = added({...NOTE, ...overrides});
 

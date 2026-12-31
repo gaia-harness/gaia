@@ -6,6 +6,7 @@ import {settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
 import {askBrief, briefVerdict} from './brief-dispute.js';
 import {settleEach} from './challenge.js';
+import {isHarmless, recordHarmlessBreak} from './fix-breaks.js';
 import {repliedFixFiles, setFixFiles} from './fix-files.js';
 import {unchangedSiblings} from './fix-siblings.js';
 import {isFixableMinor, isSecurityHeld} from './minor-rubric.js';
@@ -19,11 +20,14 @@ import {
 import {snapshotTree} from './tree-check.js';
 
 // Whether only the exception for a broken requirement gets `finding` a fix, or
-// (`isBreak`) its claim tags the row of an audit's own break.
+// (`isOwnFixReview`) no check has read a claim its row or its repair rests on.
 const needsAdmission = (
   context: FlowContext,
   finding: Finding,
-  {isBreak, siblings}: {isBreak: boolean; siblings: readonly Finding[]}
+  {
+    isOwnFixReview,
+    siblings,
+  }: {isOwnFixReview: boolean; siblings: readonly Finding[]}
 ): boolean =>
   finding.outcome === 'open' &&
   finding.requirement !== undefined &&
@@ -33,8 +37,8 @@ const needsAdmission = (
   !isAcceptedFinding(settlingAccepts(context.state), finding) &&
   !isSecurityHeld(context, finding) &&
   (siblings.includes(finding) ||
-    (!isCriticalOrMajor(finding) &&
-      (isBreak || !isFixableMinor(context, finding))));
+    isOwnFixReview ||
+    (!isCriticalOrMajor(finding) && !isFixableMinor(context, finding)));
 
 const admitOne = async (
   context: FlowContext,
@@ -61,6 +65,15 @@ const admitOne = async (
   } else {
     delete finding.requirement;
     finding.isRequirementRejected = true;
+
+    // Only a break an earlier run left, or one that gained its claim since, is
+    // asked here already marked `fix-break`.
+    if (finding.admittedAs === 'fix-break' && isHarmless(finding)) {
+      // Nobody read the brief when the call failed, so `isRareAndHarmless` comes
+      // off and neither this check nor the caller's settling records the break.
+      if (reply === undefined) delete finding.isRareAndHarmless;
+      else recordHarmlessBreak(finding);
+    }
   }
 
   logEvent(context, {
@@ -90,16 +103,38 @@ const uncheckedBreaks = (context: FlowContext): Finding[] => {
 };
 
 /**
+ * Called before a review, returns what lists the earlier Minors its re-reports
+ * gave a claim, including one the review does not return as a finding.
+ */
+export const trackGainedClaims = ({
+  state,
+}: Pick<FlowContext, 'state'>): (() => Finding[]) => {
+  const unclaimed = state.findings.filter(
+    ({requirement}) => requirement === undefined
+  );
+
+  return () =>
+    unclaimed.filter(
+      (finding) =>
+        finding.requirement !== undefined && !isCriticalOrMajor(finding)
+    );
+};
+
+/**
  * Admits to the fix each open finding whose stated requirement a second reading
  * of the brief agrees it breaks. Any other answer, and a call that failed,
- * takes the claim back, so the finding is handled as one that made none. A call
- * that stops the run leaves the claim marked unchecked.
- * With `isBreak`, `findings` are Minors the audit's own fix broke.
+ * takes the claim back. A rare and harmless finding already marked `fix-break`
+ * is then recorded when the check answered, and loses its harmless mark when the
+ * call failed, so a fix takes it. A call that stops the run leaves the claim
+ * marked unchecked.
+ * With `isOwnFixReview`, `findings` are ones a review of the audit's own fix
+ * answered about, and each unchecked claim is checked, also on a finding a fix
+ * takes anyway.
  */
 export const admitRequirementBreaks = async (
   context: FlowContext,
   findings: readonly Finding[],
-  {isBreak = false}: {isBreak?: boolean} = {}
+  {isOwnFixReview = false}: {isOwnFixReview?: boolean} = {}
 ): Promise<void> => {
   const claiming = findings.filter(
     ({requirement}) => requirement !== undefined
@@ -110,7 +145,7 @@ export const admitRequirementBreaks = async (
   const asked = [
     ...new Set([
       ...claiming.filter((finding) =>
-        needsAdmission(context, finding, {isBreak, siblings})
+        needsAdmission(context, finding, {isOwnFixReview, siblings})
       ),
       ...uncheckedBreaks(context),
     ]),

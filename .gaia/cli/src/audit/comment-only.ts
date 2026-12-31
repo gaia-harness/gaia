@@ -247,13 +247,16 @@ export const isCommentOrClassOnly = (ts: Ts, change: TextChange): boolean =>
 /**
  * `code` less each generated bundle whose changed sources among `paths` are all
  * proven comment-only: a bundle keeps some comments, and no proof can read it.
+ * One in `remoded`, added, deleted or given another mode, stays.
  */
 const withoutCommentOnlyBundles = (
   context: FlowContext,
   paths: readonly string[],
-  code: readonly string[]
+  {code, remoded}: {code: readonly string[]; remoded: ReadonlySet<string>}
 ): string[] => {
   const rebuilt = code.filter((bundle) => {
+    if (remoded.has(bundle)) return false;
+
     const sources = paths.filter((source) => isRebuiltBy(bundle, [source]));
 
     return (
@@ -327,5 +330,5 @@ export const selectCodeChanges = (
     );
   });
 
-  return withoutCommentOnlyBundles(context, paths, code);
+  return withoutCommentOnlyBundles(context, paths, {code, remoded});
 };

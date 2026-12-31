@@ -2,17 +2,21 @@
 import {describe, expect, test} from 'vitest';
 import {readFileSync, rmSync} from 'node:fs';
 import path from 'node:path';
+import {carryFixBreaks} from '../carried-breaks.js';
 import {runAudit} from '../index.js';
 import {TEST_VALUE_SOURCE} from '../state.js';
+import {callResult} from './challenge-fixtures.js';
 import {PROTECTED_CODE} from './fix-review-world.js';
 import {write} from './gate-manifest-repo.js';
 import {captureOutput, OPTIONS, passingEffects} from './index-harness.js';
 import {
   broken,
+  BROKEN,
   byText,
   fixesOf,
   ownFixRun,
   parkedOn,
+  recordAt,
   reported,
 } from './own-fix-world.js';
 
@@ -508,22 +512,51 @@ describe("the default audit's review of its own fix", () => {
     expect(byText(run, 'the last row is gone')?.outcome).toBe('recorded');
   });
 
-  test('publishes no requirement claim that no check of the brief read', async () => {
-    const text = 'The list shows every row the person saved.';
-    const run = ownFixRun({
-      reviews: [
-        [reported({requirement: {id: 'Q1', text}, worked_before: false})],
-      ],
-    });
+  test.each([true, false])(
+    'spends no repair on a harmless break reported again with a claim the brief rejects, worked_before %s',
+    async (workedBefore) => {
+      const text = 'the list keeps every row';
+      const run = ownFixRun({
+        findings: [],
+        reviews: [
+          [
+            reported({
+              id: BROKEN.id,
+              rare_and_harmless: true,
+              requirement: {id: 'R1', text},
+              worked_before: workedBefore,
+            }),
+          ],
+        ],
+        route: 'light',
+      });
+      const review = run.context.call;
 
-    run.context.state.requirements = [{id: 'Q1', source: 'message', text}];
-    await run.run();
+      run.context.state.requirements = [{id: 'R1', source: 'issue #1', text}];
+      run.context.call = async (spec) =>
+        spec.kind === 'dispute' ?
+          callResult({result: 'BRIEF-SILENT'})
+        : review(spec);
+      recordAt(run, run.context.preAuditHead);
+      carryFixBreaks(run.context);
+      await run.run();
 
-    expect(run.context.state.leftovers).toMatchObject([
-      {summary: 'the last row is gone'},
-    ]);
-    expect(run.context.state.leftovers[0]?.requirement).toBeUndefined();
-  });
+      expect(fixesOf(run)).toEqual(['fix review own-fix-review-1#1']);
+      expect(run.context.state.findings).toMatchObject([
+        {
+          notes: expect.arrayContaining([
+            "an audit's fix broke it: rare and harmless, recorded",
+          ]),
+          outcome: 'recorded',
+        },
+      ]);
+      expect(
+        run.context.state.findings[0]?.notes.filter((note) =>
+          note.includes('rare and harmless')
+        )
+      ).toHaveLength(1);
+    }
+  );
 
   test('repairs what claims to be rare and harmless but is a Major', async () => {
     const run = ownFixRun({

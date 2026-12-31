@@ -42,7 +42,7 @@ export {isTestFile} from './tier-prose.js';
 
 /** What a narrow run covers, and what it re-checks. */
 export type NarrowPlan = {
-  /** Where the delta starts: the head the seed's review read, the head a clean run left for a follow-up check, or the merge base for the whole branch. */
+  /** The head the seed's review read, the head a clean run left for a follow-up check, or the merge base for the whole branch. The delta starts here, except in a follow-up review (`reviewFrom`). */
   ancestor: string;
   /** The seed holds a Minor on the PR description, which has changed since the seed's run. */
   isDescriptionChanged?: true;
@@ -62,7 +62,7 @@ export type NarrowPlan = {
   reason: string;
   /** When the seed's record was written; absent, no accept counts as given before it. */
   recordedAt?: string;
-  /** Git's own merge of `ancestor` and the base branch, which a follow-up review diffs from in place of `ancestor`. */
+  /** What a follow-up review diffs from: git's own merge of `ancestor` and the base branch, or `ancestor` itself when nothing came in. */
   reviewFrom?: string;
   tier: 'delta' | 'prose' | 'settled';
 };

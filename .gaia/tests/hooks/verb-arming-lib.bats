@@ -1207,6 +1207,7 @@ write_conflicted_library() {
     . "$1" || exit 9
     text="$2"
     gaia_verb_arm_unwrap "$text"
+    [ "$GAIA_VERB_ARM_UNWRAPPED" != "$text" ] || exit 3
     [ "${#GAIA_VERB_ARM_UNWRAPPED}" -eq "${#text}" ] || exit 1
     LC_ALL=C
     [ "${#GAIA_VERB_ARM_UNWRAPPED}" -eq "${#text}" ] || exit 2

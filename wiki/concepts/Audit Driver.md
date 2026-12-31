@@ -24,10 +24,11 @@ After a clean run, a later run is a **follow-up check** when it safely can be. I
 
 - **No model call** when the branch's own changes since are none, or only `CHANGELOG.md`, JavaScript or TypeScript comments, and docs that no tool reads and Claude does not read as instructions. A catch-up merge that git made by itself is no change of the branch's own.
 - **One review** of the branch's own new changes otherwise, which lists a Minor. With `--specialist`, the normal later run takes its place.
-- A Critical, Major or security finding, a failing final gate step or a red required check turns it into the normal later run above, in the same run. So does a changed protected or enforcement path, unless only the base branch changed it. Once a person has accepted a finding on the pull request, or when such a conflict makes the later run review the whole branch, the normal later run takes its place.
+- A Critical, Major or security finding, a failing final gate step or a red required check turns it into the normal later run above, in the same run.
+- The normal later run takes its place when a protected or enforcement path changed, unless only the base branch changed it, once a person has accepted a finding on the pull request, or when such a conflict makes the later run review the whole branch.
 
 <!-- gaia:maintainer-only:start -->
-The kinds of protected path that a normal later run may still review narrowly are `narrowableKinds` in `.gaia/cli/src/audit/tier-paths.ts`. Score a new kind on the [[Audit Reliability Floor]] before you add it. For what starts a follow-up check and what ends one, read `follow-up.ts` and `follow-up-flow.ts` in `.gaia/cli/src/audit/`.
+The kinds of protected path that a normal later run may still review narrowly are `narrowableKinds` in `.gaia/cli/src/audit/tier-paths.ts`. Score a new kind on the [[Audit Reliability Floor]] before you add it. A changed CLI bundle proven to be a rebuild of its source neither rules out a follow-up check nor needs its review. For what starts one and what ends one, read `follow-up.ts` and `follow-up-flow.ts` in `.gaia/cli/src/audit/`.
 <!-- gaia:maintainer-only:end -->
 
 ## What counts as a requirement
@@ -96,7 +97,7 @@ A default audit reviews what it committed, unless that changed only comments and
 
 A run makes at most two of these reviews, with one repair between them. A fix of a red required check is reviewed past that bound. A break found when no repair is left parks the run when it is a Critical, a Major or a security finding. A Minor is listed.
 
-A Minor that the audit's own fix broke is listed without a repair when it is rare and harmless or no user would notice it. Any other is repaired while the run has a repair left, and listed when it has none: tagged with the stated requirement it breaks, when it breaks one. For a Minor not held as a security finding, the full specialist audit follows the same rule in every review of a fix.
+A Minor that the audit's own fix broke and that breaks no stated requirement is listed without a repair when it is rare and harmless or no user would notice it. Any other is repaired while the run has a repair left, and listed when it has none: tagged with the stated requirement it breaks, when it breaks one. For a Minor not held as a security finding, the full specialist audit follows the same rule in every review of a fix.
 
 - **The next normal run** takes up a break that was still there when the run ended, parked or clean. A follow-up check only keeps it listed. No other parked finding is held this way, nor is a break held as a security finding: when the next run audits in full, such a finding counts again only when the new review raises it.
 - **An earlier record that cannot be read**: when the reason names one, every run keeps parking until a person moves or deletes that file.

@@ -12,6 +12,7 @@ import {
   isHarmless,
   keepsUnnoticed,
   markFixBreak,
+  mayBreakRequirement,
   recordHarmlessBreak,
   recordReviewed,
   unnamedRepairs,
@@ -20,7 +21,10 @@ import {changedPaths} from './path-classes.js';
 import {hasOwnFixPrompt} from './prompt-parts.js';
 import {REASON_TAGS} from './reason-tags.js';
 import type {ReasonTag} from './reason-tags.js';
-import {admitRequirementBreaks} from './requirement-admit.js';
+import {
+  admitRequirementBreaks,
+  trackGainedClaims,
+} from './requirement-admit.js';
 import {withReopened} from './run-repair.js';
 import type {runReview} from './run-review.js';
 import {isFlagged} from './run-security.js';
@@ -124,10 +128,12 @@ const isSeriousFixCode = (finding: Finding): boolean =>
 /**
  * Reviews what the audit committed since `reviews.reviewedTo`, and returns the
  * findings a repair takes: what the commits broke, faulty code they wrote that
- * is Critical, Major or security, and the earlier findings they did not repair.
- * It records any other defect, such as an older one or a weak test the commits
- * added, and an `isHarmless` break that is not kept as a note
- * (`note-finding.ts`); one no user would notice was recorded as it was raised.
+ * is Critical, Major or security, the earlier findings they did not repair, and
+ * any other new finding that a check of the brief agrees breaks a stated
+ * requirement. It records any other defect, such as an older one or a weak test
+ * the commits added, and an `isHarmless` break that breaks no such requirement
+ * and is not kept as a note (`note-finding.ts`); one no user would notice was
+ * recorded as it was raised.
  * It makes no call when they changed only comments and docs, or when the merge
  * base has no prompt for this review.
  */
@@ -161,6 +167,7 @@ export const reviewOwnFixes = async (
   const repairs = unnamedRepairs(context, after);
   const {isMissedBreakRepair, mayBeMissedRepair} = repairs;
   const earlier = beforeFixReview(context);
+  const gainedClaims = trackGainedClaims(context);
 
   const {found} = await withReopened(context, async () =>
     steps.runReview(
@@ -186,21 +193,33 @@ export const reviewOwnFixes = async (
     ].includes(true);
   };
 
+  const isRecordedHarmless = ({recordedTag}: Finding): boolean =>
+    recordedTag === REASON_TAGS.rareAndHarmless;
+  const harmlessBeforeCheck = new Set(judged.filter(isRecordedHarmless));
+  // The loop below would record or repair again a break that the brief's check
+  // has just recorded as harmless.
+  const isLeftToSettle = (finding: Finding): boolean =>
+    !isRecordedHarmless(finding) || harmlessBeforeCheck.has(finding);
+
   // The marks go on even when a check stops the run, since its record is how a
   // later run learns of the breaks.
   try {
     await admitRequirementBreaks(
       context,
-      judged.filter(
-        (finding) =>
-          isBrokenByFix(finding) &&
-          !isHarmless(finding) &&
-          !isCriticalOrMajor(finding)
-      ),
-      {isBreak: true}
+      // A Critical or Major that is an earlier finding, or that the fix broke, is
+      // repaired whatever it claims.
+      [
+        ...judged.filter(
+          (finding) =>
+            !isCriticalOrMajor(finding) ||
+            (!earlier.has(finding) && !isBrokenByFix(finding))
+        ),
+        ...gainedClaims(),
+      ],
+      {isOwnFixReview: true}
     );
   } finally {
-    for (const finding of judged) {
+    for (const finding of judged.filter(isLeftToSettle)) {
       const isNew = !earlier.has(finding);
       const isBroken = isBrokenByFix(finding);
 
@@ -214,13 +233,18 @@ export const reviewOwnFixes = async (
         delete finding.requirement;
       }
 
-      if (isBroken && isHarmless(finding)) {
+      if (
+        isBroken &&
+        isHarmless(finding) &&
+        !mayBreakRequirement(finding, {isNew})
+      ) {
         recordHarmlessBreak(finding);
       } else if (isBroken) {
         markFixBreak(finding);
         toRepair.push(finding);
       } else if (
         isNew &&
+        finding.requirement === undefined &&
         (finding.isFromFix === true || !mayBeMissedRepair(finding))
       ) {
         recordReviewed(finding, unrepairedReason(finding));

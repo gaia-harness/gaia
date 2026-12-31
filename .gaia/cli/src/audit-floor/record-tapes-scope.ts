@@ -1,5 +1,6 @@
 /** What each narrowed review of a recorded run was shown. */
 import {realEffects} from '../audit/effects.js';
+import {ownMergeDiffSince} from '../audit/follow-up.js';
 import {
   generatedAttributeArguments,
   parseGeneratedPaths,
@@ -38,11 +39,10 @@ const attributeSourceGit = (args: string[], root: string): string => {
 };
 
 /**
- * The new-side lines of each of `paths` a scoped review shows between two
- * heads, from the same diff the driver writes into the review's scope. A file
- * the driver lists as generated, by name only, is given no lines. Undefined
- * when a file it shows reads as binary: the driver then widens the review to
- * the whole branch.
+ * The new-side lines of each of `paths` a scoped review shows between `from`
+ * and `to`, from a diff with the driver's own arguments. A file the driver lists
+ * as generated, by name only, is given no lines. Undefined when a file it shows
+ * reads as binary: the driver then widens the review to the whole branch.
  */
 const scopeRanges = (
   {attributesFile, root}: {attributesFile: string; root: string},
@@ -93,17 +93,41 @@ const scopeTape = (
 ): ReviewScopeTape =>
   ranges === undefined ? {from, isWidened: true, ranges: {}} : {from, ranges};
 
-/** The paths the pull request review narrows to, read with `head` checked out. */
-const prReviewPaths = (
+type Span = {from: string; paths: string[]};
+
+/**
+ * The diffs up to `head` that hold the lines a narrowed pull request review
+ * shows, as `narrowToDelta` (pr-review-bundle.ts) picks them, read with `head`
+ * checked out. No diff when the driver finds no path to narrow to, or cannot
+ * list them: it then reviews the whole pull request.
+ */
+const prReviewSpans = (
   {base, root}: {base: string; root: string},
   {from, head}: {from: string; head: string}
-): string[] | undefined => {
+): Span[] => {
   execGaiaGit(['checkout', '-q', '--detach', '-f', head], root);
 
-  return branchChangesSince(
-    {base, effects: realEffects, root} as unknown as FlowContext,
-    from
-  );
+  const context = {base, effects: realEffects, root} as unknown as FlowContext;
+  const paths = branchChangesSince(context, from);
+  const also =
+    paths === undefined ? undefined : (
+      ownMergeDiffSince(context, from, {isChangelogKept: true, shown: paths})
+    );
+
+  if (paths === undefined || also === undefined) return [];
+
+  const {conflicted, from: ownMerge, paths: alsoPaths} = also;
+
+  return [
+    // The driver diffs a conflicted file only from git's own merge.
+    {
+      from,
+      paths: paths.filter(
+        (file) => !alsoPaths.includes(file) || !conflicted.includes(file)
+      ),
+    },
+    {from: ownMerge, paths: alsoPaths},
+  ].filter((span) => span.paths.length > 0);
 };
 
 /**
@@ -123,19 +147,23 @@ export const reviewScopes = (
     scopeTape(ancestor, scopeRanges(roots, {base, from: ancestor, paths, to}));
 
   const prReview = (from: string, to: string): ReviewScopeTape => {
-    const changed =
-      hasSecurity ? undefined : (
-        prReviewPaths({base, root: roots.root}, {from, head: to})
-      );
+    const spans =
+      hasSecurity ?
+        []
+      : prReviewSpans({base, root: roots.root}, {from, head: to});
+    const ranges: Record<string, LineRange[]> = {};
 
-    // The driver reviews the whole pull request when it finds no path to
-    // narrow to, or cannot list them.
-    return scopeTape(
-      from,
-      changed === undefined || changed.length === 0 ?
-        undefined
-      : scopeRanges(roots, {base, from, paths: changed, to})
-    );
+    for (const span of spans) {
+      const shown = scopeRanges(roots, {...span, base, to});
+
+      if (shown === undefined) return scopeTape(from, undefined);
+
+      for (const [file, lines] of Object.entries(shown)) {
+        ranges[file] = [...(ranges[file] ?? []), ...lines];
+      }
+    }
+
+    return scopeTape(from, spans.length === 0 ? undefined : ranges);
   };
 
   return {

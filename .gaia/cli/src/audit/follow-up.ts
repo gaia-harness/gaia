@@ -1,11 +1,11 @@
 /**
  * Whether a follow-up check can settle what changed since a clean run, and
  * which kind: `settled` makes no model call, because the branch's own new
- * changes are none, or only comments and docs; `review` takes one review of
- * them. A catch-up that git merged by itself is no change of the branch's own,
- * whatever it brings in. One for which `whyCatchUpUnseen` gives a reason
- * refuses, as do changes that cannot be read, which leaves the run `tier.ts`
- * plans.
+ * changes are none, or only comments, docs and CLI bundles proven to be rebuilds
+ * of their source; `review` takes one review of them. A catch-up that git merged
+ * by itself is no change of the branch's own, whatever it brings in. One for
+ * which `whyCatchUpUnseen` gives a reason refuses, as do changes that cannot be
+ * read, which leaves the run `tier.ts` plans.
  */
 import {CLI_BUNDLES} from './bundle-check.js';
 import {tryReadEnforcementPaths} from './fix-routing.js';
@@ -16,7 +16,7 @@ import {signalPathMatcher} from './signal.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
 import {git} from './step-helpers.js';
-import {fullAuditNeeds} from './tier-paths.js';
+import {fullAuditNeeds, whyChangesNeedFullReview} from './tier-paths.js';
 import {
   findSeed,
   hasUnreadStories,
@@ -41,7 +41,8 @@ type FollowUpResult = {followUp: FollowUp; ok: true} | {ok: false; why: string};
 
 const refused = (why: string): FollowUpResult => ({ok: false, why});
 
-// An entry for the change itself, which no review has to read.
+// An entry for the change itself, which no review of code has to read; the PR
+// review gets it through `isChangelogKept`.
 const CHANGELOG = 'CHANGELOG.md';
 
 // A run that settled without a review and then parked, as on CI, read nothing,
@@ -200,9 +201,12 @@ const conflictedSince = (
 /**
  * Why a review of the changes since `head` can miss part of a catch-up: a
  * conflict resolved to the branch's side drops what the base branch changed
- * there, and the diff from `head` does not show it. The changelog and the CLI
- * bundles do not count: no review has to read the one, and the others are
- * rebuilt from source files whose own conflicts count.
+ * there. The diff from `head` does not show it, and git's own merge
+ * (`ownChangesSince`) is no clean text to diff from there: it holds conflict
+ * markers, or one side alone. The changelog and the CLI bundles do not count: no
+ * review of code has to read the one, which the PR review gets through
+ * `isChangelogKept`, and the others are rebuilt from source files whose own
+ * conflicts count.
  */
 export const whyCatchUpUnseen = (
   context: FlowContext,
@@ -228,15 +232,17 @@ export const whyCatchUpUnseen = (
 };
 
 /**
- * The branch's own changes since `head`: the paths that differ from git's own
- * merge of it and the base branch, `from`, which is `head` itself when nothing
- * came in. A file a later commit put back to what it was before the catch-up
- * differs from that merge and not from `head`. Undefined when git cannot say.
+ * The branch's own changes since `head`, less `CHANGELOG.md` unless
+ * `isChangelogKept`: the paths that differ from git's own merge of it and the
+ * base branch, `from`, which is `head` itself when nothing came in. A file a
+ * later commit put back to what it was before the catch-up differs from that
+ * merge and not from `head`. Undefined when git cannot say.
  */
-export const ownChangesSince = (
+const ownChangesSince = (
   context: FlowContext,
-  head: string
-): undefined | {from: string; paths: string[]} => {
+  head: string,
+  {isChangelogKept = false}: {isChangelogKept?: boolean} = {}
+): undefined | {conflicted: string[]; from: string; paths: string[]} => {
   const caughtUp = catchUp(context, head);
 
   if (caughtUp === undefined) return undefined;
@@ -245,10 +251,47 @@ export const ownChangesSince = (
 
   return changed === undefined ? undefined : (
       {
+        conflicted: caughtUp.conflicted,
         from: caughtUp.tree,
-        paths: changed.filter((file) => file !== CHANGELOG),
+        paths: changed.filter((file) => isChangelogKept || file !== CHANGELOG),
       }
     );
+};
+
+/**
+ * What a review handed the diff of `shown` from `head` has to be shown as well:
+ * `ownChangesSince`, less each file whose diff from git's own merge would repeat
+ * the one from `head`. No paths when nothing came in; undefined when git cannot
+ * say. `from` holds conflict markers, or one side alone, in a
+ * `conflicted` file.
+ */
+export const ownMergeDiffSince = (
+  context: FlowContext,
+  head: string,
+  {
+    isChangelogKept,
+    shown,
+  }: {isChangelogKept?: boolean; shown: readonly string[]}
+): undefined | {conflicted: string[]; from: string; paths: string[]} => {
+  const own = ownChangesSince(context, head, {isChangelogKept});
+
+  if (own === undefined) return undefined;
+  if (own.from === head) return {conflicted: [], from: head, paths: []};
+
+  const mergeChanged = changedPaths(context, `${head}..${own.from}`);
+
+  if (mergeChanged === undefined) return undefined;
+
+  // Git's own merge holds what `head` does in each of these.
+  const shownTwice = new Set(
+    shown.filter((file) => !mergeChanged.includes(file))
+  );
+
+  return {
+    conflicted: own.conflicted,
+    from: own.from,
+    paths: own.paths.filter((file) => !shownTwice.has(file)),
+  };
 };
 
 /** The paths both the branch and what the base branch brought in since `cleanHead` change; undefined when git cannot list them. */
@@ -345,11 +388,14 @@ export const planFollowUp = (
   }
 
   const {from: reviewFrom, paths} = own;
-  const [need] = fullAuditNeeds(context, [
+  const needs = fullAuditNeeds(context, [
     ...new Set([...paths, ...shared.filter((file) => file !== CHANGELOG)]),
   ]);
+  const blocking = needs.find(
+    ({protectedFile = ''}) => !CLI_BUNDLES.includes(protectedFile)
+  );
 
-  if (need !== undefined) return refused(need.reason);
+  if (blocking !== undefined) return refused(blocking.reason);
 
   const unseen = whyCatchUpUnseen(context, cleanHead);
 
@@ -365,11 +411,22 @@ export const planFollowUp = (
     );
   }
 
-  const kind = isProven(context, reviewFrom, paths) ? 'settled' : 'review';
+  // Every need left is a CLI bundle, and one no rebuild proves refuses below.
+  const bundles = new Set(needs.map(({protectedFile}) => protectedFile));
+  const unproven = paths.filter((file) => !bundles.has(file));
+  const kind = isProven(context, reviewFrom, unproven) ? 'settled' : 'review';
 
   if (kind === 'review' && route === 'specialist') {
     return refused('a specialist audit reads the new changes itself');
   }
+
+  // Last, so a rebuild is paid for only when nothing else refuses.
+  const unprovenBundle = whyChangesNeedFullReview(context, {
+    needs,
+    range: `${reviewFrom}..HEAD`,
+  });
+
+  if (unprovenBundle !== undefined) return refused(unprovenBundle);
 
   return {followUp: {cleanHead, kind, paths, reviewFrom, seed}, ok: true};
 };

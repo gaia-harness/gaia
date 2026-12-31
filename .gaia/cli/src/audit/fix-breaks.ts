@@ -1,9 +1,9 @@
 /**
  * What the audit's own fix broke: which findings of a fix review name a break,
  * and the one rule both audits settle such a Minor by when it is not held as
- * security. One that no user would notice, or that is rare and harmless, is
- * recorded. Any other is repaired while a repair is left, and listed when none
- * is (`settleLeftovers`).
+ * security. One that breaks no stated requirement, and that no user would
+ * notice or that is rare and harmless, is recorded. Any other is repaired while
+ * a repair is left, and listed when none is (`settleLeftovers`).
  */
 import {recordedAccepts, settlingAccepts} from './accept-settle.js';
 import {isAcceptedFinding} from './accept.js';
@@ -52,17 +52,32 @@ export const markFixBreak = (finding: Finding): void => {
 
 /**
  * Whether the review of an audit's fix says that fix broke `finding`. An answer
- * with no `worked_before` may be naming a break, so only a plain no keeps a new
- * finding from being repaired.
+ * with no `worked_before` may be naming a break, so a new finding with
+ * none counts as one.
  */
 export const isBreak = ({workedBefore}: Finding, isNew: boolean): boolean =>
   isNew ? workedBefore !== false : workedBefore === true;
 
-/** Whether `finding` is a rare and harmless Minor, which no repair is spent on. */
+/** Whether `finding` is a rare and harmless Minor. */
 export const isHarmless = (finding: Finding): boolean =>
   finding.isRareAndHarmless === true &&
   !finding.isSecurity &&
   !isCriticalOrMajor(finding);
+
+/**
+ * Whether a check of the brief was asked about the requirement `finding` still
+ * claims, and agreed or has yet to answer: no `isHarmless` record settles such a
+ * break. A rejected claim is deleted. A finding raised again takes an admitted
+ * claim from the entry it replaces without that entry's mark, so one that is not
+ * new is also read by `isAdmittedClaim`.
+ */
+export const mayBreakRequirement = (
+  finding: Finding,
+  {isNew}: {isNew: boolean}
+): boolean =>
+  finding.requirement !== undefined &&
+  (finding.isRequirementUnchecked !== undefined ||
+    (!isNew && isAdmittedClaim(finding)));
 
 const isBreakRepair = ({admittedAs}: Finding): boolean =>
   admittedAs === 'fix-break';
@@ -331,8 +346,9 @@ const settleBreak = (
     finding.requirement === undefined
   ) {
     recordReviewed(finding, {note, tag: REASON_TAGS.unnoticed});
-  } else if (isHarmless(finding)) recordHarmlessBreak(finding);
-  else markFixBreak(finding);
+  } else if (isHarmless(finding) && !mayBreakRequirement(finding, {isNew})) {
+    recordHarmlessBreak(finding);
+  } else markFixBreak(finding);
 };
 
 /**
@@ -345,8 +361,7 @@ export const releasedBreaksToCheck = (context: FlowContext): Finding[] =>
     (finding) =>
       heldBreaks.has(finding) &&
       isUnsettledMinor(context, finding) &&
-      !isSecurityHeld(context, finding) &&
-      !isHarmless(finding)
+      !isSecurityHeld(context, finding)
   );
 
 /** Settles each break held as security that nothing holds any longer. */
@@ -364,7 +379,11 @@ export const settleHeldBreaks = (context: FlowContext): void => {
   }
 };
 
-const minorBreaks = (
+/**
+ * The breaks `settleMinorBreaks` settles, whose stated requirement the brief has
+ * to confirm before it does.
+ */
+export const minorBreaksToCheck = (
   context: FlowContext,
   {found, ...answer}: FixReviewAnswer
 ): Finding[] => {
@@ -382,16 +401,6 @@ const minorBreaks = (
 };
 
 /**
- * The breaks `settleMinorBreaks` would list or repair, whose stated requirement
- * the brief has to confirm before it settles them.
- */
-export const minorBreaksToCheck = (
-  context: FlowContext,
-  answer: FixReviewAnswer
-): Finding[] =>
-  minorBreaks(context, answer).filter((finding) => !isHarmless(finding));
-
-/**
  * Settles each open Minor a fix review of the specialist audit says the fix
  * broke, by the rule at the top of this file. Its Critical and Major breaks take
  * the challengers and the judge, as any other does, and a Minor held as security
@@ -403,7 +412,7 @@ export const settleMinorBreaks = (
 ): void => {
   const {earlier, repairs} = answer;
 
-  for (const finding of minorBreaks(context, answer)) {
+  for (const finding of minorBreaksToCheck(context, answer)) {
     const isNew = !earlier.has(finding);
     const answered = {
       isMissed: isNew && isMissedRepair(finding, repairs),

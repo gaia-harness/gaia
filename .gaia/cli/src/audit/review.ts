@@ -16,6 +16,7 @@ import {readPrompt} from './model.js';
 import {namedSeverity} from './named-severity.js';
 import {
   addNote,
+  harmlessNoteMark,
   isGradedNote,
   readNote,
   withSecurityMark,
@@ -350,6 +351,7 @@ export const addFindings = (
         isSecurity: entry.security === true,
         ...(entry.sibling === true ? {isSibling: true} : {}),
         ...ownFixFields(entry),
+        ...harmlessNoteMark(entry),
         line: citedLine(entry.line),
         notes: [],
         outcome: 'open',

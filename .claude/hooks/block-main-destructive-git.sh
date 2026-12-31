@@ -80,10 +80,11 @@ gaia_hook_payload_read_or_refuse "$payload" block-main-destructive-git.sh
 command=$GAIA_HOOK_COMMAND
 
 # A command continued over lines with a backslash is read joined as well as line
-# by line, because the walk below cuts at every newline. Neither reading alone is
-# enough: the join can take a comment's end for text (the honest limits in
-# block-sensitive-read.sh) and fold the next command into that comment. Joined
-# before the fast path, which a `git` glued to its backslash would not match.
+# by line, because the walk below cuts at every newline. For that walk neither
+# reading alone is enough: the join can take a comment's end for text (the honest
+# limits in block-sensitive-read.sh) and fold the next command into that comment.
+# Joined before the fast path, which a `git` glued to its backslash would not
+# match.
 joined_command=''
 case "$command" in
   *$'\\\n'*)
@@ -332,6 +333,7 @@ while IFS= read -r segment; do
   if [ "$segment" = "$walk_reset" ]; then
     lead_cd=""
     cd_ambiguous=0
+    _stash_shifted=0
     continue
   fi
 
