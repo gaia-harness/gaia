@@ -21,7 +21,7 @@ import {porcelainZPaths} from '../../util/git-status.js';
 export type CommandRunner = (
   command: string,
   args: readonly string[],
-  options: {cwd: string; timeout?: number}
+  options: {cwd: string; killSignal?: NodeJS.Signals; timeout?: number}
 ) => SpawnSyncReturns<string>;
 
 /** `timeout` is in milliseconds; a command it kills returns a spawn error. */
@@ -29,6 +29,7 @@ export const defaultRunner: CommandRunner = (command, args, options) =>
   spawnSync(command, args as string[], {
     cwd: options.cwd,
     encoding: 'utf8',
+    killSignal: options.killSignal,
     stdio: ['ignore', 'pipe', 'pipe'],
     timeout: options.timeout,
   });

@@ -10,9 +10,9 @@ import {
   UNEXPECTED_EXIT,
 } from './land.js';
 import type {OutOfScopeStampOptions, OutOfScopeStampResult} from './land.js';
+import {checkPullRequestCi} from './pr-ci-check.js';
 import {checkPullRequestReview, findOpenPullRequest} from './pr-review-gate.js';
 
-/** A pull request `gh pr create` printed, parsed from its URL. */
 type GhArtifact = {number: number; repo?: string};
 
 // A repository's pre-push hook runs inside `git push`, so the push gets far
@@ -152,7 +152,8 @@ type QueueAutoMergeOptions = {
  * Push the wiki branch, open its PR as a draft (ready on a private repository
  * that refuses drafts) or reuse the one already open for it, require
  * `pr-review-gate.sh check` to pass (a complete PR review with no audit record
- * of the head, or an audit record of it that passes the merge check), post the
+ * of the head, or an audit record of it that passes the merge check), require CI
+ * to have passed where GitHub offers the repository no required checks, post the
  * out-of-scope stamp on a head that carries no `GAIA-Audit` status (a success is
  * kept; any other state stops the land, below), mark the PR ready, and queue
  * auto-merge. Runs while still on the wiki branch so `gh pr merge` targets its
@@ -163,10 +164,11 @@ type QueueAutoMergeOptions = {
  * head, or an audit record of it that does not pass the merge check) stops the
  * land before the stamp and the merge with the PR left open: the caller
  * completes the review, or runs `gaia audit run` to a clean record for the head,
- * then finishes again on the open PR. A flip that failed stops the land before
- * the merge step with the PR still an open draft. Any stamp that did not post
- * stops the land before the merge step too, whether the PR is a draft or was
- * opened ready where drafts are refused.
+ * then finishes again on the open PR. CI that is pending, failed or unread there
+ * stops it at the same point, and the caller waits and finishes again. A flip
+ * that failed stops the land before the merge step with the PR still an open
+ * draft. Any stamp that did not post stops the land before the merge step too,
+ * whether the PR is a draft or was opened ready where drafts are refused.
  */
 export const queueAutoMerge = (
   options: QueueAutoMergeOptions
@@ -236,6 +238,22 @@ export const queueAutoMerge = (
     return {
       failureCode:
         review.isUnavailable ? UNEXPECTED_EXIT : EXIT_CODES.UNKNOWN_SUBCOMMAND,
+    };
+  }
+
+  // Ahead of the stamp, which also marks the pull request ready.
+  const ci = checkPullRequestCi({
+    cwd: repoRoot,
+    prNumber: artifact.number,
+    runner,
+  });
+
+  if ('line' in ci) {
+    process.stderr.write(`${ci.line}\n`);
+
+    return {
+      failureCode:
+        ci.isUnavailable ? UNEXPECTED_EXIT : EXIT_CODES.UNKNOWN_SUBCOMMAND,
     };
   }
 

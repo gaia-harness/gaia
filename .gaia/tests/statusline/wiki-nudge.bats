@@ -221,6 +221,8 @@ make_repo() {
   cp "$STATUSLINE_SOURCE" "$REPOSITORY_FIXTURE/.gaia/statusline/gaia-statusline.sh"
   cp "$STATUSLINE_RIGHT_SOURCE" "$REPOSITORY_FIXTURE/.gaia/statusline/gaia-statusline-right.sh"
   printf '#!/usr/bin/env bash\nexit 0\n' > "$REPOSITORY_FIXTURE/.gaia/scripts/resolve-audit-members.sh"
+  # A repository where GitHub offers required checks, so `chain finish` reads no CI.
+  printf '#!/usr/bin/env bash\necho NOT_NEEDED\nexit 0\n' > "$REPOSITORY_FIXTURE/.gaia/scripts/pr-wait-merge.sh"
   # Not executable on purpose: the statusline fires its refresher only when
   # `-x`, and a render-spawned background run would race the explicit
   # `refresh` calls that sequence each test (the tests run it via `bash`).

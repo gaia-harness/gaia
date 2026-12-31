@@ -28,10 +28,11 @@ For each `SKIP_PROJECT <id>`, say that an admin's `/setup-gaia` on the default b
 
 ## New required CI checks
 
-Run this last, with `HOST`, `OWNER`, `REPO` and `MAY_RECORD_PROJECT` declared. A release can add a check to a feature this project already recorded:
+Run this last, with `HOST`, `OWNER`, `REPO` and `MAY_RECORD_PROJECT` declared. A release can add a check to a feature this project already recorded. Where the GitHub plan offers no required checks there is nothing to make required:
 
 ```bash
-if [ "$HOST" = github.com ] && .gaia/cli/gaia setup drift --json | jq -e '.decided["required-ci-checks"] == "applied"' >/dev/null; then
+if [ "$HOST" = github.com ] && .gaia/cli/gaia setup drift --json | jq -e '.decided["required-ci-checks"] == "applied"' >/dev/null \
+  && [ "$(bash .gaia/scripts/required-ci-checks.sh offered --owner "$OWNER" --repo "$REPO" 2>/dev/null)" != no ]; then
   if ! MISSING_CHECKS="$(bash .gaia/scripts/required-ci-checks.sh missing --owner "$OWNER" --repo "$REPO")"; then
     echo CHECKS_UNREADABLE
   elif [ -n "$MISSING_CHECKS" ] && [ "$MAY_RECORD_PROJECT" = admin ]; then

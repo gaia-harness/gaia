@@ -46,7 +46,9 @@
 #   not clean, when the pull request's review record is incomplete
 #   (pr-merge-audit-check-review.sh), and when the merge's `--match-head-commit`
 #   names a head other than local HEAD or it runs `--auto` without that flag,
-#   before it posts any stamp. A clean record for local HEAD sends it to the
+#   and, where GitHub offers the repository no required checks, while CI on the
+#   pull request is pending, failed or unread (pr-merge-audit-check-github.sh),
+#   all before it posts any stamp. A clean record for local HEAD sends it to the
 #   record check (4), with no review and no stamp.
 #
 #   4. The record check above. It also denies when the pull request's own copy
@@ -244,7 +246,7 @@ gate_emit_deny() {
 
 # The rest of the gate lives in more siblings beside this file, loaded in this
 # order:
-#   pr-merge-audit-check-github.sh   the bounded gh every later GitHub read runs through
+#   pr-merge-audit-check-github.sh   the bounded gh every later GitHub read runs through, and the CI check of a bypass
 #   pr-merge-audit-check-binding.sh  which pull request the merge names, and its audit record
 #   pr-merge-audit-check-bypass.sh   the pull-request record, both bypasses, the bypass stamp
 #   pr-merge-audit-check-review.sh   the PR review a bypassed pull request owes
@@ -253,7 +255,7 @@ gate_emit_deny() {
 # way through a file it cannot parse and carry on), or the gate denies.
 _gate_sibling_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)" || _gate_sibling_directory=''
 _gate_sibling_spans='
-  github:gate_gh_failure_hint
+  github:gate_require_ci_where_unenforced
   binding:gate_deny_unclean_bypass_record
   bypass:gate_post_bypass_stamp
   review:gate_require_pr_review
@@ -327,6 +329,7 @@ if [ "$scope_ready" -eq 1 ] && gate_resolve_labels; then
     resolve_pr_record
     # shellcheck disable=SC2154  # set in pr-merge-audit-check-bypass.sh
     gate_merge_flags_bind_head "$pr_record_number" "$sha" 'the head this bypass cleared'
+    gate_require_ci_where_unenforced "$pr_record_number"
     github_status_cleared || gate_post_bypass_stamp 'skipped: out of scope'
     exit 0
   fi
@@ -335,6 +338,7 @@ if [ "$scope_ready" -eq 1 ] && gate_resolve_labels; then
     gate_require_pr_review
     resolve_pr_record
     gate_merge_flags_bind_head "$pr_record_number" "$sha" 'the head this bypass cleared'
+    gate_require_ci_where_unenforced "$pr_record_number"
     gate_post_bypass_stamp 'skipped: chore(deps) manifest-only'
     exit 0
   fi

@@ -34,6 +34,7 @@ case "$2" in
 esac
 [ "$answer" != FAIL ] || exit 1
 [ "$answer" != PLAN ] || { printf '%s' '{"message":"Upgrade to GitHub Pro or make this repository public to enable this feature.","status":"403"}'; exit 1; }
+[ "$answer" != DENIED ] || { printf '%s' '{"message":"Resource not accessible by personal access token","status":"403"}'; exit 1; }
 jq -r "$4" <<<"$answer"
 STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/gh"
@@ -69,6 +70,21 @@ protection_with() {
     run_script missing --owner acme --repo app
   [ "$status" -eq 0 ]
   [ -z "$output" ]
+}
+
+@test "offered says no only for the plan's own refusal, and any other refusal is unread" {
+  run_script offered --owner acme --repo app
+  [ "$status" -eq 0 ]
+  [ "$output" = yes ]
+  RULES=PLAN run_script offered --owner acme --repo app
+  [ "$status" -eq 0 ]
+  [ "$output" = no ]
+  local answer
+  for answer in DENIED FAIL; do
+    RULES="$answer" run_script offered --owner acme --repo app
+    [ "$status" -eq 1 ] || { echo "$answer: $status $output"; return 1; }
+    [ "$output" = 'could not read whether GitHub offers acme/app required checks' ] || { echo "$answer: $output"; return 1; }
+  done
 }
 
 @test "a job only the checkout has is reported with --local-jobs and stops the run otherwise" {
@@ -119,7 +135,7 @@ protection_with() {
 
 @test "a usage error exits 2, and a missing workflow on GitHub is no job only when the checkout has none either" {
   local arguments
-  for arguments in '' 'other' 'missing' 'missing --owner acme' 'missing --owner acme --repo' 'jobs' 'jobs --owner acme --repo app --bad value' 'jobs --owner acme --repo app --local-jobs' 'missing --owner acme --repo app --default-branch-only'; do
+  for arguments in '' 'other' 'missing' 'missing --owner acme' 'missing --owner acme --repo' 'jobs' 'jobs --owner acme --repo app --bad value' 'jobs --owner acme --repo app --local-jobs' 'missing --owner acme --repo app --default-branch-only' 'offered --owner acme' 'offered --owner acme --repo app --local-jobs'; do
     # shellcheck disable=SC2086 # each word is one argument
     run_script $arguments
     [ "$status" -eq 2 ] || { echo "'$arguments': $status"; return 1; }
