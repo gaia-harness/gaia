@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The one arming decision every verb-armed hook asks: does this Bash tool call
-# carry an invocation of the verb the caller cares about? Sourced
-# unconditionally by each consumer, off the consumer's own on-disk location.
+# carry an invocation of the verb the caller cares about? Sourced by each
+# consumer, off the consumer's own on-disk location.
 # Does no work at source time.
 #
 #   gaia_verb_armed <verb_fragment> <words_spec> <text>   # 0 armed, 1 not
