@@ -252,7 +252,7 @@ gate_emit_deny() {
 #   pr-merge-audit-check-github.sh   the bounded gh every later GitHub read runs through
 #   pr-merge-audit-check-binding.sh  which pull request the merge names, and its audit record
 #   pr-merge-audit-check-bypass.sh   the pull-request record, the bypasses, the bypass stamp
-#   pr-merge-audit-check-review.sh   the PR review a bypassed pull request owes
+#   pr-merge-audit-check-review.sh   the PR review an out-of-scope or chore(deps) pull request owes
 # A gate missing one would decide a merge without what it holds, so each
 # must exist and define its last function once sourced (bash 3.2 can stop part
 # way through a file it cannot parse and carry on), or the gate denies.

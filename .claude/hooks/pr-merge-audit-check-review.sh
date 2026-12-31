@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pr-merge-audit-check-review.sh: the PR review a bypassed pull request owes before its merge.
+# pr-merge-audit-check-review.sh: the PR review an out-of-scope or chore(deps) pull request owes before its merge.
 #
 # pr-merge-audit-check.sh sources it from its own directory; it is never run on
 # its own. It reads the parent's globals ($root, $tree_root, $_library_directory),

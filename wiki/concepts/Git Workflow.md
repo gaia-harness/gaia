@@ -14,7 +14,7 @@ The guard is **repo-scoped** via `.claude/hooks/lib/repo-scope.sh`: it governs t
 
 ## 1. Never commit directly to `main` or `master`
 
-Always work on a feature branch. Work reaches `main`/`master` only through a pull request, where the audit gate reviews it before it merges ([[PR Merge Workflow]]). If HEAD is on `main`/`master`, create one first:
+Always work on a feature branch. Work reaches `main`/`master` only through a pull request, where the merge gate checks it before it merges ([[PR Merge Workflow]]). If HEAD is on `main`/`master`, create one first:
 
 ```bash
 git switch -c <type>/<issue>-<slug>

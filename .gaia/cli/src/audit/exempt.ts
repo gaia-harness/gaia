@@ -2,9 +2,9 @@
  * `gaia audit exempt --root <abs worktree> --base <commit> --head <commit>`:
  * whether every change from `base`, the merge base, to `head` is to comments,
  * docs or plain class names, so the pull request may merge with no audit and
- * no review. The merge gate runs it itself, so it reads only the two commits
- * and takes every path list from `base`: a branch cannot exempt itself. It
- * makes no model or GitHub call and leaves nothing behind.
+ * no review. The merge gate runs it itself, so it takes every path list from
+ * `base`, and the checkout's own copies can only add to them: a branch cannot
+ * exempt itself. It makes no model or GitHub call and leaves nothing behind.
  *
  * A wrong yes merges unread code. So a file is exempt only when it is proven to
  * be, and one unproven file leaves the whole pull request on its usual route.

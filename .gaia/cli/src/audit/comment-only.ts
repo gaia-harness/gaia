@@ -94,7 +94,7 @@ const importedClassFunctions = (
 /**
  * Whether a string literal of `source` is a plain class name: the whole value
  * of a class attribute, or a direct argument of a class function whose result
- * is used as a class. One chosen by a condition is not, since the condition
+ * goes to a class attribute, a variable or another class function. One chosen by a condition is not, since the condition
  * then decides what it does.
  */
 const classNameTest = (

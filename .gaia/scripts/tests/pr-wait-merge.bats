@@ -599,7 +599,7 @@ WITH_AUDIT_DECLARED='"GAIA-Audit"
   grep -qF -- 'not yet present and passed: Audit CI Tests.' <<<"$output"
 }
 
-# The two bypasses the merge hook stamps: it posts GAIA-Audit as a success
+# Two of the bypasses the merge hook stamps: it posts GAIA-Audit as a success
 # whose description starts `skipped:` while `gh pr merge` runs, never before.
 # `gh pr checks` reads only its bucket, so each is driven as the wait sees it
 # on either side of the merge: absent before, passed after.

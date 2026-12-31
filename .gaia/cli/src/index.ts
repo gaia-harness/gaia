@@ -38,6 +38,7 @@ const HELP_TEXT = `Usage: gaia <subcommand> [args]
   audit gate-paths < <changed paths>
   audit specialist-question --pr <n> [--root <abs worktree>] [--answer yes|no]
   audit runs --pr <n> [--root <abs worktree>]
+  audit exempt --root <abs worktree> --base <commit> --head <commit>
   scaffold component|hook|route|service
   react-perf reduce <raw.json> [--frame-budget-ms N]
   wiki state|commit-classify|state-init|state-bump|page-index|orphans|near-collisions|dead-paths|frontmatter|empty-sections|broken-links|chain

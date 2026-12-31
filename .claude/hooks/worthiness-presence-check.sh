@@ -17,7 +17,7 @@
 # `keep` for every emitted signal) mints every matching line at near-zero cost
 # and is the cost-minimizing path through this gate. The judgement guarantee
 # rests on the human PR rollup, NOT on the mere presence of a line. The gate
-# checks PRESENCE + signal match ONLY; it never reads the keep/fix/delete verdict
+# checks PRESENCE + signal match ONLY; it never reads the verdict
 # at all (that keeps the verdict advisory).
 #
 # This gate does NOT re-check static test-honesty lint. That invariant is owned,
@@ -327,7 +327,7 @@ while IFS=$'\t' read -r relative_path line; do
   # content was edited after its verdict; a comment reword does not change the
   # signal) does not count -> stale-signal rejection. A missing ledger file
   # means zero matches -> deny. Presence is the whole decision; the
-  # keep/fix/delete verdict stays advisory and is never read here.
+  # verdict stays advisory and is never read here.
   matched=""
   if [ -f "$ledger" ]; then
     matched=$(jq -r --arg test_file_path "$relative_path" --arg test_full_name "$full" --arg test_signal "$signal" '

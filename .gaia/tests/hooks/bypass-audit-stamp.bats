@@ -3,7 +3,7 @@
 # The merge gate's GAIA-Audit bypass stamp (.claude/hooks/pr-merge-audit-check.sh
 # with .claude/hooks/lib/audit-bypass-stamp.sh).
 #
-# A pull request the gate clears through a bypass (exempt, out of scope, or a
+# A pull request the gate clears through a bypass (out of scope, or a
 # manifest-only chore(deps)) has no audit record, so the gate itself posts the
 # GAIA-Audit status branch protection waits on, immediately before the allow.
 # The refusal state is the other half and the one that must hold: no POST on a
@@ -12,6 +12,7 @@
 #
 # Every case drives the real hook with a logging gh stub
 # (helpers/merge-gate-fixture.sh) and asserts on the stub's log.
+# exempt-merge.bats covers the bypass of an exempt pull request.
 #
 # Run: .gaia/scripts/bats5.sh .gaia/tests/hooks/bypass-audit-stamp.bats < /dev/null
 # Assertion style: .claude/rules/bats-assertions.md.
@@ -24,47 +25,9 @@ setup() {
   . "$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)/.gaia/tests/helpers/audit-path-classes.sh"
   . "$BATS_TEST_DIRNAME/helpers/merge-gate-fixture.sh"
   . "$BATS_TEST_DIRNAME/helpers/package-fixture.sh"
-  . "$BATS_TEST_DIRNAME/helpers/exempt-bundle.sh"
+  . "$BATS_TEST_DIRNAME/helpers/bypass-post-assertions.sh"
   mgf_init
   write_builtin_descriptor "$REPO"
-  row_fixture_used=0
-}
-
-# row_fixture <label>: give a case-table row its own sandbox. The first row
-# takes the one setup() built; each later row builds a fresh one under its own
-# directory, because a row commits to the repository and rewrites the stub.
-row_fixture() {
-  unset GH_STUB_FAIL_BRANCHES GH_STUB_BASE_TIP
-  if [ "$row_fixture_used" -eq 1 ]; then
-    mkdir -p "$BATS_TEST_TMPDIR/row-$1"
-    BATS_TEST_TMPDIR="$BATS_TEST_TMPDIR/row-$1" mgf_init || return 1
-    write_builtin_descriptor "$REPO"
-  fi
-  row_fixture_used=1
-}
-
-# assert_one_post <description>: exactly one status POST, to the pull request's
-# head, carrying the bypass fields and <description>, followed by the ready flip
-# as the last gh call the gate made (the allow follows with nothing on stdout).
-assert_one_post() {
-  local head posts
-  head="$(git -C "$REPO" rev-parse HEAD)"
-  posts="$(mgf_post_lines)"
-  [ "$(mgf_post_count)" -eq 1 ] || { printf 'expected one POST, log:\n%s\n' "$(cat "$MGF_GH_LOG")" >&2; return 1; }
-  grep -qF -- "repos/test-owner/test-repo/statuses/${head}" <<<"$posts" || return 1
-  grep -qF -- '-f state=success' <<<"$posts" || return 1
-  grep -qF -- '-f context=GAIA-Audit' <<<"$posts" || return 1
-  grep -qxF -- "api -X POST repos/test-owner/test-repo/statuses/${head} -f state=success -f context=GAIA-Audit -f description=$1" <<<"$posts" || return 1
-  # The status comes first, then the draft-state read, and the draft flip is the
-  # last gh call: a reviewer is notified only after the status that justifies it.
-  [ "$(tail -n 3 "$MGF_GH_LOG")" = "${posts}
-pr view 12 --json isDraft --jq .isDraft
-pr ready 12" ] || { printf 'the POST is not followed by the ready flip as the last gh call:\n%s\n' "$(cat "$MGF_GH_LOG")" >&2; return 1; }
-}
-
-assert_allowed_silently() {
-  [ "$status" -eq 0 ] || return 1
-  [ -z "$output" ] || { printf 'expected an allow (empty stdout), got: %s\n' "$output" >&2; return 1; }
 }
 
 out_of_scope_pull_request() {
@@ -122,7 +85,7 @@ chore_deps_pull_request() {
 
 # --- a bypass pull request makes no base lookup -----------------------------------
 #
-# The gate decides these bypasses before it asks GitHub for the base branch tip. Each state below would deny any pull
+# The gate decides both bypasses before it asks GitHub for the base branch tip. Each state below would deny any pull
 # request that did need the tip: the branches endpoint fails, or the tip it
 # reports is a commit this checkout does not hold.
 
@@ -159,121 +122,6 @@ assert_no_branches_call() {
     assert_one_post "$description" || { echo "case $label: not exactly one stamp"; return 1; }
     assert_no_branches_call || { echo "case $label: the gate asked for the base"; return 1; }
   done
-}
-
-# --- exempt: only comments, docs or class names -----------------------------------
-#
-# The proof is `gaia audit exempt`, whose own suite covers what it accepts. The
-# stub bundle stands in for its answer, so these cases cover what the gate asks,
-# which bundle it asks, and what it does with each answer. The pull request is
-# an app change with no review record: nothing but a proof can clear it.
-
-EXEMPT_DESCRIPTION='skipped: comments, docs or class names only'
-
-# exempt_pull_request [<answer>]: an unreviewed app change, with the main
-# checkout's bundle giving <answer> (exempt when absent).
-exempt_pull_request() {
-  mgf_commit "apps/web/app/x.ts" "// a comment"
-  MGF_PLANT_REVIEW='' mgf_record 12 false "docs: comment" "apps/web/app/x.ts"
-  plant_exempt_bundle "$REPO" "${1:-exempt}"
-}
-
-deny_reason() {
-  jq -r '.hookSpecificOutput | select(.permissionDecision == "deny") | .permissionDecisionReason' <<<"$output"
-}
-
-@test "an exempt pull request is allowed with no review and stamped once, the main checkout's bundle having been asked about the merge base and HEAD" {
-  exempt_pull_request
-  mgf_run_merge "gh pr merge 12 --squash"
-  assert_allowed_silently
-  assert_one_post "$EXEMPT_DESCRIPTION"
-  [ "$(cat "$REPO/.gaia/cli/calls.log")" = "audit exempt --root $(cd "$REPO" && pwd -P) --base $(git -C "$REPO" merge-base HEAD origin/main) --head $(git -C "$REPO" rev-parse HEAD)" ]
-}
-
-@test "an exempt pull request is cleared when the label resolver is missing" {
-  exempt_pull_request
-  rm "$REPO/.gaia/scripts/resolve-audit-members.sh"
-  mgf_run_merge "gh pr merge 12 --squash"
-  assert_allowed_silently
-  assert_one_post "$EXEMPT_DESCRIPTION"
-}
-
-# bats test_tags=protected
-@test "any answer but a proof for this very head leaves the merge denied for its missing audit record, with no POST (case table)" {
-  local answer
-  for answer in not-exempt exempt-with-exit-1 unknown-command another-head silent no-bundle; do
-    row_fixture "$answer" || { echo "case $answer: fixture failed"; return 1; }
-    if [ "$answer" = no-bundle ]; then
-      exempt_pull_request && rm "$REPO/.gaia/cli/gaia"
-    else
-      exempt_pull_request "$answer"
-    fi
-    mgf_run_merge "gh pr merge 12 --squash"
-    grep -qF -- 'has no audit record for its head' <<<"$(deny_reason)" || { echo "case $answer: $output"; return 1; }
-    [ "$(mgf_post_count)" -eq 0 ] || { echo "case $answer: a status was posted"; return 1; }
-    # Non-vacuity: every planted bundle was asked.
-    [ "$answer" = no-bundle ] || [ -s "$REPO/.gaia/cli/calls.log" ] || { echo "case $answer: the bundle was never asked"; return 1; }
-  done
-}
-
-# Columns: state, what the deny has to say.
-EXEMPT_DENY_CASES='parked-audit|a bypass does not override that verdict
-another-pull-request|it changes only comments, docs or class names
-another-pull-request-no-resolver|it changes only comments, docs or class names
-unpushed-commit|not local HEAD
-unpushed-commit-no-resolver|not local HEAD
-auto-names-no-head|must name the head this bypass cleared'
-
-# bats test_tags=protected
-@test "an exempt pull request is still denied, with no POST, when its audit parked or the merge is not bound to the proven head (case table)" {
-  local state expected cases=0 merge
-  while IFS='|' read -r state expected; do
-    cases=$((cases + 1))
-    row_fixture "$state" || { echo "case $state: fixture failed"; return 1; }
-    exempt_pull_request
-    merge="gh pr merge 12 --squash"
-    case "$state" in
-      parked-audit) mgf_audit_record 12 parked >/dev/null ;;
-      another-pull-request*) merge="gh pr merge 99 --squash" ;;
-      unpushed-commit*) mgf_commit "apps/web/app/y.ts" "// unpushed" ;;
-      auto-names-no-head) merge="gh pr merge 12 --auto --squash" ;;
-    esac
-    case "$state" in *-no-resolver) rm "$REPO/.gaia/scripts/resolve-audit-members.sh" ;; esac
-    # The planted bundle answers exempt for whatever head it is asked about.
-    mgf_run_merge "$merge"
-    grep -qF -- "$expected" <<<"$(deny_reason)" || { echo "case $state: $output"; return 1; }
-    [ "$(mgf_post_count)" -eq 0 ] || { echo "case $state: a status was posted"; return 1; }
-  done <<<"$EXEMPT_DENY_CASES"
-  [ "$cases" -gt 0 ] && [ "$cases" -eq "$(grep -c . <<<"$EXEMPT_DENY_CASES")" ]
-}
-
-@test "an exempt pull request whose head already carries a success status is allowed with no POST" {
-  exempt_pull_request
-  mgf_status_success
-  mgf_run_merge "gh pr merge 12 --squash"
-  assert_allowed_silently
-  [ "$(mgf_post_count)" -eq 0 ]
-}
-
-# bats test_tags=protected
-@test "from a linked worktree the main checkout's bundle decides, never the worktree's own" {
-  local worktree="$BATS_TEST_TMPDIR/linked" main_checkout="$REPO" worktree_head
-  exempt_pull_request not-exempt
-  worktree_head="$(git -C "$REPO" rev-parse HEAD)"
-  git -C "$REPO" checkout --quiet --detach
-  git -C "$REPO" worktree add --quiet "$worktree" feature
-  plant_exempt_bundle "$worktree" exempt
-
-  REPO="$worktree" mgf_run_merge "gh pr merge 12 --squash"
-  grep -qF -- 'has no audit record for its head' <<<"$(deny_reason)" || { echo "$output"; return 1; }
-  [ ! -e "$worktree/.gaia/cli/calls.log" ] || return 1
-  grep -qF -- "--root $(cd "$worktree" && pwd -P) " "$main_checkout/.gaia/cli/calls.log" || return 1
-
-  # The same worktree merges once the main checkout's bundle proves it.
-  plant_exempt_bundle "$main_checkout" exempt
-  REPO="$worktree" mgf_run_merge "gh pr merge 12 --squash"
-  assert_allowed_silently
-  grep -qF -- "/statuses/${worktree_head} " <<<"$(mgf_post_lines)"
 }
 
 # --- the refusal state ----------------------------------------------------------

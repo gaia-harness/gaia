@@ -55,7 +55,6 @@ setup() {
   . "$BATS_TEST_DIRNAME/helpers/run-hook.sh"
   . "$BATS_TEST_DIRNAME/helpers/package-fixture.sh"
   . "$BATS_TEST_DIRNAME/helpers/stub-tool.sh"
-  . "$BATS_TEST_DIRNAME/helpers/exempt-bundle.sh"
   HOME_ROOT=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)
   # The Node helpers this suite drives resolve `typescript` from node_modules.
   # The gate fails rather than skips on a CI runner, where the dependency is a
@@ -373,41 +372,6 @@ write_helper_folder_descriptor() {
   [ "$status" -eq 0 ]
   denied
   [[ "$output" == *"renders a label"* ]]
-}
-
-# --- a pull request that is exempt from the audit ---
-#
-# The stub bundle gives the answer of `gaia audit exempt`, whose own suite
-# covers what it accepts.
-
-@test "a changed test with no verdict is allowed when the main checkout's bundle proves the whole pull request exempt" {
-  commit_file "apps/web/app/components/Foo/tests/index.test.tsx" "$EMERGENT_TEST"
-  plant_exempt_bundle "$REPO" exempt
-  run_merge_hook
-  expect_allow exempt
-  [ "$(cat "$REPO/.gaia/cli/calls.log")" = "audit exempt --root $(cd "$REPO" && pwd -P) --base $INITIAL_BASE --head $(git -C "$REPO" rev-parse HEAD)" ]
-}
-
-# bats test_tags=protected
-@test "a changed test with no verdict is denied on any answer but a proof for this head, a worktree's own bundle included (case table)" {
-  local answer worktree
-  commit_file "apps/web/app/components/Foo/tests/index.test.tsx" "$EMERGENT_TEST"
-  for answer in not-exempt exempt-with-exit-1 unknown-command another-head silent; do
-    plant_exempt_bundle "$REPO" "$answer"
-    run_merge_hook
-    expect_deny "$answer" "renders a label"
-    [ -s "$REPO/.gaia/cli/calls.log" ] || { echo "case $answer: the bundle was never asked"; return 1; }
-    rm "$REPO/.gaia/cli/calls.log"
-  done
-
-  worktree="$BATS_TEST_TMPDIR/linked"
-  git -C "$REPO" worktree add --quiet -b linked "$worktree" feature
-  install_tree_links "$worktree"
-  write_builtin_descriptor "$worktree"
-  plant_exempt_bundle "$worktree" exempt
-  REPO="$worktree" run_merge_hook
-  expect_deny worktree-bundle "renders a label"
-  [ ! -e "$worktree/.gaia/cli/calls.log" ]
 }
 
 # The regression this pins: the gate located its shared libraries, and read

@@ -21,7 +21,7 @@
 #
 # GAIA-Audit is the one declared context an absence does not hold: GREEN means
 # CI is green, and the merge gate decides the audit. The merge hook denies a
-# merge that owes a marker, and on an out-of-scope or chore(deps) bypass it
+# merge that owes a marker, and on a bypass it
 # posts the status itself while `gh pr merge` runs, so waiting for it here would
 # never end; the base branch's protection or ruleset still requires the status
 # to merge. A present GAIA-Audit that is pending holds GREEN, and a failing one
