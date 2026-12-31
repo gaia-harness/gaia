@@ -232,13 +232,42 @@ describe("the default audit's review of its own fix", () => {
       expect(byText(run, weak.summary)?.outcome).toBe('fixed');
     });
 
+    const laterReason = 'a refused save is still not asserted';
+
     test.each([
-      ['a finding of its own', {severity: 'Major'}],
-      ['a security report', {security: true}],
+      [
+        'the later reason after a finding of its own, then a plain report',
+        {severity: 'Major'},
+        {},
+        laterReason,
+      ],
+      [
+        'the later reason after a security report, then a plain report',
+        {security: true},
+        {},
+        laterReason,
+      ],
+      [
+        'the later reason after a finding of its own, then a Major one',
+        {severity: 'Major'},
+        {severity: 'Major'},
+        laterReason,
+      ],
+      [
+        'the later reason after a finding of its own, then one naming a requirement',
+        {severity: 'Major'},
+        {requirement: {id: 'Q1', text: 'A refused save is shown.'}},
+        laterReason,
+      ],
+      [
+        'the earlier reason after a finding of its own, then a security report',
+        {severity: 'Major'},
+        {security: true},
+        'the list loses its last row',
+      ],
     ])(
-      "shows a later plain report's reason after %s moved the test",
-      async (_name, overrides) => {
-        const reason = 'a refused save is still not asserted';
+      'shows %s, on a test two reviews report as weak',
+      async (_name, earlier, later, reason) => {
         const run = ownFixRun({
           findings: [
             {severity: 'Minor'},
@@ -246,20 +275,27 @@ describe("the default audit's review of its own fix", () => {
           ],
           reviews: [
             // Naming no `worked_before`, so a repair and a second review follow.
-            [reported({...overrides, id: weak.id})],
+            [reported({...earlier, id: weak.id})],
             [
               reported({
-                failure_scenario: reason,
+                failure_scenario: laterReason,
                 id: weak.id,
+                line: 9,
+                summary: 'the save is not asserted',
                 worked_before: false,
+                ...later,
               }),
             ],
           ],
         });
 
-        await run.run();
+        // A finding of its own that no repair is left for can park the run.
+        await run.run().catch(() => undefined);
 
-        expect(byText(run, weak.summary)?.failureScenario).toBe(reason);
+        expect(byText(run, weak.summary)).toMatchObject({
+          failureScenario: reason,
+          outcome: 'recorded',
+        });
       }
     );
 

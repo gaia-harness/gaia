@@ -34953,15 +34953,29 @@ var hasCodeChange = (context, { isAffecting = true } = {}) => {
   );
 };
 var playwrightLeft = /* @__PURE__ */ new WeakSet();
+var playwrightPassedHead = /* @__PURE__ */ new WeakMap();
 var markPlaywrightLeft = ({ state }) => {
   playwrightLeft.add(state);
 };
-var clearPlaywrightLeft = ({ state }) => {
-  playwrightLeft.delete(state);
+var recordPlaywrightPass = (context) => {
+  const head = git(context, "rev-parse", "HEAD").stdout.trim();
+  if (head !== "") playwrightPassedHead.set(context.state, head);
 };
-var isPlaywrightStillLeft = ({ state }) => playwrightLeft.has(state);
+var isPlaywrightStillLeft = (context) => {
+  if (!playwrightLeft.has(context.state)) return false;
+  const passed = playwrightPassedHead.get(context.state);
+  if (passed === void 0) return true;
+  const diff = git(
+    context,
+    ...gitZArgs("diff", ["--name-only", "--no-renames", `${passed}..HEAD`])
+  );
+  return diff.exitCode !== 0 || selectCodeChanges(context, splitZStream(diff.stdout), {
+    since: passed,
+    until: "HEAD"
+  }).length > 0;
+};
 var recordFinalPass = (context, { isPlaywrightRun }) => {
-  if (isPlaywrightRun) clearPlaywrightLeft(context);
+  if (isPlaywrightRun) recordPlaywrightPass(context);
   const head = git(context, "rev-parse", "HEAD").stdout.trim();
   if (head !== "") finalPassedHead.set(context.state, head);
 };
@@ -37599,9 +37613,10 @@ var recordStillWeak = ({ findings }, { entry, marks }) => {
       if (other.weakTestBehind?.id === finding.id) delete other.weakTestBehind;
     }
   }
+  const reason = entry.security === true || isSecurityCategory(entry) ? void 0 : reasonOf(entry);
   if (finding.outcome !== "fixed") {
-    if (isWeakTestReport(entry) && finding.notes.includes(NOT_HELD_NOTE)) {
-      finding.failureScenario = reasonOf(entry) ?? finding.failureScenario;
+    if (finding.notes.includes(NOT_HELD_NOTE)) {
+      finding.failureScenario = reason ?? finding.failureScenario;
     }
     return [...findings, ...marks.values()].find(
       ({ weakTestBehind }) => weakTestBehind?.id === finding.id
@@ -37611,9 +37626,7 @@ var recordStillWeak = ({ findings }, { entry, marks }) => {
     failureScenario: finding.failureScenario,
     id: finding.id
   };
-  if (entry.security !== true && !isSecurityCategory(entry)) {
-    finding.failureScenario = reasonOf(entry) ?? finding.failureScenario;
-  }
+  finding.failureScenario = reason ?? finding.failureScenario;
   recordReviewed(finding, { note: NOT_HELD_NOTE, tag: REASON_TAGS.anotherRun });
   return behind;
 };
@@ -45816,7 +45829,7 @@ var runOwedPlaywright = async (context) => {
   if (!isPassing) {
     throw new AuditStop("parked", `final gate: ${failedStep ?? "unknown"}`);
   }
-  clearPlaywrightLeft(context);
+  recordPlaywrightPass(context);
 };
 var runKeepingPlaywrightOwed = async (context, flow) => {
   try {

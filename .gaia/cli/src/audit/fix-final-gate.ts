@@ -7,7 +7,7 @@ import {AuditStop} from './audit-stop.js';
 import {MAX_GATE_REPAIRS} from './fix-gate-repairs.js';
 import type {FixOutcome} from './fix.js';
 import {runFix} from './fix.js';
-import {clearPlaywrightLeft} from './gate-changes.js';
+import {recordPlaywrightPass} from './gate-changes.js';
 import {runSteps} from './gate-steps.js';
 import {e2eStep, runGate} from './gate.js';
 import {isPlaywrightOwed} from './left-to-ci.js';
@@ -40,7 +40,7 @@ export const runOwedPlaywright = async (
     throw new AuditStop('parked', `final gate: ${failedStep ?? 'unknown'}`);
   }
 
-  clearPlaywrightLeft(context);
+  recordPlaywrightPass(context);
 };
 
 /**

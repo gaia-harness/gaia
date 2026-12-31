@@ -57,11 +57,17 @@ const recordStillWeak = (
     }
   }
 
+  // The row is published, so a security entry's words stay off it.
+  const reason =
+    entry.security === true || isSecurityCategory(entry) ?
+      undefined
+    : reasonOf(entry);
+
   // An earlier report moved it, so what this one becomes has to be fixed too.
   if (finding.outcome !== 'fixed') {
     // The later review's reason replaces one a repair may since have answered.
-    if (isWeakTestReport(entry) && finding.notes.includes(NOT_HELD_NOTE)) {
-      finding.failureScenario = reasonOf(entry) ?? finding.failureScenario;
+    if (finding.notes.includes(NOT_HELD_NOTE)) {
+      finding.failureScenario = reason ?? finding.failureScenario;
     }
 
     return [...findings, ...marks.values()].find(
@@ -74,10 +80,7 @@ const recordStillWeak = (
     id: finding.id,
   };
 
-  // The row is published, so a security entry's words stay off it.
-  if (entry.security !== true && !isSecurityCategory(entry)) {
-    finding.failureScenario = reasonOf(entry) ?? finding.failureScenario;
-  }
+  finding.failureScenario = reason ?? finding.failureScenario;
 
   recordReviewed(finding, {note: NOT_HELD_NOTE, tag: REASON_TAGS.anotherRun});
 

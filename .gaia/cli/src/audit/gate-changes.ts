@@ -122,26 +122,52 @@ export const hasCodeChange = (
   );
 };
 
-// The runs whose final tier left Playwright to CI and has not passed it here since.
+// The runs whose final tier left Playwright to CI, and the head it last passed
+// on here.
 const playwrightLeft = new WeakSet<FlowContext['state']>();
+const playwrightPassedHead = new WeakMap<FlowContext['state'], string>();
 
 export const markPlaywrightLeft = ({state}: FlowContext): void => {
   playwrightLeft.add(state);
 };
 
-export const clearPlaywrightLeft = ({state}: FlowContext): void => {
-  playwrightLeft.delete(state);
+export const recordPlaywrightPass = (context: FlowContext): void => {
+  const head = git(context, 'rev-parse', 'HEAD').stdout.trim();
+
+  if (head !== '') playwrightPassedHead.set(context.state, head);
 };
 
-export const isPlaywrightStillLeft = ({state}: FlowContext): boolean =>
-  playwrightLeft.has(state);
+/**
+ * Whether Playwright was left to CI and has not passed here on the code as it
+ * stands. A diff git cannot make counts as changed code.
+ */
+export const isPlaywrightStillLeft = (context: FlowContext): boolean => {
+  if (!playwrightLeft.has(context.state)) return false;
+
+  const passed = playwrightPassedHead.get(context.state);
+
+  if (passed === undefined) return true;
+
+  const diff = git(
+    context,
+    ...gitZArgs('diff', ['--name-only', '--no-renames', `${passed}..HEAD`])
+  );
+
+  return (
+    diff.exitCode !== 0 ||
+    selectCodeChanges(context, splitZStream(diff.stdout), {
+      since: passed,
+      until: 'HEAD',
+    }).length > 0
+  );
+};
 
 /** Records that the final tier passed on the head as it stands, and whether it ran Playwright. */
 export const recordFinalPass = (
   context: FlowContext,
   {isPlaywrightRun}: {isPlaywrightRun: boolean}
 ): void => {
-  if (isPlaywrightRun) clearPlaywrightLeft(context);
+  if (isPlaywrightRun) recordPlaywrightPass(context);
 
   const head = git(context, 'rev-parse', 'HEAD').stdout.trim();
 

@@ -530,6 +530,26 @@ describe(
       expect(ran.filter((line) => line.endsWith('pnpm pw'))).toHaveLength(1);
     });
 
+    test('is owed again when app code changes after a later final tier passed it', async () => {
+      const {context, ran} = setup();
+      const {root} = context;
+
+      const commit = (file: string): void => {
+        write(root, file, 'export {};\n');
+        git(root, 'add', '-A');
+        git(root, 'commit', '-q', '-m', 'fix');
+      };
+
+      await runGate(context, 'final', 'final-1');
+      commit('tools/build.ts');
+      await runGate(context, 'final', 'final-2');
+      commit('apps/web/app/b.ts');
+      await runOwedPlaywright(context);
+      await runOwedPlaywright(context);
+
+      expect(ran.filter((line) => line.endsWith('pnpm pw'))).toHaveLength(2);
+    });
+
     test('is not the suite owed again when the gate of that fix ran it', async () => {
       const {context} = setup();
       const {effects, root} = context;
