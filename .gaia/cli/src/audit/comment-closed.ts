@@ -5,7 +5,7 @@ import {standingDefects} from './comment-accepted.js';
 import {findingRow, refutationNote, rowSection} from './comment-finding-row.js';
 import {plural} from './comment-format.js';
 import type {AuditSummary} from './comment.js';
-import {fixedText} from './finding-threads-text.js';
+import {fixedFindingText} from './finding-threads-text.js';
 import type {Finding} from './state.js';
 
 // The findings of `outcomes`, less those a run's stop or an earlier accept
@@ -37,9 +37,7 @@ export const fixedSection = (summary: AuditSummary): string[] => {
     ...fixed.flatMap((finding) =>
       findingRow(summary, finding, {
         isBare: isDetailCut(summary.links, 'fixed'),
-        ...(finding.fixCommit !== undefined && {
-          note: fixedText(finding.fixCommit),
-        }),
+        note: fixedFindingText(finding),
       })
     ),
     '',

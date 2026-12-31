@@ -24,6 +24,29 @@ import {
 export const APPROVED_SENTENCE =
   'The audit reviews only what changed since its last record.';
 
+export const ENFORCEMENT_PATH = '.claude/hooks/enforced.sh';
+
+export const SPECIALIST_PATH = 'app/sessions/cookie.ts';
+
+export const NOT_FIRED = 'the signal did not fire';
+
+export const FIRED = 'the signal fired';
+
+export const signalsByOutcome = {
+  [FIRED]: {
+    findingCounts: {critical: 0, major: 0, security: 1},
+    firedPaths: [],
+    isFired: true,
+    reasons: ['the review raised 1 security finding'],
+  },
+  [NOT_FIRED]: {
+    findingCounts: {critical: 0, major: 0, security: 0},
+    firedPaths: [],
+    isFired: false,
+    reasons: [],
+  },
+};
+
 const scratchPaths = {root: '', scratch: ''};
 
 // git reads an empty `-C` path as the working directory, and a path joined to an

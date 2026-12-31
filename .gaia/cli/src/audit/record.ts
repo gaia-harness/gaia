@@ -174,7 +174,7 @@ export const auditRecordSchema = z.strictObject({
       })
     )
     .optional(),
-  /** The earlier head, or the merge base, a delta or prose run planned from. */
+  /** The earlier head, or the merge base, a narrow run planned from. */
   ancestor: sha.optional(),
   audit_folder: z.string(),
   base: z.string(),
@@ -313,9 +313,9 @@ export const readLoopRecord = (json: unknown): AuditRecord | undefined => {
   }).data;
 };
 
-/** Whether `record`'s run reviewed code: a wording check marks its record `reviewed`, yet reads none. */
+/** Whether `record`'s run reviewed code: a wording check and a settled run mark their record `reviewed`, yet read none. */
 export const isCodeReviewed = ({reviewed, tier}: AuditRecord): boolean =>
-  tier !== 'prose' && reviewed === true;
+  tier !== 'prose' && tier !== 'settled' && reviewed === true;
 
 /**
  * Whether `record` is a wording check of the whole branch, which reviewed no

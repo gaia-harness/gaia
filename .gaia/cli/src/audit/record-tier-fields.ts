@@ -12,7 +12,7 @@ export const uncheckedPriors = (
 ): AuditRecord['findings'] & object => {
   const plan = published.tier;
   const narrow = plan === undefined || plan.tier === 'full' ? undefined : plan;
-  // The prose tier runs no code review, so what the seed left still stands. A
+  // The prose and settled tiers run no code review, so what the seed left still stands. A
   // delta's code review is not handed PR-body findings, so without a PR review
   // of its own they still stand too. One a review re-reported is this run's own
   // finding now. A Minor on a description that has changed since is dropped:
@@ -24,7 +24,7 @@ export const uncheckedPriors = (
   );
 
   if (narrow === undefined) return [];
-  if (narrow.tier === 'prose') return unreported;
+  if (narrow.tier !== 'delta') return unreported;
   if (published.hasPrReviewRun === true) return [];
 
   return unreported.filter((finding) => finding.file === PR_BODY_FILE);

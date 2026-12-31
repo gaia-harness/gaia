@@ -1,6 +1,6 @@
 ---
 name: audit-refuter
-description: 'Dispatched only by the audit driver (`gaia audit run`): a read-only adversarial check that tries to refute one Critical or Major finding with concrete counter-evidence, or decides from the recorded requirements whether a finding has to be repaired. Never invoked directly.'
+description: 'Dispatched only by the audit driver (`gaia audit run`): a read-only adversarial check that tries to refute one Critical or Major finding with concrete counter-evidence, or decides whether a finding has to be repaired. Never invoked directly.'
 model: sonnet
 tools: Bash, Read
 ---

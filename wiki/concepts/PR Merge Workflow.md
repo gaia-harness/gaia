@@ -129,7 +129,7 @@ Whatever the verdict, when the log has a line counting the security findings `th
 
 Then read the log's last line, `audit <verdict> head <sha>`:
 
-- **`audit clean`** (exit 0): make the specialist offer below, then go to [[#4. Merge]]. Any new commit needs another audit, so leftover findings go to an issue or `/gaia-residue`, never onto this pull request, except through **Fix these first**. Before the merge, name each leftover with no usable file or line to the user and ask what to do with it. With such a leftover and nobody present, do not merge: run `bash .gaia/scripts/autonomy-park.sh --reason question --pr <N> --detail "<what waits on an answer>"` in the worktree and do what it prints. That text is posted on the pull request: name a security finding by severity only.
+- **`audit clean`** (exit 0): make the specialist offer below, then go to [[#4. Merge]]. Any new commit needs another run, though often only a follow-up check ([[Audit Driver#Routes]]), so leftover findings go to an issue or `/gaia-residue`, never onto this pull request, except through **Fix these first**. Before the merge, name each leftover with no usable file or line to the user and ask what to do with it. With such a leftover and nobody present, do not merge: run `bash .gaia/scripts/autonomy-park.sh --reason question --pr <N> --detail "<what waits on an answer>"` in the worktree and do what it prints. That text is posted on the pull request: name a security finding by severity only.
 - **`audit parked`** (exit 3) or **`audit interrupted`** (exit 4): do not merge. Report the `reason` from `.gaia/local/protected/audit/record-<head>.json` in the main checkout. Leave the pull request open and the issue's `in-progress` label on. With nobody present, end here. When the reason says HEAD moved during the audit, show the user what differs before you ask anything below.
   - **With a person present, when the log says that the next run needs a person's word**, follow **The stop** below first, and ask the question here only after `Run the audit again`.
   - **The question.** Read the numbered findings in `stopping-<pr>.json` beside the record. Ask one `AskUserQuestion`, header `Parked`, naming each finding (a security finding by severity only): `Fix it (Recommended)` (fix, push, audit again), `I disagree` (ask why with a question, since the next audit reads the answer, then audit again), `Accept as by design`.
@@ -165,7 +165,7 @@ Then read the log's last line, `audit <verdict> head <sha>`:
 - one whose tag starts `Breaks a stated requirement:`
 - a **Critical** or **Major** one tagged `Would need another audit run`, `Older than the audit's fix` or `Written by the audit's fix`
 
-No other row counts. It fixes those rows, commits, and runs the audit again. Its description says that it costs another audit, gives the estimate from **The cost so far**, and says that a rerun which reads only what changed can cost less. Recommend it only when such a row is **Critical** or **Major**.
+No other row counts. It fixes those rows, commits, and runs the audit again. Its description says that it costs another run, usually one review of the new changes ([[Audit Driver#Routes]]), and gives the estimate from **The cost so far** as the cost of a whole audit. Recommend it only when such a row is **Critical** or **Major**.
 
 ### 4. Merge
 

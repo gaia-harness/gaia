@@ -1,8 +1,14 @@
 /**
- * The question whether the brief requires a finding's repair, asked of a model
- * that did not raise it. It settles a fixer's refusal.
+ * The questions that settle a fixer's dispute, asked of a model that did not
+ * raise the finding: whether the brief requires the repair, and, when the fixer
+ * says the code already holds it, whether it does.
  */
-import {findVerdict, verdictDetail} from './challenge-verdict.js';
+import path from 'node:path';
+import {
+  citesFileLine,
+  findVerdict,
+  verdictDetail,
+} from './challenge-verdict.js';
 import {callChallenger} from './challenger-call.js';
 import {
   findingLocation,
@@ -56,6 +62,70 @@ export const askBrief = async (
 export const briefVerdict = (reply: string) =>
   findVerdict(reply, disputeKeywords);
 
+const REPAIRED_PROMPT = 'already-repaired';
+
+/** Whether a fixer's dispute reason says the code already holds the repair. */
+const isRepairedReason = (reason: string): boolean =>
+  /^already-repaired\b/i.test(reason);
+
+/**
+ * Marks `finding` fixed when a model that neither raised it nor was asked to
+ * repair it finds the scenario no longer possible at HEAD, and cites the line
+ * that prevents it. Returns whether it did: any other answer, or none, leaves
+ * the finding for `settleAgainstBrief`.
+ */
+const isConfirmedRepaired = async (
+  context: FlowContext,
+  finding: Finding,
+  reason: string
+): Promise<boolean> => {
+  const promptFile = path.join(
+    context.machineryRoot,
+    '.gaia/audit/prompts',
+    `${REPAIRED_PROMPT}.md`
+  );
+
+  // The prompt is the merge base's, and a base from before the check has none.
+  if (context.effects.readFile(promptFile) === undefined) return false;
+
+  const reply = await callChallenger(context, {
+    agent: 'audit-refuter',
+    kind: 'dispute',
+    label: `Dispute: ${publicName(finding)}`,
+    prompt: readPrompt(context, REPAIRED_PROMPT, {
+      LOCATION: findingLocation(finding),
+      REASON: reason,
+      SCENARIO: finding.failureScenario,
+      SUMMARY: finding.summary,
+    }),
+    shape: 'agentRead',
+    step: freshStep(context, `repaired-${publicStem(context, finding)}`),
+  });
+  const verdict = findVerdict(reply ?? '', [
+    'REPAIRED',
+    'STILL-POSSIBLE',
+  ] as const);
+  const isRepaired =
+    verdict?.keyword === 'REPAIRED' && citesFileLine(verdict.line);
+
+  if (isRepaired) {
+    finding.outcome = 'fixed';
+    finding.isAlreadyRepaired = true;
+    finding.notes.push(
+      `already repaired: ${verdictDetail(verdict.line).slice(0, NOTE_TEXT_LIMIT)}`
+    );
+  }
+
+  logEvent(context, {
+    finding: finding.id,
+    kind: 'dispute',
+    outcome: finding.outcome,
+    verdict: verdict?.keyword ?? 'not-settled',
+  });
+
+  return isRepaired;
+};
+
 // Takes back the requirement a finding claims, unless the brief asks for the
 // repair. No answer confirms nothing, so it leaves only a claim that an earlier
 // check admitted.
@@ -73,20 +143,11 @@ const dropUnrequired = (
   delete finding.requirement;
 };
 
-/** Settles a fixer's dispute of `finding` against the brief. */
-export const settleDispute = async (
+const settleAgainstBrief = async (
   context: FlowContext,
   finding: Finding,
   reason: string
 ): Promise<void> => {
-  // The end of the round takes a disputed weak test out whatever the brief
-  // says, so the question would buy nothing.
-  if (isWeakTest(finding)) {
-    finding.outcome = 'recorded';
-
-    return;
-  }
-
   const reply = await askBrief(context, finding, {
     label: 'Dispute',
     why: `the fixer declined to repair it: ${reason}`,
@@ -164,4 +225,25 @@ export const settleDispute = async (
     outcome: finding.outcome,
     verdict: keyword,
   });
+};
+
+/** Settles a fixer's dispute of `finding`: a repair it says is there against the code, any other against the brief. */
+export const settleDispute = async (
+  context: FlowContext,
+  finding: Finding,
+  reason: string
+): Promise<void> => {
+  // The end of the round takes a disputed weak test out whatever the brief
+  // says, so the question would buy nothing.
+  if (isWeakTest(finding)) {
+    finding.outcome = 'recorded';
+
+    return;
+  }
+
+  const isRepaired =
+    isRepairedReason(reason) &&
+    (await isConfirmedRepaired(context, finding, reason));
+
+  if (!isRepaired) await settleAgainstBrief(context, finding, reason);
 };

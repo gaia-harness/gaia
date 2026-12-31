@@ -24,7 +24,8 @@ type FenceLine = {
   trimmed: string;
 };
 
-const readFenceLine = (line: string): FenceLine => {
+/** `line` with its blockquote and list item markers read off. */
+export const readFenceLine = (line: string): FenceLine => {
   const spaced = line.replaceAll('\t', ' '.repeat(4));
   let rest = spaced;
   let isListed = false;

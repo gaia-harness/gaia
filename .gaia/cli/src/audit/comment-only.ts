@@ -8,6 +8,7 @@
 import type {Node, SourceFile} from 'typescript';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {EXEMPTION_NAME} from '../util/length-exemption.js';
 import type {Ts} from '../util/load-typescript.js';
 import {loadTypescript} from '../util/load-typescript.js';
@@ -22,10 +23,13 @@ const JAVASCRIPT_FILE = /\.[cm]?jsx?$/;
 // Files a test can read as text.
 export const DATA_FOLDER =
   /(?:^|\/)(?:[\w-]*fixtures?(?:__)?|(?:__)?snapshots?(?:__)?|testdata)\//i;
+
+// Data a test can read outside a data folder.
+export const DATA_EXTENSION = /\.(?:csv|jsonc?|toml|ya?ml)$/i;
 // Not MDX, which compiles to code.
 const DOCUMENTATION_FILE = /\.(?:markdown|md)$/i;
 
-const isDocumentation = (file: string): boolean =>
+export const isDocumentation = (file: string): boolean =>
   DOCUMENTATION_FILE.test(file) && !DATA_FOLDER.test(file);
 
 // In JavaScript a JSDoc tag can state a type, which the typecheck reads.
@@ -96,8 +100,9 @@ const importedClassFunctions = (
 /**
  * Whether a string literal of `source` is a plain class name: the whole value
  * of a class attribute, or a direct argument of a class function whose result
- * goes to a class attribute, a variable or another class function. One chosen by a condition is not, since the condition
- * then decides what it does.
+ * goes to a class attribute, a variable that is not destructured or another
+ * class function. One chosen by a condition is not, since the condition then
+ * decides what it does.
  */
 const classNameTest = (
   ts: Ts,
@@ -278,25 +283,37 @@ export const selectCodeChanges = (
 
   if (selected.length === 0) return [];
 
-  // It names a changed file mode, which the texts do not show.
-  const summary = git(
+  // It gives each file's modes, which the texts do not show.
+  const raw = git(
     context,
-    'diff',
-    '--summary',
-    '--no-renames',
-    since,
-    ...(until === undefined ? [] : [until]),
-    '--',
-    ...selected
+    ...gitZArgs('diff', [
+      '--raw',
+      '--no-renames',
+      since,
+      ...(until === undefined ? [] : [until]),
+      '--',
+      ...selected,
+    ])
   );
   // The driver's own compiler, never one the audited tree names.
   const ts = loadTypescript(path.dirname(fileURLToPath(import.meta.url)));
 
-  if (ts === undefined || summary.exitCode !== 0 || summary.stdout !== '') {
-    return selected;
-  }
+  if (ts === undefined || raw.exitCode !== 0) return selected;
+
+  // Each entry is `:<mode before> <mode after> ...`, then its path. An added or
+  // deleted file has a zero mode on one side.
+  const entries = splitZStream(raw.stdout);
+  const remoded = new Set(
+    entries.filter((_path, index) => {
+      const [before, after] = (entries[index - 1] ?? '').slice(1).split(' ');
+
+      return index % 2 === 1 && before !== after;
+    })
+  );
 
   const code = selected.filter((file) => {
+    if (remoded.has(file)) return true;
+
     const before = showAt(context, since, file);
     const after =
       until === undefined ?

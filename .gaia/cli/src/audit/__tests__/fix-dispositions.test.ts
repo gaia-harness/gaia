@@ -316,6 +316,69 @@ describe('the fixer dispositions', () => {
     );
   });
 
+  test.each<[string, string, Finding['outcome'], Partial<Finding>?]>([
+    ['confirmed', 'REPAIRED: src/a.ts:3 returns first', 'fixed'],
+    [
+      'confirmed for a Minor',
+      'REPAIRED: src/a.ts:3 returns first',
+      'fixed',
+      {severity: 'Minor', source: PROSE_SOURCE},
+    ],
+    ['rejected', 'STILL-POSSIBLE: src/a.ts:3 still reads it', 'open'],
+    ['unanswered', '', 'open'],
+  ])(
+    'an already-repaired dispute in the fixer result ends by its check: %s',
+    async (_name, reply, outcome, overrides = {}) => {
+      const actual = await vi.importActual<{
+        settleDispute: typeof settleDispute;
+      }>('../brief-dispute.js');
+
+      vi.mocked(settleDispute).mockImplementationOnce(actual.settleDispute);
+
+      const world = newWorld();
+      const effects = worldEffects(world);
+      const fix = scriptedCalls([
+        fixer(world, effects, {
+          entries: [
+            {
+              disposition: 'disputed',
+              reason: 'already-repaired: src/a.ts:3 rejects it',
+            },
+          ],
+        }),
+      ]);
+      const asked: string[] = [];
+      const context = flowContext(effects, async (spec) => {
+        if (spec.kind !== 'dispute') return fix.call(spec);
+
+        asked.push(spec.step);
+
+        const result = await scriptedCalls([() => ({})]).call(spec);
+
+        return {
+          ...result,
+          result:
+            spec.step.startsWith('repaired-') ?
+              reply
+            : 'BRIEF-REQUIRES: "Q2: reject it"',
+        };
+      });
+
+      // The real dispute call reads its prompts from the machinery.
+      const {readFile} = effects;
+
+      effects.readFile = (file) =>
+        readFile(file) ?? (file.endsWith('.md') ? 'Prompt.' : undefined);
+
+      const target = finding(overrides);
+
+      await runFix(context, 'round-1', [target]);
+
+      expect(asked[0]).toMatch(/^repaired-/);
+      expect(target.outcome).toBe(outcome);
+    }
+  );
+
   test('cannot_fix keeps a Major open and records a Minor', async () => {
     const major = await runWith([{disposition: 'cannot_fix', reason: 'no'}]);
     const minor = await runWith(
