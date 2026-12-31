@@ -167,6 +167,34 @@ describe.each<Route>(['default', 'light'])(
       ]);
     });
 
+    test('checks the claim of an earlier finding before listing it as a break of the fix', async () => {
+      const text = 'the list keeps every row';
+      const run = ownFixRun({
+        findings: [{requirement: {id: 'R1', text}, severity: 'Minor'}],
+        leaves: {'fix-review': {outcome: 'open'}},
+        reviews: [[broken({id: `${first}#1`})], []],
+        route,
+      });
+      const review = run.context.call;
+      let questions = 0;
+
+      run.context.state.requirements = [{id: 'R1', source: 'issue #1', text}];
+
+      run.context.call = async (spec) => {
+        if (spec.kind !== 'dispute') return review(spec);
+
+        questions += 1;
+
+        return callResult({result: 'BRIEF-SILENT'});
+      };
+
+      await run.run();
+
+      expect(questions).toBe(1);
+      expect(run.context.state.leftovers).toHaveLength(1);
+      expect(run.context.state.leftovers[0]?.requirement).toBeUndefined();
+    });
+
     test('marks every break when a requirement check stops the run', async () => {
       const text = 'the list keeps every row';
       const run = ownFixRun({

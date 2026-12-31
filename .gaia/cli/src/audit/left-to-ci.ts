@@ -19,7 +19,11 @@ import {
 import type {PullRequestTarget} from './ci-required.js';
 import {selectCodeChanges} from './comment-only.js';
 import {isSubsetOfSuite} from './commit-checks.js';
-import {changedPaths as tierPaths} from './gate-changes.js';
+import {
+  isPlaywrightStillLeft,
+  markPlaywrightLeft,
+  changedPaths as tierPaths,
+} from './gate-changes.js';
 import {changedPaths} from './path-classes.js';
 import type {FlowContext} from './state.js';
 import {logEvent} from './state.js';
@@ -435,9 +439,6 @@ export const isSuiteOwedAgain = (context: FlowContext): boolean =>
 
 const PLAYWRIGHT_SCRIPT = /^pnpm -C (?<folder>\S+) pw$/;
 
-// The runs whose final tier left Playwright to CI.
-const playwrightLeft = new WeakSet<FlowContext['state']>();
-
 // The whole pull request's code: CI compares with its last green commit, and a
 // root data file the gate pattern leaves out can still change what runs.
 const isBranchRunByCi = (context: FlowContext): boolean => {
@@ -455,7 +456,7 @@ const isBranchRunByCi = (context: FlowContext): boolean => {
  * or code outside the app folders, where CI may no longer run it.
  */
 export const isPlaywrightOwed = (context: FlowContext): boolean =>
-  playwrightLeft.has(context.state) &&
+  isPlaywrightStillLeft(context) &&
   (editsGithubFolder(context) || !isBranchRunByCi(context));
 
 /** Whether the final tier leaves Playwright to CI. */
@@ -478,7 +479,7 @@ export const isPlaywrightLeftToCi = (context: FlowContext): boolean => {
       ].some((command) => commands.includes(command)));
 
   if (isLeft) {
-    playwrightLeft.add(context.state);
+    markPlaywrightLeft(context);
     logEvent(context, {check: 'e2e', kind: 'left-to-ci'});
   }
 

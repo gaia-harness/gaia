@@ -2,9 +2,11 @@
 import {describe, expect, test} from 'vitest';
 import {readFileSync, rmSync} from 'node:fs';
 import path from 'node:path';
+import {runAudit} from '../index.js';
 import {TEST_VALUE_SOURCE} from '../state.js';
 import {PROTECTED_CODE} from './fix-review-world.js';
 import {write} from './gate-manifest-repo.js';
+import {captureOutput, OPTIONS, passingEffects} from './index-harness.js';
 import {
   broken,
   byText,
@@ -13,6 +15,8 @@ import {
   parkedOn,
   reported,
 } from './own-fix-world.js';
+
+captureOutput();
 
 describe("the default audit's review of its own fix", () => {
   test('hands the reviewer the finding and the commit, never what the fixer said', async () => {
@@ -208,6 +212,56 @@ describe("the default audit's review of its own fix", () => {
       expect(byText(run, weak.summary)?.outcome).toBe('fixed');
       expect(run.context.state.leftovers).toEqual([]);
     });
+
+    test('lists the test as fixed when the run parks after that repair', async () => {
+      const run = ownFixRun({
+        ci: [{kind: 'green'}, {kind: 'parks'}],
+        findings: [{severity: 'Minor'}, weak],
+        reviews: [[reported({id: weak.id, severity: 'Major'})], []],
+      });
+
+      await runAudit(passingEffects(), OPTIONS, async ({state}) => {
+        try {
+          await run.run();
+        } finally {
+          state.findings.push(...run.context.state.findings);
+        }
+      });
+
+      expect(byText(run, 'the last row is gone')?.outcome).toBe('fixed');
+      expect(byText(run, weak.summary)?.outcome).toBe('fixed');
+    });
+
+    test.each([
+      ['a finding of its own', {severity: 'Major'}],
+      ['a security report', {security: true}],
+    ])(
+      "shows a later plain report's reason after %s moved the test",
+      async (_name, overrides) => {
+        const reason = 'a refused save is still not asserted';
+        const run = ownFixRun({
+          findings: [
+            {severity: 'Minor'},
+            {...weak, failureScenario: 'asserts nothing'},
+          ],
+          reviews: [
+            // Naming no `worked_before`, so a repair and a second review follow.
+            [reported({...overrides, id: weak.id})],
+            [
+              reported({
+                failure_scenario: reason,
+                id: weak.id,
+                worked_before: false,
+              }),
+            ],
+          ],
+        });
+
+        await run.run();
+
+        expect(byText(run, weak.summary)?.failureScenario).toBe(reason);
+      }
+    );
 
     test.each([
       [

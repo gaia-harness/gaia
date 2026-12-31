@@ -5,12 +5,14 @@ import path from 'node:path';
 import type {Acceptance} from '../accept.js';
 import {carryFixBreaks} from '../carried-breaks.js';
 import {findingRow} from '../comment-finding-row.js';
+import {settleCarriedLeftovers} from '../leftover-settle.js';
 import {replacedFindings} from '../parked-minors.js';
 import {leftStandingTag, REASON_TAGS} from '../reason-tags.js';
 import {admitRequirementBreaks} from '../requirement-admit.js';
 import {addFindings} from '../review.js';
 import {callResult} from './challenge-fixtures.js';
 import {write} from './gate-manifest-repo.js';
+import {closeRecords, keepRecords} from './own-fix-records-world.js';
 import type {OwnFixRun, Route} from './own-fix-world.js';
 import {
   BROKEN,
@@ -166,28 +168,6 @@ test('keeps a `--loop` record’s breaks once an unfinished run replaces it', ()
     {id: BROKEN.id, outcome: 'open'},
   ]);
 });
-
-/** Leaves every record unopenable, and returns what restores them. */
-const closeRecords = ({context}: OwnFixRun): (() => void) => {
-  const {effects} = context;
-
-  context.effects = {
-    ...effects,
-    readFile: (file) =>
-      path.basename(file).startsWith('record-') ?
-        undefined
-      : effects.readFile(file),
-  };
-
-  return () => {
-    context.effects = effects;
-  };
-};
-
-const doNothing = (): void => {};
-
-/** Changes nothing about the records, and returns what restores them. */
-const keepRecords = (): (() => void) => doNothing;
 
 test.each([
   ['does not parse', keepRecords],
@@ -369,6 +349,30 @@ test.each([
     expect(findingRow({}, again!).join('\n')).toContain(text);
   }
 );
+
+test('publishes no claim of a carried break before this run has checked it', () => {
+  const text = 'the list keeps every row';
+  const run = ownFixRun({findings: []});
+
+  run.context.state.requirements = [{id: 'R1', source: 'issue #1', text}];
+  recordAt(run, run.context.preAuditHead, {
+    findings: [{...BROKEN, requirement: {id: 'R1', text}}],
+  });
+  carryFixBreaks(run.context);
+  const [carried] = run.context.state.findings;
+
+  expect(carried?.requirement).toEqual({id: 'R1', text});
+  expect(leftStandingTag(carried!, () => true)).toBe(REASON_TAGS.anotherRun);
+  expect(findingRow({}, carried!).join('\n')).not.toContain(text);
+
+  settleCarriedLeftovers(run.context.state, [carried!], {
+    accepts: [],
+    isAuthored: () => true,
+  });
+
+  expect(run.context.state.leftovers).toHaveLength(1);
+  expect(run.context.state.leftovers[0]?.requirement).toBeUndefined();
+});
 
 test('carries a Minor break a clean run listed into the next run', () => {
   const run = ownFixRun({});

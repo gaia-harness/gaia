@@ -11,6 +11,7 @@ import {
   isBreak,
   isHarmless,
   keepsUnnoticed,
+  markFixBreak,
   recordHarmlessBreak,
   recordReviewed,
   unnamedRepairs,
@@ -192,7 +193,6 @@ export const reviewOwnFixes = async (
       context,
       judged.filter(
         (finding) =>
-          !earlier.has(finding) &&
           isBrokenByFix(finding) &&
           !isHarmless(finding) &&
           !isCriticalOrMajor(finding)
@@ -217,7 +217,7 @@ export const reviewOwnFixes = async (
       if (isBroken && isHarmless(finding)) {
         recordHarmlessBreak(finding);
       } else if (isBroken) {
-        finding.admittedAs = 'fix-break';
+        markFixBreak(finding);
         toRepair.push(finding);
       } else if (
         isNew &&

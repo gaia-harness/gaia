@@ -77,6 +77,16 @@ export const settleCheckedTree = (
   checkedTrees.set(context.state, trees);
 };
 
+/** Whether the gate's full test suite passed on the tree the real index holds. */
+export const didSuitePassOnIndex = (context: FlowContext): boolean => {
+  const checked = checkedTrees.get(context.state)?.get('unit');
+
+  return (
+    checked !== undefined &&
+    git(context, 'write-tree').stdout.trim() === checked
+  );
+};
+
 const parsed = (
   text: string | undefined,
   parse: (source: string) => unknown

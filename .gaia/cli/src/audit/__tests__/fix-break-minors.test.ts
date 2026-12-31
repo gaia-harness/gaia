@@ -3,6 +3,7 @@
 import {describe, expect, test} from 'vitest';
 import {renderComment} from '../comment.js';
 import {
+  minorBreaksToCheck,
   settleHeldBreaks,
   settleMinorBreaks,
   unnamedRepairs,
@@ -99,6 +100,28 @@ describe('the specialist audit', () => {
     expect(byId(run.context, 'fix-review-1#1')?.requirement).toEqual({
       id: 'R1',
       text,
+    });
+  });
+
+  test('has the claim of an earlier finding it broke checked, and marks it unchecked until then', () => {
+    const {context} = harness({});
+    const [earlier] = raise(context, 'review', [
+      {...BREAK, requirement: {id: 'R1', text: 'a stated text'}},
+    ]);
+    const answer = {
+      earlier: new Set(context.state.findings),
+      found: [],
+      isEachAnswered: true,
+      repairs: unnamedRepairs(context, 'HEAD'),
+    };
+
+    expect(minorBreaksToCheck(context, answer)).toEqual([earlier]);
+
+    settleMinorBreaks(context, answer);
+
+    expect(earlier).toMatchObject({
+      admittedAs: 'fix-break',
+      isRequirementUnchecked: true,
     });
   });
 

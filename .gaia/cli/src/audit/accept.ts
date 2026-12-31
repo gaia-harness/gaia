@@ -19,6 +19,7 @@ import {findingLocation} from './challenge.js';
 import type {Effects} from './effects.js';
 import {isSameProseDefect} from './prose-summary.js';
 import {isLoopRecord, recordDirectory} from './record.js';
+import {publishableClaim} from './requirement-claim.js';
 import {isHeldAsSecurity} from './run-security.js';
 import type {Finding} from './state.js';
 import {requirementSchema, severities} from './state.js';
@@ -135,9 +136,8 @@ export const numberStopping = (
       : {}),
       ...(finding.line === undefined ? {} : {line: finding.line}),
       number: index + 1,
-      ...(finding.isSecurity || finding.requirement === undefined ?
-        {}
-      : {requirement: finding.requirement}),
+      // An accept's kept row prints it.
+      ...(finding.isSecurity ? {} : publishableClaim(finding)),
       severity: finding.severity,
       summary: finding.summary,
     }));

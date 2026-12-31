@@ -9,7 +9,7 @@ import {MAXIMUM_CI_FIXES} from './ci-verdict.js';
 import {firstSentence} from './comment-format.js';
 import {redirectFinding} from './direction-check.js';
 import {findingsPark, parkOnDiscardedTest} from './discarded-test.js';
-import {releasedNewBreaks, settleHeldBreaks} from './fix-breaks.js';
+import {releasedBreaksToCheck, settleHeldBreaks} from './fix-breaks.js';
 import type {JudgeRuling} from './judge.js';
 import {isProtectedCritical, parkProtectedCritical} from './leftover-settle.js';
 import {isRedirectLeft} from './own-fix-review.js';
@@ -25,7 +25,7 @@ const checkAndSettleHeldBreaks = async (
   context: FlowContext
 ): Promise<void> => {
   try {
-    await admitRequirementBreaks(context, releasedNewBreaks(context), {
+    await admitRequirementBreaks(context, releasedBreaksToCheck(context), {
       isBreak: true,
     });
   } finally {

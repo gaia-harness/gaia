@@ -90,11 +90,26 @@ export type CarriedClaim = Pick<
 
 export type RecordFinding = z.infer<typeof recordFindingSchema>;
 
-/** The marks of a claim that a record says a check of the brief agreed with. */
-export const CHECKED_CLAIM = {
+// The marks of a claim that a record says a check of the brief agreed with.
+const CHECKED_CLAIM = {
   admittedAs: 'requirement',
   isRequirementUnchecked: false,
 } as const satisfies CarriedClaim;
+
+/** The requirement a record says its finding breaks, and whether a check agreed. */
+export const carriedRequirement = ({
+  fix_break: isBreak,
+  requirement,
+}: RecordFinding): CarriedClaim =>
+  requirement === undefined ?
+    {}
+  : {
+      // A break's claim is not published until a check agrees with it.
+      ...(isBreak === true ? {isRequirementUnchecked: true} : {}),
+      // Its flag outlives its `admittedAs`, which a break's own mark replaces.
+      ...(requirement.admitted === true ? CHECKED_CLAIM : {}),
+      requirement: {id: requirement.id, text: requirement.text},
+    };
 
 /** What a record keeps of a finding's break mark and of the reason a review recorded it. */
 export const ownFixRecordFields = ({

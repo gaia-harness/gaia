@@ -122,8 +122,27 @@ export const hasCodeChange = (
   );
 };
 
-/** Records that the final tier passed on the head as it stands. */
-export const recordFinalPass = (context: FlowContext): void => {
+// The runs whose final tier left Playwright to CI and has not passed it here since.
+const playwrightLeft = new WeakSet<FlowContext['state']>();
+
+export const markPlaywrightLeft = ({state}: FlowContext): void => {
+  playwrightLeft.add(state);
+};
+
+export const clearPlaywrightLeft = ({state}: FlowContext): void => {
+  playwrightLeft.delete(state);
+};
+
+export const isPlaywrightStillLeft = ({state}: FlowContext): boolean =>
+  playwrightLeft.has(state);
+
+/** Records that the final tier passed on the head as it stands, and whether it ran Playwright. */
+export const recordFinalPass = (
+  context: FlowContext,
+  {isPlaywrightRun}: {isPlaywrightRun: boolean}
+): void => {
+  if (isPlaywrightRun) clearPlaywrightLeft(context);
+
   const head = git(context, 'rev-parse', 'HEAD').stdout.trim();
 
   if (head !== '') finalPassedHead.set(context.state, head);

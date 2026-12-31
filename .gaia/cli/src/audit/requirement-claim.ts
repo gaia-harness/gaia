@@ -55,6 +55,15 @@ export const isAdmittedClaim = ({
   admittedAs === 'requirement' ||
   (admittedAs === 'fix-break' && isRequirementUnchecked === false);
 
+/** The claim `finding` may be published with: none that a check has yet to answer. */
+export const publishableClaim = ({
+  isRequirementUnchecked,
+  requirement,
+}: Finding): Pick<Finding, 'requirement'> =>
+  requirement === undefined || isRequirementUnchecked === true ?
+    {}
+  : {requirement};
+
 /**
  * Gives `finding` the requirement `stated` names, in the brief's own words,
  * unless it has one or a check rejected its claim. Text from a model: an

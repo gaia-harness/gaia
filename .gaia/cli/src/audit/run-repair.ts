@@ -7,7 +7,7 @@ import {AuditStop} from './audit-stop.js';
 import {confirmedFindings} from './challenge.js';
 import {
   beforeFixReview,
-  newMinorBreaks,
+  minorBreaksToCheck,
   settleMinorBreaks,
   unnamedRepairs,
 } from './fix-breaks.js';
@@ -356,9 +356,11 @@ export const reviewFix = async (
     };
 
     try {
-      await admitRequirementBreaks(context, newMinorBreaks(context, answer), {
-        isBreak: true,
-      });
+      await admitRequirementBreaks(
+        context,
+        minorBreaksToCheck(context, answer),
+        {isBreak: true}
+      );
     } finally {
       settleMinorBreaks(context, answer);
     }

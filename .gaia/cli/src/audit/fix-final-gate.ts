@@ -7,6 +7,7 @@ import {AuditStop} from './audit-stop.js';
 import {MAX_GATE_REPAIRS} from './fix-gate-repairs.js';
 import type {FixOutcome} from './fix.js';
 import {runFix} from './fix.js';
+import {clearPlaywrightLeft} from './gate-changes.js';
 import {runSteps} from './gate-steps.js';
 import {e2eStep, runGate} from './gate.js';
 import {isPlaywrightOwed} from './left-to-ci.js';
@@ -37,6 +38,28 @@ export const runOwedPlaywright = async (
 
   if (!isPassing) {
     throw new AuditStop('parked', `final gate: ${failedStep ?? 'unknown'}`);
+  }
+
+  clearPlaywrightLeft(context);
+};
+
+/**
+ * Runs `flow`. A park while Playwright is still owed says not every stage ran,
+ * so that an accept of it reruns the later stages, the final gate among them,
+ * rather than ending the next run.
+ */
+export const runKeepingPlaywrightOwed = async (
+  context: FlowContext,
+  flow: (context: FlowContext) => Promise<void>
+): Promise<void> => {
+  try {
+    await flow(context);
+  } catch (error) {
+    if (context.state.isEveryStageRun && isPlaywrightOwed(context)) {
+      context.state.isEveryStageRun = false;
+    }
+
+    throw error;
   }
 };
 

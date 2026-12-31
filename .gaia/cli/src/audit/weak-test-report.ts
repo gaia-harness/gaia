@@ -29,6 +29,11 @@ const NOT_HELD_NOTE =
 /** What a finding made of an entry keeps of the weak test that entry reports on. */
 export type WeakTestMarks = Map<object, Pick<Finding, 'weakTestBehind'>>;
 
+const reasonOf = (entry: Record<string, unknown>): string | undefined =>
+  [entry.failure_scenario, entry.summary]
+    .map(stringOrEmpty)
+    .find((text) => text.trim() !== '');
+
 /**
  * Lists the weak test `entry` reports on as still weak, with the review's reason.
  * Returns what a finding `entry` becomes keeps, so that repairing it can take the
@@ -54,6 +59,11 @@ const recordStillWeak = (
 
   // An earlier report moved it, so what this one becomes has to be fixed too.
   if (finding.outcome !== 'fixed') {
+    // The later review's reason replaces one a repair may since have answered.
+    if (isWeakTestReport(entry) && finding.notes.includes(NOT_HELD_NOTE)) {
+      finding.failureScenario = reasonOf(entry) ?? finding.failureScenario;
+    }
+
     return [...findings, ...marks.values()].find(
       ({weakTestBehind}) => weakTestBehind?.id === finding.id
     )?.weakTestBehind;
@@ -66,10 +76,7 @@ const recordStillWeak = (
 
   // The row is published, so a security entry's words stay off it.
   if (entry.security !== true && !isSecurityCategory(entry)) {
-    finding.failureScenario =
-      [entry.failure_scenario, entry.summary]
-        .map(stringOrEmpty)
-        .find((text) => text.trim() !== '') ?? finding.failureScenario;
+    finding.failureScenario = reasonOf(entry) ?? finding.failureScenario;
   }
 
   recordReviewed(finding, {note: NOT_HELD_NOTE, tag: REASON_TAGS.anotherRun});

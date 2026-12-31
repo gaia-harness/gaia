@@ -6,7 +6,10 @@ import path from 'node:path';
 import type {Effects} from '../effects.js';
 import {realEffects} from '../effects.js';
 import {commitAndPush} from '../fix-commit.js';
-import {runOwedPlaywright} from '../fix-final-gate.js';
+import {
+  runKeepingPlaywrightOwed,
+  runOwedPlaywright,
+} from '../fix-final-gate.js';
 import type {FixSession} from '../fix-session.js';
 import {runGate} from '../gate.js';
 import {isSuiteLeftToCi, requiredCommands} from '../left-to-ci.js';
@@ -485,6 +488,74 @@ describe(
       await runOwedPlaywright(context);
 
       expect(hasRun(ran, 'pnpm pw')).toBe(true);
+    });
+
+    test.each([
+      ['is owed', 'tools/build.ts', false],
+      ['is not owed', 'apps/web/app/b.ts', true],
+    ])(
+      'keeps a park from counting as every stage run only while Playwright %s',
+      async (_name, file, isEveryStageRun) => {
+        const {context} = setup();
+        const {root, state} = context;
+
+        await runGate(context, 'final', 'final-1');
+        write(root, file, 'export {};\n');
+        git(root, 'add', '-A');
+        git(root, 'commit', '-q', '-m', 'fix');
+
+        await expect(
+          runKeepingPlaywrightOwed(context, async () => {
+            state.isEveryStageRun = true;
+
+            throw new Error('parked');
+          })
+        ).rejects.toThrow('parked');
+
+        expect(state.isEveryStageRun).toBe(isEveryStageRun);
+      }
+    );
+
+    test('is not run again at the end once a later final tier has passed it', async () => {
+      const {context, ran} = setup();
+      const {root} = context;
+
+      await runGate(context, 'final', 'final-1');
+      write(root, 'tools/build.ts', 'export {};\n');
+      git(root, 'add', '-A');
+      git(root, 'commit', '-q', '-m', 'fix');
+      await runGate(context, 'final', 'final-2');
+      await runOwedPlaywright(context);
+
+      expect(ran.filter((line) => line.endsWith('pnpm pw'))).toHaveLength(1);
+    });
+
+    test('is not the suite owed again when the gate of that fix ran it', async () => {
+      const {context} = setup();
+      const {effects, root} = context;
+      const script = '.github/audit/check.sh';
+      let suites = 0;
+
+      effects.runAsync = async (command, args, options) => {
+        if (args.includes('commit')) {
+          return realEffects.run(command, args, options);
+        }
+
+        suites += Number(args.includes('test:ci'));
+
+        return ok();
+      };
+
+      await runGate(context, 'fix', 'fix-1-1');
+      await commitFix(context, [APP_FILE]);
+      write(root, script, 'exit 0\n');
+      write(root, APP_FILE, 'export const one = 4;\n');
+      git(root, 'add', '--intent-to-add', script);
+      await runGate(context, 'fix', 'fix-2-1');
+      await commitFix(context, [APP_FILE, script]);
+
+      expect(suites).toBe(1);
+      expect(owedCommit(context)).toBeUndefined();
     });
 
     test.each([

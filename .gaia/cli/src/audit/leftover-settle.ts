@@ -286,7 +286,11 @@ const leftoverOf = (finding: Finding, tag: ReasonTag): Leftover => {
     path: finding.file || '-',
     ...(question === undefined ? {} : {question}),
     ...(finding.raisedAt === undefined ? {} : {raisedAt: finding.raisedAt}),
-    ...(finding.requirement === undefined ?
+    // A claim no check answered on is for the record only.
+    ...((
+      finding.requirement === undefined ||
+      finding.isRequirementUnchecked === true
+    ) ?
       {}
     : {requirement: finding.requirement.text}),
     severity: finding.severity,

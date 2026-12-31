@@ -378,7 +378,9 @@ const runTier = async (
     );
 
     if (tier === 'fix') settleCheckedTree(context, result);
-    else if (result.isPassing) recordFinalPass(context);
+    else if (result.isPassing) {
+      recordFinalPass(context, {isPlaywrightRun: steps.includes(e2eStep)});
+    }
 
     return result;
   };
