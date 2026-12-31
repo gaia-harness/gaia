@@ -25,10 +25,12 @@ for (const {heading, path} of PAGES) {
 }
 
 test('set-language action redirects and sets the language cookie', async ({
+  baseURL,
   request,
 }) => {
   const response = await request.post(ACTION_PATHS.setLanguage, {
     form: {language: DEFAULT_LOCALE, redirectUrl: '/'},
+    headers: {Origin: baseURL ?? ''},
     maxRedirects: 0,
   });
   expect(response.status()).toBe(302);
@@ -37,12 +39,25 @@ test('set-language action redirects and sets the language cookie', async ({
 });
 
 test('set-language action refuses a redirect target on another host', async ({
+  baseURL,
   request,
 }) => {
   const response = await request.post(ACTION_PATHS.setLanguage, {
     form: {language: DEFAULT_LOCALE, redirectUrl: '//example.com'},
+    headers: {Origin: baseURL ?? ''},
     maxRedirects: 0,
   });
   expect(response.status()).toBe(400);
   expect(response.headers().location).toBeUndefined();
+});
+
+test('theme-switch action refuses a post from another origin', async ({
+  request,
+}) => {
+  const response = await request.post(ACTION_PATHS.themeSwitch, {
+    form: {theme: 'dark'},
+    headers: {Origin: 'https://www.example.org'},
+  });
+  expect(response.status()).toBe(403);
+  expect(response.headers()['set-cookie']).toBeUndefined();
 });

@@ -634,10 +634,12 @@
     "apps/web/app/languages/index.ts": "owned",
     "apps/web/app/middleware/i18next.ts": "owned",
     "apps/web/app/middleware/keep-page.ts": "owned",
+    "apps/web/app/middleware/same-origin.server.ts": "owned",
     "apps/web/app/middleware/trailing-slash.ts": "owned",
     "apps/web/app/pages/index/page.tsx": "owned",
     "apps/web/app/pages/index/tests/page.stories.tsx": "owned",
     "apps/web/app/root.tsx": "owned",
+    "apps/web/app/route-tests/same-origin/tests/same-origin.server.test.ts": "owned",
     "apps/web/app/route-tests/theme-switch/tests/theme-switch.test.ts": "owned",
     "apps/web/app/route-tests/trailing-slash/tests/trailing-slash.server.test.ts": "owned",
     "apps/web/app/routes.ts": "owned",
@@ -704,6 +706,7 @@
     "apps/web/public/site.webmanifest": "owned",
     "apps/web/react-compiler.config.ts": "owned",
     "apps/web/react-router.config.ts": "owned",
+    "apps/web/server.ts": "owned",
     "apps/web/stylelint.config.mjs": "owned",
     "apps/web/test/action-paths.test.ts": "owned",
     "apps/web/test/axe-tags.ts": "owned",
@@ -895,7 +898,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2026-12-30T12:57:13.998Z",
+  "generated": "2026-12-31T08:37:22.696Z",
   "regions": [],
   "version": "2.4.7"
 }

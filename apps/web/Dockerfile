@@ -3,11 +3,12 @@
 # BuildKit reads apps/web/Dockerfile.dockerignore beside this file, which keeps
 # every .env out of the context.
 
-# The exact pnpm that package.json's packageManager pins, installed with npm at build time, so a
-# container start needs no registry. The pin's sha512 is the hash of pnpm's npm tarball, which is a
-# launcher: the check covers that tarball only, and the platform @pnpm/exe.* binary npm then fetches
-# is vouched for by registry integrity alone.
-FROM node:24.22-alpine AS pnpm-env
+FROM node:24.22-alpine AS node-env
+
+# The exact pnpm that package.json's packageManager pins, installed with npm. The pin's sha512 is
+# the hash of pnpm's npm tarball, which is a launcher: the check covers that tarball only, and the
+# platform @pnpm/exe.* binary npm then fetches is vouched for by registry integrity alone.
+FROM node-env AS pnpm-env
 WORKDIR /pin
 COPY package.json ./
 RUN pin="$(node -p "require('./package.json').packageManager")" \
@@ -31,16 +32,14 @@ COPY apps/web ./apps/web
 RUN pnpm --filter web build
 RUN pnpm deploy --filter web --prod /app
 
-FROM pnpm-env
+FROM node-env
 # Container hardening: the server runs as the unprivileged `node` user.
 RUN mkdir /app && chown node:node /app
 USER node
 WORKDIR /app
-# Deployed at /app in the build stage so pnpm's recorded install state still matches this path;
-# otherwise `pnpm start` sees a stale install and reaches for the registry.
-COPY --from=build-env --chown=node:node /app/package.json /app/pnpm-lock.yaml /app/pnpm-workspace.yaml ./
+COPY --from=build-env --chown=node:node /app/package.json ./
 COPY --from=build-env --chown=node:node /app/node_modules ./node_modules
 COPY --from=build-env --chown=node:node /repo/apps/web/build ./build
-# The install was verified at build time; never reinstall at start.
-ENV pnpm_config_verify_deps_before_run=false
-CMD ["pnpm", "start"]
+COPY --from=build-env --chown=node:node /repo/apps/web/server.ts ./server.ts
+# Node directly, not `pnpm start`: pnpm does not pass a stop signal on to the server.
+CMD ["node", "--enable-source-maps", "./server.ts"]

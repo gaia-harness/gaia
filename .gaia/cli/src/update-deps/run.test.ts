@@ -288,6 +288,7 @@ describe('update-deps run: group resolution', () => {
         {
           expectedGroups: {
             '@react-router/dev': 'react-router',
+            '@react-router/express': 'react-router',
             '@react-router/serve': 'react-router',
             'react-router': 'react-router',
           },
