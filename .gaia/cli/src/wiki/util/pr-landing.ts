@@ -13,7 +13,6 @@ import type {OutOfScopeStampOptions, OutOfScopeStampResult} from './land.js';
 import {checkPullRequestCi} from './pr-ci-check.js';
 import {checkPullRequestReview, findOpenPullRequest} from './pr-review-gate.js';
 
-/** A pull request `gh pr create` printed, parsed from its URL. */
 type GhArtifact = {number: number; repo?: string};
 
 // A repository's pre-push hook runs inside `git push`, so the push gets far
