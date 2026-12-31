@@ -159,7 +159,7 @@ export type Finding = {
   isPrecedenceSettled?: boolean;
   /** Its `question` came from an earlier run's record, not from this run. */
   isQuestionCarried?: boolean;
-  /** The review of an audit's fix calls it both rare and harmless. */
+  /** The review calls it both rare and harmless. */
   isRareAndHarmless?: boolean;
   /** A check of the brief did not confirm the requirement it claimed (a failed call included), so a later raise cannot give it one back. */
   isRequirementRejected?: boolean;

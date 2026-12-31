@@ -52,7 +52,7 @@ const briefAnswers = (run: OwnFixRun, reply: string | undefined): string[] => {
 const REQUIRES = `BRIEF-REQUIRES: "${TEXT}"`;
 const FIRST_FIX = 'fix review first-review#1';
 
-describe('a new Minor that names a stated requirement, which the fix did not break', () => {
+describe('a finding of the fix review that names a stated requirement', () => {
   test.each([
     ['older than the fix', {}],
     ['that the fix wrote', {from_fix: true}],
@@ -140,6 +140,30 @@ describe('a new Minor that names a stated requirement, which the fix did not bre
       {summary: SUMMARY, tag: REASON_TAGS.olderThanFix},
     ]);
     expect(run.context.state.leftovers[0]?.requirement).toBeUndefined();
+  });
+
+  test('is only listed, as rare and harmless, when it is such a Note and the brief does not require it', async () => {
+    const run = ownFixRun({
+      reviews: [
+        [
+          older({
+            rare_case: 'the second press lands mid-save',
+            severity: 'Note',
+            worked_before: true,
+            worst_outcome: 'one extra event',
+          }),
+        ],
+      ],
+    });
+    const asked = briefAnswers(run, 'BRIEF-SILENT');
+
+    await run.run();
+
+    expect(asked).toHaveLength(1);
+    expect(fixesOf(run)).toEqual([FIRST_FIX]);
+    expect(run.context.state.leftovers).toMatchObject([
+      {summary: SUMMARY, tag: REASON_TAGS.rareAndHarmless},
+    ]);
   });
 
   test('is listed with the requirement when no repair is left', async () => {

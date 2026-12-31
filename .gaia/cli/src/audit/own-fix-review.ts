@@ -198,7 +198,8 @@ export const reviewOwnFixes = async (
   try {
     await admitRequirementBreaks(
       context,
-      // A Critical or Major the fix broke is repaired whatever it claims.
+      // A Critical or Major that is an earlier finding, or that the fix broke, is
+      // repaired whatever it claims.
       [
         ...judged.filter(
           (finding) =>

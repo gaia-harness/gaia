@@ -256,6 +256,7 @@ beforeAll(() => {
   write('.gaia/autonomy-protected-paths.json', '{}\n');
   write('.gitattributes', 'src/generated.* linguist-generated\n');
   write('src/a.ts', `${functionText('one', '1')}\n${functionText('two', '2')}`);
+  write('src/late.ts', functionText('late', '1'));
   heads.push(commit('base'));
   write(
     'src/a.ts',
@@ -431,6 +432,35 @@ describe('recording the replay tapes', {timeout: recordings(1)}, () => {
       ).toEqual([]);
     }
   );
+
+  test('a pull request review shows a file a commit put back after a catch-up', () => {
+    git('checkout', '-q', '-b', 'base-moves', heads[0] ?? '');
+    write('src/late.ts', functionText('late', '2'));
+
+    const base = commit('the base branch changes a file');
+
+    git('checkout', '-q', '-b', 'puts-back', heads[1] ?? '');
+    git('merge', '-q', '--no-edit', base);
+    write('src/late.ts', functionText('late', '1'));
+    write(
+      'src/a.ts',
+      `${functionText('one', '10')}\n${functionText('two', '20')}`
+    );
+
+    const head = commit('put it back');
+    const tapes = build([
+      runRow(1, {prReviewHead: heads[1]}),
+      runRow(2, {base, head, prReviewHead: head}),
+    ]);
+
+    expect(
+      score(tapes, [
+        row('put-back', 3, {file: 'src/late.ts', step: 'pr-review'}),
+        row('in-changed-function', 16, {step: 'pr-review'}),
+        row('in-unchanged-function', 3, {step: 'pr-review'}),
+      ])
+    ).toMatchObject({dropped: ['in-unchanged-function'], missing: []});
+  });
 
   test('no review counts as reading a line under a prose plan, the second pull request review included', () => {
     const tapes = build([

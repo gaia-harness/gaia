@@ -64,7 +64,7 @@ const narrowToDelta = (
     from: since,
     // In a file in both, the diff from `since` to HEAD would repeat the branch's
     // hunks, so what the base branch brought in is diffed up to git's own merge.
-    // A conflicted file is not: its conflict markers would show as added lines.
+    // A conflicted file is not: any conflict markers would show as added lines.
     incoming: {
       paths: sincePaths.filter(
         (file) => also.paths.includes(file) && !also.conflicted.includes(file)
@@ -109,7 +109,7 @@ const narrowToDelta = (
     `\ndiff.patch and changed-files.txt start at ${head}, not at the merge base above.${
       also.paths.length === 0 ?
         ''
-      : ` For these files diff.patch starts at git's own merge of ${head} and the base branch instead; for one that git merged without a conflict and HEAD also changes from ${head}, it shows what that merge changed since ${head} too. It only names a generated one: ${also.paths.map((file) => JSON.stringify(file)).join(', ')}.`
+      : ` For these files diff.patch starts at git's own merge of ${head} and the base branch instead: ${also.paths.map((file) => JSON.stringify(file)).join(', ')}. For one that git merged without a conflict and HEAD also changes from ${head}, diff.patch also shows what that merge changed since ${head}. A generated file is only named there.`
     }\n`
   );
   context.effects.appendFile(

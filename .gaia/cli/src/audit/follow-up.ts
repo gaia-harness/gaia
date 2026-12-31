@@ -262,7 +262,8 @@ const ownChangesSince = (
  * What a review handed the diff of `shown` from `head` has to be shown as well:
  * `ownChangesSince`, less each file whose diff from git's own merge would repeat
  * the one from `head`. No paths when nothing came in; undefined when git cannot
- * say. `from` holds conflict markers in each `conflicted` file.
+ * say. `from` holds conflict markers, or one side alone, in a
+ * `conflicted` file.
  */
 export const ownMergeDiffSince = (
   context: FlowContext,

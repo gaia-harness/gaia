@@ -32597,20 +32597,24 @@ var isHarmlessMinor = ({
   rare_and_harmless: rareAndHarmless,
   severity
 }) => rareAndHarmless === true && typeof severity === "string" && severity.toLowerCase() === "minor";
-var withSecurityMark = (entry) => (isGradedNote(entry) || isHarmlessMinor(entry)) && isSecurityCategory(entry) ? { ...entry, security: true } : entry;
-var readNote = (entry, place) => {
+var caseOf = (entry) => {
   const rareCase = stringOrEmpty(entry.rare_case).trim();
   const worstOutcome = stringOrEmpty(entry.worst_outcome).trim();
-  if (!isGradedNote(entry) && !isHarmlessMinor(entry) || entry.security === true || typeof entry.requirement === "object" && entry.requirement !== null || rareCase === "" || worstOutcome === "") {
+  return rareCase === "" || worstOutcome === "" ? void 0 : { rareCase, worstOutcome };
+};
+var harmlessNoteMark = (entry) => isGradedNote(entry) && caseOf(entry) !== void 0 ? { isRareAndHarmless: true } : {};
+var withSecurityMark = (entry) => (isGradedNote(entry) || isHarmlessMinor(entry)) && isSecurityCategory(entry) ? { ...entry, security: true } : entry;
+var readNote = (entry, place) => {
+  const named = caseOf(entry);
+  if (!isGradedNote(entry) && !isHarmlessMinor(entry) || entry.security === true || typeof entry.requirement === "object" && entry.requirement !== null || named === void 0) {
     return void 0;
   }
   const line = citedLine(entry.line);
   return {
     ...place,
     ...line === void 0 ? {} : { line },
-    rareCase,
-    summary: stringOrEmpty(entry.summary).trim(),
-    worstOutcome
+    ...named,
+    summary: stringOrEmpty(entry.summary).trim()
   };
 };
 var addNote = ({ state }, note) => {
@@ -37917,6 +37921,7 @@ var addFindings = (context, source, raw) => {
       isSecurity: entry.security === true,
       ...entry.sibling === true ? { isSibling: true } : {},
       ...ownFixFields(entry),
+      ...harmlessNoteMark(entry),
       line: citedLine(entry.line),
       notes: [],
       outcome: "open",
@@ -45382,7 +45387,8 @@ var reviewOwnFixes = async ({
   try {
     await admitRequirementBreaks(
       context,
-      // A Critical or Major the fix broke is repaired whatever it claims.
+      // A Critical or Major that is an earlier finding, or that the fix broke, is
+      // repaired whatever it claims.
       [
         ...judged.filter(
           (finding) => !isCriticalOrMajor(finding) || !earlier.has(finding) && !isBrokenByFix(finding)
@@ -46534,7 +46540,7 @@ var narrowToDelta = (context, bundle) => {
     from: since,
     // In a file in both, the diff from `since` to HEAD would repeat the branch's
     // hunks, so what the base branch brought in is diffed up to git's own merge.
-    // A conflicted file is not: its conflict markers would show as added lines.
+    // A conflicted file is not: any conflict markers would show as added lines.
     incoming: {
       paths: sincePaths.filter(
         (file2) => also.paths.includes(file2) && !also.conflicted.includes(file2)
@@ -46568,7 +46574,7 @@ var narrowToDelta = (context, bundle) => {
   context.effects.appendFile(
     path94.join(bundle, "bundle.md"),
     `
-diff.patch and changed-files.txt start at ${head}, not at the merge base above.${also.paths.length === 0 ? "" : ` For these files diff.patch starts at git's own merge of ${head} and the base branch instead; for one that git merged without a conflict and HEAD also changes from ${head}, it shows what that merge changed since ${head} too. It only names a generated one: ${also.paths.map((file2) => JSON.stringify(file2)).join(", ")}.`}
+diff.patch and changed-files.txt start at ${head}, not at the merge base above.${also.paths.length === 0 ? "" : ` For these files diff.patch starts at git's own merge of ${head} and the base branch instead: ${also.paths.map((file2) => JSON.stringify(file2)).join(", ")}. For one that git merged without a conflict and HEAD also changes from ${head}, diff.patch also shows what that merge changed since ${head}. A generated file is only named there.`}
 `
   );
   context.effects.appendFile(

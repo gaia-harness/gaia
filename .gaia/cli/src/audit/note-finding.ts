@@ -4,7 +4,7 @@
  * tally it; only the summary lists it.
  */
 import {citedLine} from './re-report.js';
-import type {FlowContext} from './state.js';
+import type {Finding, FlowContext} from './state.js';
 import {isSecurityCategory, stringOrEmpty} from './step-helpers.js';
 
 /** The word a review gives as the severity of a note. */
@@ -36,6 +36,28 @@ const isHarmlessMinor = ({
   typeof severity === 'string' &&
   severity.toLowerCase() === 'minor';
 
+const caseOf = (
+  entry: Record<string, unknown>
+): Pick<NoteFinding, 'rareCase' | 'worstOutcome'> | undefined => {
+  const rareCase = stringOrEmpty(entry.rare_case).trim();
+  const worstOutcome = stringOrEmpty(entry.worst_outcome).trim();
+
+  return rareCase === '' || worstOutcome === '' ?
+      undefined
+    : {rareCase, worstOutcome};
+};
+
+/**
+ * The mark of a graded note that names its case. One that `readNote` refuses for
+ * its requirement is still rare and harmless when the brief rejects the claim.
+ */
+export const harmlessNoteMark = (
+  entry: Record<string, unknown>
+): Pick<Finding, 'isRareAndHarmless'> =>
+  isGradedNote(entry) && caseOf(entry) !== undefined ?
+    {isRareAndHarmless: true}
+  : {};
+
 /** Gives a note whose category is security the security mark. */
 export const withSecurityMark = (
   entry: Record<string, unknown>
@@ -53,15 +75,13 @@ export const readNote = (
   entry: Record<string, unknown>,
   place: Pick<NoteFinding, 'file' | 'isUnlisted' | 'source' | 'trackedFile'>
 ): NoteFinding | undefined => {
-  const rareCase = stringOrEmpty(entry.rare_case).trim();
-  const worstOutcome = stringOrEmpty(entry.worst_outcome).trim();
+  const named = caseOf(entry);
 
   if (
     (!isGradedNote(entry) && !isHarmlessMinor(entry)) ||
     entry.security === true ||
     (typeof entry.requirement === 'object' && entry.requirement !== null) ||
-    rareCase === '' ||
-    worstOutcome === ''
+    named === undefined
   ) {
     return undefined;
   }
@@ -71,9 +91,8 @@ export const readNote = (
   return {
     ...place,
     ...(line === undefined ? {} : {line}),
-    rareCase,
+    ...named,
     summary: stringOrEmpty(entry.summary).trim(),
-    worstOutcome,
   };
 };
 
