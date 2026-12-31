@@ -371,6 +371,7 @@ check_stop_from_inside_the_tree() { # <dir> <main|tree: whose copy of the script
   OUT=$(cd "$TREE/$3" && bash "$script" --pr 7 2>&1) || STATUS=$?
   [ "$STATUS" -eq 1 ] || { echo "FAIL: exit $STATUS: $OUT"; return 1; }
   says "runs from inside the worktree it would remove" && no_removal_claimed || return 1
+  says 'ExitWorktree({action: "keep"})' && says "with no cd in front of it" || return 1
   [ "$(snapshot)" = "$before" ] || { echo "FAIL: the stop changed something"; return 1; }
   command=$(printf '%s\n' "$OUT" | sed -n 's/^Next step:.*now: \(bash .*\)$/\1/p')
   [ -n "$command" ] || { echo "FAIL: no command: $OUT"; return 1; }
@@ -443,6 +444,13 @@ check_trees_own_copy_without_one_in_main() { # <dir>
   before=$(snapshot)
   STATUS=0
   OUT=$(cd "$MAIN" && bash "$TREE/.gaia/scripts/merge-cleanup.sh" --pr 7 2>&1) || STATUS=$?
+  [ "$STATUS" -eq 1 ] || { echo "FAIL: exit $STATUS: $OUT"; return 1; }
+  says "the main checkout has no merge-cleanup.sh yet" || return 1
+  says "merge --ff-only refs/remotes/origin/$FIXTURE_DEFAULT" || return 1
+  [ "$(snapshot)" = "$before" ] || { echo "FAIL: the stop changed something"; return 1; }
+  # From inside the tree too, no command may name the script that is missing.
+  STATUS=0
+  OUT=$(cd "$TREE" && bash "$TREE/.gaia/scripts/merge-cleanup.sh" --pr 7 2>&1) || STATUS=$?
   [ "$STATUS" -eq 1 ] || { echo "FAIL: exit $STATUS: $OUT"; return 1; }
   says "the main checkout has no merge-cleanup.sh yet" || return 1
   says "merge --ff-only refs/remotes/origin/$FIXTURE_DEFAULT" || return 1

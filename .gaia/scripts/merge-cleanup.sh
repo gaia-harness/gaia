@@ -210,29 +210,38 @@ if [ "$check_only" = true ]; then
   exit 0
 fi
 
-# A Claude session that started in the tree cannot leave it, and every later
-# command of a session whose directory is gone is refused.
+run_from_inside_tree=false
 if [ -n "$tree" ] && physical_tree="$(cd "$tree" 2>/dev/null && pwd -P)"; then
   case "$(pwd -P 2>/dev/null)/" in
-    "$physical_tree"/*)
-      stop "this command runs from inside the worktree it would remove, $tree. Nothing was changed." \
-        "a Claude session that cannot leave this worktree keeps it, finishes its other steps, and gives the user this command to run from the main checkout once the session is closed. Anyone else runs it from the main checkout now: bash $quoted_main_root/.gaia/scripts/$PROGRAM_NAME --pr $pull_request"
-      ;;
+    "$physical_tree"/*) run_from_inside_tree=true ;;
   esac
 fi
-
 # This copy of the script goes away with the tree, and so do the scripts beside it.
+copy_is_in_tree=false
 if [ -n "$tree" ] && [ "$(gaia_resolve_tree_root "$SCRIPT_DIRECTORY" 2>/dev/null)" = "$(gaia_resolve_tree_root "$tree" 2>/dev/null)" ]; then
-  main_copy="$main_root/.gaia/scripts/$PROGRAM_NAME"
-  if [ ! -f "$main_copy" ]; then
-    # A pull moves whatever branch is checked out, which may be a peer's.
-    if [ "$(git -C "$main_root" rev-parse --abbrev-ref HEAD 2>/dev/null)" = "$default_branch" ]; then
-      next_step="run $pull_steps, then bash $(printf '%q' "$main_copy") --pr $pull_request."
-    else
-      next_step="delete nothing and report that the cleanup is still to do: the main checkout is not on $default_branch, so do not pull it."
-    fi
-    stop "the main checkout has no $PROGRAM_NAME yet, and this copy is inside the worktree it would remove. Nothing was changed." "$next_step"
+  copy_is_in_tree=true
+fi
+main_copy="$main_root/.gaia/scripts/$PROGRAM_NAME"
+
+# Checked first: a command naming the main checkout's copy cannot run without it.
+if { [ "$run_from_inside_tree" = true ] || [ "$copy_is_in_tree" = true ]; } && [ ! -f "$main_copy" ]; then
+  # A pull moves whatever branch is checked out, which may be a peer's.
+  if [ "$(git -C "$main_root" rev-parse --abbrev-ref HEAD 2>/dev/null)" = "$default_branch" ]; then
+    next_step="run $pull_steps, then bash $(printf '%q' "$main_copy") --pr $pull_request."
+  else
+    next_step="delete nothing and report that the cleanup is still to do: the main checkout is not on $default_branch, so do not pull it."
   fi
+  stop "the main checkout has no $PROGRAM_NAME yet, and this run is from inside the worktree it would remove or uses that worktree's copy. Nothing was changed." "$next_step"
+fi
+
+# A Claude session that started in the tree cannot leave it, and every later
+# command of a session whose directory is gone is refused.
+if [ "$run_from_inside_tree" = true ]; then
+  stop "this command runs from inside the worktree it would remove, $tree. Nothing was changed." \
+    "a Claude session first calls ExitWorktree({action: \"keep\"}) and runs the command only once that returned it to the main checkout, with no cd in front of it. A session that cannot leave this worktree keeps it, finishes its other steps, and gives the user this command to run from the main checkout once the session is closed. A person at a shell runs it from the main checkout now: bash $quoted_main_root/.gaia/scripts/$PROGRAM_NAME --pr $pull_request"
+fi
+
+if [ "$copy_is_in_tree" = true ]; then
   exec bash "$main_copy" --pr "$pull_request"
 fi
 
