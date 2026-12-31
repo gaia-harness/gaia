@@ -1363,6 +1363,7 @@ degrade_staged_library() {
     '@WT@|git -C @MAIN@ checkout main'
     '|git switch remoteonly'
     '|git switch nonexistent'
+    $'|git checkout \\\nother'
   )
   for row in "${rows[@]}"; do
     echo "case: $row"
@@ -1876,7 +1877,8 @@ run_hook_with_shim() {
     'git update-ref @@refs/heads/main HEAD~1' 'git branch -D @@main' 'git checkout -B @@main' \
     'git rebase origin/main @@main' 'git reflog @@expire --all' 'git gc @@--prune=now' \
     'git @@prune' 'git @@filter-branch --all' 'git -c @@core.pager=x log' 'git config core.pager @@x' \
-    '# note @@git push --force origin main' '(git status)# note @@git push --force origin main'; do
+    '# note @@git push --force origin main' '(git status)# note @@git push --force origin main' \
+    'git log @@10>/dev/null'; do
     echo "case: $command"
     run_hook "${command//@@/$continuation}"
     assert_denied_by_json
