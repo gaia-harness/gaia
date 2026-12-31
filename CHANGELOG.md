@@ -12,7 +12,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Changed
 
-- **`/update-deps` tries to fix your code before it gives up minor and patch updates:** one update that broke the Quality Gate used to drop every other minor and patch update of the run, security fixes included. Claude now finds the package that caused it, makes one round of code fixes, and, when that is not enough, puts back that package with the ones that move with it and keeps the rest. It still drops them all when it cannot narrow the failure to one such group, or when the gate fails without it. A pull request whose code changed gets the full audit (#4623).
+- **`/update-deps` tries to fix your code before it gives up minor and patch updates:** one update that broke the Quality Gate used to drop every other minor and patch update of the run, security fixes included. Claude now finds the package that caused it, makes one round of code fixes, and, when that is not enough, puts back that package with the ones that move with it and keeps the rest; it still drops them all when the failure cannot be narrowed to one such group. A pull request whose code changed gets the full audit (#4623).
 
 ## [2.4.7] - 2026-12-30
 
