@@ -140,7 +140,7 @@ Master catalog of every page in the wiki. Newly created pages must be added here
 - [[Per-session Rate-limit Reading And Dispatch Checkpoint|Per-session rate-limit reading and dispatch checkpoint]]
 - [[Autonomy Switch]]: the human-written file that turns a checkout unattended until it expires, its fields, the commands that set it, the question gate, the merge, and the guard's accepted residuals
 - [[GAIA Next]]: `/gaia-next` and `.claude/loop.md`: the one-job-per-run queue a `/loop` drives, its skips under autonomy, untrusted review comments, how the loop ends, and the permission mode an unattended run needs
-- [[Shell Testing and CI]]: the audit's shell checklist, the bats stack (`pnpm test:shell`), and the default-on `Shellcheck and bats` CI job for a project's own shell
+- [[Shell Testing and CI]]: the audit's shell checklist, the bats stack (`pnpm test:shell`), and adding shell checks to CI
 - [[API Service Pattern]]
 - [[Data Loading]]: `clientLoader` with and without TanStack Query, what happens when a request fails, the service and QueryClient wiring, cost gaps, and turning Query on later.
 - [[Accessibility]]

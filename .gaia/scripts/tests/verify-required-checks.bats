@@ -26,7 +26,6 @@ Audit CI Tests
 Run Chromatic
 Vitest and Playwright
 Vitest (.gaia/cli)
-Shellcheck and bats
 Shellcheck (tracked *.sh + *.bats)
 Value sets"
 }
@@ -81,7 +80,6 @@ Value sets"
 Run Chromatic
 Vitest and Playwright
 Vitest (.gaia/cli)
-Shellcheck and bats
 Shellcheck (tracked *.sh + *.bats)
 Value sets"
   run "$SCRIPT" --repo gaia-react/gaia --branch main \
@@ -101,7 +99,7 @@ Value sets"
     --ruleset-contexts <(printf '')
   [ "$status" -eq 1 ] || { echo "case empty: expected exit 1, got $status"; return 1; }
   local context
-  for context in "GAIA-Audit" "Audit CI Tests" "Run Chromatic" "Vitest and Playwright" "Vitest (.gaia/cli)" "Shellcheck and bats" "Shellcheck (tracked *.sh + *.bats)" "Value sets"; do
+  for context in "GAIA-Audit" "Audit CI Tests" "Run Chromatic" "Vitest and Playwright" "Vitest (.gaia/cli)" "Shellcheck (tracked *.sh + *.bats)" "Value sets"; do
     assert_contains "$context" || { echo "case empty: $context not reported"; return 1; }
   done
 }

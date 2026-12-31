@@ -60,4 +60,4 @@ A test is only evidence if red is reachable. bash 3.2 skips a failing bare `[[ ]
 
 ## More
 
-`wiki/concepts/Shell Testing and CI.md` covers the tests workflow's `Shellcheck and bats` job (which runs `tests/shell/` in CI when shell changes), keeping a suite fast, and sharding a large one. Read it when CI fails a shell check or a suite gets slow.
+`wiki/concepts/Shell Testing and CI.md` covers keeping a suite fast and running it in CI, which no workflow GAIA ships does. Read it when a suite gets slow or the user wants it in CI.

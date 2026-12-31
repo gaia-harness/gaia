@@ -3,7 +3,7 @@ type: concept
 title: Customizing GAIA
 status: active
 created: 2026-10-23
-updated: 2026-12-10
+updated: 2026-12-31
 tags: [concept, claude, configuration, customization]
 ---
 
@@ -38,7 +38,7 @@ jq -r --arg path '<repo-relative path>' '.files[$path] // "adopter-owned"' .gaia
 | Change which paths the audit reviews | `.gaia/audit/path-classes.json` | `shared` | [[Code Audit Team#Path classes]] | `bash .gaia/scripts/resolve-audit-members.sh` on a branch that touches the paths |
 | Languages and translations | `apps/web/app/languages/` | per the manifest | [[i18n]] | the closing check that page names |
 | Swap the API layer or add an external service | new rules | adopter-owned (new files) | [[Claude Integration Conventions#8. API service layer swap]] | `.gaia/cli/gaia fitness check --json` |
-| Add a CI workflow | `.github/workflows/` | adopter-owned (new file); GAIA's shipped workflows are `shared` | [[Workflow Naming Convention]]; GAIA's `tests.yml` lints changed shell and runs bats by default; `"shellcheck": false` in `.gaia/project.json` turns the lint off ([[Shell Testing and CI]]) | the pushed branch's Actions run; the pre-merge audit's review applies `.gaia/audit/checklists/github-workflows.md` to the file |
+| Add a CI workflow | `.github/workflows/` | adopter-owned (new file); GAIA's shipped workflows are `shared` | [[Workflow Naming Convention]]; for shell checks, [[Shell Testing and CI]] | the pushed branch's Actions run; the pre-merge audit's review applies `.gaia/audit/checklists/github-workflows.md` to the file |
 | Project labels | GitHub, documented in the appendix of [[GitHub Labels]] | `wiki-owned` page; `.gaia/labels.json` is `owned` | [[GitHub Labels#Project labels]] | `.gaia/cli/gaia labels sync --dry-run` reports the label as unrecognized, never removed |
 | Silence a fitness finding | `.claude/gaia-fitness.json` | adopter-owned | [[#Silencing a fitness finding]] | `.gaia/cli/gaia fitness check --json` lists it as suppressed |
 | Move the base dev and Storybook ports | `apps/web/dev-ports.ts` and two shell libraries | `owned` | [[#Changing the base ports]] | `bash .gaia/scripts/ports.sh` |
