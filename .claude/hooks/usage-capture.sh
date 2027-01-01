@@ -21,9 +21,8 @@ IFS=$'\037' read -r event session_id transcript_path active effort_level cwd <<<
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 0
 
-# store_effort: a turn that ends with no valid level removes the stored one, so a
-# run never records an earlier turn's level. A payload outside a git checkout
-# leaves it as it is.
+# store_effort: a Stop with no valid level removes the stored one, so it does not
+# stand for that turn. A payload outside a git checkout leaves it as it is.
 store_effort() {
   local main_root now
   # shellcheck source=/dev/null
