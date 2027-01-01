@@ -32,6 +32,6 @@ gaia_context_read_any_age() {
 # gaia_context_session_save_path <main-root> <session_id>: print the file a
 # session's checkpoint saves to; rc 1 with no stdout for a non-UUID id.
 gaia_context_session_save_path() {
-  gaia_context_is_session_id "${2:-}" || return 1
+  gaia_is_session_id "${2:-}" || return 1
   printf '%s/.gaia/local/runs/session-%s/STATE.md\n' "${1:-}" "$2"
 }

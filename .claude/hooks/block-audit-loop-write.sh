@@ -8,6 +8,7 @@
 #     protected/checkpoint-override.json                the per-machine override
 #     protected/audit/                                  the audit driver's verdict records
 #   <main>/.gaia/local/cache/shared/context/            per-session context readings
+#   <main>/.gaia/local/cache/shared/effort/             per-session effort readings
 #   <main>/.gaia/local/cache/shared/rate-limits/        per-session rate-limit readings
 #   <main>/.gaia/local/cache/rate-limit-checkpoint/     per-session checkpoint markers
 #   (and the legacy cache/shared/rate-limits.json)
@@ -20,7 +21,9 @@
 # folder, and if Claude could write there through its own tools it could forge
 # an accept. The context checkpoints trust the context readings (the
 # statusline writes one per render) and the override (written only by a
-# human), so Claude writing either would move the checkpoint line.
+# human), so Claude writing either would move the checkpoint line. The usage
+# record of a run trusts the effort readings (the end-of-turn hook writes them)
+# for the sessions other than the one recording.
 # The merge gate allows a merge on the audit driver's clean record alone, so a
 # record Claude wrote would clear a merge no audit cleared; the driver writes
 # it as its own process. This guard reads only the input of Claude's own tool
@@ -50,7 +53,8 @@
 #     re-appended), so a linked worktree's `.gaia/local` symlink to the main
 #     checkout resolves to the real directory. Denied when the result is
 #     <main>/.gaia/local/protected or lies inside it, or lies inside
-#     <main>/.gaia/local/cache/shared/context/, or is
+#     <main>/.gaia/local/cache/shared/context/ or
+#     <main>/.gaia/local/cache/shared/effort/, or is
 #     <main>/.gaia/local/cache/shared/rate-limits or
 #     <main>/.gaia/local/cache/rate-limit-checkpoint, or lies inside either
 #     (<main> from
@@ -130,7 +134,7 @@
 #     context-reading.sh (matched by exact base name, so gaia-statusline-left.sh,
 #     gaia-statusline-right.sh and a bats suite path never match), or that
 #     SOURCES context-checkpoint-lib.sh (directly, or through
-#     context-any-age-lib.sh, gaia-next-handoff-lib.sh, rate-limits-lib.sh or usage.sh, which load it) or
+#     context-any-age-lib.sh or gaia-next-handoff-lib.sh, which load it) or
 #     context-reading.sh (`source` or `.` script argument) and names gaia_context_write or
 #     gaia_statusline_write_context as a whole word anywhere in the command, is
 #     denied: either mints the context reading the checkpoint trusts. Naming the
@@ -216,7 +220,7 @@ fi
 # a payload without any is outside the remit with no
 # jq read at all. This is the path every ordinary Bash call takes.
 case "$payload" in
-  *audit-loop* | *state-reaper* | *gaia-statusline.sh* | *context-reading.sh* | *context-checkpoint-lib.sh* | *context-any-age-lib.sh* | *gaia-next-handoff-lib.sh* | *usage.sh* | *local/protected* | *cache/shared/context* | *cache/shared/rate-limits* | *cache/rate-limit-checkpoint* | *organizationRateLimitTier* | *CLAUDE_CONFIG_DIR*rate-limits.sh* | *rate-limits-lib.sh* | *rate-limits.sh*write*) ;;
+  *audit-loop* | *state-reaper* | *gaia-statusline.sh* | *context-reading.sh* | *context-checkpoint-lib.sh* | *context-any-age-lib.sh* | *gaia-next-handoff-lib.sh* | *local/protected* | *cache/shared/context* | *cache/shared/effort* | *cache/shared/rate-limits* | *cache/rate-limit-checkpoint* | *organizationRateLimitTier* | *CLAUDE_CONFIG_DIR*rate-limits.sh* | *rate-limits.sh*write*) ;;
   *) exit 0 ;;
 esac
 
@@ -229,7 +233,7 @@ if ! type gaia_require_jq >/dev/null 2>&1; then
   printf 'BLOCKED: block-audit-loop-write.sh cannot load lib/jq-availability.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2
 fi
-gaia_require_jq 'the audit loop state guard' "$payload" tool_input 'audit-loop' 'state-reaper' 'gaia-statusline.sh' 'context-reading.sh' 'context-checkpoint-lib.sh' 'context-any-age-lib.sh' 'gaia-next-handoff-lib.sh' 'usage.sh' 'local/protected' 'cache/shared/context' 'cache/shared/rate-limits' 'cache/rate-limit-checkpoint' 'organizationRateLimitTier' 'CLAUDE_CONFIG_DIR' 'rate-limits-lib.sh' 'rate-limits.sh write'
+gaia_require_jq 'the audit loop state guard' "$payload" tool_input 'audit-loop' 'state-reaper' 'gaia-statusline.sh' 'context-reading.sh' 'context-checkpoint-lib.sh' 'context-any-age-lib.sh' 'gaia-next-handoff-lib.sh' 'local/protected' 'cache/shared/context' 'cache/shared/effort' 'cache/shared/rate-limits' 'cache/rate-limit-checkpoint' 'organizationRateLimitTier' 'CLAUDE_CONFIG_DIR' 'rate-limits.sh write'
 
 set +e
 # shellcheck source=lib/hook-payload.sh
@@ -281,11 +285,12 @@ fi
 
 DENY_BASH_TRIGGER="Trigger: the command names that path and either redirects into it or carries a write, move or delete verb (rm, mv, cp, tee, ln, touch, sed -i, an interpreter given -c or -e, and the like) outside quotes; in a command holding a heredoc, an unclosed quote, a command substitution inside double quotes, or a redirect target built from a variable or a glob, any redirect or such verb anywhere counts. To read the path, run the read alone in its own call. A command that names the path only as quoted text and redirects elsewhere is allowed, so stage a note that mentions it with printf and a quoted string, no heredoc, or leave the literal path out of the command."
 
-# deny <state|override|folder|context|recorder|reaper|context-writer|rate-limits|rate-limits-tier> [bash]
+# deny <state|override|folder|context|effort|recorder|reaper|context-writer|rate-limits|rate-limits-tier> [bash]
 deny() {
   local message
   case "$1" in
     context) message="$DENY_CONTEXT_MESSAGE" ;;
+    effort) message="$DENY_EFFORT_MESSAGE" ;;
     override) message="$DENY_OVERRIDE_MESSAGE" ;;
     folder) message="$DENY_FOLDER_MESSAGE" ;;
     recorder) message="$DENY_RECORDER_MESSAGE" ;;
@@ -377,6 +382,7 @@ case "$tool_name" in
     state_subpath_re='\.gaia/local/protected/audit-loop(/|[[:space:]"'\'';|&)<>]|$)'
     override_subpath_re='\.gaia/local/protected/checkpoint-override\.json([[:space:]"'\'';|&)<>]|$)'
     context_names_re='\.gaia/local/cache/shared/context(/|[[:space:]"'\'';|&)<>]|$)'
+    effort_names_re='\.gaia/local/cache/shared/effort(/|[[:space:]"'\'';|&)<>]|$)'
     shell_scan "$command_line"
     if [[ "$command_line" =~ $protected_names_re ]] && writes_named "$command_line" "$protected_names_re"; then
       # The class follows what is written, not what is merely named.
@@ -390,6 +396,9 @@ case "$tool_name" in
     fi
     if [[ "$command_line" =~ $context_names_re ]] && writes_named "$command_line" "$context_names_re"; then
       deny context bash
+    fi
+    if [[ "$command_line" =~ $effort_names_re ]] && writes_named "$command_line" "$effort_names_re"; then
+      deny effort bash
     fi
     if gaia_rate_limits_guard_runs_write "$command_line" || gaia_rate_limits_guard_writes_file "$command_line"; then
       deny rate-limits bash

@@ -24,8 +24,10 @@
 # exits 0: an archive gate that read "nothing owed" from a missing jq would
 # delete a folder it could not check.
 #
-# A close row may carry an optional `effort` field: the level the statusline
-# last saw for the session the row names (context-checkpoint-lib.sh).
+# A close row may carry an optional `effort` field, the level of the session the
+# row names: CLAUDE_EFFORT, which Claude Code sets for its commands, for the
+# session running `record`, and the stored reading (effort-lib.sh) for any
+# other.
 #
 # Which close pairs with which start is decided by usage_intervals alone
 # (usage-resolve-lib.sh), and the figures come from gaia_usage_interval_view
@@ -226,20 +228,24 @@ _record_bound_sessions() {
   jq -c '.rows[]' <<<"$bound" >"$RECORD_WORK/bound_rows" || return 1
 }
 
-# _record_effort_rows: gives each close row the effort level the statusline last
-# saw for the session that row names, read now with no freshness limit. A
-# session with no valid reading gets no key. The rows are rewritten into
-# scratch files and swapped in only once both are whole, and every failure
-# leaves them as they were and returns 0: the record never fails over this step.
+# _record_effort_rows: gives each close row the effort level of the session that
+# row names, from the source the header gives, a stored reading with no
+# freshness limit. A session with no valid level gets no key. The rows are
+# rewritten into scratch files and swapped in only once both are whole, and
+# every failure leaves them as they were and returns 0: the record never fails
+# over this step.
 # shellcheck disable=SC2016  # jq source, no shell expansion
 _record_effort_rows() {
   local usage_rows="$RECORD_WORK/usage_rows" bound_rows="$RECORD_WORK/bound_rows" sessions session_id level effort_map='{}'
-  [ -n "${MAIN_ROOT:-}" ] || return 0
-  command -v gaia_context_effort_read >/dev/null 2>&1 || return 0
   sessions="$(jq -r 'select(type == "object" and .type == "close" and (.session_id | type) == "string") | .session_id' "$usage_rows" "$bound_rows" 2>/dev/null)" || return 0
   while IFS= read -r session_id; do
     [ -n "$session_id" ] || continue
-    level="$(gaia_context_effort_read "$MAIN_ROOT" "$session_id")" || continue
+    if [ "$session_id" = "$SESSION_ID" ]; then
+      level="${CLAUDE_EFFORT:-}"
+      gaia_is_effort_level "$level" || continue
+    else
+      level="$(gaia_effort_read "$MAIN_ROOT" "$session_id")" || continue
+    fi
     effort_map="$(jq -c --arg session_id "$session_id" --arg level "$level" '. + {($session_id): $level}' <<<"$effort_map")" || return 0
   done <<<"$sessions"
   [ "$effort_map" != '{}' ] || return 0

@@ -48,7 +48,7 @@ build_repo() {
     cp "$SOURCE_ROOT/.claude/hooks/lib/$copied_file" "$REPO/.claude/hooks/lib/"
   done
   for copied_file in "$SOURCE_ROOT"/.gaia/scripts/usage*.sh "$SOURCE_ROOT"/.gaia/scripts/token-pricing-lib.sh \
-    "$SOURCE_ROOT"/.gaia/scripts/main-root-lib.sh "$SOURCE_ROOT"/.gaia/scripts/context-checkpoint-lib.sh \
+    "$SOURCE_ROOT"/.gaia/scripts/main-root-lib.sh "$SOURCE_ROOT"/.gaia/scripts/session-id-lib.sh "$SOURCE_ROOT"/.gaia/scripts/effort-lib.sh \
     "$SOURCE_ROOT"/.gaia/scripts/branch-name-lib.sh "$SOURCE_ROOT"/.gaia/scripts/gh-repository-lib.sh; do
     cp "$copied_file" "$REPO/.gaia/scripts/"
   done

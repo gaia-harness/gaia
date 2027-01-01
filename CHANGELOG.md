@@ -10,6 +10,10 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+### Changed
+
+- **Usage records hold the effort level without GAIA's status bar:** the level came only from the status bar, so runs in Claude Desktop, headless runs and projects with the status bar off recorded none. GAIA now takes it from Claude Code itself, at the end of each turn and when a run is recorded, wherever Claude Code gives one (#3371).
+
 ## [2.4.9] - 2027-01-01
 
 ### Changed

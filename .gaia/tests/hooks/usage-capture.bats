@@ -159,6 +159,53 @@ wait_for() {
   [ ! -e "$STUB_LOG" ] || { echo "stop_hook_active Stop launched the flusher" >&2; return 1; }
 }
 
+# ---------- effort level ----------
+
+# effort_payload <event> <sid> <cwd> <effort json>
+effort_payload() {
+  jq -nc --arg event "$1" --arg session_id "$2" --arg cwd "$3" --argjson effort "$4" \
+    '{hook_event_name: $event, session_id: $session_id, cwd: $cwd, stop_hook_active: false, effort: $effort}'
+}
+
+@test "a Stop in a linked worktree stores the session's level under the main checkout, and no other payload stores or changes one" {
+  local session=aaaaaaaa-1111-4222-8333-000000000001 other=aaaaaaaa-1111-4222-8333-000000000002
+  local folder row event session_id cwd effort library_file
+  stub_repo
+  for library_file in main-root-lib.sh session-id-lib.sh effort-lib.sh; do
+    cp "$REPO_ROOT/.gaia/scripts/$library_file" "$REPO/.gaia/scripts/"
+  done
+  git -C "$REPO" worktree add -q "$TEMPORARY_DIRECTORY/linked" -b linked
+  mkdir -p "$TEMPORARY_DIRECTORY/outside"
+  folder="$REPO/.gaia/local/cache/shared/effort"
+
+  fire "$(effort_payload Stop "$session" "$TEMPORARY_DIRECTORY/linked" '{"level":"xhigh"}')"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  wait_for "$folder/$session.json"
+  [ "$(jq -r '[.session_id, .effort] | join(" ")' "$folder/$session.json")" = "$session xhigh" ]
+
+  # Each row: event|session id|cwd|effort. None may store a level.
+  local rows=(
+    "SessionStart|$other|$REPO|{\"level\":\"high\"}"
+    "Stop|$other|$REPO|{\"level\":\"extreme\"}"
+    "Stop|$other|$REPO|{\"level\":{\"name\":\"high\"}}"
+    "Stop|$other|$REPO|null"
+    "Stop|../../escape|$REPO|{\"level\":\"high\"}"
+    "Stop|$other|$TEMPORARY_DIRECTORY/outside|{\"level\":\"high\"}"
+    "Stop|$session|$REPO|null"
+  )
+  for row in "${rows[@]}"; do
+    IFS='|' read -r event session_id cwd effort <<<"$row"
+    rm -f "$STUB_LOG"
+    fire "$(effort_payload "$event" "$session_id" "$cwd" "$effort")"
+    [ "$status" -eq 0 ] || { echo "$row: status $status" >&2; return 1; }
+    wait_for "$STUB_LOG" || { echo "$row: the flusher did not launch" >&2; return 1; }
+  done
+  sleep 1
+  [ "$(cd "$folder" && echo *)" = "$session.json" ]
+  [ "$(jq -r .effort "$folder/$session.json")" = xhigh ]
+}
+
 # ---------- UAT-011: real flusher ----------
 
 # message_line <session_id> <id> <factor>: one assistant usage line of factor k (fresh k,

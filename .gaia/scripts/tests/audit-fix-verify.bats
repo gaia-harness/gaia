@@ -219,6 +219,8 @@ enforcement_paths() {
 checkpoint_enforcement_paths() {
   printf '%s\n' \
     '.gaia/scripts/context-checkpoint-lib.sh' \
+    '.gaia/scripts/session-id-lib.sh' \
+    '.gaia/scripts/effort-lib.sh' \
     '.gaia/statusline/gaia-statusline.sh' \
     '.gaia/statusline/context-reading.sh' \
     '.gaia/statusline/gaia-statusline-left.sh' \

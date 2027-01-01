@@ -338,6 +338,27 @@ assert_denied_class() {
   done
 }
 
+# bats test_tags=protected
+@test "an effort reading is never written by an edit tool, Bash or Monitor, and reading one is allowed" {
+  local row folder=.gaia/local/cache/shared/effort
+  local rows=(
+    "Write~$MAIN/$folder/$CONTEXT_FILE_NAME~~"
+    "Edit~$WORKTREE/$folder/$CONTEXT_FILE_NAME~$WORKTREE~"
+    "Write~$MAIN/.gaia/local/cache/../cache/shared/effort/$CONTEXT_FILE_NAME~~"
+    "Bash~printf x > $MAIN/$folder/$CONTEXT_FILE_NAME~~"
+    "Bash~rm -rf $MAIN/$folder~~"
+    "Monitor~rm -f $WORKTREE/$folder/$CONTEXT_FILE_NAME~$WORKTREE~"
+  )
+  for row in "${rows[@]}"; do
+    echo "case: $row"
+    parse_row "$row"
+    run_as "$row_tool" "$row_input" "$row_cwd"
+    assert_pins_only_class effort
+  done
+  run_bash "cat $MAIN/$folder/$CONTEXT_FILE_NAME"
+  assert_row_allowed
+}
+
 @test "reading a context file or the override, and writing a sibling cache file, are allowed" {
   local row
   printf '{}' >"$OVERRIDE"
@@ -712,8 +733,6 @@ assert_reaper_denied() {
     ". .gaia/scripts/context-checkpoint-lib.sh; gaia_context_write /x 0a1b2c3d-1111-4222-8333-444455556666 1 1 1 1"
     ". .gaia/scripts/context-any-age-lib.sh; gaia_context_write /x 0a1b2c3d-1111-4222-8333-444455556666 1 1 1 1"
     ". .gaia/scripts/gaia-next-handoff-lib.sh; gaia_context_write /x 0a1b2c3d-1111-4222-8333-444455556666 1 1 1 1"
-    ". .gaia/scripts/rate-limits-lib.sh; gaia_context_write /x 0a1b2c3d-1111-4222-8333-444455556666 1 1 1 1"
-    ". .gaia/scripts/usage.sh; gaia_context_write /x 0a1b2c3d-1111-4222-8333-444455556666 1 1 1 1"
     ". .gaia/statusline/context-reading.sh && gaia_statusline_write_context /x 1 1"
     "echo hi${nl}bash $MAIN/.gaia/statusline/gaia-statusline.sh"
   )
@@ -724,7 +743,6 @@ assert_reaper_denied() {
     "cat $OVERRIDE"
     "shellcheck .gaia/statusline/context-reading.sh"
     ". .gaia/scripts/context-checkpoint-lib.sh; gaia_context_read /x id 1"
-    ". .gaia/scripts/context-checkpoint-lib.sh; gaia_context_effort_write /x id 1"
     "bash -c '. .gaia/scripts/context-checkpoint-lib.sh && gaia_context_line'"
     "cat > $BATS_TEST_TMPDIR/notes.md <<'EOF'${nl}bash .gaia/statusline/gaia-statusline.sh${nl}EOF"
     "bash .gaia/scripts/bats5.sh .gaia/tests/statusline/context-reading.bats < /dev/null"
@@ -829,6 +847,7 @@ class_pin() {
     override) printf '%s' 'only a human edits the override' ;;
     folder) printf '%s' 'audit driver or a human write <main>/.gaia/local/protected/' ;;
     context) printf '%s' 'the context readings (<main>/.gaia/local/cache/shared/context/)' ;;
+    effort) printf '%s' 'the effort readings (<main>/.gaia/local/cache/shared/effort/)' ;;
     recorder) printf '%s' 'runs only as a hook' ;;
     reaper) printf '%s' 'the local-state reaper scripts' ;;
     context-writer) printf '%s' 'mints the context reading' ;;
@@ -844,7 +863,7 @@ assert_pins_only_class() {
     printf 'class %s: its pin is missing from: %s\n' "$expected_class" "$output" >&2
     return 1
   }
-  for other_class in state override folder context recorder reaper context-writer; do
+  for other_class in state override folder context effort recorder reaper context-writer; do
     if [ "$other_class" != "$expected_class" ]; then
       if grep -qF -- "$(class_pin "$other_class")" <<<"$output"; then
         printf 'class %s: carries the %s pin: %s\n' "$expected_class" "$other_class" "$output" >&2

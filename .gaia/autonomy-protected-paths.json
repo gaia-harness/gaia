@@ -40,6 +40,8 @@
     ".gaia/scripts/branch-authorship-lib.sh",
     ".gaia/scripts/branch-name-lib.sh",
     ".gaia/scripts/context-checkpoint-lib.sh",
+    ".gaia/scripts/session-id-lib.sh",
+    ".gaia/scripts/effort-lib.sh",
     ".gaia/scripts/react-doctor-version-lib.sh",
     ".gaia/scripts/worthiness-step.sh",
     ".gaia/scripts/token-pricing-lib.sh",

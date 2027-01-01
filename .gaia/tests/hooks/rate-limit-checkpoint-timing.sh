@@ -58,7 +58,7 @@ for tool in jq perl git; do
 done
 
 repo=$(git rev-parse --show-toplevel 2>/dev/null) || { echo "run from inside the repo" >&2; exit 2; }
-for required_file in .claude/hooks/rate-limit-checkpoint-inject.sh .gaia/scripts/rate-limits-lib.sh .gaia/scripts/rate-limits-programs-lib.sh .gaia/scripts/context-checkpoint-lib.sh; do
+for required_file in .claude/hooks/rate-limit-checkpoint-inject.sh .gaia/scripts/rate-limits-lib.sh .gaia/scripts/rate-limits-programs-lib.sh .gaia/scripts/session-id-lib.sh; do
   [ -f "$repo/$required_file" ] || { echo "missing $required_file" >&2; exit 2; }
 done
 

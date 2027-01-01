@@ -31,7 +31,7 @@
 #
 # Exit ladder, cheapest first: raw pattern checks on the payload with bash only
 # (event, agent_id, tool name, session id, cwd); the session id shape check
-# (context-checkpoint-lib.sh); the fast pre-check, which sources
+# (session-id-lib.sh); the fast pre-check, which sources
 # main-root-lib.sh and rate-limit-main-root-probe-lib.sh, trusts
 # gaia_resolve_main_root_fast for "absent" only, and exits when its root holds no
 # reading file for this session, in bash builtins before any git process or jq
@@ -95,8 +95,8 @@ case "$cwd" in *\\*) exit 0 ;; esac
 # The session id shape check comes before the fast pre-check so the folder
 # join below never takes an unvalidated id.
 # shellcheck source=/dev/null
-. "$scripts/context-checkpoint-lib.sh" || exit 0
-gaia_context_is_session_id "$session_id" || exit 0
+. "$scripts/session-id-lib.sh" || exit 0
+gaia_is_session_id "$session_id" || exit 0
 
 # Fast pre-check (exit ladder above). The relative folder is read from
 # rate-limits-lib.sh's own assignment, not sourced, so this exit skips that

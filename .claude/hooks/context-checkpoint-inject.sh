@@ -77,7 +77,7 @@ case "$cwd" in *\\*) exit 0 ;; esac
 
 # shellcheck source=/dev/null
 . "$scripts/context-checkpoint-lib.sh" || exit 0
-gaia_context_is_session_id "$session_id" || exit 0
+gaia_is_session_id "$session_id" || exit 0
 
 # Main root from the on-disk layout: the first .git walking up from cwd. A .git
 # directory is the main checkout itself; a .git file whose commondir resolves to
