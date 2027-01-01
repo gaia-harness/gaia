@@ -45,8 +45,8 @@ const HELP_TEXT = `Usage: gaia packages sync-settings [--check] [--repo-root <pa
   root folder, never the copy. A copy in any other member is removed.
 
   --check   Write nothing. Exit 0 when every full file and copy is current, 1
-            naming each one that is missing, out of date, or not in the root
-            folder, 2 on an error. A missing or edited stub prints a stub-stale
+            naming each one that is missing, out of date, or must not be
+            there, 2 on an error. A missing or edited stub prints a stub-stale
             line on stdout and never fails.
 `;
 

@@ -31,7 +31,7 @@ GAIA's usage mod writes each session's 5-hour and 7-day rate-limit windows to th
 
 ### The write guard
 
-`.claude/hooks/block-audit-loop-write.sh` refuses a session's own Write, Edit, MultiEdit, Bash or Monitor call that writes, moves or deletes a session reading or a checkpoint marker, runs `rate-limits.sh write`, or changes the account tier the bands read. Reads stay allowed. The rate-limit arm lives in the sourced library `.claude/hooks/lib/rate-limits-guard.sh`, and the hook header lists the spellings it covers and its limits.
+`.claude/hooks/block-audit-loop-write.sh` refuses a session's own Write, Edit, MultiEdit, Bash or Monitor call that writes, moves or deletes a session reading or a checkpoint marker, runs `rate-limits.sh write`, loads its library and calls `gaia_rate_limits_write`, or changes the account tier the bands read. Reads stay allowed. The hook's header lists the spellings it covers and its limits.
 
 ### The dispatch checkpoint
 
