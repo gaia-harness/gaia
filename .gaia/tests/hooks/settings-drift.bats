@@ -216,6 +216,26 @@ regenerate() {
   done
 }
 
+@test "a descriptor change that opts a package in to full settings is drift until regenerated" {
+  local descriptor=apps/web/gaia.package.json
+  build_tree
+  cp "$TREE/$descriptor" "$TREE/opted-in.json"
+  jq 'del(.stack)' "$TREE/opted-in.json" >"$TREE/$descriptor"
+  rm "$TREE/apps/web/.claude/settings.json"
+  regenerate
+  git -C "$TREE" add apps
+  git -C "$TREE" commit --quiet -m "warning stub"
+  mv "$TREE/opted-in.json" "$TREE/$descriptor"
+  git -C "$TREE" add "$descriptor"
+  run_hook
+  [ "$status" -ne 0 ]
+  grep -qF -- "packages sync-settings" <<<"$output"
+  regenerate
+  git -C "$TREE" add apps
+  run_hook
+  [ "$status" -eq 0 ]
+}
+
 @test "mutating only the overlay is drift" {
   build_tree
   printf '{"permissions":{"allow":["Edit(extra/**)"]}}\n' >"$TREE/apps/web/.claude/settings.overlay.json"

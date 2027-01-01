@@ -19,6 +19,7 @@
 #                           registry path
 #   settings-drift          a staged path feeds the generated package settings
 #                           (root `.claude/settings.json`, `.gaia/packages.json`,
+#                           a package's `gaia.package.json`,
 #                           or any `*/.claude/settings.{json,overlay.json}`), or is
 #                           in the usage mod or a package's copy of it; the
 #                           hook runs `check-settings-drift.sh`
@@ -156,10 +157,12 @@ fi
 
 # Generated settings: any staged path that feeds `<package>/.claude/
 # settings.json` or the copy of the usage mod, or a generated file itself, makes
-# the hook run the drift check. Matching the counted set keeps a rename's source and destination both.
+# the hook run the drift check. A descriptor is one: it decides whether the
+# package gets the full file. Matching the counted set keeps a rename's source
+# and destination both.
 while IFS= read -r counted; do
   case "$counted" in
-    .claude/settings.json | .gaia/packages.json | */.claude/settings.overlay.json | */.claude/settings.json | .claude/skills/gaia-usage/* | */.claude/skills/gaia-usage/*)
+    .claude/settings.json | .gaia/packages.json | */gaia.package.json | */.claude/settings.overlay.json | */.claude/settings.json | .claude/skills/gaia-usage/* | */.claude/skills/gaia-usage/*)
       printf 'settings-drift\n'
       break
       ;;

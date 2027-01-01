@@ -65,7 +65,7 @@ fi
 # gaia:maintainer-only:end
 
 # Generated package settings: a staged change to the root settings, the
-# registry, or a package's settings or overlay must leave every generated
+# registry, or a package's descriptor, settings or overlay must leave every generated
 # `<package>/.claude/settings.json` current and complete, or a session launched
 # in the package runs without the root's guard hooks and denies. The same holds
 # for a package's copy of the usage mod, without which it has no usage reading.
