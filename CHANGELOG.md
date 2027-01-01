@@ -14,6 +14,8 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 - **The web template's dark story checks work again:** since 2.5.0, a Storybook test update switched them off without a word, so a story that logged a console or page error, rendered nothing, stayed on a loading state or lost the dark theme still passed. The setup now also fails when it cannot see the story, so a later update cannot hide this again. **Action required:** run `pnpm test:ci` after the update, because your own stories may now fail on problems that were hidden: fix the story or the component, or, when a story stays on a loading state, shows only a toast or renders nothing on purpose, set the `storyScan` parameter the failure names. If you changed `apps/web/test/setup.story-dark.ts` or `apps/web/vitest.config.ts`, take GAIA's changes to both: an old copy of the first goes on checking nothing, and an old copy of the second fails stories that render a whole document (#4765).
 
+- **A repeat truth check skips judging when little is new (maintainer repo only):** a second `gaia-maintainer truth check` of a branch counts the new statements first and judges them only when there are 20 or more. It says when it skipped, and small changes add up until they are judged. Each place where the check finds the sentence right and the code wrong is now listed in the pull request with what was done about it.
+
 ### Fixed
 
 - **The web template's tests no longer print story warnings they already accept:** a story with `storyScan: {rendersDocument: true}` is allowed the React warnings about nesting a whole document, but they were still printed on every run. Every other console error is still printed (#4765).

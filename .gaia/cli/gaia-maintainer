@@ -31776,16 +31776,24 @@ var runStages = async (context, {
   }
   return void 0;
 };
-var runSweep = async (context, { isPastProjection }) => {
+var extractClaims = async (context) => {
   const { effects, runFolder } = context;
-  const record2 = readRun(effects, runFolder);
   const tree = openTree(effects, judgedTree(runFolder));
-  const extractingStopped = await runStages(context, {
+  return runStages(context, {
+    // Until the text is read, the number of claims is a guess too rough to stop on.
     isPastProjection: true,
-    limitUsd: record2.findingUsd,
+    limitUsd: readRun(effects, runFolder).findingUsd,
     plans: [() => extractBatches(context, tree)],
     tree
   });
+};
+var judgeAndSettle = async (context, {
+  extractingStopped,
+  isPastProjection
+}) => {
+  const { effects, runFolder } = context;
+  const record2 = readRun(effects, runFolder);
+  const tree = openTree(effects, judgedTree(runFolder));
   const findingStopped = extractingStopped ?? await runStages(context, {
     isPastProjection,
     limitUsd: record2.findingUsd,
@@ -31817,6 +31825,10 @@ var runSweep = async (context, { isPastProjection }) => {
   });
   return settlingStopped ?? findingStopped;
 };
+var runSweep = async (context, { isPastProjection }) => judgeAndSettle(context, {
+  extractingStopped: await extractClaims(context),
+  isPastProjection
+});
 
 // src/truth/calibration-run.ts
 var ASIDE_RECORD = "setting-aside.json";
@@ -32394,6 +32406,17 @@ var planText = (context, selection) => {
     ["Removed names still in the text", goneNamesText(selection)]
   ]);
 };
+var skipText = ({ effects, runFolder }, selection, {
+  base,
+  fewest,
+  statementCount
+}) => [
+  `Skipped, nothing was judged: statements to judge since ${base.slice(0, 9)}: ${statementCount}, and a repeat check judges only ${fewest} or more. Counting them cost $${readSpend(effects, runFolder).totalUsd.toFixed(3)}. Next time use the same --base ${base}, so these statements are counted again.`,
+  "",
+  "## Removed names still in the text",
+  "",
+  goneNamesText(selection)
+].join("\n");
 var checkText = (context, selection) => {
   const { effects, runFolder } = context;
   const tree = openTree(effects, judgedTree(runFolder));
@@ -32759,6 +32782,7 @@ var alone = (step, ownPid) => async (around, args) => runAlone(
 
 // src/truth/check.ts
 var DEFAULT_CHECK_CAP_USD = 15;
+var FEWEST_STATEMENTS_IN_A_REPEAT = 20;
 var commitsOf = ({ effects, mainRoot, repoRoot }, baseRef) => {
   if (git2(effects, repoRoot, ["status", "--porcelain"]) !== "") {
     throw new Error("commit your changes first: the check reads HEAD");
@@ -32776,6 +32800,16 @@ var checkFolder = (mainRoot, { base, head }) => path41.join(
   "branch-checks",
   `${head.slice(0, 12)}-${base.slice(0, 12)}`
 );
+var finishedFile = (mainRoot, commit) => path41.join(ledgerFolder(mainRoot), "finished-checks", `${commit}.json`);
+var currentBranch = ({ effects, repoRoot }) => git2(effects, repoRoot, ["branch", "--show-current"]);
+var isRepeatOf = (around, { base }) => {
+  const finished = readJson(
+    around.effects,
+    finishedFile(around.mainRoot, base)
+  );
+  const branch = currentBranch(around);
+  return branch !== "" && finished?.branch === branch;
+};
 var selectOnce = ({ effects, mainRoot }, runFolder, commits) => {
   const stored = readJson(effects, selectionFile(runFolder));
   if (stored !== void 0) return stored;
@@ -32813,7 +32847,19 @@ var isStillOwed = (context) => {
   const { claims, judgments } = settleRun(effects, runFolder, tree);
   return openState(context, { claims, judgments, tree }).isOpen;
 };
-var checkIn = async (context, { capUsd, commits, isPlan }) => {
+var countStatements = (context) => {
+  const { effects, runFolder } = context;
+  const tree = openTree(effects, judgedTree(runFolder));
+  if (unreadChunks(context, tree, "extract").length > 0) return void 0;
+  return readStart(effects, runFolder).recheck.length + extractedClaims(effects, runFolder, tree).length;
+};
+var checkIn = async (context, {
+  branch,
+  capUsd,
+  commits,
+  isPlan,
+  isRepeat
+}) => {
   const { effects, mainRoot, runFolder } = context;
   try {
     addWorktree(effects, {
@@ -32840,13 +32886,31 @@ var checkIn = async (context, { capUsd, commits, isPlan }) => {
       say(planText(context, selection));
       return EXIT_CODES.OK;
     }
-    const stop = await runSweep(context, { isPastProjection: false });
+    const extractingStopped = await extractClaims(context);
+    const statementCount = countStatements(context);
+    if (isRepeat && extractingStopped === void 0 && statementCount !== void 0 && statementCount < FEWEST_STATEMENTS_IN_A_REPEAT) {
+      say(
+        skipText(context, selection, {
+          base: commits.base,
+          fewest: FEWEST_STATEMENTS_IN_A_REPEAT,
+          statementCount
+        })
+      );
+      return EXIT_CODES.OK;
+    }
+    const stop = await judgeAndSettle(context, {
+      extractingStopped,
+      isPastProjection: false
+    });
     say(checkText(context, selection));
     const ended = stop ?? (isStillOwed(context) ? {
       detail: "a batch was still unfinished after two tries, so some claims or new text still wait for an answer",
       reason: "failures"
     } : void 0);
-    if (ended === void 0) return EXIT_CODES.OK;
+    if (ended === void 0) {
+      writeJson(effects, finishedFile(mainRoot, commits.head), { branch });
+      return EXIT_CODES.OK;
+    }
     const raise = ["budget", "projection"].includes(ended.reason) ? ` with a --cap above ${capUsd}. Finding may spend ${usd(findingStop(capUsd))} of a ${usd(capUsd)} cap` : "";
     say(
       `stopped (${ended.reason}): ${ended.detail}
@@ -32872,7 +32936,13 @@ var check2 = async (around, args) => {
   return runAlone(
     effects,
     { folder: runFolder },
-    async () => checkIn(context, { capUsd, commits, isPlan: flags.plan === true })
+    async () => checkIn(context, {
+      branch: currentBranch(around),
+      capUsd,
+      commits,
+      isPlan: flags.plan === true,
+      isRepeat: isRepeatOf(around, commits)
+    })
   );
 };
 
@@ -33333,6 +33403,8 @@ var HELP_TEXT13 = `Usage: gaia-maintainer truth <step> [args]
                                         the recorded claims it put in doubt, and list the removed
                                         paths and flags still named. Compares HEAD with where it left
                                         origin/main, or --base. --plan makes no model call.
+                                        When --base is a commit that a finished check of this
+                                        branch read, it judges nothing below ${FEWEST_STATEMENTS_IN_A_REPEAT} statements.
                                         The cap is $${DEFAULT_CHECK_CAP_USD} unless --cap says otherwise.
   calibrate --sample <file> [--cap <usd>]
                                         Check the sweep against text with known answers, under

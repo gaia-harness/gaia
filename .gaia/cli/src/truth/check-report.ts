@@ -73,6 +73,24 @@ export const planText = (
   ]);
 };
 
+/** A skipped check judged nothing, so it says so and never lists a result. */
+export const skipText = (
+  {effects, runFolder}: SweepContext,
+  selection: Selection,
+  {
+    base,
+    fewest,
+    statementCount,
+  }: {base: string; fewest: number; statementCount: number}
+): string =>
+  [
+    `Skipped, nothing was judged: statements to judge since ${base.slice(0, 9)}: ${statementCount}, and a repeat check judges only ${fewest} or more. Counting them cost $${readSpend(effects, runFolder).totalUsd.toFixed(3)}. Next time use the same --base ${base}, so these statements are counted again.`,
+    '',
+    '## Removed names still in the text',
+    '',
+    goneNamesText(selection),
+  ].join('\n');
+
 export const checkText = (
   context: SweepContext,
   selection: Selection

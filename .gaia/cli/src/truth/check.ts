@@ -6,17 +6,17 @@ import path from 'node:path';
 import type {Effects} from '../audit/effects.js';
 import {EXIT_CODES} from '../exit.js';
 import {findingStop} from './budget.js';
-import {checkText, planText} from './check-report.js';
+import {checkText, planText, skipText} from './check-report.js';
 import {selectForCheck} from './check-select.js';
 import type {Commits, Selection} from './check-select.js';
-import {ledgerFolder} from './ledger-store.js';
+import {ledgerFolder, unreadChunks} from './ledger-store.js';
 import {usd} from './markdown.js';
 import {openState} from './open-state.js';
 import {runAlone} from './run-lock.js';
-import {judgedTree, writeRun, writeStart} from './run-record.js';
+import {judgedTree, readStart, writeRun, writeStart} from './run-record.js';
 import {readJson, writeJson} from './run-store.js';
-import {settleRun} from './settle.js';
-import {runSweep} from './stages.js';
+import {extractedClaims, settleRun} from './settle.js';
+import {extractClaims, judgeAndSettle} from './stages.js';
 import {readFlags, readUsd, registerLedger, say} from './step.js';
 import type {Surroundings} from './step.js';
 import type {SweepContext} from './sweep-context.js';
@@ -24,6 +24,9 @@ import {openTree} from './tree.js';
 import {addWorktree, currentMain, git, removeWorktree} from './worktrees.js';
 
 export const DEFAULT_CHECK_CAP_USD = 15;
+
+/** A repeat check with fewer statements than this finds too little for what judging costs. */
+export const FEWEST_STATEMENTS_IN_A_REPEAT = 20;
 
 const commitsOf = (
   {effects, mainRoot, repoRoot}: Surroundings,
@@ -54,6 +57,25 @@ const checkFolder = (mainRoot: string, {base, head}: Commits): string =>
     'branch-checks',
     `${head.slice(0, 12)}-${base.slice(0, 12)}`
   );
+
+/** Written once a check of this commit has judged all it had to. */
+const finishedFile = (mainRoot: string, commit: string): string =>
+  path.join(ledgerFolder(mainRoot), 'finished-checks', `${commit}.json`);
+
+// Empty on a detached HEAD, which then never counts as a branch checked before.
+const currentBranch = ({effects, repoRoot}: Surroundings): string =>
+  git(effects, repoRoot, ['branch', '--show-current']);
+
+/** Whether a finished check of this same branch already read the text up to `base`. */
+const isRepeatOf = (around: Surroundings, {base}: Commits): boolean => {
+  const finished = readJson(
+    around.effects,
+    finishedFile(around.mainRoot, base)
+  ) as undefined | {branch: string};
+  const branch = currentBranch(around);
+
+  return branch !== '' && finished?.branch === branch;
+};
 
 const selectOnce = (
   {effects, mainRoot}: Surroundings,
@@ -112,9 +134,34 @@ const isStillOwed = (context: SweepContext): boolean => {
   return openState(context, {claims, judgments, tree}).isOpen;
 };
 
+/** How many statements the check will judge, or nothing while some new text is still unread. */
+const countStatements = (context: SweepContext): number | undefined => {
+  const {effects, runFolder} = context;
+  const tree = openTree(effects, judgedTree(runFolder));
+
+  if (unreadChunks(context, tree, 'extract').length > 0) return undefined;
+
+  return (
+    readStart(effects, runFolder).recheck.length +
+    extractedClaims(effects, runFolder, tree).length
+  );
+};
+
 const checkIn = async (
   context: SweepContext,
-  {capUsd, commits, isPlan}: {capUsd: number; commits: Commits; isPlan: boolean}
+  {
+    branch,
+    capUsd,
+    commits,
+    isPlan,
+    isRepeat,
+  }: {
+    branch: string;
+    capUsd: number;
+    commits: Commits;
+    isPlan: boolean;
+    isRepeat: boolean;
+  }
 ): Promise<number> => {
   const {effects, mainRoot, runFolder} = context;
 
@@ -147,7 +194,30 @@ const checkIn = async (
       return EXIT_CODES.OK;
     }
 
-    const stop = await runSweep(context, {isPastProjection: false});
+    const extractingStopped = await extractClaims(context);
+    const statementCount = countStatements(context);
+
+    if (
+      isRepeat &&
+      extractingStopped === undefined &&
+      statementCount !== undefined &&
+      statementCount < FEWEST_STATEMENTS_IN_A_REPEAT
+    ) {
+      say(
+        skipText(context, selection, {
+          base: commits.base,
+          fewest: FEWEST_STATEMENTS_IN_A_REPEAT,
+          statementCount,
+        })
+      );
+
+      return EXIT_CODES.OK;
+    }
+
+    const stop = await judgeAndSettle(context, {
+      extractingStopped,
+      isPastProjection: false,
+    });
 
     say(checkText(context, selection));
 
@@ -162,7 +232,11 @@ const checkIn = async (
         }
       : undefined);
 
-    if (ended === undefined) return EXIT_CODES.OK;
+    if (ended === undefined) {
+      writeJson(effects, finishedFile(mainRoot, commits.head), {branch});
+
+      return EXIT_CODES.OK;
+    }
 
     const raise =
       ['budget', 'projection'].includes(ended.reason) ?
@@ -200,6 +274,12 @@ export const check = async (
   registerLedger(around);
 
   return runAlone(effects, {folder: runFolder}, async () =>
-    checkIn(context, {capUsd, commits, isPlan: flags.plan === true})
+    checkIn(context, {
+      branch: currentBranch(around),
+      capUsd,
+      commits,
+      isPlan: flags.plan === true,
+      isRepeat: isRepeatOf(around, commits),
+    })
   );
 };
