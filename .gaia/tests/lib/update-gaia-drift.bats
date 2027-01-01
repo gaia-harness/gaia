@@ -68,7 +68,8 @@ DRIFT_FIXTURE='{"features":"x","recorded":{"project":1,"machine":1},"decided":{}
   true
 }
 
-# A stub comparison script: prints $MISSING_CHECKS, or fails when $CHECKS_FAIL is set.
+# A stub comparison script: prints $MISSING_CHECKS, or fails when $CHECKS_FAIL
+# is set. $CHECKS_NOTE goes to stderr either way.
 write_checks_stub() {
   mkdir -p "$PROJECT/.gaia/scripts" "$PROJECT/bundle/.gaia"
   cp "$REPO_ROOT/.gaia/setup-features.json" "$PROJECT/bundle/.gaia/"
@@ -76,6 +77,7 @@ write_checks_stub() {
 #!/usr/bin/env bash
 [ "$*" = 'missing --owner acme --repo app --local-jobs' ] || { echo "unexpected call: $*" >&2; exit 2; }
 echo called >> "$CHECKS_LOG"
+[ -z "${CHECKS_NOTE:-}" ] || printf '%s\n' "$CHECKS_NOTE" >&2
 [ -z "${CHECKS_FAIL:-}" ] || { echo 'GitHub unreadable' >&2; exit 1; }
 [ -z "${MISSING_CHECKS:-}" ] || printf '%s\n' "$MISSING_CHECKS"
 STUB
@@ -108,6 +110,17 @@ STUB
   run_drift DRIFT_JSON="$applied" ADMIN_ANSWER=true CHECKS_LOG="$checks_log"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
+  echo "case: nothing missing, and another tool writes to stderr"
+  run_drift DRIFT_JSON="$applied" ADMIN_ANSWER=true CHECKS_LOG="$checks_log" CHECKS_NOTE='a new release of gh is available'
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  echo "case: the workflow does not run for the default branch"
+  local trigger_note='.github/workflows/tests.yml does not run for pull requests into master, so none of its jobs can be a required check there'
+  grep -qF 'does not run for pull requests into $workflow_branch' "$REPO_ROOT/.gaia/scripts/required-ci-checks.sh"
+  run_drift DRIFT_JSON="$applied" ADMIN_ANSWER=true CHECKS_LOG="$checks_log" CHECKS_NOTE="a new release of gh is available
+$trigger_note"
+  [ "$status" -eq 0 ]
+  [ "$output" = "DRIFT_FAILED $trigger_note" ]
   echo "case: a failed comparison keeps the other tokens"
   run_drift DRIFT_JSON="$(jq -c '.decided = {"required-ci-checks":"applied"}' <<<"$DRIFT_FIXTURE")" ADMIN_ANSWER=false CHECKS_LOG="$checks_log" CHECKS_FAIL=1
   [ "$status" -eq 0 ]

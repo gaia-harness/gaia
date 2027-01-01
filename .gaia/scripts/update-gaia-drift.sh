@@ -19,8 +19,9 @@
 #
 # Tokens: `SETUP <id>`, `OWED_ADMIN <id>`, `APPLY <id> <reference>`,
 # `ASK <id> <reference>`, or one `DRIFT_FAILED <reason>`. When only the required
-# checks could not be compared, the `DRIFT_FAILED` line follows the other
-# tokens. Exit 0 always, except a usage error (2): drift never fails an update.
+# checks could not be compared, or none can be required because the tests
+# workflow does not run for the default branch, the `DRIFT_FAILED` line follows
+# the other tokens. Exit 0 always, except a usage error (2): drift never fails an update.
 #
 # Run it with the working directory at the project root, after the merge: it
 # calls the working tree's `.gaia/cli/gaia`, which is the updated CLI. It is a
@@ -83,6 +84,11 @@ if [ "$scope" != machine ] && printf '%s' "$drift_json" | jq -e '.decided["requi
     elif [ -n "$missing_checks" ]; then
       drift_json="$(jq -c --slurpfile list "$features" '
         .undecided += [$list[0].features[] | select(.id == "required-ci-checks") | . + {action: "setup"}]' <<<"$drift_json")"
+    else
+      # Exit 0 with no check also means that the workflow does not run for the
+      # default branch. Only this line says so, and other tools may write to
+      # stderr on success.
+      checks_failure="$(grep -m 1 -F 'does not run for pull requests into' "$checks_error_file")"
     fi
     rm -f "$checks_error_file"
   fi
