@@ -10,8 +10,10 @@
 #
 # Precedence:
 #   0. File-name deny, at any depth and under any prefix (`name` rules): the
-#      install-time manifests pnpm reads and runs scripts from. It overrides
-#      every allow, so a manifest under an allowlisted directory still denies.
+#      install-time manifests pnpm reads and runs scripts from, and the two
+#      files that make a skill folder load code by itself (`plugin.json`,
+#      `hooks.json`). It overrides every allow, so one under an allowlisted
+#      directory still denies.
 # Then longest-prefix wins:
 #   1. Exact-file match, allow or deny (e.g. `.gaia/manifest.json`). The
 #      file-level denylist entry `.gaia/cli/gaia-maintainer` is longer than
@@ -39,18 +41,21 @@ set -uo pipefail
 #
 # Two deny groups guard the maintainer's machine rather than the product:
 #   - Paths that run on their own once a branch is checked out locally:
-#     Claude Code hooks and the settings that register them, the statusline
-#     scripts, the git hooks, and the CLI bundles those call. A fix branch is
-#     pushed before anyone reads it, so it must never carry an edit to them.
-#   - The install-time manifests (`name` rules): pnpm runs lifecycle scripts
-#     from every workspace member's package.json and reads hooks and settings
-#     from the workspace file, the pnpmfile and .npmrc.
+#     Claude Code hooks and the settings that register them, the usage mod,
+#     the statusline scripts, the git hooks, and the CLI bundles those call. A
+#     fix branch is pushed before anyone reads it, so it must never carry an
+#     edit to them.
+#   - The `name` rules: pnpm runs lifecycle scripts from every workspace
+#     member's package.json and reads hooks and settings from the workspace
+#     file, the pnpmfile and .npmrc, and Claude Code loads code from a skill
+#     folder that holds a plugin.json or a hooks.json.
 RULES="
 dir|allow|.gaia/cli/
 dir|allow|.claude/skills/
 dir|allow|.claude/agents/
 file|allow|.gaia/manifest.json
 dir|deny|.claude/hooks/
+dir|deny|.claude/skills/gaia-usage/
 dir|deny|.gaia/statusline/
 dir|deny|.githooks/
 file|deny|.claude/settings.json
@@ -63,6 +68,8 @@ name|deny|pnpm-lock.yaml
 name|deny|.npmrc
 name|deny|.pnpmfile.cjs
 name|deny|.pnpmfile.mjs
+name|deny|plugin.json
+name|deny|hooks.json
 dir|deny|apps/web/app/
 dir|deny|wiki/
 dir|deny|studio/
@@ -106,15 +113,15 @@ classify_path() {
       continue
     fi
 
+    # A case variant of a denied file or directory overwrites it on a
+    # case-insensitive checkout (macOS APFS), so deny decisions also compare
+    # case-folded. Allow rules stay exact: a variant must not inherit an allow.
     matched=0
     if [ "$kind" = "file" ]; then
       if [ "$candidate" = "$pattern" ]; then
         matched=1
       elif [ "$type" = "deny" ] &&
         [ "$(lowercase "$candidate")" = "$(lowercase "$pattern")" ]; then
-        # A case variant of a denied file overwrites it on a case-insensitive
-        # checkout (macOS APFS), so deny decisions compare case-folded. Allow
-        # rules stay exact: a variant must not inherit an allow.
         matched=1
       fi
     else
@@ -122,6 +129,11 @@ classify_path() {
       case $candidate in
         "$pattern"*) matched=1 ;;
       esac
+      if [ "$type" = "deny" ]; then
+        case $(lowercase "$candidate") in
+          "$(lowercase "$pattern")"*) matched=1 ;;
+        esac
+      fi
     fi
 
     if [ "$matched" = "1" ]; then

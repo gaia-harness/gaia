@@ -95,6 +95,19 @@ expect_reject() {
   expect_deny "denylist: .claude/settings.local.json" .claude/settings.local.json denylist
   expect_deny "denylist: .gaia/cli/gaia bundle overrides the .gaia/cli/ allowlist" .gaia/cli/gaia denylist
   expect_deny "denylist: .gaia/cli/gaia-maintainer bundle overrides the .gaia/cli/ allowlist" .gaia/cli/gaia-maintainer denylist
+  expect_deny "denylist: the usage mod overrides the .claude/skills/ allowlist (Claude Code loads it with no install)" .claude/skills/gaia-usage/hooks/register.js denylist
+  expect_deny "denylist: plugin.json makes a skill folder a mod" .claude/skills/foo/.claude-plugin/plugin.json denylist
+  expect_deny "denylist: hooks.json registers a module from a skill folder" .claude/skills/foo/hooks/hooks.json denylist
+  for case_path in .claude/skills/gaia-usage/SKILL.md .claude/skills/gaia-usage/a/b/c.md \
+    .claude/skills/GAIA-USAGE/SKILL.md .Claude/Skills/Gaia-Usage/SKILL.md; do
+    expect_deny "denylist: any edit to the usage mod folder, in any letter case ($case_path)" "$case_path" denylist
+  done
+  for name in plugin.json hooks.json; do
+    for directory in '' .gaia/cli/ .gaia/cli/src/deep/nested/ .claude/agents/ .claude/skills/ .claude/skills/foo/; do
+      expect_deny "denylist: $name is denied at any depth, allowlisted directories included ($directory$name)" "$directory$name" denylist
+    done
+  done
+  expect_allow "denylist: a sibling of the usage mod folder stays allowed" .claude/skills/gaia-usage-notes/SKILL.md
 }
 
 # --- install-time manifests -------------------------------------------------
@@ -241,6 +254,7 @@ expect_reject() {
 @test "a case variant of a denied name is denied (case table)" {
   expect_deny "denylist: case variant of a denied file under an allowed prefix (.gaia/cli/GAIA)" .gaia/cli/GAIA denylist
   expect_deny "denylist: case variant of a denied name under an allowed prefix (.gaia/cli/Package.json)" .gaia/cli/Package.json denylist
+  expect_deny "denylist: case variant of a denied directory under an allowed prefix (.claude/skills/Gaia-Usage/)" .claude/skills/Gaia-Usage/hooks/register.js denylist
 }
 
 # --- non-ASCII lookalikes ---------------------------------------------------
