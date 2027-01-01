@@ -10,6 +10,8 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+## [2.4.9] - 2027-01-01
+
 ### Changed
 
 - **A commit after a clean audit no longer costs a second audit:** when your branch only caught up with its base branch, or changed only JavaScript or TypeScript comments and docs that are not instructions, `gaia audit run` settles the new commit with no model call. Other new changes take one review. A serious finding, a red check, a change to a protected file or a finding a person ever accepted on the pull request leads to the usual rerun, and so does a catch-up merge that conflicted outside `CHANGELOG.md` and GAIA's own CLI bundles, which gets a review of the whole branch. In GAIA's own repository, a CLI bundle proven to be a rebuild of its source does not count as a changed protected file, and needs no review of its own (#4727, #4744).
@@ -1333,7 +1335,8 @@ GAIA v1.0.0 is the inaugural public release of the GAIA React workflow, a Claude
 - **Quality gate.** Mandatory pre-commit pipeline: simplify, localization check, typecheck, lint, unit tests, E2E tests, dev smoke test, build. Zero warnings tolerated.
 - **Release tooling.** Tag-triggered `release.yml` builds a scrubbed tarball; `create-gaia` bootstrapper consumes it via `npx create-gaia@latest my-app`.
 
-[Unreleased]: https://github.com/gaia-harness/gaia/compare/v2.4.8...HEAD
+[Unreleased]: https://github.com/gaia-harness/gaia/compare/v2.4.9...HEAD
+[2.4.9]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.9
 [2.4.8]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.8
 [2.4.7]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.7
 [2.4.6]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.6
