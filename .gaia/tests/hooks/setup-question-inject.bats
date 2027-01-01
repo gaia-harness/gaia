@@ -139,6 +139,13 @@ forget() { rm -rf "$REPO/.gaia/local"; }
   export CLAUDE_PROJECT_DIR="$REPO"
   submit "hello" "$REPO/apps/web"
   asks
+  grep -qF "first run \`cd \"$REPO\"\` in a Bash call of its own" <<<"$(context)"
+
+  echo "control: a shell still at the root is not told to move"
+  submit "hello" "$REPO" "$OTHER_SESSION"
+  asks
+  grep -qF 'first run `cd ' <<<"$(context)" && return 1
+  true
 }
 
 @test "silent where nobody can answer, for text no person typed, and around setup itself" {

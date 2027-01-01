@@ -118,6 +118,11 @@ if [ "$session_root" = "$main_root" ]; then
   session_root=$(cd "${CLAUDE_PROJECT_DIR:-$cwd}" && pwd -P) || exit 0
 fi
 if [ "$session_root" = "$main_root" ]; then
+  # Setup's commands are relative to the root, and the shell may have left it.
+  cd_step=''
+  if [ "$(cd "$cwd" && pwd -P)" != "$main_root" ]; then
+    cd_step="first run \`cd \"$main_root\"\` in a Bash call of its own, then "
+  fi
   text="GAIA's /setup-gaia has never completed in this project on this computer. Before you act on the user's prompt, ask them once with AskUserQuestion:
 
 - header: GAIA setup
@@ -125,7 +130,7 @@ if [ "$session_root" = "$main_root" ]; then
 - first option: \"Run setup now (Recommended)\", description \"Checks the tools GAIA needs, installs what is missing and offers the project's GitHub settings.\"
 - second option: \"Not now\", description \"Goes on with your request. GAIA asks again in your next session.\"
 
-When they choose to run it, they have started /setup-gaia. The Skill tool refuses it, so read $main_root/.claude/skills/setup-gaia/SKILL.md whole and run it from its \"## Pre-flight: Worktree check\" to its end, with RECONFIGURE empty. When setup halts instead, give its failure message. Either way, then act on their prompt in the same turn.
+When they choose to run it, they have started /setup-gaia. The Skill tool refuses it, so ${cd_step}read $main_root/.claude/skills/setup-gaia/SKILL.md whole and run it from its \"## Pre-flight: Worktree check\" to its end, with RECONFIGURE empty. When setup halts instead, give its failure message. Either way, then act on their prompt in the same turn.
 
 On any other answer, a dismissed question included, tell them this, then act on their prompt in the same turn:
 
