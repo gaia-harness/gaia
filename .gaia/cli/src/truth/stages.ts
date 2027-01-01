@@ -79,21 +79,33 @@ const runStages = async (
   return undefined;
 };
 
-/** Runs or resumes every stage; the stop says why some are not done. */
-export const runSweep = async (
+/** Extracts the claims of the new text, so they can be counted before any is judged. */
+export const extractClaims = async (
+  context: SweepContext
+): Promise<Stop | undefined> => {
+  const {effects, runFolder} = context;
+  const tree = openTree(effects, judgedTree(runFolder));
+
+  return runStages(context, {
+    // Until the text is read, the number of claims is a guess too rough to stop on.
+    isPastProjection: true,
+    limitUsd: readRun(effects, runFolder).findingUsd,
+    plans: [() => extractBatches(context, tree)],
+    tree,
+  });
+};
+
+/** Every stage after extraction; `extractingStopped` is what ended that one early. */
+export const judgeAndSettle = async (
   context: SweepContext,
-  {isPastProjection}: {isPastProjection: boolean}
+  {
+    extractingStopped,
+    isPastProjection,
+  }: {extractingStopped: Stop | undefined; isPastProjection: boolean}
 ): Promise<Stop | undefined> => {
   const {effects, runFolder} = context;
   const record = readRun(effects, runFolder);
   const tree = openTree(effects, judgedTree(runFolder));
-  // Until the text is read, the number of claims is a guess too rough to stop on.
-  const extractingStopped = await runStages(context, {
-    isPastProjection: true,
-    limitUsd: record.findingUsd,
-    plans: [() => extractBatches(context, tree)],
-    tree,
-  });
   const findingStopped =
     extractingStopped ??
     (await runStages(context, {
@@ -133,3 +145,13 @@ export const runSweep = async (
 
   return settlingStopped ?? findingStopped;
 };
+
+/** Runs or resumes every stage; the stop says why some are not done. */
+export const runSweep = async (
+  context: SweepContext,
+  {isPastProjection}: {isPastProjection: boolean}
+): Promise<Stop | undefined> =>
+  judgeAndSettle(context, {
+    extractingStopped: await extractClaims(context),
+    isPastProjection,
+  });

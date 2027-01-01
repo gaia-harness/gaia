@@ -15,7 +15,11 @@ import {createSubcommandRouter} from '../util/router.js';
 import type {SubcommandHandler} from '../util/router.js';
 import {findingStop, settlingStop} from './budget.js';
 import {calibrate} from './calibrate.js';
-import {check, DEFAULT_CHECK_CAP_USD} from './check.js';
+import {
+  check,
+  DEFAULT_CHECK_CAP_USD,
+  FEWEST_STATEMENTS_IN_A_REPEAT,
+} from './check.js';
 import {recordFixes} from './fix-store.js';
 import {writeLedger} from './ledger-store.js';
 import {buildReport} from './report.js';
@@ -48,6 +52,8 @@ const HELP_TEXT = `Usage: gaia-maintainer truth <step> [args]
                                         the recorded claims it put in doubt, and list the removed
                                         paths and flags still named. Compares HEAD with where it left
                                         origin/main, or --base. --plan makes no model call.
+                                        When --base is a commit that a finished check of this
+                                        branch read, it judges nothing below ${FEWEST_STATEMENTS_IN_A_REPEAT} statements.
                                         The cap is $${DEFAULT_CHECK_CAP_USD} unless --cap says otherwise.
   calibrate --sample <file> [--cap <usd>]
                                         Check the sweep against text with known answers, under

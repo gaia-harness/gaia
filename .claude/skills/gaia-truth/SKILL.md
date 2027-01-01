@@ -25,13 +25,17 @@ When to run it: `wiki/concepts/PR Merge Workflow.md` (`#### Before the first aud
 It judges the text the branch wrote and the recorded claims whose evidence the branch changed, and lists the paths and flags the branch removed that GAIA's text still names. It reads the ledger and never writes it. With no ledger on this machine, it checks only the branch's own text and the removed names.
 
 1. To see what it would judge and the expected cost first, add `--plan`: that makes no model call. Its cap is $15 unless `--cap <usd>` says otherwise, and it needs no go from the maintainer at that cap.
-2. It blocks nothing. Fix each confirmed false statement, then read each line under `Removed names still in the text`: a script found those, so one that speaks of the past on purpose stays. File a behavior bug the branch did not cause as an issue.
+2. It blocks nothing. Fix each confirmed false statement, then read each line under `Removed names still in the text`: a script found those, so one that speaks of the past on purpose stays.
+
+   A line under `Behavior bugs` is a right sentence over wrong code: fix the code, file an issue or waive it, by `.claude/maintainers/harness-triage-threshold.md`. Then give each one a line in the pull request's body, as soon as the pull request exists: what is wrong, and `fixed`, the issue's number, or `waived` with the reason. Put a waived one under the heading that file names, and the others under `## Behavior bugs`. Of a security finding, give only the count there, never what it says.
 3. Exit 3 means it stopped early; the last lines give the reason. While the commits are the same, the same command goes on from there. After a `budget` or `projection` stop it needs a higher `--cap`, and that needs the maintainer's go. Handle `tree` and `failures` as `## Run` step 2 says before you run it again, but a check's run folder is `branch-checks/<head>-<base>` in the `truth-ledger` research folder.
 4. Once it has finished and every later change is committed, its own fixes included, check only the commits made since it started, before you merge the default branch in again: a merge would add its text to what is judged. Skip this when there are none. When the first check stopped early and you have committed since, run it again whole instead.
 
    ```bash
    .gaia/cli/gaia-maintainer truth check --base <the commit the first check read>
    ```
+
+   When too few statements are left to be worth judging, it prints `Skipped, nothing was judged` and exits 0. That is no clean result, so never report it as one. Read the removed names it still lists, and go on without another check. If you commit again later, give `--base` the same commit as this time, not the one the skipped check read.
 
 It misses a claim the branch made false while the claim's recorded evidence still holds and it names nothing removed. It knows a flag by how the code parses it, so it can also miss a removed flag, and it does not report one removed from a command while other code still declares or quotes it. Only a sweep opened with `truth start --full` judges all of those again.
 

@@ -275,6 +275,32 @@ test('reads removed flags from tables, sets and list tests, and keeps a flag the
   ]);
 });
 
+test('a repeat counts the records in doubt with the new statements', async () => {
+  recordCount(git('rev-parse', 'HEAD'));
+  git('checkout', '-q', '-b', 'feat/x');
+  write('wiki/concepts/Guide.md', [...GUIDE, '', NEW_TEXT]);
+  git('commit', '-q', '-a', '-m', 'change');
+
+  const first = git('rev-parse', 'HEAD');
+
+  expect(await world().truth('check')).toBe(0);
+
+  write('.gaia/scripts/lookup.sh', script('lookup || exit 3'));
+  write('wiki/concepts/Guide.md', [
+    ...GUIDE,
+    '',
+    NEW_TEXT,
+    ...Array.from({length: 19}, (_, index) => `It exits 2 on name ${index}.`),
+  ]);
+  git('commit', '-q', '-a', '-m', 'change');
+
+  const {calls, truth} = world();
+
+  expect(await truth(`check --base ${first}`)).toBe(0);
+  expect(judgedClaims(calls)).toHaveLength(20);
+  expect(judgedClaims(calls)).toContain('the lookup finds three results');
+});
+
 test('exits 3 when a batch stays unfinished short of a stop, and the same command goes on', async () => {
   branch();
 
