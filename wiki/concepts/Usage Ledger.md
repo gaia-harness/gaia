@@ -70,7 +70,7 @@ A segment is covered when it carries `act`, or when an `activity` row of the sam
 
 ## How capture works
 
-`.claude/hooks/usage-capture.sh` runs on `Stop` and on `SessionStart` (`startup|resume`). It does a cheap gate, launches the flusher detached, and returns; it reads no transcript itself. A Stop flushes that session; a SessionStart runs a bounded sweep over every candidate transcript whose size has grown past its cursor, which also backfills transcripts from before the hooks existed.
+`.claude/hooks/usage-capture.sh` runs on `Stop` and on `SessionStart` (`startup|resume`). It does a cheap gate, launches the flusher detached, and returns; it reads no transcript itself. A Stop flushes that session and stores its effort level (see Recording a run); a SessionStart runs a bounded sweep over every candidate transcript whose size has grown past its cursor, which also backfills transcripts from before the hooks existed.
 
 The flusher reads the session's ledger rows once per run and extends them with a tail read from a recorded line boundary, leaving a half-written row for the next read, so its cost does not grow with other sessions' rows. It parses outside the ledger lock, then takes the lock for a short commit that re-checks the cursor before appending (compare-and-swap), so two flushers racing over one file count each message once. A close binding that lands after the flusher prepared is a conflict too: the flusher re-prepares, so no committed segment straddles a close. On a lock timeout it appends nothing and leaves the file due for the next run; there is no unlocked fallback. The trailing, possibly still-growing group of a live transcript is held back until it is quiet, and a finished session is flushed whole.
 
@@ -115,7 +115,7 @@ Two figures come out of the graph and are kept apart. The **per-PR figure** is t
 
 `bash .gaia/scripts/usage.sh` is the adopter-facing command. With no arguments it prints its usage, which is the list of subcommands and flags; this page does not repeat it. Writes refuse invalid refs and cycles without writing anything. Readouts always exit 0 and degrade to a marked figure instead of failing.
 
-The close binding row's `effort` field is optional. It holds the effort level of the session the row names (see Recording a run). The key is absent when no valid level is known for that session. `schema_version` stays 1.
+The close binding row's `effort` field is optional. It holds the effort level of the session the row names (see Recording a run). `schema_version` stays 1.
 ## Recording a run
 
 `bash .gaia/scripts/usage.sh record <ref> --workflow <w> [--pr <N>] [--issue <N>] [--start <iso>] [--json] [--quiet]` ends a maintenance-command run and prints its Cost line. `<ref>` is `command:<workflow>`, which is written under a unique run ref `command:<workflow>-<UTC stamp>-<4 hex>`. `--pr` and `--issue` write an edge from that number to the run ref. The workflow set is `GAIA_USAGE_START_SET` in `.gaia/scripts/usage-lib.sh`, which the flusher's start detection reads too.

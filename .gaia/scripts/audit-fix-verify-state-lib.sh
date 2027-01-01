@@ -41,7 +41,7 @@ ENFORCEMENT_PATHS=(
   '.claude/hooks/lib/payload-agent.sh'        # which agent made the call: whether the sweep refuses a park, and what a refusal tells its caller
   '.claude/hooks/lib/simple-commands.sh'      # the reading of a command by which the sweep refuses a sub-agent's park
   '.gaia/scripts/context-checkpoint-lib.sh'  # shared context threshold and bands
-  '.gaia/scripts/session-id-lib.sh'           # the session id check every per-session reading path goes through
+  '.gaia/scripts/session-id-lib.sh'           # the session id check those readings share
   '.gaia/scripts/effort-lib.sh'               # the effort reading the usage records trust
   '.gaia/scripts/branch-authorship-lib.sh'    # the authorship predicate the audit and filer share
   '.gaia/scripts/pr-body-sections-lib.sh'     # the PR-body headings the audit writers and the review bundle share

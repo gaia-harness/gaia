@@ -1,27 +1,13 @@
 #!/usr/bin/env bats
 
 # .claude/hooks/usage-capture.sh: the Stop and SessionStart hook that launches
-# the usage flusher detached. The synchronous path is paid on every turn end,
-# so this suite pins that it forks and returns without reading a transcript
-# byte or holding the hook's pipes open, and that it does nothing in CI.
+# the usage flusher detached and, on a Stop, stores the session's effort level.
+# The synchronous path is paid on every turn end, so this suite pins that it
+# forks and returns without reading a transcript byte or holding the hook's
+# pipes open.
 #
 # Run under bash 5 (.claude/rules/bats-assertions.md):
 #   .gaia/scripts/bats5.sh .gaia/tests/hooks/usage-capture.bats
-#
-# MEASUREMENT (local, never a CI gate). Machine: Apple Silicon macOS; /bin/bash
-# 3.2.57 and Homebrew bash 5. Method: the hook's synchronous process alone (the
-# flusher replaced by an exit-0 stub), one fixed payload, 40 runs through perl
-# `system`, median wall time (the figure includes one /bin/sh spawn for
-# `system`, a few ms of overhead the real harness call also pays):
-#
-#   event          bash 3.2    bash 5
-#   Stop           ~19.5 ms    ~22.8 ms
-#   SessionStart   ~19.3 ms    ~22.6 ms
-#
-# Per session at SPEC-087's measured frequencies (Stop median 4, p90 12;
-# SessionStart once): bash 3.2 ~97 ms median, ~253 ms at p90; bash 5 ~114 ms
-# median, ~297 ms at p90. The flusher's own cost runs detached and is not in
-# these figures.
 
 bats_require_minimum_version 1.5.0
 
