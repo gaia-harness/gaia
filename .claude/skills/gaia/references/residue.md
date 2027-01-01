@@ -10,13 +10,13 @@ A residual's path, class and text come from merged pull requests. Never put any 
 
 ## Fetch the live candidate list
 
-**An owed run first.** An earlier run may have stopped with changes it never published. From the main checkout's root:
+**An owed run first.** An earlier run may have stopped with changes it never published, or may still be running in another session. From the main checkout's root:
 
 ```bash
 find .gaia/local/runs/residue -name STATE.md -exec grep -l 'Publish: owed' {} + 2>/dev/null
 ```
 
-For each path printed, ask with `AskUserQuestion` (header `Residue`), naming the file's `Branch:` line:
+For each path printed, ask with `AskUserQuestion` (header `Residue`), naming the file's `Branch:` line and saying that the sweep may still be running in another session, so the user picks either option only when it is not:
 
 - `Resume it (Recommended)`: "Continue that sweep, then publish it." Follow `## Resume an interrupted sweep` with that path.
 - `Publish it now`: "Publish what that sweep recorded, without more batches." Follow steps 1 to 4 of `## Resume an interrupted sweep` with that path, then `### End the sweep`.
@@ -159,7 +159,7 @@ Phase: <required|extended>
 Branch: <branch, or none before isolating>
 Tree: <RESOLVED_ROOT>
 Mode: <RESOLVED_MODE>
-Publish: <owed once isolated, else none>
+Publish: <owed from isolating until the pull request is open, else none>
 Disposed: <number of decisions this run confirmed>
 Held: <the hold tokens, space-separated, or none>
 NEXT: re-run residue-tally and start the next batch
@@ -174,7 +174,7 @@ However the sweep ends, the user stopping it included:
 1. `.gaia/cli/gaia residue-cursor clear`
 2. `## Refresh the statusline nudge`
 3. `## Publish`. When this run has a state file:
-   - Once the pull request is open, change only its `Publish:` line to `none`, so no later run offers this sweep again. Keep the rest: a compaction during the audit or the merge puts it back.
+   - Once the pull request is open, change its `Publish:` line to `none`, so no later run offers this sweep again, and its `NEXT:` line to `NEXT: finish ## Publish for pull request #<N> (audit, merge question, cleanup); start no more batches`. Keep the rest: a compaction during the audit or the merge puts it back.
    - After the merge, delete it with `rm -f <its absolute path>`; the cleanup may have removed it already.
    - When nothing was left to land, delete it. In the session folder, take out only this sweep's lines, since the file can hold limits for other work.
    - A failed push keeps it unchanged.
