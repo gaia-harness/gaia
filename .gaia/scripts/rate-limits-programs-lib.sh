@@ -9,7 +9,7 @@
 # reading file, or nothing. Other sessions' files arrive as `--rawfile
 # reading_<index>` with their session ids, newest first, as the positional
 # arguments, so each one is parsed on its own and an unparseable file hides no
-# other.
+# other. The writer is given none.
 
 # shellcheck disable=SC2016 # jq programs are single-quoted on purpose
 # shellcheck disable=SC2034 # read by rate-limits-lib.sh, which sources this file
@@ -17,10 +17,10 @@
 [ -n "${_GAIA_RATE_LIMITS_PROGRAMS_LOADED:-}" ] && return 0
 _GAIA_RATE_LIMITS_PROGRAMS_LOADED=1
 
-# Definitions both programs share: the stored windows, the validity rule of a
-# stored entry, the scan of other sessions' files, the latest-change choice and
-# `shown`, the windows both programs display, and `record`, the display record
-# of one window (name, whole figure, reset epoch, live or reset).
+# Definitions both programs draw on: the stored windows, the validity rule of a
+# stored entry, the scan of other sessions' files, the latest-change choice,
+# `shown`, the windows a report shows, and `record`, the display record of one
+# window (name, whole figure, reset epoch, live or reset).
 _GAIA_RATE_LIMITS_JQ_DEFINITIONS='
   def window_names: ["five_hour", "seven_day"];
   def maximum_length($name): if $name == "five_hour" then $five_hour_maximum else $window_maximum end;
@@ -54,22 +54,17 @@ _GAIA_RATE_LIMITS_JQ_DEFINITIONS='
 '
 
 # The writer: validate the payload, apply the writer rules to the own file's
-# windows, and emit "<status>", "<new file body or empty>", then the display
-# records of the windows shown, with the own file as written. Status is
-# invalid, unchanged or write. The new body depends on the own file, the
-# payload and the clock alone; other sessions' files feed only the display.
+# windows, and emit "<status>", then "<new file body>" when the status is write.
+# Status is invalid, unchanged or write.
 _GAIA_RATE_LIMITS_WRITE_PROGRAM='
-  def display($windows): window_names[] as $name | $windows[$name] | select(. != null) | record($name);
-  reading_windows as $own_file
-  | ($own_file // {}) as $current
+  (reading_windows // {}) as $current
   | ($input | try fromjson catch null) as $reading
   | (($reading | type) == "object" and ($reading.windows | type) == "object"
      and all(window_names[]; . as $name | $reading.windows[$name]
        | . == null or (type == "object" and (.used_percentage | is_percentage)
                        and (.resets_at | . == null or is_reset($name))))) as $valid
-  | scanned as $others
   | if ($valid | not) then
-      "invalid", "", display(shown($own_file; $others))
+      "invalid"
     else
       (reduce (window_names[] as $name | $reading.windows[$name] | select(. != null) | {name: $name, value: .}) as $entry ($current;
         $entry.name as $name | $entry.value as $incoming | .[$name] as $stored
@@ -88,9 +83,7 @@ _GAIA_RATE_LIMITS_WRITE_PROGRAM='
       | any(window_names[]; . as $name | $current[$name] != null and $reduced[$name] != null
           and distance($reduced[$name].resets_at; $current[$name].resets_at) > $same_window) as $replaced
       | (if $replaced then $reduced | with_entries(select(.key as $name | $reading.windows[$name] != null)) else $reduced end) as $windows
-      | ($windows != $current) as $changed
-      | (if $changed then "write", ({version: $version, windows: $windows} | tojson) else "unchanged", "" end),
-        display(shown(if $changed then $windows else $own_file end; $others))
+      | if $windows != $current then "write", ({version: $version, windows: $windows} | tojson) else "unchanged" end
     end
 '
 
@@ -98,7 +91,8 @@ _GAIA_RATE_LIMITS_WRITE_PROGRAM='
 # then, per band set index the caller may pick, "<index><TAB><record>": the
 # line records, and with a marker the due records and the marker body. Windows
 # mode emits "ok<TAB>0", then "0<TAB>window<TAB><record><TAB><resets label>" per own
-# window, five_hour first, and never asks for the tier. Nothing at all in own
+# window, five_hour first, and never asks for the tier. Display mode emits the
+# same records without the label, for the windows shown. Nothing at all in own
 # and windows mode when the own file is missing, unparseable or not version 2.
 _GAIA_RATE_LIMITS_REPORT_PROGRAM='
   def clock($time): ($time | floor) as $seconds
@@ -142,6 +136,10 @@ _GAIA_RATE_LIMITS_REPORT_PROGRAM='
       "ok\t0",
       (window_names[] as $name | $own_windows[$name] | select(. != null)
        | "0\twindow\t\(record($name))\t\(clock(.resets_at))")
+    elif $mode == "display" then
+      shown($own_windows; scanned) as $chosen
+      | "ok\t0",
+        (window_names[] as $name | $chosen[$name] | select(. != null) | "0\twindow\t\(record($name))")
     else
       shown($own_windows; scanned) as $chosen
       | ($sets | map(.[0]) | min) as $lowest_warning

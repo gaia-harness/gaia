@@ -160,6 +160,9 @@
     ".claude/skills/gaia-forensics/SKILL.md": "owned",
     ".claude/skills/gaia-next/SKILL.md": "owned",
     ".claude/skills/gaia-residue/SKILL.md": "owned",
+    ".claude/skills/gaia-usage/.claude-plugin/plugin.json": "owned",
+    ".claude/skills/gaia-usage/hooks/hooks.json": "owned",
+    ".claude/skills/gaia-usage/hooks/register.js": "owned",
     ".claude/skills/gaia-wiki/SKILL.md": "owned",
     ".claude/skills/gaia/references/cleanse.md": "owned",
     ".claude/skills/gaia/references/cleanse/apply.md": "owned",
@@ -900,7 +903,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2027-01-01T06:21:22.113Z",
+  "generated": "2027-01-01T07:48:54.932Z",
   "regions": [],
   "version": "2.4.9"
 }

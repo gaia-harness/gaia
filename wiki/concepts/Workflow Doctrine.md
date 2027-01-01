@@ -75,7 +75,7 @@ Each hook's header owns the details.
 - `.claude/hooks/context-checkpoint-inject.sh` injects `.claude/doctrine/context-checkpoint.md` once per context band, from red upward.
 - `.claude/hooks/rate-limit-checkpoint-inject.sh` points at `.claude/doctrine/rate-limit-checkpoint.md` once per usage band and window, before a dispatch. It never blocks the dispatch.
 
-Both checkpoint hooks read what the statusline writes. They stay silent in subagents and without a fresh reading.
+The context checkpoint reads what the statusline writes, and the rate-limit checkpoint what the usage mod writes. They stay silent in subagents and without a fresh reading.
 <!-- gaia:maintainer-only:start -->
 
 ## Measurements

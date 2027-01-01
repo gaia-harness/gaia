@@ -769,6 +769,39 @@ assert_reaper_denied() {
   done
 }
 
+# --- effort writer execution ---
+
+# bats test_tags=protected
+@test "effort writer: loading its library, or usage.sh, and naming a writer is denied, while reading a level and running usage.sh are allowed" {
+  local row library writer nl=$'\n'
+  for library in effort-lib.sh usage.sh; do
+    for writer in gaia_effort_write gaia_effort_remove; do
+      for row in ". .gaia/scripts/$library; $writer /x 0a1b2c3d-1111-4222-8333-444455556666 high 1" \
+        "source \"$MAIN/.gaia/scripts/$library\" && $writer /x 0a1b2c3d-1111-4222-8333-444455556666"; do
+        echo "case denied (Bash): $row"
+        run_bash "$row"
+        assert_pins_only_class effort
+        echo "case denied (Monitor): $row"
+        run_monitor "$row"
+        assert_pins_only_class effort
+      done
+    done
+  done
+  local allowed=(
+    ". .gaia/scripts/effort-lib.sh; gaia_effort_read /x 0a1b2c3d-1111-4222-8333-444455556666"
+    ". .gaia/scripts/effort-lib.sh; gaia_effort_read /x id # not gaia_effort_writer"
+    "bash .gaia/scripts/usage.sh link branch:feat/gaia_effort_write issue:1"
+    "grep -rn gaia_effort_write .gaia"
+    "shellcheck .gaia/scripts/effort-lib.sh && git log -S gaia_effort_remove"
+    "cat > $BATS_TEST_TMPDIR/notes.md <<'EOF'${nl}. .gaia/scripts/effort-lib.sh; gaia_effort_write${nl}EOF"
+  )
+  for row in "${allowed[@]}"; do
+    echo "case allowed: $row"
+    run_bash "$row"
+    assert_row_allowed
+  done
+}
+
 # --- deny text, every class ---
 
 @test "each deny message carries its class fragments and names no checkpoint answer" {

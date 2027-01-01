@@ -2,7 +2,7 @@
 # PreToolUse hook, registered in .claude/settings.json with the matcher
 # `Agent|Task|Workflow` as its own entry: the rate-limit checkpoint. A session
 # about to fan out large work cannot see that a rate-limit window is nearly
-# spent. The statusline writes each session's windows to that session's own
+# spent. The usage mod writes each session's windows to that session's own
 # reading file (.gaia/scripts/rate-limits-lib.sh); the first time a main session
 # dispatches while an unexpired window of its OWN reading is at or above the
 # warning band and this session has not been told about that band of that

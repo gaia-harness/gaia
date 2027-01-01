@@ -48,14 +48,14 @@ The workflow file at `.github/workflows/forensics-triage.yml` is on the canonica
 
 Default-deny. Any path in neither list below is denylisted by default; allowlist expansion is a deliberate change to the path policy on this page, not a PR-time decision.
 
-Deny matches on file names and exact files compare case-insensitively, because a case variant of a denied file overwrites it on a case-insensitive checkout (macOS); allow matches stay exact. Any path with a non-ASCII byte is denied (`non-ascii-path`), because byte-oriented case folding on the Linux runner misses Unicode case lookalikes such as U+212A.
+Deny matches on file names, exact files and directories compare case-insensitively, because a case variant of a denied path overwrites it on a case-insensitive checkout (macOS); allow matches stay exact. Any path with a non-ASCII byte is denied (`non-ascii-path`), because byte-oriented case folding on the Linux runner misses Unicode case lookalikes such as U+212A.
 
 ### Allowlist (eligible for autonomous fixes)
 
 | Path                        | Notes                                            |
 | --------------------------- | ------------------------------------------------ |
 | `.gaia/cli/`                | GAIA CLI source, minus the bundles and manifests in the denylist. |
-| `.claude/skills/`           | Skill markdown.                                  |
+| `.claude/skills/`           | Skill markdown, minus the paths in the denylist. |
 | `.claude/agents/`           | Sub-agent definitions.                           |
 | `.gaia/manifest.json`       | Distribution manifest.                           |
 
@@ -69,8 +69,9 @@ Deny matches on file names and exact files compare case-insensitively, because a
 | `website/`                            | Marketing/docs site; human-curated.                                     |
 | `.notebook/`                          | GAIA research artifacts ([[Notebook]]).                                 |
 | `.github/workflows/`                  | Workflow files; covers self-modification of the triage workflow itself. |
-| `.claude/hooks/`, `.gaia/statusline/`, `.githooks/`, `.claude/settings.json`, `.claude/settings.local.json`, `.gaia/cli/gaia`, `.gaia/cli/gaia-maintainer` | Run on their own once a branch is checked out locally (Claude Code hooks and the settings that register them, the statusline, git hooks, and the CLI bundles they call). The workflow pushes a fix branch before anyone reads it, so it never edits them. |
+| `.claude/hooks/`, `.claude/skills/gaia-usage/`, `.gaia/statusline/`, `.githooks/`, `.claude/settings.json`, `.claude/settings.local.json`, `.gaia/cli/gaia`, `.gaia/cli/gaia-maintainer` | Run on their own once a branch is checked out locally (Claude Code hooks and the settings that register them, the usage mod, the statusline, git hooks, and the CLI bundles they call). The workflow pushes a fix branch before anyone reads it, so it never edits them. |
 | `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `.npmrc`, `.pnpmfile.cjs`, `.pnpmfile.mjs` | Matched by file name at any depth, even under an allowlisted directory: pnpm runs lifecycle scripts from every workspace member's manifest and reads hooks and settings from the rest. |
+| `plugin.json`, `hooks.json` | Matched by file name at any depth, even under an allowlisted directory: either one makes a skill folder load code by itself. |
 
 Everything else, including `.github/forensics/` (the triage harness itself) and the rest of `.github/`, is denied by default as `default-deny-unenumerated` and needs no denylist row.
 

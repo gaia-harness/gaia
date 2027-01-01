@@ -3,7 +3,14 @@
 # reads that member's `.claude/settings.json` and never the root file, so a hook or deny the root gains and the generated
 # file lacks is a guard that silently does not run there.
 #
-# Usage: check-settings-drift.sh [repo_root]
+# Usage: check-settings-drift.sh [--staged] [repo_root]
+#
+# The checks read the files on disk. `--staged`, which the pre-commit hook
+# passes, also fails on a generated file, or a file it is generated from, whose
+# staged version differs from the one on disk, or that is untracked, ignored
+# ones included: the commit would hold a generated file and a source that do
+# not match. A package's descriptor is compared on `stack` and
+# `generatedSettings`, the fields generation reads from it.
 #
 # A member that is not web-stack and has not opted in carries a warning stub
 # instead of the generated file. A missing or edited stub prints one warning naming the member and
@@ -11,8 +18,9 @@
 # silent.
 #
 # Two checks per registered web-stack or opted-in package whose path is not `.`:
-#   1. `gaia packages sync-settings --check`: the generated file equals what the
-#      generator would write now (catches an overlay or root edit not synced).
+#   1. `gaia packages sync-settings --check`: the generated file, and the
+#      package's copy of the usage mod, equal what the generator would write now
+#      (catches an overlay, root or mod edit not synced).
 #   2. A presence assertion with jq, independent of the generator: every root
 #      PreToolUse handler appears as the same (command, if) pair, every root permissions.deny and
 #      sandbox.filesystem.denyRead entry appears in its re-anchored form, and
@@ -20,12 +28,18 @@
 #      generator that drops an entry while still agreeing with itself. The
 #      handler comparison covers PreToolUse only, where every guard lives.
 #
-# Exit 0 clean, 1 drift or a missing entry (the file and entry are named),
+# Exit 0 clean, 1 drift, a missing entry or, with `--staged`, an unstaged
+# generated file or source (the file and entry are named),
 # 2 when the check cannot run (no jq, no CLI bundle, unreadable registry).
 #
 # Bash 3.2 compatible; BSD and GNU tools.
 set -u
 
+check_staged=0
+if [ "${1:-}" = --staged ]; then
+  check_staged=1
+  shift
+fi
 script_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="${1:-$(cd "$script_directory/../.." && pwd)}"
 
@@ -54,7 +68,8 @@ status=0
 
 generator_status=0
 generator_errors_file="$(mktemp "${TMPDIR:-/tmp}/settings-drift.XXXXXX")" || fail_unrunnable 'cannot create a temporary file.'
-trap 'rm -f "$generator_errors_file"' EXIT
+unstaged_files="$generator_errors_file.unstaged"
+trap 'rm -f "$generator_errors_file" "$unstaged_files"' EXIT
 generator_stdout="$("$cli" packages sync-settings --check --repo-root "$root" 2>"$generator_errors_file")" || generator_status=$?
 generator_output="$(cat "$generator_errors_file")"
 
@@ -72,7 +87,7 @@ if [ "$generator_status" -eq 2 ]; then
   fail_unrunnable 'settings generation failed. Next step: fix the error above, then run ./.gaia/cli/gaia packages sync-settings.'
 elif [ "$generator_status" -ne 0 ]; then
   printf '%s\n' "$generator_output" >&2
-  printf 'check-settings-drift: generated settings are out of date. Next step: run ./.gaia/cli/gaia packages sync-settings and stage the result.\n' >&2
+  printf 'check-settings-drift: generated files are out of date. Next step: run ./.gaia/cli/gaia packages sync-settings and stage the result.\n' >&2
   status=1
 fi
 
@@ -94,13 +109,94 @@ report_missing() {
   status=1
 }
 
+# report_unstaged <problem> <pathspec>...: names each file under the paths that
+# the commit would not hold as it is on disk. A deleted file counts.
+report_unstaged() {
+  local problem="$1" file
+  shift
+  {
+    git -C "$root" diff --name-only -z -- "$@" &&
+      git -C "$root" ls-files --others --exclude-standard -z -- "$@"
+  } >"$unstaged_files" || fail_unrunnable 'git cannot list the unstaged files.'
+  while IFS= read -r -d '' file; do
+    printf 'check-settings-drift: %s %s. Next step: stage it with git add.\n' "$file" "$problem" >&2
+    status=1
+  done <"$unstaged_files"
+  git -C "$root" ls-files --others --ignored --exclude-standard -z -- "$@" >"$unstaged_files" ||
+    fail_unrunnable 'git cannot list the ignored files.'
+  while IFS= read -r -d '' file; do
+    # The generator leaves Finder's file out of the mod, so no commit owes it.
+    [ "${file##*/}" = .DS_Store ] && continue
+    printf 'check-settings-drift: %s is ignored by git, so the commit does not hold it. Next step: stage it with git add -f.\n' "$file" >&2
+    status=1
+  done <"$unstaged_files"
+}
+
+generated_problem='is current on disk, but the commit does not hold that version'
+source_problem='differs from the index, so the generated files in the commit may not match it'
+
+# settings_choice_differs <descriptor>: whether the fields that decide which
+# generated file a member owes differ between the index and the disk. A
+# descriptor the index does not hold differs.
+settings_choice_differs() {
+  local program='[.stack, .generatedSettings]' staged
+  staged="$(git -C "$root" show ":$1" 2>/dev/null | jq -c "$program" 2>/dev/null)"
+  [ "$staged" != "$(jq -c "$program" "$root/$1")" ]
+}
+
+# index_registry_owes_settings: whether the registry the commit would hold has a
+# non-root member with full generated settings. An index with no registry holds
+# the built-in one. A registry that cannot be parsed counts as owing.
+index_registry_owes_settings() {
+  local registry member_paths member_path
+  registry="$(git -C "$root" show :.gaia/packages.json 2>/dev/null)" ||
+    registry="$(_gaia_packages_builtin_registry)"
+  member_paths="$(printf '%s' "$registry" | jq -r '.[] | .path | select(. != ".")' 2>/dev/null)" || return 0
+  while IFS= read -r member_path; do
+    [ -n "$member_path" ] || continue
+    git -C "$root" show ":$member_path/gaia.package.json" 2>/dev/null |
+      jq -e '.stack == "web" or .generatedSettings == true' >/dev/null 2>&1 && return 0
+  done <<MEMBER_PATHS
+$member_paths
+MEMBER_PATHS
+  return 1
+}
+
+# The root files are sources only when some package owes full generated settings,
+# in the registry on disk or, with `--staged`, in the index's.
+owes_generated_files=0
+while IFS="$(printf '\t')" read -r package_name package_path; do
+  [ -n "$package_name" ] && [ "$package_path" != . ] || continue
+  gaia_package_wants_settings "$package_name" && owes_generated_files=1
+done <<PACKAGE_LIST
+$(gaia_packages_list)
+PACKAGE_LIST
+
+if [ "$check_staged" -eq 1 ] && [ "$generator_status" -eq 0 ] &&
+  { [ "$owes_generated_files" -eq 1 ] || index_registry_owes_settings; }; then
+  report_unstaged "$source_problem" .claude/settings.json .claude/skills/gaia-usage .gaia/packages.json
+fi
+
 # Each query below reads a JSON-lines stream through a here-document, so the
 # loop body runs in this shell and can set `status`.
 while IFS="$(printf '\t')" read -r package_name package_path; do
   [ -n "$package_name" ] || continue
   [ "$package_path" = . ] && continue
+  # A member's descriptor is a source only for the fields that decide which
+  # generated file it owes.
+  if [ "$check_staged" -eq 1 ] && [ "$generator_status" -eq 0 ] &&
+    settings_choice_differs "$package_path/gaia.package.json"; then
+    report_unstaged "$source_problem" "$package_path/gaia.package.json"
+  fi
   # Only a member with full generated settings owes the file and its entries.
   gaia_package_wants_settings "$package_name" || continue
+  if [ "$check_staged" -eq 1 ] && [ "$generator_status" -eq 0 ]; then
+    # Joined in two steps: the release check reads a `.claude/` literal as a
+    # root path, and the root has no overlay to ship.
+    member_settings="$package_path/.claude"
+    report_unstaged "$source_problem" "$member_settings/settings.overlay.json"
+    report_unstaged "$generated_problem" "$package_path/.claude/settings.json" "$package_path/.claude/skills/gaia-usage"
+  fi
   generated_relative="$package_path/.claude/settings.json"
   generated="$root/$generated_relative"
   if [ ! -f "$generated" ]; then

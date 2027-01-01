@@ -18,9 +18,8 @@
 #
 # Whatever the left side is, the right side always renders, and every render
 # also writes the session's context reading for the context checkpoint hook (see
-# context-reading.sh) and writes the payload's usage windows to its own
-# session's rate-limit reading, and GAIA's left side displays the windows the
-# writer returns (see rate-limits-reading.sh).
+# context-reading.sh). The usage windows are only drawn, never written (see
+# rate-limits-reading.sh).
 #
 # The hot path stays no-network: no network calls, no `pnpm` calls. It is no
 # longer under 50ms, and that target is retired rather than quietly missed:
@@ -210,14 +209,10 @@ if command -v gaia_statusline_write_context >/dev/null 2>&1; then
   gaia_statusline_write_context "$STATE_ROOT" "$session_id" "$context_percentage" "$context_window_size" "$context_used_tokens" "$context_compaction_tokens" "$context_compaction_setting_tokens" "$context_used_tokens_source" >/dev/null 2>&1 || true
 fi
 
-# ---------- Rate-limit reading (written on every render) ----------
-# The usage windows are written to this session's own reading file under the
-# main checkout; rate-limits-lib.sh owns the choice of which session's figure
-# the display shows. Like the context reading, the write comes before left-side
-# resolution and happens whatever draws the left side, so a user-command left
-# side still produces it. The writer's display records come back as the four
-# values GAIA's left side draws. With the library absent nothing is set and no
-# usage segment renders. `now` is read once here and handed to the left side.
+# ---------- Usage windows ----------
+# The four values GAIA's left side draws: the payload's own windows, else the
+# stored ones. With the library absent nothing is set and no usage segment
+# renders. `now` is read once here and handed to the left side.
 rate_limits_now=""
 _GAIA_RATE_LIMITS_FIVE_HOUR_PERCENTAGE=""
 _GAIA_RATE_LIMITS_FIVE_HOUR_RESETS_AT=""

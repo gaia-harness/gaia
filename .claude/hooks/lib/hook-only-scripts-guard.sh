@@ -3,11 +3,12 @@
 # shellcheck disable=SC2034 # the deny reasons and SCRIPT_KIND are read by the sourcing guard
 #
 # The hook-only script classes of block-audit-loop-write.sh: the audit accept
-# recorder, the local-state reaper scripts and the context writers, which
-# execute only as hooks or as the statusline. Holds their deny reasons and the
-# matchers that name them, which the walker in audit-loop-write-scan.sh calls
-# by name. Sourced by that guard; it is not a
-# hook and carries no registration.
+# recorder, the local-state reaper scripts, the context writers and the effort
+# writer, which execute only as hooks or as the statusline. Holds the matchers
+# that name them, which the walker in audit-loop-write-scan.sh calls by name,
+# and their deny reasons, except the effort writer's, which is the effort
+# folder's in gate-input-paths-guard.sh. Sourced by that guard; it is not a hook
+# and carries no registration.
 #
 # Bash 3.2 compatible.
 
@@ -62,4 +63,27 @@ context_writer_source_matcher() {
 # or gaia_statusline_write_context as a whole word.
 names_context_writer() {
   [[ "$1" =~ (^|[^A-Za-z0-9_])(gaia_context_write|gaia_statusline_write_context)([^A-Za-z0-9_]|$) ]]
+}
+
+# effort_writer_source_matcher <word>: rc 0 when `source` or `.` loads the
+# effort library or usage.sh, which loads it. A run of usage.sh is a command of
+# its own, so it is told apart by `base`, the walker's word for the command.
+# Paired by the caller with a whole-word writer name, since loading either to
+# read a level is allowed.
+# shellcheck disable=SC2329
+effort_writer_source_matcher() {
+  case "${base-}" in
+    source | .) ;;
+    *) return 1 ;;
+  esac
+  case "$1" in
+    effort-lib.sh | */effort-lib.sh | usage.sh | */usage.sh) return 0 ;;
+  esac
+  return 1
+}
+
+# names_effort_writer <command>: rc 0 when the command names gaia_effort_write
+# or gaia_effort_remove as a whole word.
+names_effort_writer() {
+  [[ "$1" =~ (^|[^A-Za-z0-9_])(gaia_effort_write|gaia_effort_remove)([^A-Za-z0-9_]|$) ]]
 }

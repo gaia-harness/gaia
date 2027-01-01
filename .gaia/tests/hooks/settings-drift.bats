@@ -1,4 +1,5 @@
 #!/usr/bin/env bats
+# gaia-line-limit: exempt until this file is split
 
 # Tests for the generated per-package Claude settings (SPEC-092 contract C8):
 # `gaia packages sync-settings`, `.gaia/scripts/check-settings-drift.sh`, the
@@ -186,6 +187,165 @@ regenerate() {
   git -C "$TREE" add apps/web/.claude/settings.json
   run_drift
   [ "$status" -eq 0 ]
+  run_hook
+  [ "$status" -eq 0 ]
+}
+
+@test "a changed usage mod, or an edited package copy of it, is drift until regenerated" {
+  local file
+  build_tree
+  mkdir -p "$TREE/.claude/skills"
+  cp -R "$REPO_ROOT/.claude/skills/gaia-usage" "$TREE/.claude/skills/"
+  regenerate
+  git -C "$TREE" add -A
+  git -C "$TREE" commit --quiet -m "mod"
+  for file in .claude/skills/gaia-usage/hooks/register.js apps/web/.claude/skills/gaia-usage/hooks/register.js; do
+    echo "file: $file"
+    printf '// changed\n' >>"$TREE/$file"
+    run_drift
+    [ "$status" -eq 1 ]
+    grep -qF -- "apps/web/.claude/skills/gaia-usage/hooks/register.js" <<<"$output"
+    git -C "$TREE" add "$file"
+    run_hook
+    [ "$status" -ne 0 ]
+    grep -qF -- "packages sync-settings" <<<"$output"
+    regenerate
+    git -C "$TREE" add -A
+    run_hook
+    [ "$status" -eq 0 ]
+    diff -r "$TREE/.claude/skills/gaia-usage" "$TREE/apps/web/.claude/skills/gaia-usage"
+  done
+}
+
+# bats test_tags=protected
+@test "the hook refuses generated files regenerated but not staged, naming each, and the check run by hand passes" {
+  local copy=apps/web/.claude/skills/gaia-usage/hooks file
+  build_tree
+  mkdir -p "$TREE/.claude/skills"
+  cp -R "$REPO_ROOT/.claude/skills/gaia-usage" "$TREE/.claude/skills/"
+  printf '// removed later\n' >"$TREE/.claude/skills/gaia-usage/hooks/old.js"
+  regenerate
+  git -C "$TREE" add -A
+  git -C "$TREE" commit --quiet -m "mod"
+
+  jq '.hooks.PreToolUse[0].hooks[0].command = "other.sh"' "$TREE/.claude/settings.json" >"$TREE/changed.json"
+  mv "$TREE/changed.json" "$TREE/.claude/settings.json"
+  printf '// changed\n' >>"$TREE/.claude/skills/gaia-usage/hooks/register.js"
+  printf '// new\n' >"$TREE/.claude/skills/gaia-usage/hooks/new.js"
+  rm "$TREE/.claude/skills/gaia-usage/hooks/old.js"
+  regenerate
+  git -C "$TREE" add .claude
+  run_drift
+  [ "$status" -eq 0 ]
+  for file in apps/web/.claude/settings.json "$copy/register.js" "$copy/new.js" "$copy/old.js"; do
+    echo "file: $file"
+    run_hook
+    [ "$status" -ne 0 ]
+    grep -qF -- "$file is current on disk" <<<"$output"
+    git -C "$TREE" add "$file"
+  done
+  run_hook
+  [ "$status" -eq 0 ]
+}
+
+# bats test_tags=protected
+@test "the hook refuses a commit that leaves a source unstaged or an ignored copy out" {
+  local copy=apps/web/.claude/skills/gaia-usage/hooks/register.js
+  build_tree
+  jq '.permissions.deny += ["Edit(extra/**)"]' "$TREE/.claude/settings.json" >"$TREE/changed.json"
+  mv "$TREE/changed.json" "$TREE/.claude/settings.json"
+  mkdir -p "$TREE/.claude/skills"
+  cp -R "$REPO_ROOT/.claude/skills/gaia-usage" "$TREE/.claude/skills/"
+  regenerate
+  printf 'apps/web/.claude/skills/\n.DS_Store\n' >>"$TREE/.git/info/exclude"
+  printf 'x' >"$TREE/apps/web/.claude/skills/gaia-usage/.DS_Store"
+  git -C "$TREE" add apps/web/.claude/settings.json .claude/skills
+
+  run_hook
+  [ "$status" -ne 0 ]
+  grep -qF -- ".claude/settings.json differs from the index" <<<"$output"
+  grep -qF -- "$copy is ignored by git" <<<"$output"
+  grep -qF -- ".DS_Store" <<<"$output" && return 1
+
+  git -C "$TREE" add .claude/settings.json
+  git -C "$TREE" add -f "$copy" apps/web/.claude/skills/gaia-usage/hooks/hooks.json \
+    apps/web/.claude/skills/gaia-usage/.claude-plugin/plugin.json
+  run_hook
+  [ "$status" -eq 0 ]
+}
+
+@test "the hook refuses an unstaged registry edit that drops the last package owing generated files" {
+  build_tree
+  jq '.permissions.deny += ["Edit(extra/**)"]' "$TREE/.claude/settings.json" >"$TREE/changed.json"
+  mv "$TREE/changed.json" "$TREE/.claude/settings.json"
+  regenerate
+  git -C "$TREE" add .claude apps
+  write_package_registry "$TREE" '[]'
+  run_hook
+  [ "$status" -ne 0 ]
+  grep -qF -- ".gaia/packages.json differs from the index" <<<"$output"
+}
+
+@test "the hook lets through an unstaged edit that no generated file depends on" {
+  local descriptor=packages/i18n/gaia.package.json
+  build_tree
+  write_package_registry "$TREE" '[{"name":"web","path":"apps/web"},{"name":"i18n","path":"packages/i18n"}]'
+  write_package_descriptor "$TREE" packages/i18n
+  jq '.name = "i18n" | del(.stack)' "$TREE/$descriptor" >"$TREE/changed.json"
+  mv "$TREE/changed.json" "$TREE/$descriptor"
+  regenerate
+  git -C "$TREE" add -A
+  git -C "$TREE" commit --quiet -m "library"
+
+  jq '.permissions.deny += ["Edit(extra/**)"]' "$TREE/.claude/settings.json" >"$TREE/changed.json"
+  mv "$TREE/changed.json" "$TREE/.claude/settings.json"
+  regenerate
+  git -C "$TREE" add .claude apps
+  jq '.globs.unitTests = []' "$TREE/$descriptor" >"$TREE/changed.json"
+  mv "$TREE/changed.json" "$TREE/$descriptor"
+  run_hook
+  [ "$status" -eq 0 ]
+
+  jq '.globs.unitTests = []' "$TREE/apps/web/gaia.package.json" >"$TREE/changed.json"
+  mv "$TREE/changed.json" "$TREE/apps/web/gaia.package.json"
+  run_hook
+  [ "$status" -eq 0 ]
+
+  jq '.generatedSettings = false' "$TREE/$descriptor" >"$TREE/changed.json"
+  mv "$TREE/changed.json" "$TREE/$descriptor"
+  run_hook
+  [ "$status" -ne 0 ]
+  grep -qF -- "$descriptor differs from the index" <<<"$output"
+
+  write_packages_today "$TREE"
+  git -C "$TREE" add -A
+  git -C "$TREE" commit --quiet -m "root package"
+  jq '.permissions.deny += ["Edit(staged/**)"]' "$TREE/.claude/settings.json" >"$TREE/changed.json"
+  mv "$TREE/changed.json" "$TREE/.claude/settings.json"
+  git -C "$TREE" add .claude/settings.json
+  jq '.permissions.deny += ["Edit(unstaged/**)"]' "$TREE/.claude/settings.json" >"$TREE/changed.json"
+  mv "$TREE/changed.json" "$TREE/.claude/settings.json"
+  run_hook
+  [ "$status" -eq 0 ]
+  grep -qF -- "check-settings-drift: clean" <<<"$output"
+}
+
+@test "a descriptor change that opts a package in to full settings is drift until regenerated" {
+  local descriptor=apps/web/gaia.package.json
+  build_tree
+  cp "$TREE/$descriptor" "$TREE/opted-in.json"
+  jq 'del(.stack)' "$TREE/opted-in.json" >"$TREE/$descriptor"
+  rm "$TREE/apps/web/.claude/settings.json"
+  regenerate
+  git -C "$TREE" add apps
+  git -C "$TREE" commit --quiet -m "warning stub"
+  mv "$TREE/opted-in.json" "$TREE/$descriptor"
+  git -C "$TREE" add "$descriptor"
+  run_hook
+  [ "$status" -ne 0 ]
+  grep -qF -- "packages sync-settings" <<<"$output"
+  regenerate
+  git -C "$TREE" add apps
   run_hook
   [ "$status" -eq 0 ]
 }

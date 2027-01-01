@@ -4,11 +4,12 @@
  * Writes `<package>/.claude/settings.json` for every registered package whose
  * path is not `.`: the full file, generated from the root `.claude/settings.json`
  * plus the optional `<package>/.claude/settings.overlay.json`, for a web-stack
- * or opted-in member, and a one-hook warning stub for every other. Exit 0 when written or up
- * to date, 1 when `--check` finds drift, 2 on a generation or usage error. A
+ * or opted-in member, and a one-hook warning stub for every other. A member
+ * with the full file also gets a copy of the usage mod. Exit 0 when written or
+ * up to date, 1 when `--check` finds drift, 2 on a generation or usage error. A
  * generation error writes nothing for any package.
  */
-import {existsSync, mkdirSync, readFileSync} from 'node:fs';
+import {existsSync, mkdirSync, readFileSync, rmSync} from 'node:fs';
 import path from 'node:path';
 import {EXIT_CODES} from '../exit.js';
 import {structuredError} from '../stderr.js';
@@ -24,6 +25,7 @@ import {
   STUB_MARKER,
 } from './settings-transform.js';
 import type {JsonObject} from './settings-transform.js';
+import {planUsageCopy, USAGE_MOD_FOLDER} from './usage-copy.js';
 
 const HELP_TEXT = `Usage: gaia packages sync-settings [--check] [--repo-root <path>]
 
@@ -33,9 +35,14 @@ const HELP_TEXT = `Usage: gaia packages sync-settings [--check] [--repo-root <pa
   .claude/settings.overlay.json; every other member gets a warning stub, and a
   hand-written file there is left alone.
 
-  --check   Write nothing. Exit 0 when every full file is current, 1 naming
-            each one that is missing or out of date, 2 on an error. A missing
-            or edited stub prints a stub-stale line on stdout and never fails.
+  Claude Code loads a mod only from the folder a session starts in, so a member
+  with the full file also gets a copy of ${USAGE_MOD_FOLDER}/. Edit the
+  root folder, never the copy.
+
+  --check   Write nothing. Exit 0 when every full file and copy is current, 1
+            naming each one that is missing, out of date, or not in the root
+            folder, 2 on an error. A missing or edited stub prints a stub-stale
+            line on stdout and never fails.
 `;
 
 const HELP_TOKENS = new Set(['--help', '-h', 'help']);
@@ -43,7 +50,8 @@ const EXIT_DRIFT = 1;
 const SYNC_COMMAND = './.gaia/cli/gaia packages sync-settings';
 
 type GeneratedFile = {
-  content: string;
+  /** `undefined` for a file that must not exist. */
+  content: string | undefined;
   file: string;
   /** `stub` for a member without full generated settings. */
   kind: 'full' | 'stub';
@@ -102,12 +110,19 @@ const generateAll = (
             entry.path
           );
 
-          files.push({
-            content: serializeSettings(settings),
-            file: `${entry.path}/.claude/settings.json`,
-            kind: 'full',
-            member: entry.name,
-          });
+          files.push(
+            {
+              content: serializeSettings(settings),
+              file: `${entry.path}/.claude/settings.json`,
+              kind: 'full',
+              member: entry.name,
+            },
+            ...planUsageCopy(repoRoot, entry.path).map((copy) => ({
+              ...copy,
+              kind: 'full' as const,
+              member: entry.name,
+            }))
+          );
         } catch (error) {
           if (error instanceof SettingsGenerationError) {
             return {error: `${entry.path}: ${error.message}`};
@@ -135,8 +150,8 @@ const generateAll = (
   }
 };
 
-const currentContent = (absolute: string): null | string =>
-  existsSync(absolute) ? readFileSync(absolute, 'utf8') : null;
+const currentContent = (absolute: string): string | undefined =>
+  existsSync(absolute) ? readFileSync(absolute, 'utf8') : undefined;
 
 /**
  * A full file is stale when it differs. A stub is stale when missing or when
@@ -151,7 +166,7 @@ const isStale = (repoRoot: string, generated: GeneratedFile): boolean => {
   }
 
   return (
-    current === null ||
+    current === undefined ||
     (current.includes(STUB_MARKER) && current !== generated.content)
   );
 };
@@ -243,7 +258,7 @@ export const run = (args: readonly string[]): number => {
     structuredError({
       code: 'settings_drift',
       files: failing.map(({file}) => file),
-      message: `generated settings are out of date: ${failing.map(({file}) => file).join(', ')}. Next step: run ${SYNC_COMMAND} and stage the result.`,
+      message: `generated files are out of date: ${failing.map(({file}) => file).join(', ')}. Next step: run ${SYNC_COMMAND} and stage the result.`,
     });
 
     return EXIT_DRIFT;
@@ -252,9 +267,14 @@ export const run = (args: readonly string[]): number => {
   for (const {content, file} of stale) {
     const absolute = path.join(repoRoot, file);
 
-    mkdirSync(path.dirname(absolute), {recursive: true});
-    atomicWriteFileSync(absolute, content);
-    process.stdout.write(`wrote ${file}\n`);
+    if (content === undefined) {
+      rmSync(absolute);
+      process.stdout.write(`removed ${file}\n`);
+    } else {
+      mkdirSync(path.dirname(absolute), {recursive: true});
+      atomicWriteFileSync(absolute, content);
+      process.stdout.write(`wrote ${file}\n`);
+    }
   }
 
   if (stale.length === 0) {

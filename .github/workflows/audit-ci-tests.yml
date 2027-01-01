@@ -336,6 +336,9 @@ jobs:
               # taxonomy page it reads for model pins.
               - '.gaia/cli/health/taxonomy.md'
               - '.claude/skills/**/*.md'
+              # usage-mod.bats runs the usage mod, and settings-drift.bats holds
+              # the web app's copy to it.
+              - '.claude/skills/gaia-usage/**'
               - '.claude/agents/**/*.md'
               # The fitness-ci-command suite lints the whole tracked tree with
               # the committed bundle and the base suppressions, and names both.

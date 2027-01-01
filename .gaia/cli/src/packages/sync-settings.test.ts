@@ -6,6 +6,7 @@
  */
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -276,6 +277,48 @@ describe('run', () => {
     );
 
     expect(run(['--check', '--repo-root', root])).toBe(1);
+  });
+
+  test("a package's copy of the usage mod follows the root folder: added, changed, and removed with it", () => {
+    const folder = '.claude/skills/gaia-usage';
+    const source = path.join(root, folder);
+    const copy = path.join(root, 'apps/web', folder);
+    const check = () => run(['--check', '--repo-root', root]);
+
+    run(['--repo-root', root]);
+    mkdirSync(path.join(source, 'hooks'), {recursive: true});
+    writeFileSync(path.join(source, 'hooks/register.js'), 'first');
+
+    expect(check()).toBe(1);
+    expect(existsSync(copy)).toBe(false);
+
+    run(['--repo-root', root]);
+
+    expect(readFileSync(path.join(copy, 'hooks/register.js'), 'utf8')).toBe(
+      'first'
+    );
+    expect(check()).toBe(0);
+
+    writeFileSync(path.join(copy, 'hooks/register.js'), 'edited');
+
+    expect(check()).toBe(1);
+
+    writeFileSync(path.join(copy, 'hooks/stray.js'), '');
+    run(['--repo-root', root]);
+
+    expect(readFileSync(path.join(copy, 'hooks/register.js'), 'utf8')).toBe(
+      'first'
+    );
+    expect(existsSync(path.join(copy, 'hooks/stray.js'))).toBe(false);
+
+    rmSync(source, {recursive: true});
+
+    expect(check()).toBe(1);
+
+    run(['--repo-root', root]);
+
+    expect(existsSync(path.join(copy, 'hooks/register.js'))).toBe(false);
+    expect(check()).toBe(0);
   });
 
   test('a change to a root hook command is drift', () => {

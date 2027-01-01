@@ -99,9 +99,9 @@ dispatch_hook() {
   run --separate-stderr env GAIA_RATE_LIMITS_NOW="$now" /bin/bash "$REPO_ROOT/.claude/hooks/rate-limit-checkpoint-inject.sh" <<<"$payload"
 }
 
-# writer_records <now> <session-id> <input-json>: the library writer's display
-# records on stdout, then its return code as `rc=<n>`; its stderr is dropped.
-writer_records() {
+# writer_status <now> <session-id> <input-json>: the library writer's return
+# code as `rc=<n>`; its stderr is dropped.
+writer_status() {
   GAIA_RATE_LIMITS_NOW="$1" bash -c '
     . "$1/.gaia/scripts/rate-limits-lib.sh"
     gaia_rate_limits_write "$2" "$3" "$4" "$5" 2>/dev/null
@@ -331,7 +331,7 @@ EOF
   [ "$(stored "$SESSION_A" '[.windows.five_hour.used_percentage, .windows.seven_day.used_percentage]')" = "[104,40]" ] || return 1
 }
 
-@test "a render that repeats the stored figure rewrites nothing, reset drift inside the slack included" {
+@test "a write that repeats the stored figure rewrites nothing, reset drift inside the slack included" {
   local start=1795440000 reset=1795700000 label now resets_at before time
   rate_limits_seed_session "$MAIN" "$SESSION_B" "$start" true seven_day 20 "$reset"
   touch -t 202601010000 "$FOLDER/$SESSION_B.json" "$BATS_TEST_TMPDIR/reference"
@@ -356,19 +356,29 @@ EOF
   CLAUDE_CODE_SESSION_ID="$SESSION_A" expect_reader "flat figure" $((start + 1200)) "five_hour 80% *changed 20m ago unconfirmed"
 }
 
-@test "a reading outside its bounds is refused and a refused render still shows the stored reading" {
-  local now=1795440000 before
-  prepare_render
-  rate_limits_seed_session "$MAIN" "$SESSION_A" $((now - 1000)) true five_hour 50 1795449600 seven_day 80 1795449600
-  rate_limits_seed_session "$MAIN" "$SESSION_B" $((now - 10)) true seven_day 22 1795449600
-  before="$(cat "$FOLDER/$SESSION_A.json")"
+@test "an account switch that replaces a window drops the stored windows the new reading lacks" {
+  local now=1795440000
+  rate_limits_seed_session "$MAIN" "$SESSION_A" "$now" true five_hour 75 1795449600 seven_day 40 1795449600
+  rate_limits "$now" write "$SESSION_A" '{"windows":{"seven_day":{"used_percentage":10,"resets_at":1795549600}}}'
+  [ "$(stored "$SESSION_A" '.windows | keys')" = '["seven_day"]' ] || { echo "keys: $(cat "$FOLDER/$SESSION_A.json")"; return 1; }
 
-  render "$now" "$SESSION_A" '{"five_hour":{"used_percentage":60,"resets_at":1795458601},"seven_day":{"used_percentage":90,"resets_at":1795449600}}'
-  case $PLAIN_OUTPUT in
-    *"🕔 50%"*"📅 80%"*) ;;
-    *) echo "refused render: $PLAIN_OUTPUT"; return 1 ;;
-  esac
-  [ "$(cat "$FOLDER/$SESSION_A.json")" = "$before" ] || return 1
+  # A reset time too far past to store replaces nothing, so nothing is dropped.
+  rate_limits_seed_session "$MAIN" "$SESSION_A" "$now" true five_hour 75 1795449600 seven_day 40 1795449600
+  rate_limits "$now" write "$SESSION_A" '{"windows":{"seven_day":{"used_percentage":10,"resets_at":1794440000}}}'
+  [ "$(stored "$SESSION_A" '.windows | keys')" = '["five_hour","seven_day"]' ] || { echo "stale reset dropped: $(cat "$FOLDER/$SESSION_A.json")"; return 1; }
+}
+
+@test "a failed write reports it, keeps the stored reading and leaves no temporary file" {
+  [ "$(id -u)" -ne 0 ] || skip "a read-only directory does not stop root"
+  local now=1795440000 before
+  rate_limits_seed_session "$MAIN" "$SESSION_A" "$now" true seven_day 80 1795449600
+  before="$(cat "$FOLDER/$SESSION_A.json")"
+  chmod 555 "$FOLDER"
+  run rate_limits "$now" write "$SESSION_A" '{"windows":{"seven_day":{"used_percentage":90,"resets_at":1795449600}}}'
+  chmod 755 "$FOLDER"
+  [ "$status" -eq 1 ] || { echo "status $status"; return 1; }
+  [ "$(cat "$FOLDER/$SESSION_A.json")" = "$before" ] || { echo "file changed"; return 1; }
+  [ "$(find "$FOLDER" -type f)" = "$FOLDER/$SESSION_A.json" ]
 }
 
 @test "a reading file that parses but fails validation breaks no reader and the next write repairs it" {
@@ -560,7 +570,7 @@ EOF
   local now=1795440000 before after expected
 
   # The writer refuses the id and creates nothing.
-  run writer_records "$now" ../x '{"windows":{"five_hour":{"used_percentage":40,"resets_at":1795449600}}}'
+  run writer_status "$now" ../x '{"windows":{"five_hour":{"used_percentage":40,"resets_at":1795449600}}}'
   [ "$output" = "rc=1" ] || { echo "writer: $output"; return 1; }
   [ -e "$MAIN/.gaia/local" ] && return 1
 
@@ -633,14 +643,14 @@ EOF
   jq_shim "$log"
   prepare_render
 
-  # A render never opens it, even at 96%, and nor does its writer.
+  # A render never opens it, even at 96%, and nor does the writer.
   rate_limits_seed_session "$MAIN" "$HOOK_SESSION" $((now - 60)) true seven_day 96 "$reset"
   PATH="$BATS_TEST_TMPDIR/shim:$PATH" CLAUDE_CONFIG_DIR="$sentinel" \
     render "$now" "$HOOK_SESSION" "{\"seven_day\":{\"used_percentage\":96,\"resets_at\":$reset}}"
   grep -q profile "$log" && { echo "the render opened the profile"; return 1; }
   : >"$log"
   PATH="$BATS_TEST_TMPDIR/shim:$PATH" CLAUDE_CONFIG_DIR="$sentinel" \
-    run writer_records "$now" "$HOOK_SESSION" "{\"windows\":{\"seven_day\":{\"used_percentage\":97,\"resets_at\":$reset}}}"
+    run writer_status "$now" "$HOOK_SESSION" "{\"windows\":{\"seven_day\":{\"used_percentage\":97,\"resets_at\":$reset}}}"
   grep -q profile "$log" && { echo "the writer opened the profile"; return 1; }
 
   # Below the lowest warning the hook and the reader never open it.
@@ -757,11 +767,11 @@ EOF
   local now=1795440000 reset=1795449600 five_hour
   prepare_render
 
-  # Both sessions render a climb, so both readings are confirmed.
+  # Both sessions store a climb, so both readings are confirmed.
   for five_hour in 98 99; do
-    render "$now" "$SESSION_A" "{\"five_hour\":{\"used_percentage\":$five_hour,\"resets_at\":$reset}}"
+    rate_limits "$now" write "$SESSION_A" "{\"windows\":{\"five_hour\":{\"used_percentage\":$five_hour,\"resets_at\":$reset}}}"
     now=$((now + 60))
-    render "$now" "$SESSION_B" "{\"five_hour\":{\"used_percentage\":$five_hour,\"resets_at\":$reset}}"
+    rate_limits "$now" write "$SESSION_B" "{\"windows\":{\"five_hour\":{\"used_percentage\":$five_hour,\"resets_at\":$reset}}}"
     now=$((now + 60))
   done
 
@@ -770,15 +780,17 @@ EOF
 
   # The limit resets: A's next response carries the lower figure.
   now=$((now + 60))
-  render "$now" "$SESSION_A" "{\"five_hour\":{\"used_percentage\":3,\"resets_at\":$reset}}"
+  rate_limits "$now" write "$SESSION_A" "{\"windows\":{\"five_hour\":{\"used_percentage\":3,\"resets_at\":$reset}}}"
   now=$((now + 60))
   dispatch_hook "$now" "$SESSION_A"
   [ -z "$output" ] || { echo "dispatch after the reset spoke: $output"; return 1; }
 
-  # Idle B repeats its old figure; that changes nothing, and its own statusline
-  # keeps it, since another session's file may belong to another account.
+  # Idle B repeats its old figure; that changes nothing, and its own statusline,
+  # handed no figure, keeps it, since another session's file may belong to
+  # another account.
   now=$((now + 60))
-  render "$now" "$SESSION_B" "{\"five_hour\":{\"used_percentage\":99,\"resets_at\":$reset}}"
+  rate_limits "$now" write "$SESSION_B" "{\"windows\":{\"five_hour\":{\"used_percentage\":99,\"resets_at\":$reset}}}"
+  render "$now" "$SESSION_B" '{}'
   grep -qF "🕔 99%" <<<"$PLAIN_OUTPUT" || { echo "B's left side: $PLAIN_OUTPUT"; return 1; }
   run rate_limits "$now" read
   [ "$status" -eq 0 ] || return 1

@@ -126,4 +126,4 @@ Run these in order. A failure is reported in the summary and stops nothing.
 
 1. **Lockfile.** `<LATEST_DIR>/.gaia/cli/gaia update lockfile-command --root <acting tree>` prints `dedupe`, `install` or `none`. Run `pnpm -C <acting tree> dedupe` or `pnpm -C <acting tree> install`, once, as it says.
 2. **Regions**, only when a release declares any: `## After the answers` in `merge-generated.md`.
-3. **Settings.** When an answer changed `.claude/settings.json`, or the report's `settings.state` is not `regenerated`, run `./.gaia/cli/gaia packages sync-settings`, then `bash .gaia/scripts/check-settings-drift.sh`. Never edit a package's generated `.claude/settings.json`.
+3. **Settings.** When an answer changed `.claude/settings.json` or a file under `.claude/skills/gaia-usage/`, or the report's `settings.state` is not `regenerated`, run `./.gaia/cli/gaia packages sync-settings`, then `bash .gaia/scripts/check-settings-drift.sh`. Never edit a package's generated `.claude/settings.json` or its copy of `.claude/skills/gaia-usage/`.
