@@ -145,7 +145,7 @@ if command -v jq >/dev/null 2>&1; then
     def s(f): (try (f | strings) catch null) // "";
     [ s(.hook_event_name), s(.session_id), s(.source), s(.tool_name),
       s(.tool_response.worktreePath), s(.cwd), s(.tool_input.command) ]
-    | join("\u001f")' <<<"$payload") || exit 0
+    | join("\u001f")' <<<"$payload" 2>/dev/null) || exit 0
   IFS=$'\037' read -r -d '' event session_id source tool worktree_path cwd tool_command <<<"$fields" || true
 else
   event=$(printf '%s\n' "$payload" | sed -n 's/.*"hook_event_name"[[:space:]]*:[[:space:]]*"\([A-Za-z]*\)".*/\1/p' | sed -n 1p)
