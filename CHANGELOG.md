@@ -10,6 +10,8 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+## [2.5.0] - 2027-01-01
+
 ### Added
 
 - **Claude picks up more reliably after a compaction:** each time Claude Code compacts a session, GAIA now tells Claude that what it remembers is a summary, that any context figure from before is out of date, and to read a file again before quoting it. The saved state of a longer task now starts with the limits you set and is updated when a fact arises, so Claude can check a limit you gave early on even after several compactions (#3999).
@@ -1358,7 +1360,8 @@ GAIA v1.0.0 is the inaugural public release of the GAIA React workflow, a Claude
 - **Quality gate.** Mandatory pre-commit pipeline: simplify, localization check, typecheck, lint, unit tests, E2E tests, dev smoke test, build. Zero warnings tolerated.
 - **Release tooling.** Tag-triggered `release.yml` builds a scrubbed tarball; `create-gaia` bootstrapper consumes it via `npx create-gaia@latest my-app`.
 
-[Unreleased]: https://github.com/gaia-harness/gaia/compare/v2.4.9...HEAD
+[Unreleased]: https://github.com/gaia-harness/gaia/compare/v2.5.0...HEAD
+[2.5.0]: https://github.com/gaia-harness/gaia/releases/tag/v2.5.0
 [2.4.9]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.9
 [2.4.8]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.8
 [2.4.7]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.7
