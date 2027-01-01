@@ -153,7 +153,7 @@ effort_payload() {
     '{hook_event_name: $event, session_id: $session_id, cwd: $cwd, stop_hook_active: false, effort: $effort}'
 }
 
-@test "a Stop in a linked worktree stores the session's level under the main checkout, and no other payload stores or changes one" {
+@test "a Stop in a linked worktree stores the session's level under the main checkout, a later Stop with no level removes it, and no other payload stores or changes one" {
   local session=aaaaaaaa-1111-4222-8333-000000000001 other=aaaaaaaa-1111-4222-8333-000000000002
   local folder row event session_id cwd effort library_file
   stub_repo
@@ -178,7 +178,6 @@ effort_payload() {
     "Stop|$other|$REPO|null"
     "Stop|../../escape|$REPO|{\"level\":\"high\"}"
     "Stop|$other|$TEMPORARY_DIRECTORY/outside|{\"level\":\"high\"}"
-    "Stop|$session|$REPO|null"
   )
   for row in "${rows[@]}"; do
     IFS='|' read -r event session_id cwd effort <<<"$row"
@@ -190,6 +189,12 @@ effort_payload() {
   sleep 1
   [ "$(cd "$folder" && echo *)" = "$session.json" ]
   [ "$(jq -r .effort "$folder/$session.json")" = xhigh ]
+
+  fire "$(effort_payload Stop "$session" "$REPO" null)"
+  [ "$status" -eq 0 ]
+  local attempt=0
+  while [ -e "$folder/$session.json" ] && [ "$attempt" -lt 100 ]; do sleep 0.1; attempt=$((attempt + 1)); done
+  [ ! -e "$folder/$session.json" ]
 }
 
 # ---------- UAT-011: real flusher ----------

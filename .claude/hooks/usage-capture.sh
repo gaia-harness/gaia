@@ -21,18 +21,23 @@ IFS=$'\037' read -r event session_id transcript_path active effort_level cwd <<<
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 0
 
-# store_effort: a session with no level, or one outside a git checkout, leaves
-# the stored level as it is.
+# store_effort: a turn that ends with no valid level removes the stored one, so a
+# run never records an earlier turn's level. A payload outside a git checkout
+# leaves it as it is.
 store_effort() {
   local main_root now
   # shellcheck source=/dev/null
   . "$here/../../.gaia/scripts/main-root-lib.sh" && . "$here/../../.gaia/scripts/effort-lib.sh" || return 0
   # A payload that names no folder leaves only this hook's own checkout.
   main_root="$(gaia_resolve_main_root "${cwd:-$here}")" || return 0
-  now="$(date +%s)" || return 0
-  gaia_effort_write "$main_root" "$session_id" "$effort_level" "$now"
+  if gaia_is_effort_level "$effort_level"; then
+    now="$(date +%s)" || return 0
+    gaia_effort_write "$main_root" "$session_id" "$effort_level" "$now"
+  else
+    gaia_effort_remove "$main_root" "$session_id"
+  fi
 }
-if [ "$event" = "Stop" ] && [ -n "$effort_level" ]; then
+if [ "$event" = "Stop" ]; then
   store_effort </dev/null >/dev/null 2>&1 &
   disown "$!" 2>/dev/null || true
 fi

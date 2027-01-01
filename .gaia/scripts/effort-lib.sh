@@ -47,6 +47,13 @@ gaia_effort_write() {
   mv -f "$temporary_file" "$file" 2>/dev/null || { rm -f "$temporary_file"; return 1; }
 }
 
+# gaia_effort_remove <main-root> <session_id>: drop the stored reading, if any.
+gaia_effort_remove() {
+  local file
+  file=$(gaia_effort_file "${1:-}" "${2:-}") || return 1
+  rm -f "$file" 2>/dev/null
+}
+
 # gaia_effort_read <main-root> <session_id>: print the level and return 0, or
 # print nothing and return 1. No freshness window: the value is the level last
 # seen, whatever its age, and the directory's age sweep bounds it.
