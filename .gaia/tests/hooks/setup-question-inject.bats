@@ -79,7 +79,8 @@ forget() { rm -rf "$REPO/.gaia/local"; }
 
 @test "an unfinished or unreadable setup state still asks" {
   local state
-  for state in '{"completed_at":null,"completed_steps":["install-tools"]}' '{"completed_at":' ''; do
+  for state in '{"completed_at":null,"completed_steps":["install-tools"]}' '{"completed_at":' '' \
+    '{"version":1,"completed_at":"2027-01-01T00:00:00Z","completed_steps":['; do
     echo "case: $state"
     forget
     mkdir -p "$REPO/.gaia/local"

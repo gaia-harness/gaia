@@ -5,8 +5,8 @@
 # instruction as additionalContext and never blocks: a block would discard the
 # prompt.
 #
-# Complete means a `completed_at` in <main>/.gaia/local/setup-state.json. Any
-# other content, a missing or malformed file included, reads as never set up.
+# Complete means <main>/.gaia/local/setup-state.json holds a `completed_at` and
+# ends in a closing brace. A missing or truncated file reads as never set up.
 # Setup features still owed after an update are the status bar's nudge, never a
 # question here.
 #
@@ -48,9 +48,10 @@ scripts="$tree/.gaia/scripts"
 setup_is_complete() { # <checkout root>
   local state="$1/.gaia/local/setup-state.json" content=''
   local completed='"completed_at"[[:space:]]*:[[:space:]]*"[^"]'
+  local closed='\}[[:space:]]*$'
   [ -f "$state" ] || return 1
   content=$(<"$state") || return 1
-  [[ $content =~ $completed ]]
+  [[ $content =~ $completed && $content =~ $closed ]]
 }
 
 # In a provisioned worktree .gaia/local links to the main checkout's, so this
@@ -113,7 +114,7 @@ if [ "$session_root" = "$main_root" ]; then
 - first option: \"Run setup now (Recommended)\", description \"Checks the tools GAIA needs, installs what is missing and offers the project's GitHub settings.\"
 - second option: \"Not now\", description \"Goes on with your request. GAIA asks again in your next session.\"
 
-When they choose to run it, they have started /setup-gaia. The Skill tool refuses it, so read $main_root/.claude/skills/setup-gaia/SKILL.md whole and run it from its \"## Pre-flight: Worktree check\" to its end, with RECONFIGURE empty. Then act on their prompt.
+When they choose to run it, they have started /setup-gaia. The Skill tool refuses it, so read $main_root/.claude/skills/setup-gaia/SKILL.md whole and run it from its \"## Pre-flight: Worktree check\" to its end, with RECONFIGURE empty. Their request follows setup, so leave the /clear line out of setup's closing message. When setup halts instead, give its failure message. Either way, then act on their prompt in the same turn.
 
 On any other answer, a dismissed question included, tell them this, then act on their prompt in the same turn:
 
