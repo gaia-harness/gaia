@@ -6,8 +6,7 @@
 # prompt.
 #
 # Complete means <main>/.gaia/local/setup-state.json holds a `completed_at`, even
-# when the file is damaged: /setup-gaia cannot repair it, so a question would
-# come back every session and no yes could end it.
+# when the file is damaged: setup did complete here, so there is nothing to ask.
 # Setup features still owed after an update are the status bar's nudge, never a
 # question here.
 #

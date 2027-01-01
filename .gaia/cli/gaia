@@ -64850,8 +64850,8 @@ var HELP_TEXT21 = `Usage: gaia packages sync-settings [--check] [--repo-root <pa
   at the repo root. A web-stack or generatedSettings member gets the full file,
   from .claude/settings.json plus the package's optional
   .claude/settings.overlay.json; every other member gets a warning stub, which
-  also replaces a full file generated there before. A hand-written file there is
-  left alone.
+  also replaces a full file there that carries GAIA's marker. Any other file
+  there is left alone.
 
   Claude Code loads a mod only from the folder a session starts in, so a member
   with the full file also gets a copy of ${USAGE_MOD_FOLDER}/. Edit the
