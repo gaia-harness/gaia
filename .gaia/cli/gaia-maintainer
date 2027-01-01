@@ -32802,7 +32802,14 @@ var checkFolder = (mainRoot, { base, head }) => path41.join(
 );
 var finishedFile = (mainRoot, commit) => path41.join(ledgerFolder(mainRoot), "finished-checks", `${commit}.json`);
 var currentBranch = ({ effects, repoRoot }) => git2(effects, repoRoot, ["branch", "--show-current"]);
-var isRepeatOf = (around, { base }) => {
+var isRepeatOf = (around, { base }, baseRef) => {
+  if (baseRef === void 0 || git2(around.effects, around.repoRoot, [
+    "rev-parse",
+    "--verify",
+    `${baseRef}^{commit}`
+  ]) !== base) {
+    return false;
+  }
   const finished = readJson(
     around.effects,
     finishedFile(around.mainRoot, base)
@@ -32888,7 +32895,7 @@ var checkIn = async (context, {
     }
     const extractingStopped = await extractClaims(context);
     const statementCount = countStatements(context);
-    if (isRepeat && extractingStopped === void 0 && statementCount !== void 0 && statementCount < FEWEST_STATEMENTS_IN_A_REPEAT) {
+    if (isRepeat && !isPlanned(effects, runFolder, "judge-prose") && extractingStopped === void 0 && statementCount !== void 0 && statementCount < FEWEST_STATEMENTS_IN_A_REPEAT) {
       say(
         skipText(context, selection, {
           base: commits.base,
@@ -32941,7 +32948,7 @@ var check2 = async (around, args) => {
       capUsd,
       commits,
       isPlan: flags.plan === true,
-      isRepeat: isRepeatOf(around, commits)
+      isRepeat: isRepeatOf(around, commits, flags.base)
     })
   );
 };

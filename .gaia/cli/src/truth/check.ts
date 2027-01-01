@@ -16,6 +16,7 @@ import {runAlone} from './run-lock.js';
 import {judgedTree, readStart, writeRun, writeStart} from './run-record.js';
 import {readJson, writeJson} from './run-store.js';
 import {extractedClaims, settleRun} from './settle.js';
+import {isPlanned} from './stage-plan.js';
 import {extractClaims, judgeAndSettle} from './stages.js';
 import {readFlags, readUsd, registerLedger, say} from './step.js';
 import type {Surroundings} from './step.js';
@@ -58,7 +59,7 @@ const checkFolder = (mainRoot: string, {base, head}: Commits): string =>
     `${head.slice(0, 12)}-${base.slice(0, 12)}`
   );
 
-/** Written once a check of this commit has judged all it had to. */
+/** Written once a check of this commit has nothing left that the same command would ask about, which can leave claims or text it gave up on. */
 const finishedFile = (mainRoot: string, commit: string): string =>
   path.join(ledgerFolder(mainRoot), 'finished-checks', `${commit}.json`);
 
@@ -66,8 +67,24 @@ const finishedFile = (mainRoot: string, commit: string): string =>
 const currentBranch = ({effects, repoRoot}: Surroundings): string =>
   git(effects, repoRoot, ['branch', '--show-current']);
 
-/** Whether a finished check of this same branch already read the text up to `base`. */
-const isRepeatOf = (around: Surroundings, {base}: Commits): boolean => {
+/** Whether `--base` names `base`, and a finished check of this same branch already read the text up to it. */
+const isRepeatOf = (
+  around: Surroundings,
+  {base}: Commits,
+  baseRef: string | undefined
+): boolean => {
+  // A merge base that `--base` does not name can be a commit nobody meant to count from.
+  if (
+    baseRef === undefined ||
+    git(around.effects, around.repoRoot, [
+      'rev-parse',
+      '--verify',
+      `${baseRef}^{commit}`,
+    ]) !== base
+  ) {
+    return false;
+  }
+
   const finished = readJson(
     around.effects,
     finishedFile(around.mainRoot, base)
@@ -197,8 +214,10 @@ const checkIn = async (
     const extractingStopped = await extractClaims(context);
     const statementCount = countStatements(context);
 
+    // A skip over a run folder that holds judging answers would hide what they found.
     if (
       isRepeat &&
+      !isPlanned(effects, runFolder, 'judge-prose') &&
       extractingStopped === undefined &&
       statementCount !== undefined &&
       statementCount < FEWEST_STATEMENTS_IN_A_REPEAT
@@ -279,7 +298,7 @@ export const check = async (
       capUsd,
       commits,
       isPlan: flags.plan === true,
-      isRepeat: isRepeatOf(around, commits),
+      isRepeat: isRepeatOf(around, commits, flags.base),
     })
   );
 };

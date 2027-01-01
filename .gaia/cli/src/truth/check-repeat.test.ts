@@ -134,6 +134,59 @@ test.each([
   }
 );
 
+test.each([
+  {
+    argumentsFor: () => {
+      git('push', '-q', 'origin', 'HEAD:main');
+      commitStatements(2);
+
+      return 'check';
+    },
+    name: 'without --base, from a merge base that was already checked',
+  },
+  {
+    argumentsFor: () => {
+      const amendedAway = commitStatements(2);
+
+      git('commit', '-q', '--amend', '-m', 'amended');
+
+      return `check --base ${amendedAway}`;
+    },
+    name: 'with a --base that no finished check read',
+  },
+])('judges a few statements $name', async ({argumentsFor}) => {
+  await checkedBranch();
+
+  const line = argumentsFor();
+  const next = world();
+
+  expect(await next.truth(line)).toBe(0);
+  expect(briefsOf(next)).toContain('judge');
+  expect(output()).not.toContain(SKIPPED);
+});
+
+test('a check that already judged goes on, even once it counts as a repeat', async () => {
+  git('checkout', '-q', '-b', 'feat/x');
+
+  const first = commitStatements(1);
+  const second = commitStatements(2);
+  const stopped = world({answers: {judge: () => new Error('logged out')}});
+
+  expect(await stopped.truth(`check --base ${first}`)).toBe(3);
+
+  // The check of the first commit finishes only now.
+  git('reset', '-q', '--hard', first);
+  await world().truth('check');
+  git('reset', '-q', '--hard', second);
+  printed.mockClear();
+
+  const again = world();
+
+  expect(await again.truth(`check --base ${first}`)).toBe(0);
+  expect(briefsOf(again)).toContain('judge');
+  expect(output()).not.toContain(SKIPPED);
+});
+
 test('a repeat whose text could not be read stops as any check does, never as a skip', async () => {
   const first = await checkedBranch();
 
