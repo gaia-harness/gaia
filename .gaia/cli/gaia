@@ -33850,7 +33850,7 @@ var parseManifest = (text) => {
     return void 0;
   }
 };
-var readTree = (context, file2) => context.effects.readFile(path33.join(context.root, file2)) ?? void 0;
+var readTree = (context, file2) => context.effects.readFile(path33.join(context.root, file2));
 var isAddedOrDeleted = (context, file2) => readHead(context, file2) === void 0 !== (readTree(context, file2) === void 0);
 var withoutMovedRegionPaths = (rest, isMoved) => Array.isArray(rest.regions) ? {
   ...rest,
@@ -62516,7 +62516,7 @@ var unindexedStoryExports = (ts, source, { filePath, known }) => {
     notes: added.map(
       (name) => `could not inline the factory-built story ${name}: Storybook lists only a story built by meta.story() or .extend()`
     ),
-    refusedExports: added.length > 0 ? [...known ?? [], ...added] : known ?? void 0
+    refusedExports: added.length > 0 ? [...known ?? [], ...added] : known
   };
 };
 
