@@ -92,7 +92,7 @@ _rate_limits_write() {
     printf 'rate-limits: cannot load %s\n' "$_rate_limits_script_directory/rate-limits-lib.sh" >&2
     return 1
   }
-  gaia_context_is_session_id "$1" || {
+  gaia_is_session_id "$1" || {
     _rate_limits_usage
     return 2
   }

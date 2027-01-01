@@ -7,10 +7,9 @@
 # Owns: the compaction point (where Claude Code auto-compacts the session),
 # the checkpoint line (tokens capped by percent of the window and by the
 # compaction point), the yellow/red/fire/skull bands (and the at-or-past-red
-# predicate), the freshness window for a context reading,
-# the per-session context file (path, write, read), and the per-session effort
-# reading beside it (path, write, read). The any-age reader and the session
-# save target live in context-any-age-lib.sh, which sources this.
+# predicate), the freshness window for a context reading, and
+# the per-session context file (path, write, read). The any-age reader and the
+# session save target live in context-any-age-lib.sh, which sources this.
 #
 # Compaction point. Claude Code compacts a session at a token count, not at the
 # end of the window (https://code.claude.com/docs/en/model-config, auto-compact
@@ -62,6 +61,11 @@
 # `set -e`. Double-sourcing is a no-op.
 
 [ -n "${_GAIA_CONTEXT_LIBRARY_LOADED:-}" ] && return 0
+
+_gaia_context_library_directory="${BASH_SOURCE[0]%/*}"
+[ "$_gaia_context_library_directory" = "${BASH_SOURCE[0]}" ] && _gaia_context_library_directory=.
+# shellcheck source=.gaia/scripts/session-id-lib.sh
+. "$_gaia_context_library_directory/session-id-lib.sh" || return 1
 _GAIA_CONTEXT_LIBRARY_LOADED=1
 
 GAIA_CONTEXT_ASK_TOKENS_DEFAULT=300000
@@ -87,7 +91,6 @@ GAIA_CONTEXT_YELLOW_DENOMINATOR=6
 GAIA_CONTEXT_YELLOW_WINDOW_PERCENT=30
 GAIA_CONTEXT_FRESH_SECONDS=1800
 GAIA_CONTEXT_FILE_VERSION=1
-GAIA_CONTEXT_EFFORT_FILE_VERSION=1
 GAIA_CONTEXT_DEFAULT_WINDOW=1000000
 
 # A reader treats a reading written this many seconds in the future as still
@@ -95,15 +98,9 @@ GAIA_CONTEXT_DEFAULT_WINDOW=1000000
 # processes and their clocks may differ slightly.
 _GAIA_CONTEXT_SKEW_SECONDS=60
 
-# gaia_context_is_session_id <s>: rc 0 for a UUID-shaped id. Builtins only.
-gaia_context_is_session_id() {
-  local regex='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
-  [[ ${1:-} =~ $regex ]]
-}
-
 # gaia_context_file <main-root> <session_id>: print the context file path.
 gaia_context_file() {
-  gaia_context_is_session_id "${2:-}" || return 1
+  gaia_is_session_id "${2:-}" || return 1
   printf '%s/.gaia/local/cache/shared/context/%s.json\n' "${1:-}" "$2"
 }
 
@@ -390,52 +387,6 @@ gaia_context_read() {
     return 1
   fi
   printf 'fresh %s %s\n' "$_gaia_context_reading_used" "$_gaia_context_reading_window"
-}
-
-# gaia_context_is_effort_level <level>: rc 0 for a level Claude Code reports.
-gaia_context_is_effort_level() {
-  case "${1:-}" in
-    low | medium | high | xhigh | max) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
-# gaia_context_effort_file <main-root> <session_id>: print the effort file path.
-gaia_context_effort_file() {
-  gaia_context_is_session_id "${2:-}" || return 1
-  printf '%s/.gaia/local/cache/shared/context/%s.effort.json\n' "${1:-}" "$2"
-}
-
-# gaia_context_effort_write <main-root> <session_id> <level> <epoch>
-# A sibling of the context file, not a field on it, so no reader of the context
-# file changes. Atomic the same way: the `.tmp.<pid>` orphan rule covers it.
-gaia_context_effort_write() {
-  local root="${1:-}" session_id="${2:-}" level="${3:-}" epoch="${4:-}"
-  local integer_pattern='^[0-9]{1,12}$' file directory temporary_file
-  gaia_context_is_effort_level "$level" || return 1
-  [[ $epoch =~ $integer_pattern ]] || return 1
-  file=$(gaia_context_effort_file "$root" "$session_id") || return 1
-  directory="${file%/*}"
-  mkdir -p "$directory" 2>/dev/null || return 1
-  temporary_file="$file.tmp.$$"
-  printf '{"version":%s,"session_id":"%s","effort":"%s","written_at":%s}\n' \
-    "$GAIA_CONTEXT_EFFORT_FILE_VERSION" "$session_id" "$level" "$epoch" >"$temporary_file" 2>/dev/null || { rm -f "$temporary_file"; return 1; }
-  mv -f "$temporary_file" "$file" 2>/dev/null || { rm -f "$temporary_file"; return 1; }
-}
-
-# gaia_context_effort_read <main-root> <session_id>: print the level and return
-# 0, or print nothing and return 1. No freshness window: the value is the level
-# last seen, whatever its age, and the context directory's age sweep bounds it.
-gaia_context_effort_read() {
-  local file level
-  file=$(gaia_context_effort_file "${1:-}" "${2:-}") || return 1
-  [ -f "$file" ] || return 1
-  command -v jq >/dev/null 2>&1 || return 1
-  level=$(jq -r --argjson version "$GAIA_CONTEXT_EFFORT_FILE_VERSION" --arg session_id "$2" '
-    if type == "object" and .version == $version and .session_id == $session_id and (.effort | type) == "string"
-    then .effort else empty end' "$file" 2>/dev/null) || return 1
-  gaia_context_is_effort_level "$level" || return 1
-  printf '%s\n' "$level"
 }
 
 # gaia_context_effective_line <main-root> <window_size> [<compaction_tokens>]: the

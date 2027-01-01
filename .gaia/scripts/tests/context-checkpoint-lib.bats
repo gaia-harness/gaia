@@ -550,7 +550,7 @@ expect_state() {
 
 @test "sourcing is safe: empty PATH and twice" {
   echo "case: succeeds with an empty PATH and defines every function"
-  run env PATH= "$BASH" -c '. "$1"; for function_name in gaia_context_is_session_id gaia_context_file gaia_context_override gaia_context_override_state gaia_context_line gaia_context_bands gaia_context_write gaia_context_read gaia_context_effective_line gaia_context_band gaia_context_summary gaia_context_compaction_setting_tokens gaia_context_compaction_from_setting gaia_context_compaction_point gaia_context_band_step gaia_context_ask_tokens_maximum gaia_context_session_compaction; do [ "$(type -t "$function_name")" = function ] || exit 1; done' _ "$REPO_ROOT/.gaia/scripts/context-checkpoint-lib.sh"
+  run env PATH= "$BASH" -c '. "$1"; for function_name in gaia_is_session_id gaia_context_file gaia_context_override gaia_context_override_state gaia_context_line gaia_context_bands gaia_context_write gaia_context_read gaia_context_effective_line gaia_context_band gaia_context_summary gaia_context_compaction_setting_tokens gaia_context_compaction_from_setting gaia_context_compaction_point gaia_context_band_step gaia_context_ask_tokens_maximum gaia_context_session_compaction; do [ "$(type -t "$function_name")" = function ] || exit 1; done' _ "$REPO_ROOT/.gaia/scripts/context-checkpoint-lib.sh"
   [ "$status" -eq 0 ]
 
   echo "case: double sourcing is harmless"

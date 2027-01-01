@@ -351,6 +351,7 @@
     ".gaia/scripts/debt-stale-claims.sh": "owned",
     ".gaia/scripts/debt-stuck-fixes.sh": "owned",
     ".gaia/scripts/dev-smoke.sh": "owned",
+    ".gaia/scripts/effort-lib.sh": "owned",
     ".gaia/scripts/eslint-keyed-cache.mjs": "owned",
     ".gaia/scripts/exclusive-lock-lib.sh": "owned",
     ".gaia/scripts/file-tech-debt.sh": "owned",
@@ -415,6 +416,7 @@
     ".gaia/scripts/server-process-lib.sh": "owned",
     ".gaia/scripts/server-process-sessions.sh": "owned",
     ".gaia/scripts/server-process-stop.sh": "owned",
+    ".gaia/scripts/session-id-lib.sh": "owned",
     ".gaia/scripts/setup-ping.sh": "owned",
     ".gaia/scripts/stash-reap-lib.sh": "owned",
     ".gaia/scripts/state-cleanup.sh": "owned",
@@ -898,7 +900,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2027-01-01T04:32:49.031Z",
+  "generated": "2027-01-01T06:21:22.113Z",
   "regions": [],
   "version": "2.4.9"
 }

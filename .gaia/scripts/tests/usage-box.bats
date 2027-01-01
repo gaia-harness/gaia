@@ -274,7 +274,7 @@ one_space_margins() {
   local scratch="$TEMPORARY_DIRECTORY/scripts" file box
   mkdir -p "$scratch/notebook"
   for file in "$SCRIPTS"/usage*.sh "$SCRIPTS"/token-*.sh "$SCRIPTS"/token-rates.json "$SCRIPTS"/branch-name-lib.sh \
-    "$SCRIPTS"/main-root-lib.sh "$SCRIPTS"/context-checkpoint-lib.sh; do
+    "$SCRIPTS"/main-root-lib.sh "$SCRIPTS"/session-id-lib.sh "$SCRIPTS"/effort-lib.sh; do
     [ -f "$file" ] && cp "$file" "$scratch/"
   done
   cp "$SCRIPTS/with-ledger-lock.sh" "$scratch/"
@@ -314,7 +314,7 @@ box_join_scenario() {
   # gaia-lint-ignore whole-tree-mark-guard: the only tests that reach this helper
   # carry the per-test whole-tree mark, because they copy the scripts directory.
   for file in "$SCRIPTS"/usage*.sh "$SCRIPTS"/token-*.sh "$SCRIPTS"/token-rates.json "$SCRIPTS"/branch-name-lib.sh \
-    "$SCRIPTS"/main-root-lib.sh "$SCRIPTS"/context-checkpoint-lib.sh; do
+    "$SCRIPTS"/main-root-lib.sh "$SCRIPTS"/session-id-lib.sh "$SCRIPTS"/effort-lib.sh; do
     [ -f "$file" ] && cp "$file" "$scratch/"
   done
   cp "$SCRIPTS/with-ledger-lock.sh" "$scratch/"

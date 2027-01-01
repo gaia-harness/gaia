@@ -1,27 +1,13 @@
 #!/usr/bin/env bats
 
 # .claude/hooks/usage-capture.sh: the Stop and SessionStart hook that launches
-# the usage flusher detached. The synchronous path is paid on every turn end,
-# so this suite pins that it forks and returns without reading a transcript
-# byte or holding the hook's pipes open, and that it does nothing in CI.
+# the usage flusher detached and, on a Stop, stores the session's effort level.
+# The synchronous path is paid on every turn end, so this suite pins that it
+# forks and returns without reading a transcript byte or holding the hook's
+# pipes open.
 #
 # Run under bash 5 (.claude/rules/bats-assertions.md):
 #   .gaia/scripts/bats5.sh .gaia/tests/hooks/usage-capture.bats
-#
-# MEASUREMENT (local, never a CI gate). Machine: Apple Silicon macOS; /bin/bash
-# 3.2.57 and Homebrew bash 5. Method: the hook's synchronous process alone (the
-# flusher replaced by an exit-0 stub), one fixed payload, 40 runs through perl
-# `system`, median wall time (the figure includes one /bin/sh spawn for
-# `system`, a few ms of overhead the real harness call also pays):
-#
-#   event          bash 3.2    bash 5
-#   Stop           ~19.5 ms    ~22.8 ms
-#   SessionStart   ~19.3 ms    ~22.6 ms
-#
-# Per session at SPEC-087's measured frequencies (Stop median 4, p90 12;
-# SessionStart once): bash 3.2 ~97 ms median, ~253 ms at p90; bash 5 ~114 ms
-# median, ~297 ms at p90. The flusher's own cost runs detached and is not in
-# these figures.
 
 bats_require_minimum_version 1.5.0
 
@@ -157,6 +143,58 @@ wait_for() {
   [ -z "$output" ]
   sleep 1
   [ ! -e "$STUB_LOG" ] || { echo "stop_hook_active Stop launched the flusher" >&2; return 1; }
+}
+
+# ---------- effort level ----------
+
+# effort_payload <event> <sid> <cwd> <effort json>
+effort_payload() {
+  jq -nc --arg event "$1" --arg session_id "$2" --arg cwd "$3" --argjson effort "$4" \
+    '{hook_event_name: $event, session_id: $session_id, cwd: $cwd, stop_hook_active: false, effort: $effort}'
+}
+
+@test "a Stop in a linked worktree stores the session's level under the main checkout, a later Stop with no level removes it, and no other payload stores or changes one" {
+  local session=aaaaaaaa-1111-4222-8333-000000000001 other=aaaaaaaa-1111-4222-8333-000000000002
+  local folder row event session_id cwd effort library_file
+  stub_repo
+  for library_file in main-root-lib.sh session-id-lib.sh effort-lib.sh; do
+    cp "$REPO_ROOT/.gaia/scripts/$library_file" "$REPO/.gaia/scripts/"
+  done
+  git -C "$REPO" worktree add -q "$TEMPORARY_DIRECTORY/linked" -b linked
+  mkdir -p "$TEMPORARY_DIRECTORY/outside"
+  folder="$REPO/.gaia/local/cache/shared/effort"
+
+  fire "$(effort_payload Stop "$session" "$TEMPORARY_DIRECTORY/linked" '{"level":"xhigh"}')"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  wait_for "$folder/$session.json"
+  [ "$(jq -r '[.session_id, .effort] | join(" ")' "$folder/$session.json")" = "$session xhigh" ]
+
+  # Each row: event|session id|cwd|effort. None may store a level.
+  local rows=(
+    "SessionStart|$other|$REPO|{\"level\":\"high\"}"
+    "Stop|$other|$REPO|{\"level\":\"extreme\"}"
+    "Stop|$other|$REPO|{\"level\":{\"name\":\"high\"}}"
+    "Stop|$other|$REPO|null"
+    "Stop|../../escape|$REPO|{\"level\":\"high\"}"
+    "Stop|$other|$TEMPORARY_DIRECTORY/outside|{\"level\":\"high\"}"
+  )
+  for row in "${rows[@]}"; do
+    IFS='|' read -r event session_id cwd effort <<<"$row"
+    rm -f "$STUB_LOG"
+    fire "$(effort_payload "$event" "$session_id" "$cwd" "$effort")"
+    [ "$status" -eq 0 ] || { echo "$row: status $status" >&2; return 1; }
+    wait_for "$STUB_LOG" || { echo "$row: the flusher did not launch" >&2; return 1; }
+  done
+  sleep 1
+  [ "$(cd "$folder" && echo *)" = "$session.json" ]
+  [ "$(jq -r .effort "$folder/$session.json")" = xhigh ]
+
+  fire "$(effort_payload Stop "$session" "$REPO" null)"
+  [ "$status" -eq 0 ]
+  local attempt=0
+  while [ -e "$folder/$session.json" ] && [ "$attempt" -lt 100 ]; do sleep 0.1; attempt=$((attempt + 1)); done
+  [ ! -e "$folder/$session.json" ]
 }
 
 # ---------- UAT-011: real flusher ----------

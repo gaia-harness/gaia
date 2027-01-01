@@ -232,6 +232,7 @@ describe('accepts', () => {
     '.gaia/scripts/context-checkpoint-lib.sh',
     '.gaia/scripts/exclusive-lock-lib.sh',
     '.gaia/scripts/main-root-lib.sh',
+    '.gaia/scripts/session-id-lib.sh',
   ])(
     'a pull request that changes %s has no accept clear its parked head or enter its brief',
     async (changed) => {

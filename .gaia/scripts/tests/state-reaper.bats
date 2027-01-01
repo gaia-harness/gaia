@@ -293,6 +293,7 @@ stash_on() {
   local -a pairs=(
     "doctrine-injected-marker|file|cache/doctrine-injected.young|cache/doctrine-injected.old"
     "context-readings|file|cache/shared/context/young.json|cache/shared/context/old.json"
+    "effort-readings|file|cache/shared/effort/young.json|cache/shared/effort/old.json"
     "context-checkpoint-markers|file|cache/context-checkpoint/young|cache/context-checkpoint/old"
     "cache-shared-orphan-temps|file|cache/shared/.updates.young1|cache/shared/.updates.old001"
     "telemetry-usage-tmp|file|telemetry/.usage-young.tmp.1|telemetry/.usage-old.tmp.1"
@@ -304,7 +305,7 @@ stash_on() {
     "tech-debt-filing-scratch|file|cleanse/filing-outcomes-young.jsonl|cleanse/filing-outcomes-old.jsonl"
     "tech-debt-filing-scratch|file|cleanse/filing-retry/young.json|cleanse/filing-retry/old.json"
   )
-  [ "${#pairs[@]}" -eq 12 ]
+  [ "${#pairs[@]}" -eq 13 ]
   for pair in "${pairs[@]}"; do
     IFS='|' read -r row_id kind young old <<<"$pair"
     days="$(window "$row_id")"

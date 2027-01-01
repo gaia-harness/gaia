@@ -23,8 +23,7 @@
 #
 # Reads only. Fails open: no reading, no window over, a failed read or a
 # malformed record prints nothing and returns 1, so the picker never hides work
-# it cannot account for. Deliberately does not source rate-limits-lib.sh, which
-# holds the context writer.
+# it cannot account for.
 
 _gaia_next_usage_directory="${BASH_SOURCE[0]%/*}"
 [ "$_gaia_next_usage_directory" = "${BASH_SOURCE[0]}" ] && _gaia_next_usage_directory="."

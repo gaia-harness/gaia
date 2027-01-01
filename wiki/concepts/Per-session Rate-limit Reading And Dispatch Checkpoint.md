@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-11-24
-updated: 2026-12-19
+updated: 2027-01-01
 promoted_at: 2026-11-24T12:58:43Z
 promoted_hash: sha256:3c5b253e636ca89a358253e66dccc981d931e21912a2589e3f6c2875ebde7c1e
 pr_number: 3805
@@ -17,7 +17,7 @@ Each GAIA session writes its 5-hour and 7-day rate-limit windows to its own read
 
 ### The per-session reading
 
-- **One file per session.** `<main checkout>/.gaia/local/cache/shared/rate-limits/<session_id>.json`, reached from every linked worktree through its `.gaia/local` symlink, and only for a UUID-shaped session id (`gaia_context_is_session_id` is the one UUID rule). It holds `version` 2 and, for `five_hour` and `seven_day` only, `used_percentage`, `resets_at`, `changed_at`, `confirmed` and a `history` of changes capped at 48 entries.
+- **One file per session.** `<main checkout>/.gaia/local/cache/shared/rate-limits/<session_id>.json`, reached from every linked worktree through its `.gaia/local` symlink, and only for a UUID-shaped session id (`gaia_is_session_id` in `.gaia/scripts/session-id-lib.sh` is the one UUID rule). It holds `version` 2 and, for `five_hour` and `seven_day` only, `used_percentage`, `resets_at`, `changed_at`, `confirmed` and a `history` of changes capped at 48 entries.
 - **One writer.** `gaia_rate_limits_write` in `.gaia/scripts/rate-limits-lib.sh` writes only the calling session's file, atomically (`<file>.tmp.<pid>`, then `mv -f`), in one jq process, and prints the display records. The jq program text lives in `.gaia/scripts/rate-limits-programs-lib.sh`.
 - **Writer rules per window.** A session's first reading of a window is stored unconfirmed. A reset time more than 600 seconds from the stored one replaces the window and its history. In the same window a different figure replaces the stored one in either direction, appends one history entry and is confirmed. An equal figure rewrites nothing, so an idle session repeating an old figure never moves its file. A refused reading exits 2 with `rate-limits: invalid reading` and leaves the file untouched.
 - **Latest-change choice.** Per window, over the 32 most recently modified UUID-named files, each parsed on its own. A valid entry is version 2, a figure in 0..999, an integer `changed_at` no more than 60 seconds ahead of now and a boolean `confirmed`. Unexpired beats expired, confirmed beats unconfirmed, the newest `changed_at` wins among confirmed and the oldest among unconfirmed, then the lower session id.

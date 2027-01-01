@@ -3,7 +3,7 @@ type: concept
 title: Usage Ledger
 status: active
 created: 2026-09-30
-updated: 2026-12-29
+updated: 2027-01-01
 tags: [concept, cost, usage, data-contract]
 ---
 
@@ -70,7 +70,7 @@ A segment is covered when it carries `act`, or when an `activity` row of the sam
 
 ## How capture works
 
-`.claude/hooks/usage-capture.sh` runs on `Stop` and on `SessionStart` (`startup|resume`). It does a cheap gate, launches the flusher detached, and returns; it reads no transcript itself. A Stop flushes that session; a SessionStart runs a bounded sweep over every candidate transcript whose size has grown past its cursor, which also backfills transcripts from before the hooks existed.
+`.claude/hooks/usage-capture.sh` runs on `Stop` and on `SessionStart` (`startup|resume`). It does a cheap gate, launches the flusher detached, and returns; it reads no transcript itself. A Stop flushes that session and stores its effort level (see Recording a run); a SessionStart runs a bounded sweep over every candidate transcript whose size has grown past its cursor, which also backfills transcripts from before the hooks existed.
 
 The flusher reads the session's ledger rows once per run and extends them with a tail read from a recorded line boundary, leaving a half-written row for the next read, so its cost does not grow with other sessions' rows. It parses outside the ledger lock, then takes the lock for a short commit that re-checks the cursor before appending (compare-and-swap), so two flushers racing over one file count each message once. A close binding that lands after the flusher prepared is a conflict too: the flusher re-prepares, so no committed segment straddles a close. On a lock timeout it appends nothing and leaves the file due for the next run; there is no unlocked fallback. The trailing, possibly still-growing group of a live transcript is held back until it is quiet, and a finished session is flushed whole.
 
@@ -115,7 +115,6 @@ Two figures come out of the graph and are kept apart. The **per-PR figure** is t
 
 `bash .gaia/scripts/usage.sh` is the adopter-facing command. With no arguments it prints its usage, which is the list of subcommands and flags; this page does not repeat it. Writes refuse invalid refs and cycles without writing anything. Readouts always exit 0 and degrade to a marked figure instead of failing.
 
-The close binding row's `effort` field is optional. It holds the effort level the statusline last saw for the session the row names, read when `record` ran, with no freshness limit. The key is absent when that session has no valid reading: no statusline render carried a level, or GAIA's statusline is not installed. `schema_version` stays 1.
 ## Recording a run
 
 `bash .gaia/scripts/usage.sh record <ref> --workflow <w> [--pr <N>] [--issue <N>] [--start <iso>] [--json] [--quiet]` ends a maintenance-command run and prints its Cost line. `<ref>` is `command:<workflow>`, which is written under a unique run ref `command:<workflow>-<UTC stamp>-<4 hex>`. `--pr` and `--issue` write an edge from that number to the run ref. The workflow set is `GAIA_USAGE_START_SET` in `.gaia/scripts/usage-lib.sh`, which the flusher's start detection reads too.
@@ -134,7 +133,7 @@ The close binding row's `effort` field is optional. It holds the effort level th
 
 When `record` pairs a close with a start bound to an origin, or with an origin other sessions joined, it also closes each of those sessions under the same ref, so every readout attributes their spend to the run. The Cost line sums them and measures elapsed time from the origin's start. A session whose start an earlier `record` already claimed is left out, so nothing counts twice.
 
-Every close row `record` writes, the recording session's and each bound session's, gets `"effort":"<level>"` from the per-session effort reading the statusline writes beside the context reading (`.gaia/local/cache/shared/context/<session id>.effort.json`). Each row takes its own session's reading, never the recording session's. A session the statusline never saw a level for records no `effort` key, and a failure reading it leaves the rows as they were: the exit status and the Cost line never change because of it. `CLAUDE_CODE_EFFORT_LEVEL` overrides every effort level and the row does not show it; see [[Workflow Doctrine]]. A joined session that invokes the workflow again before any close claims its join keeps the join's origin, so the re-invocation does not drop the origin session from the run. Once a close has claimed the join, a later start in that session begins a new run of its own.
+Every close row `record` writes, the recording session's and each bound session's, gets `"effort":"<level>"` for its own session. The recording session's level is `CLAUDE_EFFORT`, which Claude Code sets for the commands it runs. A bound session's is the level `.claude/hooks/usage-capture.sh` stored at the end of its last turn (`.gaia/scripts/effort-lib.sh`). Neither needs the statusline, so both work in Claude Desktop and headless too, where Claude Code gives a level. A session with no valid level records no `effort` key, and a failure reading one never changes the exit status or the Cost line. A joined session that invokes the workflow again before any close claims its join keeps the join's origin, so the re-invocation does not drop the origin session from the run. Once a close has claimed the join, a later start in that session begins a new run of its own.
 
 **Recovery.** A session with no start of its own, joined or not, refuses a bare `record`. The refusal names both ways on: run the join line the continuation prompt carries, then record again, or rerun with `--start <iso>`, `<iso>` being the UTC time the run began. `--start` writes a start binding at `<iso>` and a close carrying `start_ts`, under one lock. Unless that start is an origin other sessions joined, the figure covers only the current session, and a `Note:` line under the Cost line says only this session is counted. A second call with the same `--start` reports already recorded.
 

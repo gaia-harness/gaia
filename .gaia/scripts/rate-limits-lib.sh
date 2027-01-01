@@ -122,9 +122,9 @@ _GAIA_RATE_LIMITS_RELATIVE_PATH=.gaia/local/cache/shared/rate-limits
 _gaia_rate_limits_library_directory="${BASH_SOURCE[0]%/*}"
 [ "$_gaia_rate_limits_library_directory" = "${BASH_SOURCE[0]}" ] && _gaia_rate_limits_library_directory=.
 _GAIA_RATE_LIMITS_SIBLINGS_LOADED=""
-# shellcheck source=.gaia/scripts/context-checkpoint-lib.sh
-if . "$_gaia_rate_limits_library_directory/context-checkpoint-lib.sh" 2>/dev/null \
-  && command -v gaia_context_is_session_id >/dev/null 2>&1; then
+# shellcheck source=.gaia/scripts/session-id-lib.sh
+if . "$_gaia_rate_limits_library_directory/session-id-lib.sh" 2>/dev/null \
+  && command -v gaia_is_session_id >/dev/null 2>&1; then
   # shellcheck source=.gaia/scripts/rate-limits-programs-lib.sh
   . "$_gaia_rate_limits_library_directory/rate-limits-programs-lib.sh" 2>/dev/null \
     && [ -n "${_GAIA_RATE_LIMITS_REPORT_PROGRAM:-}" ] && _GAIA_RATE_LIMITS_SIBLINGS_LOADED=1
@@ -134,7 +134,7 @@ fi
 # file; rc 1 and no output for an id that is not UUID-shaped.
 gaia_rate_limits_file() {
   [ -n "$_GAIA_RATE_LIMITS_SIBLINGS_LOADED" ] || return 1
-  gaia_context_is_session_id "${2:-}" || return 1
+  gaia_is_session_id "${2:-}" || return 1
   printf '%s/%s/%s.json\n' "${1:-}" "$_GAIA_RATE_LIMITS_RELATIVE_PATH" "$2"
 }
 
@@ -202,7 +202,7 @@ _gaia_rate_limits_scan() {
   for path in "${1:-}"/*.json; do
     [ -f "$path" ] && [ -r "$path" ] && [ ! -L "$path" ] || continue
     name="${path##*/}"
-    gaia_context_is_session_id "${name%.json}" || continue
+    gaia_is_session_id "${name%.json}" || continue
     count=${#_GAIA_RATE_LIMITS_SCANNED[@]}
     index=$count
     while [ "$index" -gt 0 ] && [ "$path" -nt "${_GAIA_RATE_LIMITS_SCANNED[index - 1]}" ]; do
@@ -257,7 +257,7 @@ gaia_rate_limits_write() {
   [ -n "$_GAIA_RATE_LIMITS_SIBLINGS_LOADED" ] || return 1
   [[ $now =~ $pattern ]] || return 1
   now=$((10#$now))
-  gaia_context_is_session_id "$session_id" || return 1
+  gaia_is_session_id "$session_id" || return 1
   command -v jq >/dev/null 2>&1 || return 1
   directory="$root/$_GAIA_RATE_LIMITS_RELATIVE_PATH"
   file="$directory/$session_id.json"
@@ -330,7 +330,7 @@ gaia_rate_limits_report() {
   command -v jq >/dev/null 2>&1 || return 1
   directory="$root/$_GAIA_RATE_LIMITS_RELATIVE_PATH"
   file=""
-  gaia_context_is_session_id "$session_id" && file="$directory/$session_id.json"
+  gaia_is_session_id "$session_id" && file="$directory/$session_id.json"
   _GAIA_RATE_LIMITS_SCANNED=()
   case $mode in
     own | windows)

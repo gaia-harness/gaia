@@ -62,7 +62,7 @@ install_hook() {
   mkdir -p "$root/.claude/hooks" "$root/.gaia/scripts"
   cp "$HOOK_SOURCE_PATH" "$root/.claude/hooks/rate-limit-checkpoint-inject.sh"
   chmod 755 "$root/.claude/hooks/rate-limit-checkpoint-inject.sh"
-  for library_file in context-checkpoint-lib.sh rate-limits-lib.sh rate-limits-programs-lib.sh main-root-lib.sh rate-limit-main-root-probe-lib.sh; do
+  for library_file in session-id-lib.sh rate-limits-lib.sh rate-limits-programs-lib.sh main-root-lib.sh rate-limit-main-root-probe-lib.sh; do
     cp "$REPO_ROOT/.gaia/scripts/$library_file" "$root/.gaia/scripts/$library_file"
   done
   HOOK="$root/.claude/hooks/rate-limit-checkpoint-inject.sh"

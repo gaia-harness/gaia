@@ -21,8 +21,29 @@
       "match": "prefix",
       "kind": "dir",
       "scope": "shared",
-      "keyed_by": "session id, two files per Claude Code session: the context reading (<session_id>.json) and the effort reading (<session_id>.effort.json)",
-      "why": "The statusline writes each session's context reading (<session_id>.json, tmp + mv) for the context checkpoint hook to read, and beside it the session's effort reading (<session_id>.effort.json, tmp + mv), which usage.sh record reads for the ledger's close rows. Anchored to the main root so every worktree's render lands in one place the checkpoint hook finds. Must precede cache-shared, whose prefix would otherwise claim these files first.",
+      "keyed_by": "session id, one file per Claude Code session (<session_id>.json)",
+      "why": "The statusline writes each session's context reading (<session_id>.json, tmp + mv) for the context checkpoint hook to read. Anchored to the main root so every worktree's render lands in one place the checkpoint hook finds. Must precede cache-shared, whose prefix would otherwise claim these files first.",
+      "writer": "code",
+      "retention": {
+        "class": "age",
+        "days": 7,
+        "types": [
+          "file"
+        ],
+        "names": [
+          "*.json",
+          "*.json.tmp.*"
+        ]
+      }
+    },
+    {
+      "id": "effort-readings",
+      "path": "cache/shared/effort/",
+      "match": "prefix",
+      "kind": "dir",
+      "scope": "shared",
+      "keyed_by": "session id, one file per Claude Code session (<session_id>.json)",
+      "why": "The end-of-turn hook writes each session's effort level (<session_id>.json, tmp + mv), which usage.sh record reads for the close rows of a run's other sessions. Anchored to the main root so a run's sessions find each other's level from any worktree. Must precede cache-shared, whose prefix would otherwise claim these files first.",
       "writer": "code",
       "retention": {
         "class": "age",

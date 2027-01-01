@@ -19,6 +19,7 @@ const PROTECTED_RECORDER_PATHS = [
   '.gaia/scripts/context-checkpoint-lib.sh',
   '.gaia/scripts/exclusive-lock-lib.sh',
   '.gaia/scripts/main-root-lib.sh',
+  '.gaia/scripts/session-id-lib.sh',
 ];
 // The web app's settings register the hook too, for a session launched there.
 const RECORDER_PATHS = [

@@ -109,6 +109,23 @@ writer_records() {
   ' _ "$REPO_ROOT" "$MAIN" "$1" "$2" "$3"
 }
 
+# The library turns a failed load into silence, so only a run without the
+# context library shows that the readings do not depend on it.
+@test "a reading is written and read back with only the session id library beside the rate-limit scripts" {
+  local now=1795440000 library_file scripts="$BATS_TEST_TMPDIR/scripts"
+  mkdir -p "$scripts"
+  for library_file in rate-limits.sh rate-limits-lib.sh rate-limits-programs-lib.sh main-root-lib.sh session-id-lib.sh; do
+    cp "$REPO_ROOT/.gaia/scripts/$library_file" "$scripts/"
+  done
+  CLI="$scripts/rate-limits.sh"
+  run rate_limits "$now" write "$SESSION_A" '{"windows":{"five_hour":{"used_percentage":42,"resets_at":1795449600}}}'
+  [ "$status" -eq 0 ]
+  [ "$(stored "$SESSION_A" .windows.five_hour.used_percentage)" = 42 ]
+  CLAUDE_CODE_SESSION_ID="$SESSION_A" run rate_limits "$now" read
+  [ "$status" -eq 0 ]
+  [[ "$output" == "five_hour 42% "* ]] || return 1
+}
+
 @test "a same-window reading replaces the stored figure in either direction and touches only the session's own file" {
   local now=1795440000 reset=1795449600 other_before legacy
   legacy="$FOLDER.json"

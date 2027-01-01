@@ -10,8 +10,8 @@
 # prints the inactive line and exits 0 before touching any file, except `record`,
 # `represented`, `handoff` and `join`, which exit 2 (usage-record-lib.sh and
 # usage-handoff-lib.sh own their exit codes).
-# A library that cannot be loaded exits non-zero before any of that, naming the
-# file.
+# A library sourced at top level that cannot be loaded exits non-zero before any
+# of that, naming the file.
 #
 # The merge hook and the PR-create hook call `pr`, `pr-branch`, and `link`;
 # they pass raw branch spellings through --branch and read edge liveness only
@@ -24,7 +24,7 @@
 
 _usage_script_directory="${BASH_SOURCE[0]%/*}"
 [ "$_usage_script_directory" = "${BASH_SOURCE[0]}" ] && _usage_script_directory=.
-# Every library loads here, before dispatch, and a missing one is fatal: a
+# The libraries below load before dispatch, and a missing one is fatal: a
 # readout that silently ran without one would print figures that look whole.
 _usage_missing_library() { printf 'usage: cannot load %s\n' "$1" >&2; exit 1; }
 # shellcheck source=.gaia/scripts/usage-lib.sh
@@ -43,8 +43,11 @@ _usage_missing_library() { printf 'usage: cannot load %s\n' "$1" >&2; exit 1; }
 . "$_usage_script_directory/usage-record-lib.sh" 2>/dev/null || _usage_missing_library "$_usage_script_directory/usage-record-lib.sh"
 # shellcheck source=.gaia/scripts/usage-handoff-lib.sh
 . "$_usage_script_directory/usage-handoff-lib.sh" 2>/dev/null || _usage_missing_library "$_usage_script_directory/usage-handoff-lib.sh"
-# shellcheck source=.gaia/scripts/context-checkpoint-lib.sh
-. "$_usage_script_directory/context-checkpoint-lib.sh" 2>/dev/null || _usage_missing_library "$_usage_script_directory/context-checkpoint-lib.sh"
+# Before effort-lib.sh, which loads it too, so the error names the file that is missing.
+# shellcheck source=.gaia/scripts/session-id-lib.sh
+. "$_usage_script_directory/session-id-lib.sh" 2>/dev/null || _usage_missing_library "$_usage_script_directory/session-id-lib.sh"
+# shellcheck source=.gaia/scripts/effort-lib.sh
+. "$_usage_script_directory/effort-lib.sh" 2>/dev/null || _usage_missing_library "$_usage_script_directory/effort-lib.sh"
 
 usage_help() {
   cat <<'EOF'
