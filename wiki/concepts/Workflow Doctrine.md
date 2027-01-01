@@ -79,7 +79,7 @@ The rate-limit checkpoint reads what the usage mod writes. It stays silent in su
 
 ## Measurements
 
-The hooks aim at a p50 of 50 ms on every path except the rate-limit checkpoint's firing path, which gets 100 ms. Measure with `workflow-doctrine-timing.sh` and `rate-limit-checkpoint-timing.sh` in `.gaia/tests/hooks/`, on a quiet machine, and read each row beside the no-op baseline the script prints. Every rate-limit path that has a reading is over 50 ms (about 90 to 100 ms).
+The hooks aim at a p50 of 50 ms on every path except the rate-limit checkpoint's firing path, which gets 100 ms. Measure with `workflow-doctrine-timing.sh` and `rate-limit-checkpoint-timing.sh` in `.gaia/tests/hooks/` on a quiet machine, and read each row of the second beside the no-op baseline it prints. Every rate-limit path that has a reading is over 50 ms (about 90 to 100 ms).
 <!-- gaia:maintainer-only:end -->
 
 ## See also

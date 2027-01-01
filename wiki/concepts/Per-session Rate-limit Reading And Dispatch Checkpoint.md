@@ -42,5 +42,8 @@ GAIA's usage mod writes each session's 5-hour and 7-day rate-limit windows to th
 
 ## Divergence
 
-- **Hook timing.** Every path with a reading (below-warning, band-marked, firing, tier read) pays the libraries, the full root resolution and one jq, and the tier read pays a second jq for the profile, so all of them take more than 50 ms. Budgets and figures: `wiki/concepts/Workflow Doctrine.md` `## Measurements`.
+- **Hook timing.** Every path with a reading (below-warning, band-marked, firing, tier read) pays the libraries, the full root resolution and one jq, and the tier read pays a second jq for the profile, so all of them take more than 50 ms.
+  <!-- gaia:maintainer-only:start -->
+  Budgets and figures: `wiki/concepts/Workflow Doctrine.md` `## Measurements`.
+  <!-- gaia:maintainer-only:end -->
 - **Reset bounds.** The writer keeps the window-length bounds on a reset time: a reset later than now plus the window's longest length plus the same-window slack is refused, and one earlier than now minus the longest length is ignored.
