@@ -184,6 +184,28 @@ describe('run with non-web members', () => {
     expect(readFileSync(file('tools/tool'), 'utf8')).toBe(HAND_WRITTEN);
   });
 
+  test('sync names the full settings a member kept after it stopped taking them, and leaves the file', () => {
+    const command = '"$(git rev-parse --show-toplevel)/.claude/hooks/a.sh"';
+
+    writeFileSync(
+      path.join(root, '.claude/settings.json'),
+      JSON.stringify({
+        hooks: {PreToolUse: [{hooks: [{command, type: 'command'}]}]},
+      })
+    );
+    run(['--repo-root', root]);
+    expect(process.stderr.write).not.toHaveBeenCalled();
+    const before = readFileSync(file('libs/optin'), 'utf8');
+
+    writeMember(root, 'optin', 'libs/optin', {});
+
+    expect(run(['--repo-root', root])).toBe(0);
+    expect(process.stderr.write).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('libs/optin/.claude/settings.json looks like')
+    );
+    expect(readFileSync(file('libs/optin'), 'utf8')).toBe(before);
+  });
+
   test('a stale full file on an opted-in member is drift', () => {
     run(['--repo-root', root]);
     writeFileSync(file('libs/optin'), '{}\n');

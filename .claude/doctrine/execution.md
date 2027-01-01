@@ -15,7 +15,7 @@ Do small work, tight edit-run-fix work and anything that needs the user yourself
 
 ## Run folder
 
-`.gaia/local/runs/<branch>/`, slashes nesting: `feat/<n>-<slug>` uses `.gaia/local/runs/feat/<n>-<slug>/`. The default branch and a detached HEAD use the session folder, `.gaia/local/runs/session-<session id>/`. It holds:
+`.gaia/local/runs/<branch>/`, slashes nesting: `feat/<n>-<slug>` uses `.gaia/local/runs/feat/<n>-<slug>/`. The default branch and a detached HEAD use the session folder, `.gaia/local/runs/session-<session id>/`, with the id from `$CLAUDE_CODE_SESSION_ID`. It holds:
 
 - `STATE.md`: see `### STATE.md`.
 - `<role>-<round>-<slug>.json`: one for each dispatch.

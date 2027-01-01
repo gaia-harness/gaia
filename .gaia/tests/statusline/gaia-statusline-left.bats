@@ -151,6 +151,16 @@ choice_case() {
   true
 }
 
+@test "input that is not JSON still renders a line and exits 0" {
+  local payload
+  for payload in 'not json' ''; do
+    echo "payload: [$payload]"
+    PAYLOAD="$payload" run env -u CLAUDE_CONFIG_DIR HOME="$TEMPORARY_HOME" COLUMNS=300 bash -c "cd '$MAIN' && printf '%s' \"\$PAYLOAD\" | bash '$MAIN/.gaia/statusline/gaia-statusline.sh'"
+    [ "$status" -eq 0 ]
+    grep -qF "$(basename "$MAIN")" <<<"$output"
+  done
+}
+
 # render_usage <rate_limits JSON, or - for no key>: a full payload with the given
 # rate_limits value, printed with its ANSI escapes stripped into PLAIN_OUTPUT.
 render_usage() {

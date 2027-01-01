@@ -64949,6 +64949,12 @@ var isStale2 = (repoRoot, generated) => {
   }
   return current === void 0 || current.includes(STUB_MARKER) && current !== generated.content;
 };
+var isLeftoverFullFile = (repoRoot, { file: file2 }) => {
+  const current = currentContent(path164.join(repoRoot, file2)) ?? "";
+  const packagePath = path164.posix.dirname(path164.posix.dirname(file2));
+  const parent = path164.posix.relative(packagePath, ".");
+  return !current.includes(STUB_MARKER) && current.includes("/.claude/hooks/") && current.includes(JSON.stringify(parent));
+};
 var parseArguments3 = (args) => {
   const options = { check: false, repoRoot: void 0 };
   for (let index = 0; index < args.length; index += 1) {
@@ -65031,6 +65037,14 @@ var run27 = (args) => {
       process.stdout.write(`wrote ${file2}
 `);
     }
+  }
+  for (const { file: file2 } of generated.files.filter(
+    (candidate2) => candidate2.kind === "stub" && isLeftoverFullFile(repoRoot, candidate2)
+  )) {
+    process.stderr.write(
+      `warning: ${file2} looks like the full settings GAIA generated before this package stopped taking them. Nothing updates it, so it can name hooks that no longer exist. Next step: delete it and run ${SYNC_COMMAND} again, or keep it if you wrote it yourself.
+`
+    );
   }
   if (stale.length === 0) {
     process.stdout.write("settings up to date\n");

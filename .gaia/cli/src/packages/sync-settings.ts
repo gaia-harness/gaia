@@ -6,7 +6,7 @@
  * plus the optional `<package>/.claude/settings.overlay.json`, for a web-stack
  * or opted-in member, and a one-hook warning stub for every other. A member
  * with the full file also gets a copy of the usage mod, and a copy any other
- * member holds is removed. Exit 0 when written or
+ * member holds is removed; its old full file is only warned about. Exit 0 when written or
  * up to date, 1 when `--check` finds drift, 2 on a generation or usage error. A
  * generation error writes nothing for any package.
  */
@@ -185,6 +185,23 @@ const isStale = (repoRoot: string, generated: GeneratedFile): boolean => {
   );
 };
 
+/**
+ * Whether a member that owes only the stub holds what looks like the full file
+ * from when it took one: GAIA's hooks, and the repository root among its
+ * folders. Generated files carry no marker, so a close copy by hand matches too.
+ */
+const isLeftoverFullFile = (repoRoot: string, {file}: GeneratedFile) => {
+  const current = currentContent(path.join(repoRoot, file)) ?? '';
+  const packagePath = path.posix.dirname(path.posix.dirname(file));
+  const parent = path.posix.relative(packagePath, '.');
+
+  return (
+    !current.includes(STUB_MARKER) &&
+    current.includes('/.claude/hooks/') &&
+    current.includes(JSON.stringify(parent))
+  );
+};
+
 type Options = {check: boolean; repoRoot: string | undefined};
 
 const parseArguments = (
@@ -289,6 +306,15 @@ export const run = (args: readonly string[]): number => {
       atomicWriteFileSync(absolute, content);
       process.stdout.write(`wrote ${file}\n`);
     }
+  }
+
+  for (const {file} of generated.files.filter(
+    (candidate) =>
+      candidate.kind === 'stub' && isLeftoverFullFile(repoRoot, candidate)
+  )) {
+    process.stderr.write(
+      `warning: ${file} looks like the full settings GAIA generated before this package stopped taking them. Nothing updates it, so it can name hooks that no longer exist. Next step: delete it and run ${SYNC_COMMAND} again, or keep it if you wrote it yourself.\n`
+    );
   }
 
   if (stale.length === 0) {

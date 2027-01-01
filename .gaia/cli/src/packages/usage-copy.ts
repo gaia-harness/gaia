@@ -6,7 +6,7 @@ import path from 'node:path';
 export const USAGE_MOD_FOLDER = '.claude/skills/gaia-usage';
 
 type CopiedFile = {
-  /** `undefined` for a file the root folder does not hold. */
+  /** `undefined` for a file the package must not hold. */
   content: string | undefined;
   file: string;
 };
