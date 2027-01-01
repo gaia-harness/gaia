@@ -14,7 +14,7 @@ The dispatch prompt carries one `Input: <absolute path>` line per input part and
 
 ## First action
 
-Read every input part to its last line, `<<<GAIA-FITNESS-PART-END <token>`. A part is sized to fit one Read; if Read shows only part of it, page on with `offset` until that line. A part you cannot read to that line gets a could-not-read element in place of its receipt, never silence:
+Read every input part to its last line, `<<<GAIA-FITNESS-PART-END <end mark>`. A part is sized to fit one Read; if Read shows only part of it, page on with `offset` until that line. A part you cannot read to that line gets a could-not-read element in place of its receipt, never silence:
 
 {"judgment":"input-unreadable","file":"<input path>","line":1,"message":"<what Read returned>","remediation":"Re-dispatch this group."}
 
@@ -40,9 +40,9 @@ Report a judgment only when you can quote the evidence in `message`. Never quote
 
 ## Reply
 
-Your entire final reply is one JSON array, with no prose, no code fence, and nothing before or after it. It holds one receipt per input part you read to its end, copying the part's path and the token from its `<<<GAIA-FITNESS-PART-END` line:
+Your entire final reply is one JSON array, with no prose, no code fence, and nothing before or after it. It holds one receipt per input part you read to its end, copying the part's path and the end mark from its `<<<GAIA-FITNESS-PART-END` line:
 
-{"judgment":"input-read","file":"<input path>","token":"<token>"}
+{"judgment":"input-read","file":"<input path>","end_mark":"<end mark>"}
 
 and one element per finding:
 

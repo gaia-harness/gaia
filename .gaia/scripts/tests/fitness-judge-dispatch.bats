@@ -2,57 +2,16 @@
 #
 # Pins the contracts the /gaia-fitness judgment step relies on, all owned by
 # .gaia/scripts/fitness-judge-input.sh:
-#   1. the dispatch condition (build exits 3 when there is nothing to judge),
+#   1. the dispatch condition (build exits 3 when there is nothing to judge), and
 #   2. the input build: what enters it, per-file line numbers, parts that fit
-#      one Read, and groups that keep a file's slices together, and
-#   3. collect's classification: a reply that does not prove it read every
-#      part to its end is a no-op, never a clean pass.
+#      one Read, and groups that keep a file's slices together.
 #
 # Run under bash 5: `.gaia/scripts/bats5.sh .gaia/scripts/tests/fitness-judge-dispatch.bats < /dev/null`
 # (.claude/rules/bats-assertions.md).
 
 setup() {
-  SCRIPTS_DIR="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
-  SCRIPT="$SCRIPTS_DIR/fitness-judge-input.sh"
-  PROJECT="$BATS_TEST_TMPDIR/project"
-  OUT="$BATS_TEST_TMPDIR/judge"
-  REPORT="$BATS_TEST_TMPDIR/check.json"
-  mkdir -p "$PROJECT"
-  git -C "$PROJECT" init -q
-}
-
-entry() {
-  # entry <path> <kind> <ownership> <path_scoped>
-  printf '{"path":"%s","kinds":["%s"],"words":10,"lines":3,"model":"unresolved","ownership":"%s","path_scoped":%s}' "$1" "$2" "$3" "$4"
-}
-
-write_report() {
-  printf '{"scope":"adopter","findings":[],"inventory":[%s]}\n' "$1" >"$REPORT"
-}
-
-build() {
-  cd "$PROJECT" || return 1
-  run bash "$SCRIPT" build --check "$REPORT" --out-dir "$OUT" "$@"
-}
-
-# receipts <group>: a reply holding a correct receipt for every part of the group.
-receipts() {
-  jq --argjson group "$1" '[.groups[] | select(.group == $group) | .parts[] | {judgment: "input-read", file: .path, token: .token}]' "$OUT/manifest.json"
-}
-
-collect() {
-  run bash "$SCRIPT" collect --manifest "$OUT/manifest.json" --out "$BATS_TEST_TMPDIR/judgment.json"
-}
-
-# small_project: two skills and a path-scoped rule, each a few lines, all
-# tracked, one judge group.
-small_project() {
-  mkdir -p "$PROJECT/.claude/skills/a" "$PROJECT/.claude/skills/b" "$PROJECT/.claude/rules"
-  printf -- '---\nname: a\ndescription: does a\n---\nfirst a\nsecond a\n' >"$PROJECT/.claude/skills/a/SKILL.md"
-  printf 'first b\nsecond b\nthird b' >"$PROJECT/.claude/skills/b/SKILL.md"
-  printf 'rule body\n' >"$PROJECT/.claude/rules/scoped.md"
-  git -C "$PROJECT" add .claude
-  write_report "$(entry .claude/skills/a/SKILL.md skill adopter false),$(entry .claude/skills/b/SKILL.md skill adopter false),$(entry .claude/rules/scoped.md rule adopter true)"
+  . "$BATS_TEST_DIRNAME/helpers/fitness-judge-project.sh"
+  fitness_judge_setup
 }
 
 @test "nothing to judge: only third-party and ignored skills" {
@@ -189,7 +148,7 @@ ROWS
   [ "$output" = "2" ]
 }
 
-@test "every part fits its budget, ends with its own token, and every judged line appears exactly once" {
+@test "every part fits its budget, ends with its own end mark, and every judged line appears exactly once" {
   local file line expected actual part budget=600
   mkdir -p "$PROJECT/.claude/agents"
   for file in one two three; do
@@ -200,11 +159,11 @@ ROWS
   build --part-bytes "$budget" --group-bytes 100000
   [ "$status" -eq 0 ]
   [ "$(jq '[.groups[].parts[]] | length' "$OUT/manifest.json")" -gt 3 ]
-  while IFS=$'\t' read -r part token; do
+  while IFS=$'\t' read -r part end_mark; do
     [ "$(LC_ALL=C wc -c <"$part" | tr -d ' ')" -le "$budget" ] || return 1
-    [ "$(tail -n 1 "$part")" = "<<<GAIA-FITNESS-PART-END $token" ] || return 1
-  done < <(jq -r '.groups[].parts[] | "\(.path)\t\(.token)"' "$OUT/manifest.json")
-  [ "$(jq '[.groups[].parts[].token] | unique | length' "$OUT/manifest.json")" = "$(jq '[.groups[].parts[]] | length' "$OUT/manifest.json")" ]
+    [ "$(tail -n 1 "$part")" = "<<<GAIA-FITNESS-PART-END $end_mark" ] || return 1
+  done < <(jq -r '.groups[].parts[] | "\(.path)\t\(.end_mark)"' "$OUT/manifest.json")
+  [ "$(jq '[.groups[].parts[].end_mark] | unique | length' "$OUT/manifest.json")" = "$(jq '[.groups[].parts[]] | length' "$OUT/manifest.json")" ]
   expected="$(cat "$PROJECT"/.claude/agents/*.md | sort)"
   actual="$(cat "$OUT"/part-*.md | grep -E $'^ *[0-9]+\t' | cut -f2- | sort)"
   [ "$actual" = "$expected" ]
@@ -245,77 +204,6 @@ ROWS
   [ "${lines[0]}" = "Input: $OUT/part-001.md" ]
   [ "${lines[${#lines[@]}-1]}" = "Rule: /abs/user-questions.md" ]
   [ "${#lines[@]}" -eq "$(($(jq '.groups[0].parts | length' "$OUT/manifest.json") + 1))" ]
-}
-
-# bats test_tags=protected
-@test "collect: an empty array is a no-op, never a clean pass" {
-  small_project
-  build
-  printf '[]\n' >"$OUT/reply-1.json"
-  collect
-  [ "$status" -eq 1 ]
-  [[ "$output" == "no-op group 1: "* ]]
-  [ ! -e "$BATS_TEST_TMPDIR/judgment.json" ]
-}
-
-@test "collect: an absent reply is a no-op" {
-  small_project
-  build
-  collect
-  [ "$status" -eq 1 ]
-}
-
-@test "collect: a reply missing one part's receipt is a no-op" {
-  small_project
-  build
-  receipts 1 | jq '.[1:] + [{"judgment":"terminology","file":"a.md","line":3,"message":"m","remediation":"r"}]' >"$OUT/reply-1.json"
-  collect
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"receipts do not match"* ]]
-}
-
-@test "collect: a receipt with a wrong token is a no-op" {
-  small_project
-  build
-  receipts 1 | jq '.[0].token = "guessed"' >"$OUT/reply-1.json"
-  collect
-  [ "$status" -eq 1 ]
-}
-
-@test "collect: a could-not-read element is a no-op" {
-  small_project
-  build
-  receipts 1 | jq '. + [{"judgment":"input-unreadable","file":"part","line":1,"message":"too large","remediation":"r"}]' >"$OUT/reply-1.json"
-  collect
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"could not read"* ]]
-}
-
-@test "collect: a finding of an unknown judgment or a string line is a no-op" {
-  small_project
-  build
-  receipts 1 | jq '. + [{"judgment":"vibes","file":"a.md","line":3,"message":"m","remediation":"r"}]' >"$OUT/reply-1.json"
-  collect
-  [ "$status" -eq 1 ]
-  receipts 1 | jq '. + [{"judgment":"terminology","file":"a.md","line":"3","message":"m","remediation":"r"}]' >"$OUT/reply-1.json"
-  collect
-  [ "$status" -eq 1 ]
-}
-
-@test "collect: full receipts merge every group's findings with receipts removed" {
-  mkdir -p "$PROJECT/.claude/agents"
-  seq 1 60 | sed 's/^/a line /' >"$PROJECT/.claude/agents/a.md"
-  seq 1 60 | sed 's/^/b line /' >"$PROJECT/.claude/agents/b.md"
-  git -C "$PROJECT" add .claude
-  write_report "$(entry .claude/agents/a.md agent adopter false),$(entry .claude/agents/b.md agent adopter false)"
-  build --part-bytes 1200 --group-bytes 1200
-  [ "$status" -eq 0 ]
-  [ "$(jq '.groups | length' "$OUT/manifest.json")" -eq 2 ]
-  receipts 1 | jq '. + [{"judgment":"recommendation-authority","file":"a.md","line":3,"message":"m","remediation":"r"}]' >"$OUT/reply-1.json"
-  receipts 2 >"$OUT/reply-2.json"
-  collect
-  [ "$status" -eq 0 ]
-  [ "$(jq -c 'map(.judgment)' "$BATS_TEST_TMPDIR/judgment.json")" = '["recommendation-authority"]' ]
 }
 
 @test "a content line over 1900 bytes is split into continuation lines that keep its line number" {

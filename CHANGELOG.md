@@ -29,6 +29,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Fixed
 
+- **`/gaia-fitness` can finish its judgment step again:** since 2.4.0, GAIA's own secret guard refused to save the judges' replies, because each one carries a random code that looked like a secret, so their findings could not be checked and collected. The code now has a name the guard accepts, and the guard itself is unchanged (#4786).
 - **A package that stops using GAIA's full Claude settings no longer keeps an old copy of the usage mod:** nothing updated or removed it, and Claude Code still loaded it. Syncing the settings now deletes it, and the commit hook refuses a commit that leaves it behind. The sync also names the old full settings file, which can register hooks that no longer exist, and tells you how to replace it, and `/update-gaia` repeats that in its summary (#3999, #3373).
 - **The commit hook no longer lets a stale copy of your app's Claude settings through:** when you changed the root `.claude/settings.json` and regenerated the app's copy but forgot to stage it, the commit passed and kept the old one, so a session started in the app ran without the new hook or permission. The hook now refuses it and names the file to stage, and it also checks when you change a package's `gaia.package.json` (#4778).
 

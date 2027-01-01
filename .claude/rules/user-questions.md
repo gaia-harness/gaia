@@ -3,6 +3,7 @@ paths:
   - '.claude/skills/**'
   - '.claude/commands/**'
   - '.claude/agents/**'
+  - '.claude/doctrine/rate-limit-checkpoint.md'
   - 'apps/web/.claude/skills/**'
   - 'wiki/concepts/PR Merge Workflow.md'
   - 'wiki/concepts/Audit Disposition and Debt Fix.md'
