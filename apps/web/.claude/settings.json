@@ -1,4 +1,5 @@
 {
+  "$comment": "gaia-generated-settings: written by gaia packages sync-settings, which replaces any edit",
   "permissions": {
     "allow": [
       "Bash(bash .gaia/scripts/audit-noop-detect.sh:*)",

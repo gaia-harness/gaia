@@ -57712,6 +57712,7 @@ var buildPermissions = (rootPermissions, overlay, prefix) => {
   }
   return permissions;
 };
+var FULL_MARKER = "gaia-generated-settings";
 var generateSettings = (rootSettings, overlayInput, packagePath) => {
   const depth = packagePath.split("/").length;
   const prefix = "../".repeat(depth);
@@ -57726,9 +57727,11 @@ var generateSettings = (rootSettings, overlayInput, packagePath) => {
     ),
     `${"../".repeat(depth - 1)}..`
   ]);
-  const output2 = {};
+  const comment = `${FULL_MARKER}: written by gaia packages sync-settings, which replaces any edit`;
+  const output2 = { $comment: comment };
   for (const [key, value] of Object.entries(rootSettings)) {
-    if (key === "sandbox") {
+    if (key === "$comment") {
+    } else if (key === "sandbox") {
       output2[key] = reanchorSandbox(value, prefix);
     } else if (key === "env") {
       output2[key] = mergeEnvironment(value, overlay.env);
@@ -64846,8 +64849,9 @@ var HELP_TEXT21 = `Usage: gaia packages sync-settings [--check] [--repo-root <pa
   Generates <package>/.claude/settings.json for every registered package not
   at the repo root. A web-stack or generatedSettings member gets the full file,
   from .claude/settings.json plus the package's optional
-  .claude/settings.overlay.json; every other member gets a warning stub, and a
-  hand-written file there is left alone.
+  .claude/settings.overlay.json; every other member gets a warning stub, which
+  also replaces a full file generated there before. A hand-written file there is
+  left alone.
 
   Claude Code loads a mod only from the folder a session starts in, so a member
   with the full file also gets a copy of ${USAGE_MOD_FOLDER}/. Edit the
@@ -64949,8 +64953,9 @@ var isStale2 = (repoRoot, generated) => {
   if (generated.kind === "full") {
     return current !== generated.content;
   }
-  return current === void 0 || current.includes(STUB_MARKER) && current !== generated.content;
+  return current === void 0 || [FULL_MARKER, STUB_MARKER].some((marker) => current.includes(marker)) && current !== generated.content;
 };
+var isFailing = (repoRoot, { file: file2, kind }) => kind === "full" || (currentContent(path164.join(repoRoot, file2)) ?? "").includes(FULL_MARKER);
 var isLeftoverFullFile = (repoRoot, { file: file2 }) => {
   const current = currentContent(path164.join(repoRoot, file2)) ?? "";
   const packagePath = path164.posix.dirname(path164.posix.dirname(file2));
@@ -65011,11 +65016,13 @@ var run27 = (args) => {
     (candidate2) => isStale2(repoRoot, candidate2)
   );
   if (options.check) {
-    for (const { file: file2, member } of stale.filter(({ kind }) => kind === "stub")) {
+    const failing2 = stale.filter((candidate2) => isFailing(repoRoot, candidate2));
+    for (const { file: file2, member } of stale.filter(
+      (candidate2) => !failing2.includes(candidate2)
+    )) {
       process.stdout.write(`stub-stale	${member}	${file2}
 `);
     }
-    const failing2 = stale.filter(({ kind }) => kind === "full");
     if (failing2.length === 0) {
       process.stdout.write("settings up to date\n");
       return EXIT_CODES.OK;

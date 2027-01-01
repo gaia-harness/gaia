@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-10-03
-updated: 2026-12-31
+updated: 2027-01-02
 tags: [concept, monorepo, guards, claude]
 ---
 
@@ -38,7 +38,7 @@ A guard never guesses a layout. An absent registry means the built-in default re
 
 Harness workflows run from a root launch. An `apps/web/` launch supports frontend work through commit: it loads `apps/web/CLAUDE.md`, the frontend rules and skills, and the generated `apps/web/.claude/settings.json`. That scope covers web-stack members and members that opt in with `generatedSettings`. The root settings reach such a member only through `gaia packages sync-settings`, which regenerates its file from the root file plus `<member>/.claude/settings.overlay.json`; run it after any change to the root `.claude/settings.json`. The same command copies the root's usage mod, `.claude/skills/gaia-usage/`, into the member, because Claude Code loads a mod only from the folder a session starts in; run it after any change to that folder too. `.gaia/scripts/check-settings-drift.sh` fails the commit when a generated file and its source disagree, or when the regenerated file, or a file it is generated from, is not staged.
 
-Every other registered member carries a warning stub instead: a settings file that tells a session launched there to work from the root, restores no guard, and is never written over a settings file you wrote by hand.
+Every other registered member carries a warning stub instead: a settings file that tells a session launched there to work from the root, restores no guard, and is never written over a settings file you wrote by hand. When a member stops taking the full file, the sync replaces it with the stub, and `--check` fails until then. It knows the full file by the marker in its `$comment`, so a copy you want to keep as your own must lose that key.
 
 ## Adding an app or package
 

@@ -15,7 +15,7 @@
 # A member that is not web-stack and has not opted in carries a warning stub
 # instead of the generated file. A missing or edited stub prints one warning naming the member and
 # leaves the exit status alone; a current stub and a hand-written file are
-# silent.
+# silent. A full generated file left there fails check 1.
 #
 # Two checks per registered web-stack or opted-in package whose path is not `.`:
 #   1. `gaia packages sync-settings --check`: the generated file, and the
@@ -195,7 +195,15 @@ while IFS="$(printf '\t')" read -r package_name package_path; do
     report_unstaged "$generated_problem" "$package_path/.claude/skills/gaia-usage"
   fi
   # Only a member with full generated settings owes the file and its entries.
-  gaia_package_wants_settings "$package_name" || continue
+  if ! gaia_package_wants_settings "$package_name"; then
+    # Check 1 reads the disk, where the stub already replaced the old full file.
+    # The text is FULL_MARKER in .gaia/cli/src/packages/settings-transform.ts.
+    if [ "$check_staged" -eq 1 ] && [ "$generator_status" -eq 0 ] &&
+      git -C "$root" show ":$package_path/.claude/settings.json" 2>/dev/null | grep -F gaia-generated-settings >/dev/null; then
+      report_unstaged "$generated_problem" "$package_path/.claude/settings.json"
+    fi
+    continue
+  fi
   if [ "$check_staged" -eq 1 ] && [ "$generator_status" -eq 0 ]; then
     # Joined in two steps: the release check reads a `.claude/` literal as a
     # root path, and the root has no overlay to ship.
