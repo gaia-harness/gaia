@@ -206,7 +206,7 @@ gaia_jobs() {
   printf '%s\n' 'on:' '  pull_request:' "    branches: ${1:-[main]}" 'jobs:' '  one:' '    name: Vitest and Playwright' '  two:' '    name: Run Chromatic' >"$STUB_DIRECTORY/tests.yml"
 }
 
-# checks <Vitest bucket> <Chromatic bucket>, beside a GAIA job that passed.
+# checks <Vitest bucket> <Chromatic bucket>
 checks() {
   printf '[{"name":"Vitest and Playwright","bucket":"%s"},{"name":"Run Chromatic","bucket":"%s"}]\n' "$1" "$2" \
     >"$STUB_DIRECTORY/checks.json"

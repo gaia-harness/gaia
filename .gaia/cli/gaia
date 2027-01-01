@@ -78304,7 +78304,6 @@ var collectScope = (options) => {
 var REGULAR_ENTRY = /^100\d{3} (?<object>[\da-f]+) 0\t(?<path>.+)$/s;
 var NEWLINE_BYTE2 = 10;
 var BATCH_BYTES = 16 * 1024 * 1024;
-var ANSWER_OVERHEAD_BYTES = 128;
 var toInput = (objects) => objects.map((object2) => `${object2}
 `).join("");
 var blobSize = (object2, header) => {
@@ -78335,9 +78334,11 @@ var toBatches = (root, objects) => {
 var readBatch = (root, batch) => {
   const output2 = execGaiaGitBytes(["cat-file", "--batch"], root, {
     input: toInput(batch.map(({ object: object2 }) => object2)),
+    // Node counts stderr against this limit too, so git's warnings, trace
+    // lines and answer headers need room beyond the content.
     maxBufferBytes: batch.reduce(
-      (bytes, { size }) => bytes + size + ANSWER_OVERHEAD_BYTES,
-      0
+      (bytes, { size }) => bytes + size,
+      MAX_GIT_BUFFER_BYTES
     )
   });
   let offset = 0;

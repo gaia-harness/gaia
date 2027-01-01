@@ -1,3 +1,4 @@
+import {MAX_GIT_BUFFER_BYTES} from '../util/git-buffer.js';
 import {execGaiaGitBytes, execGaiaGitRaw} from '../util/git-env.js';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 
@@ -17,9 +18,6 @@ const NEWLINE_BYTE = 0x0a;
 // How much blob content one `cat-file` call answers with. A larger blob is
 // asked for alone, and the output buffer is sized to it.
 const BATCH_BYTES = 16 * 1024 * 1024;
-
-// More than the `<object> blob <size>` line and the two newlines of an answer.
-const ANSWER_OVERHEAD_BYTES = 128;
 
 type Blob = {object: string; size: number};
 
@@ -62,9 +60,11 @@ const toBatches = (root: string, objects: readonly string[]): Blob[][] => {
 const readBatch = (root: string, batch: readonly Blob[]): Buffer[] => {
   const output = execGaiaGitBytes(['cat-file', '--batch'], root, {
     input: toInput(batch.map(({object}) => object)),
+    // Node counts stderr against this limit too, so git's warnings, trace
+    // lines and answer headers need room beyond the content.
     maxBufferBytes: batch.reduce(
-      (bytes, {size}) => bytes + size + ANSWER_OVERHEAD_BYTES,
-      0
+      (bytes, {size}) => bytes + size,
+      MAX_GIT_BUFFER_BYTES
     ),
   });
   let offset = 0;

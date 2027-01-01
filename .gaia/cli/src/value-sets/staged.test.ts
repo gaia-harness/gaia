@@ -76,6 +76,15 @@ describe('gaia value-sets --staged', () => {
     expect(execute(root, ['--staged'])).toMatchObject({code: 0, stderr: ''});
   });
 
+  test('a staged run that reads a single file passes while git writes trace lines to stderr', () => {
+    const root = buildTree({'.gaia/value-sets.json': '{"version":1}'});
+
+    execFileSync('git', ['add', '--', '.gaia/value-sets.json'], {cwd: root});
+    vi.stubEnv('GIT_TRACE2', '1');
+
+    expect(execute(root, ['--staged'])).toMatchObject({code: 0, stderr: ''});
+  });
+
   test('a staged run that cannot read its scope holds up only a commit that changes a file it reads', () => {
     const root = buildTree(
       {'a.ts': 'export const x = 1;\n', 'bin/tool': '#!/bin/sh\necho 1\n'},
