@@ -2,6 +2,8 @@
 
 `/setup-gaia` Phase 5 runs this for the `required-ci-checks` feature. It makes the jobs of `.github/workflows/tests.yml` that the feature's `checks` list in `.gaia/setup-features.json` names required on the default branch, beside `GAIA-Audit`. Never add `Run Chromatic` to that list: it is optional, and a project out of snapshots could merge nothing.
 
+Contents: Detect; Register; A listed check that is not required yet; Record.
+
 ## Detect
 
 ```bash

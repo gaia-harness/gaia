@@ -1,6 +1,6 @@
 ---
 name: distribution-vet
-description: Maintainer-only. Classifies every file that would newly ship to adopters against the written distribution-boundary categories, withholds by default when none matches cleanly, and asks the maintainer only where the taxonomy does not settle it, so the release CLI can produce a manifest.
+description: Maintainer-only. Classifies every file that would newly ship to adopters against the written distribution-boundary categories, withholds by default when none matches cleanly, and asks the maintainer to confirm every file that would ship and to settle any the categories leave open, so the release CLI can produce a manifest.
 disable-model-invocation: true
 ---
 

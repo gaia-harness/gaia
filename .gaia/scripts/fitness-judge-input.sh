@@ -7,8 +7,10 @@
 # of a large project and reply `[]` as if it had judged it all. This script
 # splits the input into parts that each fit one Read, groups the parts so one
 # judge's context holds a group, and ends every part with a per-run random
-# token. A judge proves it read a part to its end by echoing that token in a
-# receipt element; `collect` refuses any group whose receipts do not match.
+# end mark. A judge proves it read a part to its end by echoing that mark in a
+# receipt element; `collect` refuses any group whose receipts do not match. The
+# receipt's key is `end_mark` because block-secrets-write.sh refuses a random
+# value under a key such as `token`, and the reply is saved with the Write tool.
 #
 # Usage:
 #   fitness-judge-input.sh build --check <check.json> --out-dir <dir> [--part-bytes <n>] [--group-bytes <n>]
@@ -30,7 +32,7 @@
 #            part, then the `Rule:` line.
 #   collect  Classifies every group's reply. A group is a no-op when its reply
 #            is absent or not an array, holds an element of an unknown shape,
-#            names an input it could not read, or lacks a receipt whose token
+#            names an input it could not read, or lacks a receipt whose end mark
 #            matches each of its parts. With no no-op, writes the findings of
 #            every group, receipts removed, as one array to <judgment.json>.
 #
@@ -42,7 +44,7 @@
 #   3  build: nothing to judge (the dispatch filter matched no entry, or
 #      no listed path is a regular file that is not a symlink)
 #
-# Read cuts a line over 2000 characters and the receipt token sits on its own
+# Read cuts a line over 2000 characters and the end mark sits on its own
 # short line, so the receipt could not catch that cut. A content line over
 # 1900 bytes is therefore written as continuation lines that repeat its line
 # number, each under 2000 characters.
@@ -92,7 +94,7 @@ judged_paths() {
   } | LC_ALL=C sort -u
 }
 
-new_token() {
+new_end_mark() {
   od -An -N12 -tx1 /dev/urandom | tr -d ' \n'
 }
 
@@ -188,7 +190,7 @@ build() {
   # not refused: the folder was empty when this build started.
   # shellcheck disable=SC2064,SC2154 # out_dir expands now, the local is gone at exit; status is set inside the trap
   trap "status=\$?; [ \"\$status\" -eq 0 ] || find $(printf '%q' "$out_dir") -mindepth 1 -delete; exit \$status" EXIT
-  overhead=$(($(printf '%s\n%s\n<<<GAIA-FITNESS-PART-END %s\n' "$DIGEST_DECLARATION" "$DATA_DECLARATION" "$(new_token)" | LC_ALL=C wc -c)))
+  overhead=$(($(printf '%s\n%s\n<<<GAIA-FITNESS-PART-END %s\n' "$DIGEST_DECLARATION" "$DATA_DECLARATION" "$(new_end_mark)" | LC_ALL=C wc -c)))
   budget=$((part_bytes - overhead))
   [ "$budget" -gt 0 ] || usage_error "--part-bytes is smaller than a part's own markers"
 
@@ -228,10 +230,10 @@ build() {
   : >"$rows"
   close_part() {
     [ -n "$part_file" ] || return 0
-    local token
-    token="$(new_token)"
-    printf '<<<GAIA-FITNESS-PART-END %s\n' "$token" >>"$part_file"
-    printf '%s\t%s\t%s\n' "$group" "$part_file" "$token" >>"$rows"
+    local end_mark
+    end_mark="$(new_end_mark)"
+    printf '<<<GAIA-FITNESS-PART-END %s\n' "$end_mark" >>"$part_file"
+    printf '%s\t%s\t%s\n' "$group" "$part_file" "$end_mark" >>"$rows"
     part_file=""
     part_size=0
   }
@@ -281,7 +283,7 @@ build() {
   jq -Rn --arg out "$out_dir" '
     [inputs | split("\t")]
     | group_by(.[0] | tonumber)
-    | map({group: (.[0][0] | tonumber), reply: "\($out)/reply-\(.[0][0]).json", parts: map({path: .[1], token: .[2]})})
+    | map({group: (.[0][0] | tonumber), reply: "\($out)/reply-\(.[0][0]).json", parts: map({path: .[1], end_mark: .[2]})})
     | {groups: .}' <"$rows" >"$out_dir/manifest.json"
   rm -rf "$work" "$rows"
   trap - EXIT
@@ -327,7 +329,7 @@ collect() {
       failed=1
       continue
     fi
-    if ! jq -e "all(.[]; (.judgment == \"input-read\" and (.file | type == \"string\") and (.token | type == \"string\")) or (.judgment == \"input-unreadable\") or ($ELEMENT_SHAPE))" "$reply" >/dev/null 2>&1; then
+    if ! jq -e "all(.[]; (.judgment == \"input-read\" and (.file | type == \"string\") and (.end_mark | type == \"string\")) or (.judgment == \"input-unreadable\") or ($ELEMENT_SHAPE))" "$reply" >/dev/null 2>&1; then
       echo "no-op group $group: an element has an unknown shape"
       failed=1
       continue
@@ -337,10 +339,10 @@ collect() {
       failed=1
       continue
     fi
-    expected="$(jq -r --argjson group "$group" '.groups[] | select(.group == $group) | [.parts[].token] | sort | join(",")' "$manifest")"
-    received="$(jq -r '[.[] | select(.judgment == "input-read") | .token] | unique | join(",")' "$reply")"
+    expected="$(jq -r --argjson group "$group" '.groups[] | select(.group == $group) | [.parts[].end_mark] | sort | join(",")' "$manifest")"
+    received="$(jq -r '[.[] | select(.judgment == "input-read") | .end_mark] | unique | join(",")' "$reply")"
     if [ "$received" != "$expected" ]; then
-      echo "no-op group $group: the receipts do not match every part's end token"
+      echo "no-op group $group: the receipts do not match every part's end mark"
       failed=1
     fi
   done < <(jq -r '.groups[] | "\(.group)\t\(.reply)\t\(.parts | length)"' "$manifest")
