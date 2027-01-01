@@ -2,9 +2,8 @@
 #
 # Right side of the GAIA statusline: the GAIA nudges, read from the TTL-cached
 # refresher and fitted to the statusline row (COLUMNS less Claude Code's
-# built-in spacing, see gaia_statusline_measure_left). Unlike the left side,
-# which a developer's own global statusLine.command can replace, the right side
-# always renders. Sourced by gaia-statusline.sh as
+# built-in spacing, see gaia_statusline_measure_left). A developer's own global
+# statusLine.command can replace the left side, never this one. Sourced by gaia-statusline.sh as
 # "$GAIA_DIRECTORY/statusline/gaia-statusline-right.sh"; defines its functions
 # and runs nothing at source time.
 #

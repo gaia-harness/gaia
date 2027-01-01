@@ -16,7 +16,7 @@
 #      windows).
 #   3. Last resort, when that cannot render → bare "Claude Code" label.
 #
-# Whatever the left side is, the right side always renders. The context
+# The right side does not depend on which left side renders. The context
 # percentage and the usage windows are only drawn, never written (see
 # rate-limits-reading.sh for the windows).
 #
