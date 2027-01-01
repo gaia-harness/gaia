@@ -17,7 +17,7 @@ PRINT_PINS=(
   ".claude/rules/user-questions.md|^## Printing a review list|^## |in plain words with no internal ids"
 )
 # The trees the user-questions rule governs, minus the vendored playwright-cli
-# skill, plus the wiki pages Claude executes that exist in an adopter tree.
+# skill, plus the single pages Claude executes that exist in an adopter tree.
 # Keep in step with the rule's paths: frontmatter, except `.claude/commands`:
 # GAIA keeps nothing there, and the rule names it for a project's own files.
 SWEPT_DIRS=(
@@ -25,7 +25,8 @@ SWEPT_DIRS=(
   .claude/agents
   apps/web/.claude/skills
 )
-SWEPT_WIKI_PAGES=(
+SWEPT_PAGES=(
+  ".claude/doctrine/rate-limit-checkpoint.md"
   "wiki/concepts/PR Merge Workflow.md"
   "wiki/concepts/Audit Disposition and Debt Fix.md"
   "wiki/concepts/Workflow Doctrine.md"
@@ -74,7 +75,7 @@ swept_files() {
     [ -d "$root/$directory" ] || continue
     find "$root/$directory" -name '*.md' -not -path '*/playwright-cli/*'
   done
-  for page in "${SWEPT_WIKI_PAGES[@]}"; do
+  for page in "${SWEPT_PAGES[@]}"; do
     if [ -f "$root/$page" ]; then
       printf '%s\n' "$root/$page"
     fi
