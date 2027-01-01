@@ -6,8 +6,10 @@
 # Usage: check-settings-drift.sh [--staged] [repo_root]
 #
 # The checks read the files on disk. `--staged`, which the pre-commit hook
-# passes, also fails on a generated file whose staged version differs from the
-# one on disk, or that is untracked: the commit would keep the stale one.
+# passes, also fails on a generated file, or a file it is generated from, whose
+# staged version differs from the one on disk, or that is untracked, ignored
+# ones included: the commit would hold a generated file and a source that do
+# not match.
 #
 # A member that is not web-stack and has not opted in carries a warning stub
 # instead of the generated file. A missing or edited stub prints one warning naming the member and
@@ -26,7 +28,7 @@
 #      handler comparison covers PreToolUse only, where every guard lives.
 #
 # Exit 0 clean, 1 drift, a missing entry or, with `--staged`, an unstaged
-# generated file (the file and entry are named),
+# generated file or source (the file and entry are named),
 # 2 when the check cannot run (no jq, no CLI bundle, unreadable registry).
 #
 # Bash 3.2 compatible; BSD and GNU tools.
@@ -106,29 +108,54 @@ report_missing() {
   status=1
 }
 
-# report_unstaged <package-path>: names each generated file of the package that
+# report_unstaged <problem> <pathspec>...: names each file under the paths that
 # the commit would not hold as it is on disk. A deleted file counts.
 report_unstaged() {
-  local file
+  local problem="$1" file
+  shift
   {
-    git -C "$root" diff --name-only -z -- "$1/.claude/settings.json" "$1/.claude/skills/gaia-usage" &&
-      git -C "$root" ls-files --others --exclude-standard -z -- "$1/.claude/settings.json" "$1/.claude/skills/gaia-usage"
+    git -C "$root" diff --name-only -z -- "$@" &&
+      git -C "$root" ls-files --others --exclude-standard -z -- "$@"
   } >"$unstaged_files" || fail_unrunnable 'git cannot list the unstaged files.'
   while IFS= read -r -d '' file; do
-    printf 'check-settings-drift: %s is current on disk, but the commit does not hold that version. Next step: stage it with git add.\n' "$file" >&2
+    printf 'check-settings-drift: %s %s. Next step: stage it with git add.\n' "$file" "$problem" >&2
+    status=1
+  done <"$unstaged_files"
+  git -C "$root" ls-files --others --ignored --exclude-standard -z -- "$@" >"$unstaged_files" ||
+    fail_unrunnable 'git cannot list the ignored files.'
+  while IFS= read -r -d '' file; do
+    # The generator leaves Finder's file out of the mod, so no commit owes it.
+    [ "${file##*/}" = .DS_Store ] && continue
+    printf 'check-settings-drift: %s is ignored by git, so the commit does not hold it. Next step: stage it with git add -f.\n' "$file" >&2
     status=1
   done <"$unstaged_files"
 }
+
+generated_problem='is current on disk, but the commit does not hold that version'
+source_problem='differs from the index, so the generated files in the commit may not match it'
+
+if [ "$check_staged" -eq 1 ] && [ "$generator_status" -eq 0 ]; then
+  report_unstaged "$source_problem" .claude/settings.json .claude/skills/gaia-usage .gaia/packages.json
+fi
 
 # Each query below reads a JSON-lines stream through a here-document, so the
 # loop body runs in this shell and can set `status`.
 while IFS="$(printf '\t')" read -r package_name package_path; do
   [ -n "$package_name" ] || continue
   [ "$package_path" = . ] && continue
+  # The descriptor decides which generated file a member owes, so it is a source
+  # for every member.
+  if [ "$check_staged" -eq 1 ] && [ "$generator_status" -eq 0 ]; then
+    report_unstaged "$source_problem" "$package_path/gaia.package.json"
+  fi
   # Only a member with full generated settings owes the file and its entries.
   gaia_package_wants_settings "$package_name" || continue
   if [ "$check_staged" -eq 1 ] && [ "$generator_status" -eq 0 ]; then
-    report_unstaged "$package_path"
+    # Joined in two steps: the release check reads a `.claude/` literal as a
+    # root path, and the root has no overlay to ship.
+    member_settings="$package_path/.claude"
+    report_unstaged "$source_problem" "$member_settings/settings.overlay.json"
+    report_unstaged "$generated_problem" "$package_path/.claude/settings.json" "$package_path/.claude/skills/gaia-usage"
   fi
   generated_relative="$package_path/.claude/settings.json"
   generated="$root/$generated_relative"

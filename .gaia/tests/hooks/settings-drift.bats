@@ -247,6 +247,32 @@ regenerate() {
   [ "$status" -eq 0 ]
 }
 
+# bats test_tags=protected
+@test "the hook refuses a commit that leaves a source unstaged or an ignored copy out" {
+  local copy=apps/web/.claude/skills/gaia-usage/hooks/register.js
+  build_tree
+  jq '.permissions.deny += ["Edit(extra/**)"]' "$TREE/.claude/settings.json" >"$TREE/changed.json"
+  mv "$TREE/changed.json" "$TREE/.claude/settings.json"
+  mkdir -p "$TREE/.claude/skills"
+  cp -R "$REPO_ROOT/.claude/skills/gaia-usage" "$TREE/.claude/skills/"
+  regenerate
+  printf 'apps/web/.claude/skills/\n.DS_Store\n' >>"$TREE/.git/info/exclude"
+  printf 'x' >"$TREE/apps/web/.claude/skills/gaia-usage/.DS_Store"
+  git -C "$TREE" add apps/web/.claude/settings.json .claude/skills
+
+  run_hook
+  [ "$status" -ne 0 ]
+  grep -qF -- ".claude/settings.json differs from the index" <<<"$output"
+  grep -qF -- "$copy is ignored by git" <<<"$output"
+  grep -qF -- ".DS_Store" <<<"$output" && return 1
+
+  git -C "$TREE" add .claude/settings.json
+  git -C "$TREE" add -f "$copy" apps/web/.claude/skills/gaia-usage/hooks/hooks.json \
+    apps/web/.claude/skills/gaia-usage/.claude-plugin/plugin.json
+  run_hook
+  [ "$status" -eq 0 ]
+}
+
 @test "a descriptor change that opts a package in to full settings is drift until regenerated" {
   local descriptor=apps/web/gaia.package.json
   build_tree

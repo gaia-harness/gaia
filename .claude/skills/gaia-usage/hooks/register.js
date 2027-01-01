@@ -1,7 +1,7 @@
 // Stores the account's usage windows for the session, through the write command
 // of .gaia/scripts/rate-limits.sh. It is the only writer of that reading: no
 // hook input or transcript carries the figures, and this API has them in the
-// terminal and in headless runs.
+// terminal and in headless runs. Claude Desktop is not verified.
 
 const COMMAND_TIMEOUT_MILLISECONDS = 5000;
 
@@ -24,7 +24,13 @@ const toReading = (rateLimits) =>
 // from the copy in an app's folder and the session's directory can change.
 const writeReading = async ($, sessionId, reading) => {
   const checkout = await $.process.run(
-    ['git', '-C', $.plugin.root, 'rev-parse', '--show-toplevel'],
+    // With `GIT_DIR` set and no work tree named, git prints the `-C` folder
+    // itself, so the inherited variables are dropped.
+    [
+      'env',
+      ...['-u', 'GIT_DIR', '-u', 'GIT_WORK_TREE', '-u', 'GIT_COMMON_DIR'],
+      ...['git', '-C', $.plugin.root, 'rev-parse', '--show-toplevel'],
+    ],
     {timeoutMs: COMMAND_TIMEOUT_MILLISECONDS}
   );
   const root = checkout.stdout.trim();

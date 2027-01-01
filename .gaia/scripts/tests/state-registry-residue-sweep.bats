@@ -307,16 +307,14 @@ shipped_classify() {
   [ -f "$LOCAL_ROOT/$legacy" ] || { echo "legacy file deleted before the folder existed"; return 1; }
   [ -f "$LOCAL_ROOT/$legacy.tmp.123" ] || { echo "legacy temporary deleted before the folder existed"; return 1; }
 
-  # A render writes the session's own file and leaves the legacy file alone.
-  json=$(jq -n --arg current_directory "$SWEEP_REPO" --arg session_id "$session_id" --argjson resets_at $((now + 187230)) \
-    '{session_id: $session_id, workspace: {current_dir: $current_directory}, model: {display_name: "Claude Opus"}, effort: {level: "xhigh"},
-      context_window: {used_percentage: 21, context_window_size: 1000000},
-      rate_limits: {seven_day: {used_percentage: 22, resets_at: $resets_at}}}')
-  PAYLOAD="$json" run env -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CONFIG_DIR HOME="$BATS_TEST_TMPDIR" TZ=UTC COLUMNS=300 GAIA_RATE_LIMITS_NOW="$now" \
-    "$BASH" -c "printf '%s' \"\$PAYLOAD\" | bash '$REPO_ROOT/.gaia/statusline/gaia-statusline.sh'"
-  [ "$status" -eq 0 ] || { echo "render: $output"; return 1; }
+  # A write stores the session's own file and leaves the legacy file alone.
+  json=$(jq -nc --argjson resets_at $((now + 187230)) \
+    '{windows: {seven_day: {used_percentage: 22, resets_at: $resets_at}}}')
+  run env GAIA_RATE_LIMITS_NOW="$now" \
+    "$BASH" -c 'cd "$1" && "$BASH" "$2/.gaia/scripts/rate-limits.sh" write "$3" "$4"' _ "$SWEEP_REPO" "$REPO_ROOT" "$session_id" "$json"
+  [ "$status" -eq 0 ] || { echo "write: $output"; return 1; }
   [ "$(jq -r '.windows.seven_day.used_percentage' "$LOCAL_ROOT/cache/shared/rate-limits/$session_id.json")" = 22 ] || return 1
-  [ "$(cat "$LOCAL_ROOT/$legacy")" = "$legacy_before" ] || { echo "legacy file changed by a render"; return 1; }
+  [ "$(cat "$LOCAL_ROOT/$legacy")" = "$legacy_before" ] || { echo "legacy file changed by a write"; return 1; }
   run --separate-stderr env -u CLAUDE_CODE_SESSION_ID GAIA_RATE_LIMITS_NOW="$now" TZ=UTC \
     "$BASH" -c 'cd "$1" && "$BASH" "$2/.gaia/scripts/rate-limits.sh" read' _ "$SWEEP_REPO" "$REPO_ROOT"
   [ "$status" -eq 0 ] || return 1

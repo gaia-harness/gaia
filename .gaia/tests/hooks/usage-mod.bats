@@ -59,6 +59,12 @@ windows_of() {
   done
 }
 
+@test "a session that inherits GIT_DIR still stores its reading" {
+  export GIT_DIR="$MAIN/.git"
+  drive "$MAIN/.claude/skills/gaia-usage" "$(jq -nc --arg session "$SESSION_A" '[{session: $session, measure: [{kind: "seven_day", percentUsed: 7, resetsAt: "2026-11-26T16:00:00Z"}]}]')"
+  [ "$(windows_of "$SESSION_A")" = '{"seven_day":[7,1795708800]}' ]
+}
+
 @test "a plan without a 5-hour window stores the 7-day one alone, and no window at all stores nothing" {
   drive "$MAIN/.claude/skills/gaia-usage" "$(jq -nc --arg first "$SESSION_A" --arg second "$SESSION_B" '[
     {session: $first, measure: [{kind: "seven_day", percentUsed: 7, resetsAt: "2026-11-26T16:00:00Z"}]},
@@ -90,6 +96,7 @@ windows_of() {
 
   mkdir "$TEMPORARY_DIRECTORY/no-bash"
   ln -s "$(command -v git)" "$TEMPORARY_DIRECTORY/no-bash/git"
+  ln -s "$(command -v env)" "$TEMPORARY_DIRECTORY/no-bash/env"
   run --separate-stderr env PATH="$TEMPORARY_DIRECTORY/no-bash" "$(command -v node)" \
     "$REPO_ROOT/.gaia/tests/helpers/usage-mod-driver.mjs" "$MAIN/.claude/skills/gaia-usage" "$steps"
   [ "$status" -eq 0 ] || { echo "$output $stderr"; return 1; }
