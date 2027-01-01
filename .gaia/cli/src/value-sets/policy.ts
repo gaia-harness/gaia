@@ -138,7 +138,7 @@ const readStagedText = (
   staged: StagedFiles,
   relative: string
 ): string | undefined =>
-  staged.read([relative]).get(relative)?.toString('utf8');
+  new Map(staged.read([relative])).get(relative)?.toString('utf8');
 
 const loadExclude = (options: PolicyOptions): ConfigResult => {
   if (options.staged !== undefined) {

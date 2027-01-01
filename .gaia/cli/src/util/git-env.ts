@@ -13,11 +13,20 @@ import {execFileSync} from 'node:child_process';
 import type {ExecFileSyncOptionsWithBufferEncoding} from 'node:child_process';
 import {MAX_GIT_BUFFER_BYTES} from './git-buffer.js';
 
-type GitCallOptions = {input?: string; timeoutInMilliseconds?: number};
+type GitCallOptions = {
+  input?: string;
+  /** For a caller that knows how large the output is. */
+  maxBufferBytes?: number;
+  timeoutInMilliseconds?: number;
+};
 
 const callOptions = (
   cwd: string,
-  {input, timeoutInMilliseconds}: GitCallOptions
+  {
+    input,
+    maxBufferBytes = MAX_GIT_BUFFER_BYTES,
+    timeoutInMilliseconds,
+  }: GitCallOptions
 ): ExecFileSyncOptionsWithBufferEncoding => {
   const env = {...process.env};
   delete env.GIT_DIR;
@@ -33,7 +42,7 @@ const callOptions = (
     // The docblock above declares this the one chokepoint every git-shelling
     // resolver routes through, so the ceiling belongs here rather than at the
     // next caller to need it.
-    maxBuffer: MAX_GIT_BUFFER_BYTES,
+    maxBuffer: maxBufferBytes,
     stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
     timeout: timeoutInMilliseconds,
   };

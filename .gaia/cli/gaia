@@ -4046,7 +4046,11 @@ import { execFileSync } from "node:child_process";
 var MAX_GIT_BUFFER_BYTES = 64 * 1024 * 1024;
 
 // src/util/git-env.ts
-var callOptions = (cwd, { input: input2, timeoutInMilliseconds }) => {
+var callOptions = (cwd, {
+  input: input2,
+  maxBufferBytes = MAX_GIT_BUFFER_BYTES,
+  timeoutInMilliseconds
+}) => {
   const env = { ...process.env };
   delete env.GIT_DIR;
   delete env.GIT_WORK_TREE;
@@ -4060,7 +4064,7 @@ var callOptions = (cwd, { input: input2, timeoutInMilliseconds }) => {
     // The docblock above declares this the one chokepoint every git-shelling
     // resolver routes through, so the ceiling belongs here rather than at the
     // next caller to need it.
-    maxBuffer: MAX_GIT_BUFFER_BYTES,
+    maxBuffer: maxBufferBytes,
     stdio: [input2 === void 0 ? "ignore" : "pipe", "pipe", "pipe"],
     timeout: timeoutInMilliseconds
   };
@@ -77297,7 +77301,7 @@ var configSource = (options) => {
     shown: VALUE_SETS_CONFIG_PATH
   };
 };
-var readStagedText = (staged, relative) => staged.read([relative]).get(relative)?.toString("utf8");
+var readStagedText = (staged, relative) => new Map(staged.read([relative])).get(relative)?.toString("utf8");
 var loadExclude = (options) => {
   if (options.staged !== void 0) {
     const staged = readStagedText(options.staged, VALUE_SETS_CONFIG_PATH);
@@ -78247,7 +78251,8 @@ var readStagedScope = (staged, exclude) => {
       (relative) => path214.extname(relative) === "" || languageOf(relative, () => "") !== void 0
     )
   );
-  return [...contents].map(
+  return Array.from(
+    contents,
     ([relative, bytes]) => readStagedEntry(relative, bytes)
   );
 };
@@ -78298,22 +78303,54 @@ var collectScope = (options) => {
 // src/value-sets/staged.ts
 var REGULAR_ENTRY = /^100\d{3} (?<object>[\da-f]+) 0\t(?<path>.+)$/s;
 var NEWLINE_BYTE2 = 10;
-var readObjects = (root, objects) => {
+var BATCH_BYTES = 16 * 1024 * 1024;
+var ANSWER_OVERHEAD_BYTES = 128;
+var toInput = (objects) => objects.map((object2) => `${object2}
+`).join("");
+var blobSize = (object2, header) => {
+  const [, type, size] = header.split(" ");
+  if (type !== "blob") throw new Error(`git cannot read object ${object2}`);
+  return Number(size);
+};
+var toBatches = (root, objects) => {
   if (objects.length === 0) return [];
+  const headers = execGaiaGitRaw(["cat-file", "--batch-check"], root, {
+    input: toInput(objects)
+  }).split("\n");
+  const batches = [];
+  let total = 0;
+  for (const [index, object2] of objects.entries()) {
+    const size = blobSize(object2, headers[index] ?? "");
+    const batch = batches.at(-1);
+    if (batch === void 0 || total + size > BATCH_BYTES) {
+      batches.push([{ object: object2, size }]);
+      total = size;
+    } else {
+      batch.push({ object: object2, size });
+      total += size;
+    }
+  }
+  return batches;
+};
+var readBatch = (root, batch) => {
   const output2 = execGaiaGitBytes(["cat-file", "--batch"], root, {
-    input: objects.map((object2) => `${object2}
-`).join("")
+    input: toInput(batch.map(({ object: object2 }) => object2)),
+    maxBufferBytes: batch.reduce(
+      (bytes, { size }) => bytes + size + ANSWER_OVERHEAD_BYTES,
+      0
+    )
   });
   let offset = 0;
-  return objects.map((object2) => {
-    const headerEnd = output2.indexOf(NEWLINE_BYTE2, offset);
-    const [, type, size] = output2.toString("latin1", offset, headerEnd).split(" ");
-    if (type !== "blob") throw new Error(`git cannot read object ${object2}`);
-    const start = headerEnd + 1;
-    const end = start + Number(size);
-    offset = end + 1;
-    return output2.subarray(start, end);
+  return batch.map(({ size }) => {
+    const start = output2.indexOf(NEWLINE_BYTE2, offset) + 1;
+    offset = start + size + 1;
+    return output2.subarray(start, start + size);
   });
+};
+var readObjects = function* readObjects2(root, objects) {
+  for (const batch of toBatches(root, objects)) {
+    yield* readBatch(root, batch);
+  }
 };
 var CHANGE_RECORD = /^:(?<oldMode>\d+) (?<newMode>\d+) (?<oldObject>[\da-f]+) (?<newObject>[\da-f]+) /;
 var REGULAR_MODE_PREFIX = "100";
@@ -78336,7 +78373,7 @@ var listStagedChanges = (root) => {
     if (objects.length > 0) {
       changes.push({
         path: records[index + 1] ?? "",
-        readSides: () => readObjects(root, objects)
+        readSides: () => [...readObjects(root, objects)]
       });
     }
   }
@@ -78354,15 +78391,16 @@ var listStagedFiles = (root) => {
   }
   return {
     paths: [...objects.keys()],
-    read: (paths) => {
+    *read(paths) {
       const held = paths.filter((file2) => objects.has(file2));
-      const contents = readObjects(
+      let index = 0;
+      for (const bytes of readObjects(
         root,
         held.map((file2) => objects.get(file2) ?? "")
-      );
-      return new Map(
-        held.map((file2, index) => [file2, contents[index] ?? Buffer.alloc(0)])
-      );
+      )) {
+        yield [held[index] ?? "", bytes];
+        index += 1;
+      }
     }
   };
 };

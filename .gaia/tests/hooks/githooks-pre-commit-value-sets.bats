@@ -6,8 +6,12 @@
 # Value sets are written at run time, so this file holds none itself.
 # Assertion style: .claude/rules/bats-assertions.md.
 
+# bats file_tags=installed-dependencies
+
 setup() {
   REPO_ROOT=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)
+  . "$BATS_TEST_DIRNAME/helpers/require-node-typescript.sh"
+  require_node_typescript "$REPO_ROOT/.gaia/cli"
   PROJECT=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/project
   mkdir -p "$PROJECT/.gaia/scripts" "$PROJECT/.gaia/cli" "$PROJECT/.claude/hooks/lib" \
     "$PROJECT/.githooks" "$PROJECT/node_modules"

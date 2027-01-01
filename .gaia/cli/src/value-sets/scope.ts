@@ -204,7 +204,9 @@ const readStagedScope = (
     )
   );
 
-  return [...contents].map(([relative, bytes]) =>
+  // Each file is decided as it arrives, so the bytes of one the check does not
+  // read, a binary without an extension, are not kept.
+  return Array.from(contents, ([relative, bytes]) =>
     readStagedEntry(relative, bytes)
   );
 };

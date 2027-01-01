@@ -4,8 +4,8 @@ import {gitZArgs, splitZStream} from '../util/git-z.js';
 /** The regular files of the index, which a commit hook sees as the files being committed. */
 export type StagedFiles = {
   paths: readonly string[];
-  /** The bytes of each of `paths` that the index holds. */
-  read: (paths: readonly string[]) => ReadonlyMap<string, Buffer>;
+  /** The bytes of each of `paths` that the index holds, read as they are taken. */
+  read: (paths: readonly string[]) => Iterable<[string, Buffer]>;
 };
 
 // `<mode> <object> <stage><TAB><path>`. Only a regular file's mode starts with
@@ -14,30 +14,79 @@ const REGULAR_ENTRY = /^100\d{3} (?<object>[\da-f]+) 0\t(?<path>.+)$/s;
 
 const NEWLINE_BYTE = 0x0a;
 
-const readObjects = (root: string, objects: readonly string[]): Buffer[] => {
+// How much blob content one `cat-file` call answers with. A larger blob is
+// asked for alone, and the output buffer is sized to it.
+const BATCH_BYTES = 16 * 1024 * 1024;
+
+// More than the `<object> blob <size>` line and the two newlines of an answer.
+const ANSWER_OVERHEAD_BYTES = 128;
+
+type Blob = {object: string; size: number};
+
+const toInput = (objects: readonly string[]): string =>
+  objects.map((object) => `${object}\n`).join('');
+
+const blobSize = (object: string, header: string): number => {
+  const [, type, size] = header.split(' ');
+
+  if (type !== 'blob') throw new Error(`git cannot read object ${object}`);
+
+  return Number(size);
+};
+
+const toBatches = (root: string, objects: readonly string[]): Blob[][] => {
   if (objects.length === 0) return [];
 
+  const headers = execGaiaGitRaw(['cat-file', '--batch-check'], root, {
+    input: toInput(objects),
+  }).split('\n');
+  const batches: Blob[][] = [];
+  let total = 0;
+
+  for (const [index, object] of objects.entries()) {
+    const size = blobSize(object, headers[index] ?? '');
+    const batch = batches.at(-1);
+
+    if (batch === undefined || total + size > BATCH_BYTES) {
+      batches.push([{object, size}]);
+      total = size;
+    } else {
+      batch.push({object, size});
+      total += size;
+    }
+  }
+
+  return batches;
+};
+
+const readBatch = (root: string, batch: readonly Blob[]): Buffer[] => {
   const output = execGaiaGitBytes(['cat-file', '--batch'], root, {
-    input: objects.map((object) => `${object}\n`).join(''),
+    input: toInput(batch.map(({object}) => object)),
+    maxBufferBytes: batch.reduce(
+      (bytes, {size}) => bytes + size + ANSWER_OVERHEAD_BYTES,
+      0
+    ),
   });
   let offset = 0;
 
   // Each answer is `<object> blob <size>`, a newline, the bytes and a newline.
-  return objects.map((object) => {
-    const headerEnd = output.indexOf(NEWLINE_BYTE, offset);
-    const [, type, size] = output
-      .toString('latin1', offset, headerEnd)
-      .split(' ');
+  return batch.map(({size}) => {
+    const start = output.indexOf(NEWLINE_BYTE, offset) + 1;
 
-    if (type !== 'blob') throw new Error(`git cannot read object ${object}`);
+    offset = start + size + 1;
 
-    const start = headerEnd + 1;
-    const end = start + Number(size);
-
-    offset = end + 1;
-
-    return output.subarray(start, end);
+    return output.subarray(start, start + size);
   });
+};
+
+/** Each object's bytes in order, one batch held at a time. */
+const readObjects = function* readObjects(
+  root: string,
+  objects: readonly string[]
+): Generator<Buffer> {
+  for (const batch of toBatches(root, objects)) {
+    yield* readBatch(root, batch);
+  }
 };
 
 // `:<old mode> <new mode> <old object> <new object> <status>`, then the path as
@@ -76,7 +125,7 @@ export const listStagedChanges = (root: string): StagedChange[] => {
     if (objects.length > 0) {
       changes.push({
         path: records[index + 1] ?? '',
-        readSides: () => readObjects(root, objects),
+        readSides: () => [...readObjects(root, objects)],
       });
     }
   }
@@ -104,16 +153,17 @@ export const listStagedFiles = (root: string): StagedFiles => {
 
   return {
     paths: [...objects.keys()],
-    read: (paths) => {
+    *read(paths) {
       const held = paths.filter((file) => objects.has(file));
-      const contents = readObjects(
+      let index = 0;
+
+      for (const bytes of readObjects(
         root,
         held.map((file) => objects.get(file) ?? '')
-      );
-
-      return new Map(
-        held.map((file, index) => [file, contents[index] ?? Buffer.alloc(0)])
-      );
+      )) {
+        yield [held[index] ?? '', bytes];
+        index += 1;
+      }
     },
   };
 };

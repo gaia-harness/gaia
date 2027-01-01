@@ -2,6 +2,7 @@ import {afterEach, describe, expect, test, vi} from 'vitest';
 import {execFileSync} from 'node:child_process';
 import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
+import {MAX_GIT_BUFFER_BYTES} from '../util/git-buffer.js';
 import {buildTree, execute, removeTrees} from './tree-fixture.js';
 
 afterEach(() => {
@@ -62,6 +63,17 @@ describe('gaia value-sets --staged', () => {
     expect(execute(root, ['--staged', '--config', 'x.json']).stderr).toBe(
       'value-sets: cannot run: --config and --staged cannot be used together\n'
     );
+  });
+
+  test('a staged run passes a tracked binary without an extension that is larger than the git output buffer', () => {
+    const root = buildTree({
+      'a.ts': "export const MODES = ['light', 'dark', 'system'];\n",
+      'bin/blob': '\0'.repeat(MAX_GIT_BUFFER_BYTES + 1),
+    });
+
+    execFileSync('git', ['add', '--', 'a.ts', 'bin/blob'], {cwd: root});
+
+    expect(execute(root, ['--staged'])).toMatchObject({code: 0, stderr: ''});
   });
 
   test('a staged run that cannot read its scope holds up only a commit that changes a file it reads', () => {
