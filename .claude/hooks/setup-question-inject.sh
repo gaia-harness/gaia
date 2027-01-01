@@ -5,14 +5,16 @@
 # instruction as additionalContext and never blocks: a block would discard the
 # prompt.
 #
-# Complete means <main>/.gaia/local/setup-state.json holds a `completed_at` and
-# ends in a closing brace. A missing or truncated file reads as never set up.
+# Complete means <main>/.gaia/local/setup-state.json holds a `completed_at`, even
+# when the file is damaged: /setup-gaia cannot repair it, so a question would
+# come back every session and no yes could end it.
 # Setup features still owed after an update are the status bar's nudge, never a
 # question here.
 #
 # /setup-gaia refuses in a linked worktree, and its relative script paths do not
-# resolve from a package folder such as apps/web, so a session in either gets a
-# notice naming the main checkout's root instead of the question.
+# resolve from a package folder, so a session in a worktree, or in a package with
+# GAIA's full settings such as apps/web, gets a notice naming the main checkout's
+# root instead of the question. Stub package settings do not register this hook.
 #
 # Silent for:
 #   - the /setup-gaia prompt itself, and while setup runs (a setup-running
@@ -48,10 +50,9 @@ scripts="$tree/.gaia/scripts"
 setup_is_complete() { # <checkout root>
   local state="$1/.gaia/local/setup-state.json" content=''
   local completed='"completed_at"[[:space:]]*:[[:space:]]*"[^"]'
-  local closed='\}[[:space:]]*$'
   [ -f "$state" ] || return 1
   content=$(<"$state") || return 1
-  [[ $content =~ $completed && $content =~ $closed ]]
+  [[ $content =~ $completed ]]
 }
 
 # In a provisioned worktree .gaia/local links to the main checkout's, so this

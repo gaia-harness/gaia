@@ -89,14 +89,27 @@ forget() { rm -rf "$REPO/.gaia/local"; }
 
 @test "an unfinished or unreadable setup state still asks" {
   local state
-  for state in '{"completed_at":null,"completed_steps":["install-tools"]}' '{"completed_at":' '' \
-    '{"version":1,"completed_at":"2027-01-01T00:00:00Z","completed_steps":['; do
+  for state in '{"completed_at":null,"completed_steps":["install-tools"]}' '{"completed_at":' ''; do
     echo "case: $state"
     forget
     mkdir -p "$REPO/.gaia/local"
     printf '%s' "$state" >"$STATE"
     submit "hello"
     asks
+  done
+}
+
+@test "a damaged state file that holds a completion date counts as set up" {
+  mkdir -p "$REPO/.gaia/local"
+  printf '%s' '{"version":1,"completed_at":"2027-01-01T00:00:00Z","completed_steps":[' >"$STATE"
+  submit "hello"
+  silent
+}
+
+@test "the shipped settings register the hook for prompts" {
+  local settings
+  for settings in "$REPO_ROOT/.claude/settings.json" "$REPO_ROOT/apps/web/.claude/settings.json"; do
+    jq -e '[.hooks.UserPromptSubmit[] | .hooks[].command | select(endswith("/.claude/hooks/setup-question-inject.sh\""))] | length == 1' "$settings"
   done
 }
 
