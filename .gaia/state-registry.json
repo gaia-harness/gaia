@@ -16,6 +16,19 @@
       }
     },
     {
+      "id": "setup-state-unreadable",
+      "path": "setup-state.json.unreadable|setup-state.json.unreadable.*",
+      "match": "glob",
+      "kind": "file",
+      "scope": "main-only",
+      "keyed_by": null,
+      "why": "A setup-state.json that did not parse, moved aside by /setup-gaia so setup can write a new one; setup never runs in a linked worktree. It may hold the only record of the machine's setup decisions, so nothing deletes it but a person, and a number is appended when an earlier copy exists.",
+      "writer": "code",
+      "retention": {
+        "class": "keep"
+      }
+    },
+    {
       "id": "effort-readings",
       "path": "cache/shared/effort/",
       "match": "prefix",

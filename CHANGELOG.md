@@ -10,6 +10,10 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+### Fixed
+
+- **`/setup-gaia` can finish when its own record is damaged:** when the file that holds your computer's setup progress could not be read, every run stopped at the same error until you deleted the file by hand. Setup now moves it aside, tells you where it went, and starts over, so it may ask again what you already answered (#4784).
+
 ## [2.5.0] - 2027-01-01
 
 ### Added

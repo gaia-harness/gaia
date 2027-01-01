@@ -280,6 +280,32 @@ assert_no_mutation() {
 }
 
 # ---------------------------------------------------------------------------
+# An unreadable state file
+# ---------------------------------------------------------------------------
+
+@test "an unreadable state file is moved aside, keeping every earlier copy, and setup can finish" {
+  local repo state status_block move_block round
+  repo="$(make_repo unreadable-state)"
+  state="${repo}/.gaia/local/setup-state.json"
+  mkdir -p "${repo}/.gaia/local"
+  status_block="$(block_under "$SETUP_COMMAND" '## Phase 1: Detect the situation' 1)"
+  move_block="$(block_under "$SETUP_COMMAND" '## Phase 1: Detect the situation' 2)"
+  for round in 1 2 3; do
+    printf '{"version":1,"round":%s,"completed_steps":[' "$round" >"$state"
+    run run_block "$repo" "$status_block"
+    [ "$status" -eq 1 ]
+    grep -qF '"code":"state_malformed"' <<<"$output"
+    run_block "$repo" "$move_block"
+    run_block "$repo" "$status_block"
+  done
+  grep -qF '"round":1,' "${state}.unreadable"
+  grep -qF '"round":2,' "${state}.unreadable.2"
+  grep -qF '"round":3,' "${state}.unreadable.3"
+  in_repo "$repo" .gaia/cli/gaia setup finalize --force
+  jq -e '.completed_at | type == "string"' "$state"
+}
+
+# ---------------------------------------------------------------------------
 # Who records project decisions
 # ---------------------------------------------------------------------------
 

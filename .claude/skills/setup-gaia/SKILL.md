@@ -65,6 +65,20 @@ Read `.claude/skills/gaia/references/setup/per-machine.md` now and run its `## G
 .gaia/cli/gaia setup status --json
 ```
 
+When it fails and its error has the code `state_malformed`, move the file aside:
+
+```bash
+moved_aside=.gaia/local/setup-state.json.unreadable
+copy_number=1
+while [ -e "$moved_aside" ]; do
+  copy_number=$((copy_number + 1))
+  moved_aside=".gaia/local/setup-state.json.unreadable.$copy_number"
+done
+mv .gaia/local/setup-state.json "$moved_aside" && echo "MOVED_ASIDE $moved_aside"
+```
+
+Tell the user that GAIA could not read its record of this computer's setup, the error's message, the path the file was moved to, and that setup now starts over and may ask again what was already answered. Then run the status command again and go on. When the move or the second status fails, halt setup.
+
 Remember `completed_at` and `completed_steps`.
 
 ```bash
