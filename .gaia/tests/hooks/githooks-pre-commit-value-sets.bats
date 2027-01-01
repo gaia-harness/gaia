@@ -6,8 +6,6 @@
 # Value sets are written at run time, so this file holds none itself.
 # Assertion style: .claude/rules/bats-assertions.md.
 
-# bats file_tags=installed-dependencies
-
 setup() {
   REPO_ROOT=$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)
   PROJECT=$(cd "$BATS_TEST_TMPDIR" && pwd -P)/project
