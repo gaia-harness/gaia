@@ -21,6 +21,7 @@ collect() {
   run bash "$SCRIPT" collect --manifest "$OUT/manifest.json" --out "$BATS_TEST_TMPDIR/judgment.json"
 }
 
+# bats test_tags=protected
 @test "collect: an empty array is a no-op, never a clean pass" {
   small_project
   build

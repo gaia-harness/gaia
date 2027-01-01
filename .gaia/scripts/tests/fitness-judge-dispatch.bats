@@ -206,7 +206,6 @@ ROWS
   [ "${#lines[@]}" -eq "$(($(jq '.groups[0].parts | length' "$OUT/manifest.json") + 1))" ]
 }
 
-# bats test_tags=protected
 @test "a content line over 1900 bytes is split into continuation lines that keep its line number" {
   local tab=$'\t'
   mkdir -p "$PROJECT/.claude/agents"
