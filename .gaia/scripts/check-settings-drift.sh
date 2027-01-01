@@ -9,7 +9,8 @@
 # passes, also fails on a generated file, or a file it is generated from, whose
 # staged version differs from the one on disk, or that is untracked, ignored
 # ones included: the commit would hold a generated file and a source that do
-# not match.
+# not match. A package's descriptor is compared on `stack` and
+# `generatedSettings`, the fields generation reads from it.
 #
 # A member that is not web-stack and has not opted in carries a warning stub
 # instead of the generated file. A missing or edited stub prints one warning naming the member and
@@ -143,7 +144,26 @@ settings_choice_differs() {
   [ "$staged" != "$(jq -c "$program" "$root/$1")" ]
 }
 
-# The root files are sources only when some package owes full generated settings.
+# index_registry_owes_settings: whether the registry the commit would hold has a
+# non-root member with full generated settings. An index with no registry holds
+# the built-in one. A registry that cannot be parsed counts as owing.
+index_registry_owes_settings() {
+  local registry member_paths member_path
+  registry="$(git -C "$root" show :.gaia/packages.json 2>/dev/null)" ||
+    registry="$(_gaia_packages_builtin_registry)"
+  member_paths="$(printf '%s' "$registry" | jq -r '.[] | .path | select(. != ".")' 2>/dev/null)" || return 0
+  while IFS= read -r member_path; do
+    [ -n "$member_path" ] || continue
+    git -C "$root" show ":$member_path/gaia.package.json" 2>/dev/null |
+      jq -e '.stack == "web" or .generatedSettings == true' >/dev/null 2>&1 && return 0
+  done <<MEMBER_PATHS
+$member_paths
+MEMBER_PATHS
+  return 1
+}
+
+# The root files are sources only when some package owes full generated settings,
+# in the registry on disk or, with `--staged`, in the index's.
 owes_generated_files=0
 while IFS="$(printf '\t')" read -r package_name package_path; do
   [ -n "$package_name" ] && [ "$package_path" != . ] || continue
@@ -152,7 +172,8 @@ done <<PACKAGE_LIST
 $(gaia_packages_list)
 PACKAGE_LIST
 
-if [ "$check_staged" -eq 1 ] && [ "$generator_status" -eq 0 ] && [ "$owes_generated_files" -eq 1 ]; then
+if [ "$check_staged" -eq 1 ] && [ "$generator_status" -eq 0 ] &&
+  { [ "$owes_generated_files" -eq 1 ] || index_registry_owes_settings; }; then
   report_unstaged "$source_problem" .claude/settings.json .claude/skills/gaia-usage .gaia/packages.json
 fi
 
@@ -161,15 +182,13 @@ fi
 while IFS="$(printf '\t')" read -r package_name package_path; do
   [ -n "$package_name" ] || continue
   [ "$package_path" = . ] && continue
-  # Only a member with full generated settings owes the file and its entries.
-  # Any other member's descriptor is a source only for the fields that decide
-  # that.
-  if [ "$check_staged" -eq 1 ] && [ "$generator_status" -eq 0 ]; then
-    if gaia_package_wants_settings "$package_name" ||
-      settings_choice_differs "$package_path/gaia.package.json"; then
-      report_unstaged "$source_problem" "$package_path/gaia.package.json"
-    fi
+  # A member's descriptor is a source only for the fields that decide which
+  # generated file it owes.
+  if [ "$check_staged" -eq 1 ] && [ "$generator_status" -eq 0 ] &&
+    settings_choice_differs "$package_path/gaia.package.json"; then
+    report_unstaged "$source_problem" "$package_path/gaia.package.json"
   fi
+  # Only a member with full generated settings owes the file and its entries.
   gaia_package_wants_settings "$package_name" || continue
   if [ "$check_staged" -eq 1 ] && [ "$generator_status" -eq 0 ]; then
     # Joined in two steps: the release check reads a `.claude/` literal as a

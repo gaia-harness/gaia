@@ -274,6 +274,18 @@ regenerate() {
   [ "$status" -eq 0 ]
 }
 
+@test "the hook refuses an unstaged registry edit that drops the last package owing generated files" {
+  build_tree
+  jq '.permissions.deny += ["Edit(extra/**)"]' "$TREE/.claude/settings.json" >"$TREE/changed.json"
+  mv "$TREE/changed.json" "$TREE/.claude/settings.json"
+  regenerate
+  git -C "$TREE" add .claude apps
+  write_package_registry "$TREE" '[]'
+  run_hook
+  [ "$status" -ne 0 ]
+  grep -qF -- ".gaia/packages.json differs from the index" <<<"$output"
+}
+
 @test "the hook lets through an unstaged edit that no generated file depends on" {
   local descriptor=packages/i18n/gaia.package.json
   build_tree
@@ -291,6 +303,11 @@ regenerate() {
   git -C "$TREE" add .claude apps
   jq '.globs.unitTests = []' "$TREE/$descriptor" >"$TREE/changed.json"
   mv "$TREE/changed.json" "$TREE/$descriptor"
+  run_hook
+  [ "$status" -eq 0 ]
+
+  jq '.globs.unitTests = []' "$TREE/apps/web/gaia.package.json" >"$TREE/changed.json"
+  mv "$TREE/changed.json" "$TREE/apps/web/gaia.package.json"
   run_hook
   [ "$status" -eq 0 ]
 
