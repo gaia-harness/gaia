@@ -45,7 +45,7 @@ const parseManifest = (
 };
 
 const readTree = (context: FlowContext, file: string): string | undefined =>
-  context.effects.readFile(path.join(context.root, file)) ?? undefined;
+  context.effects.readFile(path.join(context.root, file));
 
 /** Whether the fix creates `file` or deletes it from HEAD. */
 export const isAddedOrDeleted = (context: FlowContext, file: string): boolean =>

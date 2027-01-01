@@ -22,6 +22,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 - **The status bar's context bar follows Claude Code's own figure:** it now shows the percent Claude Code reports, a share of your automatic compaction setting, and turns yellow at 70% and red at 80%. The fire and skull icons are gone, and nothing acts on the colors any more (#3999).
 - **GAIA now needs Claude Code 2.1.358 or later:** it is the version the usage warnings were proven on, and an older one may give none. **Action required:** run `claude update`, then start new sessions; if you use Claude Desktop, update the app (#3946).
+- **The web template moves to Storybook 11.1.2, Conform 1.22 and remix-utils 11.1:** knip and a few smaller packages move too, and the template's own code needed no change. **Action required:** remix-utils now refuses form posts over 1 MiB in its CSRF token and honeypot checks, so if you use either on larger posts, such as file uploads, raise `maxBodySize`; and if you import from a Conform `/future` path, apply the breaking changes in [Conform's 1.22 release notes](https://github.com/edmundhung/conform/releases/tag/v1.22.0). When you refresh your sub-dependencies as well, typescript-eslint 8.79 reports more unnecessary conditions, such as a `?? undefined` after a value that is never `null`, so `pnpm lint` can fail on code of yours that passed before (#4787).
 
 ### Removed
 

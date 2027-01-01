@@ -24403,7 +24403,7 @@ var RULE_LINE_BUDGET = 200;
 var HARNESS_CODE_LINE_BUDGET = 400;
 var HARNESS_CODE_GROWTH_FRACTION = 0.25;
 
-// ../../node_modules/.pnpm/js-yaml@5.6.1/node_modules/js-yaml/dist/js-yaml.mjs
+// ../../node_modules/.pnpm/js-yaml@5.6.2/node_modules/js-yaml/dist/js-yaml.mjs
 var NOT_RESOLVED = /* @__PURE__ */ Symbol("NOT_RESOLVED");
 function defineScalarTag(tagName, options) {
   return {
@@ -25575,8 +25575,11 @@ function getDoubleQuotedValue(input2, start, end) {
       result += input2.slice(captureStart, position);
       position++;
       const escaped = input2.charCodeAt(position);
-      if (escaped === 10 || escaped === 13) position = skipFoldedBreaks(input2, position, end).position;
-      else if (escaped < 256 && simpleEscapeCheck[escaped]) {
+      if (escaped === 10 || escaped === 13) {
+        const fold2 = skipFoldedBreaks(input2, position, end);
+        result += "\n".repeat(fold2.breaks - 1);
+        position = fold2.position;
+      } else if (escaped < 256 && simpleEscapeCheck[escaped]) {
         result += simpleEscapeMap[escaped];
         position++;
       } else {
@@ -26769,12 +26772,13 @@ function readDocument(state) {
   if (!explicitEnd && state.position < state.length && !testDocumentBoundary(state)) throwError(state, "end of the stream or a document separator is expected");
 }
 function parseEvents(input2, options) {
-  const length = input2.length;
+  const nullpos = input2.indexOf("\0");
+  if (nullpos !== -1) YAMLException.throwAt(input2, nullpos, "null byte is not allowed in input", options?.filename);
   const state = {
     ...DEFAULT_PARSER_OPTIONS,
     ...options,
-    input: `${input2}\0`,
-    length,
+    input: [input2, "\0"].join(""),
+    length: input2.length,
     position: 0,
     line: 0,
     lineStart: 0,
@@ -26785,8 +26789,6 @@ function parseEvents(input2, options) {
     tagHandlers: /* @__PURE__ */ Object.create(null),
     events: []
   };
-  const nullpos = input2.indexOf("\0");
-  if (nullpos !== -1) YAMLException.throwAt(input2, nullpos, "null byte is not allowed in input", state.filename);
   while (state.position < state.length) {
     skipByteOrderMark(state);
     skipSeparationSpace(state, true);
@@ -33848,7 +33850,7 @@ var parseManifest = (text) => {
     return void 0;
   }
 };
-var readTree = (context, file2) => context.effects.readFile(path33.join(context.root, file2)) ?? void 0;
+var readTree = (context, file2) => context.effects.readFile(path33.join(context.root, file2));
 var isAddedOrDeleted = (context, file2) => readHead(context, file2) === void 0 !== (readTree(context, file2) === void 0);
 var withoutMovedRegionPaths = (rest, isMoved) => Array.isArray(rest.regions) ? {
   ...rest,
@@ -62514,7 +62516,7 @@ var unindexedStoryExports = (ts, source, { filePath, known }) => {
     notes: added.map(
       (name) => `could not inline the factory-built story ${name}: Storybook lists only a story built by meta.story() or .extend()`
     ),
-    refusedExports: added.length > 0 ? [...known ?? [], ...added] : known ?? void 0
+    refusedExports: added.length > 0 ? [...known ?? [], ...added] : known
   };
 };
 
@@ -81048,5 +81050,5 @@ export {
 /*! Bundled license information:
 
 js-yaml/dist/js-yaml.mjs:
-  (*! js-yaml 5.6.1 https://github.com/nodeca/js-yaml @license MIT *)
+  (*! js-yaml 5.6.2 https://github.com/nodeca/js-yaml @license MIT *)
 */

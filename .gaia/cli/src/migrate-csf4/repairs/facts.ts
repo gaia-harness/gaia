@@ -260,7 +260,6 @@ export const unindexedStoryExports = (
       (name) =>
         `could not inline the factory-built story ${name}: Storybook lists only a story built by meta.story() or .extend()`
     ),
-    refusedExports:
-      added.length > 0 ? [...(known ?? []), ...added] : (known ?? undefined),
+    refusedExports: added.length > 0 ? [...(known ?? []), ...added] : known,
   };
 };

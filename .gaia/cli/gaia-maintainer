@@ -23265,7 +23265,7 @@ var run11 = (argv, options = {}) => {
 import { statSync as statSync6 } from "node:fs";
 import path21 from "node:path";
 
-// ../../node_modules/.pnpm/js-yaml@5.6.1/node_modules/js-yaml/dist/js-yaml.mjs
+// ../../node_modules/.pnpm/js-yaml@5.6.2/node_modules/js-yaml/dist/js-yaml.mjs
 var NOT_RESOLVED = /* @__PURE__ */ Symbol("NOT_RESOLVED");
 function defineScalarTag(tagName, options) {
   return {
@@ -24437,8 +24437,11 @@ function getDoubleQuotedValue(input2, start2, end) {
       result += input2.slice(captureStart, position);
       position++;
       const escaped = input2.charCodeAt(position);
-      if (escaped === 10 || escaped === 13) position = skipFoldedBreaks(input2, position, end).position;
-      else if (escaped < 256 && simpleEscapeCheck[escaped]) {
+      if (escaped === 10 || escaped === 13) {
+        const fold = skipFoldedBreaks(input2, position, end);
+        result += "\n".repeat(fold.breaks - 1);
+        position = fold.position;
+      } else if (escaped < 256 && simpleEscapeCheck[escaped]) {
         result += simpleEscapeMap[escaped];
         position++;
       } else {
@@ -25631,12 +25634,13 @@ function readDocument(state) {
   if (!explicitEnd && state.position < state.length && !testDocumentBoundary(state)) throwError(state, "end of the stream or a document separator is expected");
 }
 function parseEvents(input2, options) {
-  const length = input2.length;
+  const nullpos = input2.indexOf("\0");
+  if (nullpos !== -1) YAMLException.throwAt(input2, nullpos, "null byte is not allowed in input", options?.filename);
   const state = {
     ...DEFAULT_PARSER_OPTIONS,
     ...options,
-    input: `${input2}\0`,
-    length,
+    input: [input2, "\0"].join(""),
+    length: input2.length,
     position: 0,
     line: 0,
     lineStart: 0,
@@ -25647,8 +25651,6 @@ function parseEvents(input2, options) {
     tagHandlers: /* @__PURE__ */ Object.create(null),
     events: []
   };
-  const nullpos = input2.indexOf("\0");
-  if (nullpos !== -1) YAMLException.throwAt(input2, nullpos, "null byte is not allowed in input", state.filename);
   while (state.position < state.length) {
     skipByteOrderMark(state);
     skipSeparationSpace(state, true);
@@ -33584,5 +33586,5 @@ export {
 /*! Bundled license information:
 
 js-yaml/dist/js-yaml.mjs:
-  (*! js-yaml 5.6.1 https://github.com/nodeca/js-yaml @license MIT *)
+  (*! js-yaml 5.6.2 https://github.com/nodeca/js-yaml @license MIT *)
 */
