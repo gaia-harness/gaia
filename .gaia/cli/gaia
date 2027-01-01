@@ -64948,14 +64948,23 @@ var generateAll = (repoRoot) => {
   }
 };
 var currentContent = (absolute) => existsSync32(absolute) ? readFileSync45(absolute, "utf8") : void 0;
+var isMarkedFullFile = (content) => {
+  try {
+    const parsed2 = JSON.parse(content);
+    const comment = parsed2?.$comment;
+    return typeof comment === "string" && comment.startsWith(`${FULL_MARKER}:`);
+  } catch {
+    return false;
+  }
+};
 var isStale2 = (repoRoot, generated) => {
   const current = currentContent(path164.join(repoRoot, generated.file));
   if (generated.kind === "full") {
     return current !== generated.content;
   }
-  return current === void 0 || [FULL_MARKER, STUB_MARKER].some((marker) => current.includes(marker)) && current !== generated.content;
+  return current === void 0 || (isMarkedFullFile(current) || current.includes(STUB_MARKER)) && current !== generated.content;
 };
-var isFailing = (repoRoot, { file: file2, kind }) => kind === "full" || (currentContent(path164.join(repoRoot, file2)) ?? "").includes(FULL_MARKER);
+var isFailing = (repoRoot, { file: file2, kind }) => kind === "full" || isMarkedFullFile(currentContent(path164.join(repoRoot, file2)) ?? "");
 var isLeftoverFullFile = (repoRoot, { file: file2 }) => {
   const current = currentContent(path164.join(repoRoot, file2)) ?? "";
   const packagePath = path164.posix.dirname(path164.posix.dirname(file2));

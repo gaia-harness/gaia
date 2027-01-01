@@ -197,9 +197,10 @@ while IFS="$(printf '\t')" read -r package_name package_path; do
   # Only a member with full generated settings owes the file and its entries.
   if ! gaia_package_wants_settings "$package_name"; then
     # Check 1 reads the disk, where the stub already replaced the old full file.
-    # The text is the marker `gaia packages sync-settings` puts in `$comment`.
+    # The same marker test `gaia packages sync-settings` makes, on the staged file.
     if [ "$check_staged" -eq 1 ] && [ "$generator_status" -eq 0 ] &&
-      git -C "$root" show ":$package_path/.claude/settings.json" 2>/dev/null | grep -F gaia-generated-settings >/dev/null; then
+      git -C "$root" show ":$package_path/.claude/settings.json" 2>/dev/null |
+      jq -e '."$comment" | type == "string" and startswith("gaia-generated-settings:")' >/dev/null 2>&1; then
       report_unstaged "$generated_problem" "$package_path/.claude/settings.json"
     fi
     continue

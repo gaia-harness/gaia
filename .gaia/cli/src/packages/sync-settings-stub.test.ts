@@ -199,6 +199,19 @@ describe('run with non-web members', () => {
     expect(run(['--check', '--repo-root', root])).toBe(0);
   });
 
+  test('a hand-kept file that only mentions the full marker passes --check and stays', () => {
+    run(['--repo-root', root]);
+    const kept =
+      '{"$comment":"was gaia-generated-settings, now maintained by hand","permissions":{"allow":["Bash(grep gaia-generated-settings: x)"]}}\n';
+
+    writeFileSync(file('libs/optin'), kept);
+    writeMember(root, 'optin', 'libs/optin', {});
+
+    expect(run(['--check', '--repo-root', root])).toBe(0);
+    expect(run(['--repo-root', root])).toBe(0);
+    expect(readFileSync(file('libs/optin'), 'utf8')).toBe(kept);
+  });
+
   test('sync names an unmarked full file a member kept after it stopped taking full settings, and leaves it', () => {
     const command = '"$(git rev-parse --show-toplevel)/.claude/hooks/a.sh"';
 

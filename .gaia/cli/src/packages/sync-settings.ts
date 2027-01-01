@@ -170,6 +170,21 @@ const currentContent = (absolute: string): string | undefined =>
   existsSync(absolute) ? readFileSync(absolute, 'utf8') : undefined;
 
 /**
+ * Only the top-level `$comment` counts: a file kept by hand may name the marker
+ * anywhere else. `check-settings-drift.sh` makes the same test with jq.
+ */
+const isMarkedFullFile = (content: string): boolean => {
+  try {
+    const parsed = JSON.parse(content) as null | {$comment?: unknown};
+    const comment = parsed?.$comment;
+
+    return typeof comment === 'string' && comment.startsWith(`${FULL_MARKER}:`);
+  } catch {
+    return false;
+  }
+};
+
+/**
  * A full file is stale when it differs. A stub is stale when missing or when
  * the file there carries a marker, the stub's or the full file's, yet differs;
  * a file without a marker is never touched.
@@ -183,7 +198,7 @@ const isStale = (repoRoot: string, generated: GeneratedFile): boolean => {
 
   return (
     current === undefined ||
-    ([FULL_MARKER, STUB_MARKER].some((marker) => current.includes(marker)) &&
+    ((isMarkedFullFile(current) || current.includes(STUB_MARKER)) &&
       current !== generated.content)
   );
 };
@@ -194,7 +209,7 @@ const isStale = (repoRoot: string, generated: GeneratedFile): boolean => {
  */
 const isFailing = (repoRoot: string, {file, kind}: GeneratedFile): boolean =>
   kind === 'full' ||
-  (currentContent(path.join(repoRoot, file)) ?? '').includes(FULL_MARKER);
+  isMarkedFullFile(currentContent(path.join(repoRoot, file)) ?? '');
 
 /**
  * Whether a member that owes only the stub holds what looks like the full file
