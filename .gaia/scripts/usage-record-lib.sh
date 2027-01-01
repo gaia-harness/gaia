@@ -3,7 +3,7 @@
 # prints its Cost line, and `usage.sh represented`
 # answers whether a run's close is on the ledger (the archive gate).
 #
-#   record <ref> --workflow <w> [--pr <N>] [--issue <N>] [--start <iso>] [--json]
+#   record <ref> --workflow <w> [--pr <N>] [--issue <N>] [--start <iso>] [--json] [--quiet]
 #   represented <ref> --workflow <w>
 #
 # Sourced by usage.sh at top level, and relies on

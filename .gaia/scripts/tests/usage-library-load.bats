@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 #
-# usage.sh loads every library at top level, unconditionally, before
+# The libraries usage.sh sources itself load at top level, unconditionally, before
 # subcommand dispatch, and a missing one is fatal: the run exits non-zero with
 # one stderr line naming the file, so a readout never prints figures computed
 # without it. The static check reads usage.sh's own source lines; the runtime
