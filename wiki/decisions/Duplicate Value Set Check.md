@@ -61,7 +61,7 @@ A literal set that must stay a copy, or a deliberately narrower one, carries a m
 
 - `0`: clean, or `--candidates` ran.
 - `1`: at least one finding.
-- `2`: the check cannot run, or the arguments are bad. The cause is one stderr line, no findings are printed, and the check never passes a scope it could not read: the project's `typescript` cannot be loaded from the scanned project root while TypeScript files are in scope, a file cannot be read, a TypeScript file has syntax errors, a shell file is not valid UTF-8, the run is outside a git work tree, the manifest cannot be parsed, the config is malformed, or an argument is unknown or repeated, or more than one of `--config`, `--policy-from` and `--staged` is given. With `--staged`, a scope or a config the check cannot read exits `0` instead when the commit changes no file the check reads.
+- `2`: the check cannot run, or the arguments are bad. The cause is one stderr line, no findings are printed, and the check never passes a scope it could not read: the project's `typescript` cannot be loaded from the scanned project root while TypeScript files are in scope, a file cannot be read, a TypeScript file has syntax errors, a shell file is not valid UTF-8, the run is outside a git work tree, the manifest cannot be parsed, the config is malformed, or an argument is unknown or repeated, or more than one of `--config`, `--policy-from` and `--staged` is given. With `--staged` and without `--candidates`, a scope, a config or a manifest the check cannot read exits `0` instead when the commit changes no file the check reads.
 
 ## Output
 

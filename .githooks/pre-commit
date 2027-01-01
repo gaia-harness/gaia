@@ -120,7 +120,7 @@ elif ! git -C "$ROOT" diff --cached --quiet -- . ':(exclude)*.md'; then
 fi
 # Findings are on stdout, so an exit 1 without any is a CLI that broke.
 if [ "$VALUE_SETS_STATUS" -eq 1 ] && [ -n "$VALUE_SETS_FINDINGS" ]; then
-  printf "\x1b[31m✖ This commit would hold the same list of values in two places:\x1b[0m\n"
+  printf "\x1b[31m✖ This commit would hold a duplicate list of values, or a wrong marker for one:\x1b[0m\n"
   printf '%s\n' "$VALUE_SETS_FINDINGS"
   printf 'Keep one list, and import it or derive from it in the other place. When both have to stay, mark the copy with a comment, or exclude its file with a reason in .gaia/value-sets.json. How to do each: wiki/decisions/Duplicate Value Set Check.md, "Fixing a finding". Then stage the change, because this check reads only what is staged, and commit again.\n'
   exit 1
