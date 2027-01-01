@@ -564,7 +564,7 @@ JSON
 }
 
 @test "text forms keep their color and icons and +N render uncolored" {
-  echo "case: text forms keep their color, icons and +N render uncolored; setup-gaia renders alone"
+  echo "case: text forms keep their color, icons and +N render uncolored"
   render_at 148
   [ "$status" -eq 0 ]
   grep -qF -- $'\033[01;91m🐛 /gaia-debt (1)\033[00m' <<<"$output"
@@ -580,17 +580,6 @@ JSON
   after_left="${output#*Claude Code}"
   grep -qF -- $'\033' <<<"$after_left" && return 1
 
-  rm -f "$MAIN/.gaia/local/setup-state.json"
-  render_at 24
-  [ "$status" -eq 0 ]
-  case "$plain" in
-    *"⚙️ /setup-gaia (Required)") ;;
-    *) return 1 ;;
-  esac
-  grep -qF -- "🚀" <<<"$plain" && return 1
-  grep -qF -- "+" <<<"$plain" && return 1
-  true
-  printf '{"completed_at":"2026-01-01T00:00:00Z"}' > "$MAIN/.gaia/local/setup-state.json"
   echo "case: the wiki text form carries its own color and the icon renders uncolored"
   printf '{"wikiDriftCount":20}' > "$MAIN/.gaia/local/cache/shared/update-check.json"
   rm -f "$MAIN/.gaia/local/debt/count.json"

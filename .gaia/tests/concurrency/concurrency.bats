@@ -442,22 +442,18 @@ JS
   home_directory="$(gaia_make_temporary_directory gaia-c501-home)"
   json="$(jq -n --arg current_directory "$WORKTREE_B" '{workspace: {current_dir: $current_directory}}')"
 
-  # Target: the one blocking per-clone precondition, setup, renders from B
-  # regardless; everything else is a main-checkout task queue and stays dark
-  # from B, whether or not the shared cache holds a nudge to show.
-
-  # Half A, the kept nudge.
-  mkdir -p "$MAIN/.gaia/local"
-  jq -n '{completed_at: null}' > "$MAIN/.gaia/local/setup-state.json"
-  run run_with HOME="$home_directory" -- gaia_deliver_hook "$json" "$WORKTREE_B/.gaia/statusline/gaia-statusline.sh"
-  [ "$status" -eq 0 ]
-  grep -qF 'setup-gaia' <<< "$output"
-
-  # Half B, the suppression.
+  # Target: every segment is a main-checkout task queue, so each renders from
+  # main and stays dark from B.
   mkdir -p "$MAIN/.gaia/local/debt" "$MAIN/.gaia/local/cache/shared"
   jq -n '{completed_at: "2026-01-01T00:00:00Z"}' > "$MAIN/.gaia/local/setup-state.json"
   jq -n '{schema: 1, openCount: 3, computedAt: 0}' > "$MAIN/.gaia/local/debt/count.json"
   jq -n '{outdatedCount: 3}' > "$MAIN/.gaia/local/cache/shared/update-check.json"
+  main_json="$(jq -n --arg current_directory "$MAIN" '{workspace: {current_dir: $current_directory}}')"
+  run run_with HOME="$home_directory" -- gaia_deliver_hook "$main_json" "$WORKTREE_B/.gaia/statusline/gaia-statusline.sh"
+  [ "$status" -eq 0 ]
+  grep -qF 'gaia-debt' <<< "$output"
+  grep -qF 'update-deps' <<< "$output"
+
   run run_with HOME="$home_directory" -- gaia_deliver_hook "$json" "$WORKTREE_B/.gaia/statusline/gaia-statusline.sh"
   [ "$status" -eq 0 ]
   grep -qF 'gaia-debt' <<< "$output" && return 1

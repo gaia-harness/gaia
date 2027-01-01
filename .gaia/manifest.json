@@ -120,6 +120,7 @@
     ".claude/hooks/prompt-capture.sh": "owned",
     ".claude/hooks/provision-worktree.sh": "owned",
     ".claude/hooks/rate-limit-checkpoint-inject.sh": "owned",
+    ".claude/hooks/setup-question-inject.sh": "owned",
     ".claude/hooks/state-reaper-session-start.sh": "owned",
     ".claude/hooks/usage-capture.sh": "owned",
     ".claude/hooks/wiki-session-start.sh": "owned",

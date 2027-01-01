@@ -1,7 +1,7 @@
 /**
  * Stamps `.gaia/local/setup-state.json` with `completed_at = now`. The
- * statusline indicator hides once `completed_at` is set, so this is the
- * single canonical signal that the per-machine setup is done.
+ * question whether to run `/setup-gaia` stops once `completed_at` is set, so
+ * this is the single canonical signal that the per-machine setup is done.
  *
  * Refuses if any required step is still pending, unless `--force` is
  * supplied; `/setup-gaia` passes `--force`, so a step skipped upstream never

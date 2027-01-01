@@ -16,9 +16,8 @@
 #      windows).
 #   3. Last resort, when that cannot render → bare "Claude Code" label.
 #
-# Whatever the left side is, the right side always renders. The context
-# percentage and the usage windows are only drawn, never written (see
-# rate-limits-reading.sh for the windows).
+# The context percentage and the usage windows are only drawn, never written
+# (see rate-limits-reading.sh for the windows).
 #
 # The hot path stays no-network: no network calls, no `pnpm` calls. It is no
 # longer under 50ms, and that target is retired rather than quietly missed:

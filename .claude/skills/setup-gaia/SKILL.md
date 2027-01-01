@@ -27,7 +27,7 @@ mkdir -p .gaia/local && touch .gaia/local/setup-running
 
 ## Argument parse
 
-`RECONFIGURE` is `true` when `$ARGUMENTS` holds `--reconfigure`, otherwise empty. When `/gaia-init` sent you here, it is empty.
+`RECONFIGURE` is `true` when `$ARGUMENTS` holds `--reconfigure`, otherwise empty. When `/gaia-init` or the setup question sent you here, it is empty.
 
 ## Phase 0: Prerequisites (every run)
 

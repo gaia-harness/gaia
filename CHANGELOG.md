@@ -16,6 +16,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Changed
 
+- **GAIA now asks about setup on your first prompt, not in the status bar:** in a project where `/setup-gaia` never finished on your computer, Claude asks once per session whether to run it, in the terminal, VS Code and Claude Desktop, which never showed the status bar's reminder. If you decline, Claude warns you once and answers your prompt. That reminder is gone; until setup finishes, GAIA's side of the status bar is empty (#3373).
 - **Usage warnings no longer need GAIA's status bar:** Claude Code now hands GAIA the 5-hour and 7-day figures directly, so headless runs and projects with the status bar off get the same warnings as everyone else. A headless run that starts agents is therefore told to save its work and stop once 90% of the 5-hour window is spent, and nothing restarts it after the reset. **Action required:** run `/update-gaia`, then start new sessions, because one that is already open does not load the change; `/setup-gaia` tells you when Claude Code does not load it (#3946).
 - **Usage records hold the effort level without GAIA's status bar:** the level came only from the status bar, so runs in Claude Desktop, headless runs and projects with the status bar off recorded none. GAIA now takes it from Claude Code itself, at the end of each turn and when a run is recorded, wherever Claude Code gives one (#3371).
 
@@ -28,7 +29,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Fixed
 
-- **A package that stops using GAIA's full Claude settings no longer keeps an old copy of the usage mod:** nothing updated or removed it, and Claude Code still loaded it. Syncing the settings now deletes it, and the commit hook refuses a commit that leaves it behind. The sync also names the old full settings file, which can register hooks that no longer exist, and tells you how to replace it (#3999).
+- **A package that stops using GAIA's full Claude settings no longer keeps an old copy of the usage mod:** nothing updated or removed it, and Claude Code still loaded it. Syncing the settings now deletes it, and the commit hook refuses a commit that leaves it behind. The sync also names the old full settings file, which can register hooks that no longer exist, and tells you how to replace it, and `/update-gaia` repeats that in its summary (#3999, #3373).
 - **The commit hook no longer lets a stale copy of your app's Claude settings through:** when you changed the root `.claude/settings.json` and regenerated the app's copy but forgot to stage it, the commit passed and kept the old one, so a session started in the app ran without the new hook or permission. The hook now refuses it and names the file to stage, and it also checks when you change a package's `gaia.package.json` (#4778).
 
 ## [2.4.9] - 2027-01-01

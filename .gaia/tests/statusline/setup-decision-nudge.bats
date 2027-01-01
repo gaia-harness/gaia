@@ -4,8 +4,7 @@
 # machine-scope setup choice the shipped list holds and this machine has not
 # decided arms a `⚙️ /setup-gaia (<N> choice[s] pending)` segment at the
 # highest priority. An undecided project-scope id arms it only when this
-# machine can act on it (the predicate in setup-owed.sh), the incomplete-setup
-# `⚙️ /setup-gaia (Required)` segment is untouched, and a linked worktree
+# machine can act on it (the predicate in setup-owed.sh), and a linked worktree
 # stays dark because the nudge is a main-checkout task like the rest.
 #
 # The fixture is a MAIN git checkout holding copies of the statusline and the
@@ -316,7 +315,7 @@ reset_setup_choices() {
   grep -qF -- "📦 /update-deps (3 outdated)" <<<"$output"
   grep -qF -- "🐛 /gaia-debt (5 issues)" <<<"$output"
   [ "${output//[[:space:]]/}" = "$(sed -E 's/⚙️ \/setup-gaia \(2 choices pending\) │ //' <<<"$with_list" | tr -d '[:space:]')" ]
-  echo "case: a malformed list renders no setup slot, no Required segment, and exits 0"
+  echo "case: a malformed list renders no setup slot and exits 0"
   arm_other_nudges
   printf '{' > "$MAIN/.gaia/setup-features.json"
   render "$MAIN"
@@ -329,19 +328,6 @@ reset_setup_choices() {
   render "$MAIN"
   [ "$status" -eq 0 ]
   grep -qF -- "/setup-gaia" <<<"$output" && return 1
-  return 0
-}
-
-@test "an incomplete setup still renders ⚙️ /setup-gaia (Required) alone" {
-  arm_other_nudges
-  write_setup_state null
-  render "$MAIN"
-  [ "$status" -eq 0 ]
-  grep -qF -- "⚙️ /setup-gaia (Required)" <<<"$output"
-  grep -qF -- "setup choice" <<<"$output" && return 1
-  grep -qF -- "🔧" <<<"$output" && return 1
-  grep -qF -- "+" <<<"$output" && return 1
-  grep -qF -- "🚀 /update-gaia" <<<"$output" && return 1
   return 0
 }
 
@@ -364,7 +350,7 @@ reset_setup_choices() {
   grep -qF -- "⚙️ /setup-gaia (2 choices pending)" <<<"$output"
 }
 
-@test "a linked worktree shows no pending-choices nudge but keeps the Required segment" {
+@test "a linked worktree shows no pending-choices nudge" {
   echo "case: a linked worktree shows no setup choice nudge, the main checkout does"
   render "$MAIN"
   grep -qF -- "⚙️ /setup-gaia (2 choices pending)" <<<"$output"
@@ -372,11 +358,7 @@ reset_setup_choices() {
   render "$WORKTREE"
   [ "$status" -eq 0 ]
   grep -qF -- "/setup-gaia" <<<"$output" && return 1
-  echo "case: the incomplete-setup segment still renders from a linked worktree"
-  write_setup_state null
-  render "$WORKTREE"
-  [ "$status" -eq 0 ]
-  grep -qF -- "⚙️ /setup-gaia (Required)" <<<"$output"
+  true
 }
 
 @test "the list adds no jq process to a render" {
@@ -408,16 +390,15 @@ reset_setup_choices() {
 
 # --- GAIA's own source repo -------------------------------------------------
 #
-# The source repo never runs /setup-gaia, so neither setup segment applies to
-# it. The discriminator is `.gaia/cli/src`, the one the mid-init exception
-# uses: release-excluded, so no adopter has it. Every case above renders an
-# adopter-shaped fixture, which lacks it.
+# The source repo never runs /setup-gaia, so its setup counts as complete with
+# nothing pending. The discriminator is `.gaia/cli/src`: release-excluded, so no
+# adopter has it. Every case above renders an adopter-shaped fixture, which
+# lacks it.
 
 # Remove every maintainer-only block from MAIN's entrypoint and the right side
 # it sources, in place, and print the entrypoint's path: what an adopter runs.
-# The same hand-kept model of the shipped parser (`stripMarkerBlocks` in
-# `.gaia/cli/src/release/marker-strip.ts`) that statusline-worktree.bats
-# carries; a change to one belongs in both.
+# This awk is a hand-kept model of the shipped parser (`stripMarkerBlocks` in
+# `.gaia/cli/src/release/marker-strip.ts`), not held to it by a test.
 stripped_copy() {
   local script stripped="$BATS_TEST_TMPDIR/stripped.sh"
   for script in "$MAIN/.gaia/statusline/gaia-statusline.sh" "$MAIN/.gaia/statusline/gaia-statusline-right.sh"; do
@@ -443,7 +424,7 @@ render_stripped() {
   run env HOME="$TEMPORARY_HOME" COLUMNS=400 bash -c "printf '%s' '$json' | bash '$script' | sed \$'s/\\x1b\\\\[[0-9;]*m//g'"
 }
 
-@test "the source repo shows neither setup segment" {
+@test "the source repo shows no setup nudge, and its other nudges without a completed setup" {
   echo "case: the source repo shows no pending-choices nudge"
   # Positive control: the adopter-shaped fixture nudges.
   render "$MAIN"
@@ -454,7 +435,7 @@ render_stripped() {
   render "$MAIN"
   [ "$status" -eq 0 ]
   grep -qF -- "/setup-gaia" <<<"$output" && return 1
-  echo "case: the source repo shows no Required segment and keeps its other nudges"
+  echo "case: an incomplete setup keeps the source repo's other nudges"
   arm_other_nudges
   write_setup_state null
   mkdir -p "$MAIN/.gaia/cli/src"
@@ -472,7 +453,7 @@ render_stripped() {
   return 0
 }
 
-@test "an adopter's stripped copy keeps both setup segments with the marker dir present" {
+@test "an adopter's stripped copy keeps the setup gate and nudge with the marker dir present" {
   # The exception lives inside maintainer-only markers, so the tarball does not
   # carry it, and running the stripped script proves it is still valid bash.
   mkdir -p "$MAIN/.gaia/cli/src"
@@ -480,8 +461,10 @@ render_stripped() {
   [ "$status" -eq 0 ]
   grep -qF -- "⚙️ /setup-gaia (2 choices pending)" <<<"$output"
 
+  arm_other_nudges
   write_setup_state null
   render_stripped
   [ "$status" -eq 0 ]
-  grep -qF -- "⚙️ /setup-gaia (Required)" <<<"$output"
+  grep -qE -- "/setup-gaia|/update-gaia" <<<"$output" && return 1
+  true
 }

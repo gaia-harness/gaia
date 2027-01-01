@@ -2,9 +2,8 @@
 #
 # Right side of the GAIA statusline: the GAIA nudges, read from the TTL-cached
 # refresher and fitted to the statusline row (COLUMNS less Claude Code's
-# built-in spacing, see gaia_statusline_measure_left). Unlike the left side,
-# which a developer's own global statusLine.command can replace, the right side
-# always renders. Sourced by gaia-statusline.sh as
+# built-in spacing, see gaia_statusline_measure_left). A developer's own global
+# statusLine.command can replace the left side, never this one. Sourced by gaia-statusline.sh as
 # "$GAIA_DIRECTORY/statusline/gaia-statusline-right.sh"; defines its functions
 # and runs nothing at source time.
 #
@@ -14,21 +13,17 @@
 # later size step than a lower-priority one (a nudge with no Medium form, such
 # as /gaia-cleanse, shows its Small text at that step).
 #
-# In linked worktrees: the one blocking, per-clone nudge (`/setup-gaia`) still
-# renders from every tree, so the statusline does not go dark. The rest of the
-# right side is a task queue for the main checkout, and a linked worktree
-# cannot act on any of it, so it is gated out there. Every segment still reads
+# In linked worktrees the right side is empty: it is a task queue for the main
+# checkout, and a linked worktree cannot act on any of it. Every segment reads
 # SHARED state -- the update-check cache, the debt count and the setup marker
 # are all scope "shared" in `.gaia/state-registry.json`, one physical copy
-# under the main checkout's `.gaia/local` -- which is exactly why the setup
-# nudge is correct from a worktree: the answer it reads is main's answer.
-# A flow that genuinely must run on the main checkout refuses out loud when it
-# is invoked, which is where the harder guarantee belongs.
+# under the main checkout's `.gaia/local`. A flow that genuinely must run on the
+# main checkout refuses out loud when it is invoked, which is where the harder
+# guarantee belongs.
 
 # Sets columns and left_visible in the caller's scope from the caller's
-# `left`; called only where a right side is about to be composed (the
-# setup-gaia branch and the nudges-present branch), so a render with no right
-# side pays no pipeline for it. `awk`'s END block reports the LAST line's
+# `left`; called only once a nudge is present, so a render with no right side
+# pays no pipeline for it. `awk`'s END block reports the LAST line's
 # length (the row the right side actually joins) rather than one number per
 # line, and `column_count+0` forces a plain digit even on empty input.
 #
@@ -66,7 +61,7 @@ gaia_statusline_right() {
   local cache_file="$state_root/.gaia/local/cache/shared/update-check.json"
   local debt_cache="$state_root/.gaia/local/debt/count.json"
   local right="" right_width=0 columns=0 left_visible=0 padding
-  local mid_init setup_complete setup_pending_count setup_read setup_completed_at setup_project_arguments setup_text
+  local setup_complete setup_pending_count setup_read setup_completed_at setup_project_arguments
   local SETUP_STATE_FILE SETUP_FEATURES_FILE SETUP_PROJECT_FILE GAIA_SETUP_OWED_JQ
   local nudge_color nudge_small nudge_large nudge_mid nudge_icon nudge_floor setup_noun full
   local local_version cache_fields outdated_count security_count update_state update_version update_login
@@ -82,64 +77,29 @@ gaia_statusline_right() {
 
   # ---------- Right side from cache ----------
   # Per-clone setup gate: when .gaia/local/setup-state.json is missing or its
-  # completed_at is null, the right side shows ONLY `/setup-gaia`; the other
-  # indicators are suppressed until the developer has run through the per-clone
-  # setup at least once. The setup file is gitignored and shared across the
-  # clone's trees, so an unset-up clone reads as unset-up from every one of them
-  # -- which is correct: it is a blocking condition wherever the session sits.
+  # completed_at is null, the right side is empty, /gaia-init's run included:
+  # the nudges name commands that need what setup installs.
+  # .claude/hooks/setup-question-inject.sh asks for the missing setup on the
+  # session's first prompt.
   #
-  # Exception: when .claude/skills/gaia-init/SKILL.md exists, this is a fresh
-  # create-gaia project mid-init. /setup-gaia is not applicable until
-  # /gaia-init finishes (which deletes that file). Suppress all right-side
-  # indicators during that window.
-  mid_init=0
-  if [ -f "$state_root/.claude/skills/gaia-init/SKILL.md" ]; then
-    mid_init=1
-  fi
-  # gaia:maintainer-only:start
-  # Except in GAIA's own source repo, where that skill is a tracked
-  # product artifact: it ships to adopters, so it always exists here and
-  # /gaia-init never runs to delete it. Without the exception below, the gate
-  # above suppresses this repo's right side permanently and the maintainer sees
-  # none of their own nudges.
-  #
-  # The discriminator is `.gaia/cli/src`, the CLI's TypeScript source. It is
-  # release-excluded, so no adopter machine has it, mid-init or otherwise, which
-  # is what makes its presence mean "this repo is GAIA itself".
-  # Tracked-ness cannot serve: create-gaia commits the whole
-  # scaffold before it launches /gaia-init, so the skill is tracked
-  # mid-init too.
-  #
-  # Anchored on the state root like the gate file above it, so the question it asks
-  # is "is the MAIN checkout the source repo", which is the same answer from
-  # every linked worktree.
-  #
-  # The release tarball strips this block, so an adopter's copy carries the plain
-  # gate above and nothing else.
-  if [ -d "$state_root/.gaia/cli/src" ]; then
-    mid_init=0
-  fi
-  # gaia:maintainer-only:end
-  # While setup runs, the nudge would tell the user to run the command already
-  # running. /gaia-init and /setup-gaia touch .gaia/local/setup-running for that
-  # window, so a fresh marker suppresses the right side like the gate above.
-  # The marker expires after 120 minutes: a session that dies mid-setup never
-  # removes it, and a stale one must let the nudge come back rather than hide it
-  # for good. `find -mmin` is the freshness test because it behaves the same on
-  # BSD and GNU, where `stat` flags differ. It is not .gaia/local/setup-in-progress,
+  # A re-run of /setup-gaia on a completed clone empties it too: the
+  # pending-choices nudge would tell the user to run the command already
+  # running. /gaia-init and /setup-gaia touch .gaia/local/setup-running while
+  # setup runs. The marker expires after 120 minutes: a session that dies
+  # mid-setup never removes it, and a stale one must let the nudges come back.
+  # `find -mmin` is the freshness test because it behaves the same on BSD and
+  # GNU, where `stat` flags differ. It is not .gaia/local/setup-in-progress,
   # which also stands down the main-branch commit guard and so has to stay
   # short-lived. The -f test first keeps the common no-marker render free of a
   # fork.
   if [ -f "$state_root/.gaia/local/setup-running" ] \
     && [ -n "$(find "$state_root/.gaia/local/setup-running" -mmin -120 2>/dev/null)" ]; then
-    mid_init=1
-  fi
-  if [ "$mid_init" -eq 1 ]; then
-    : # /gaia-init in progress, no right-side indicators
+    : # setup is running, no right-side indicators
   else
     SETUP_STATE_FILE="$state_root/.gaia/local/setup-state.json"
     SETUP_FEATURES_FILE="$state_root/.gaia/setup-features.json"
     setup_complete="false"
+    setup_completed_at=""
     setup_pending_count=0
     if [ -f "$SETUP_STATE_FILE" ]; then
       if command -v jq >/dev/null 2>&1; then
@@ -177,27 +137,25 @@ gaia_statusline_right() {
         else
           setup_completed_at=$(jq -r '.completed_at // "null"' "$SETUP_STATE_FILE" 2>/dev/null)
         fi
-        if [ "$setup_completed_at" != "null" ]; then
-          setup_complete="true"
-        fi
         case "$setup_pending_count" in
           ''|*[!0-9]*) setup_pending_count=0 ;;
         esac
-      else
-        # No jq: completion still reads from the file, but the pending count is
-        # skipped, so the post-completion nudge stays dark rather than erroring.
-        # Fallback: a complete state has a non-null completed_at value.
-        if grep -q '"completed_at"[[:space:]]*:[[:space:]]*"' "$SETUP_STATE_FILE" 2>/dev/null; then
-          setup_complete="true"
-        fi
+      fi
+      # Empty means no jq, or a state file jq could not read. A damaged file
+      # that holds a `completed_at` still counts as complete, as
+      # setup-question-inject.sh reads it, so one of the two always speaks.
+      if [ -n "$setup_completed_at" ]; then
+        [ "$setup_completed_at" = "null" ] || setup_complete="true"
+      elif grep -q '"completed_at"[[:space:]]*:[[:space:]]*"[^"]' "$SETUP_STATE_FILE" 2>/dev/null; then
+        setup_complete="true"
       fi
     fi
     # gaia:maintainer-only:start
-    # GAIA's own source repo never runs /setup-gaia, so neither setup segment
-    # below applies here: its setup state, when it has one, records no choices,
-    # and a fresh clone has none at all. Treat setup as complete with nothing
-    # pending. Same `.gaia/cli/src` discriminator as the mid-init exception
-    # above, and the release tarball strips this block the same way.
+    # GAIA's own source repo never runs /setup-gaia: its setup state, when it
+    # has one, records no choices, and a fresh clone has none at all. Treat setup
+    # as complete with nothing pending. `.gaia/cli/src`, the CLI's TypeScript
+    # source, is release-excluded, so no adopter machine has it. The release
+    # tarball strips this block.
     if [ -d "$state_root/.gaia/cli/src" ]; then
       setup_complete="true"
       setup_pending_count=0
@@ -205,15 +163,10 @@ gaia_statusline_right() {
     # gaia:maintainer-only:end
 
     if [ "$setup_complete" != "true" ]; then
-      gaia_statusline_measure_left
-      setup_text='/setup-gaia (Required)'
-      right=$'\033[01;95m''⚙️ '"$setup_text"$'\033[00m'
-      # The icon is counted as 2 columns, the same as every nudge's icon below.
-      right_width=$((3 + ${#setup_text}))
+      : # setup never completed: right stays empty and the caller prints the left
+        # side alone.
     elif [ "$is_worktree" = "true" ]; then
-      : # linked worktree, setup complete: the rest is a main-checkout task
-        # queue, nothing to build; right stays empty and the caller prints the
-        # left side alone.
+      : # linked worktree: the nudges are a main-checkout task queue.
     else
       # Nudge slots, indexed by render priority rather than by where each one
       # is armed below: setup-gaia 0, update-gaia 1, update-deps 3, gaia-cleanse 4,
@@ -239,7 +192,7 @@ gaia_statusline_right() {
       # nudge, and when the line still does not fit it renders past the
       # available width with the `+N`.
       #
-      # Each slot's SGR color, and the setup segment's, follows the color table
+      # Each slot's SGR color follows the color table
       # in wiki/concepts/Claude Skills.md (Statusline update indicators): a new
       # nudge takes its color by that page's rule, not by eye.
       nudge_color=()

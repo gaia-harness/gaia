@@ -97,7 +97,7 @@ Your part of setup is done, but these project settings still need a repository a
 
 **2. The sandbox line**, only when `sandbox.md`'s `## Turn it on` succeeded in this run: `The sandbox is on now, in this session too.`
 
-**3. These three, always**, without judging which mode the session is in:
+**3. These three**, without judging which mode the session is in. Leave out the `/clear` line when the setup question sent you here, because the user's request follows:
 
 ```text
 If this session is in auto mode, press Shift+Tab to leave it, or start Claude with plain claude next time.
