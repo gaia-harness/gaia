@@ -2,7 +2,6 @@
 import {afterEach, beforeEach} from 'vitest';
 import type {StoryScan} from '../.storybook/story-scan';
 
-export default {};
 type StoryContext = {story?: {parameters: {storyScan?: StoryScan}}};
 
 // Development React warns when a story renders a whole Document, since the
