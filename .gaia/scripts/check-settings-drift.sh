@@ -15,7 +15,7 @@
 # A member that is not web-stack and has not opted in carries a warning stub
 # instead of the generated file. A missing or edited stub prints one warning naming the member and
 # leaves the exit status alone; a current stub and a hand-written file are
-# silent. A full generated file left there fails check 1.
+# silent. A full generated file left there fails check 1 when it has the marker.
 #
 # Two checks per registered web-stack or opted-in package whose path is not `.`:
 #   1. `gaia packages sync-settings --check`: the generated file, and the
