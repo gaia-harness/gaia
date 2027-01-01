@@ -190,8 +190,9 @@
 # next real statusline render overwrites it. An effort reading has the same
 # residual: an effort writer command in one of those spellings. So has a
 # rate-limit reading: sourcing .gaia/scripts/rate-limits-lib.sh and calling its
-# writer, and a write spelled through the wrappers above, a path in a variable or a `cd` followed
-# by a relative name; such a reading stands until a higher real reading or the window's reset.
+# writer, and a write spelled through the wrappers above, a path in a variable
+# or a `cd` followed by a relative name; such a reading stands until the
+# account's real figure next moves or the window resets.
 # With jq absent, a quoted `'write'` or a doubled space before it passes the
 # jq-absent refusal, which matches the unquoted single-space literal only.
 #

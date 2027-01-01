@@ -1,7 +1,7 @@
 /**
- * How much of the plan's usage windows the run has used. A headless call does
- * not refresh the recorded reading, so the money spent since that reading is
- * converted to points and added.
+ * How much of the plan's usage windows the run has used. A headless call
+ * records its usage under its own session, not this one, so the money spent
+ * since this session's reading is converted to points and added.
  */
 import path from 'node:path';
 import type {Effects} from '../audit/effects.js';

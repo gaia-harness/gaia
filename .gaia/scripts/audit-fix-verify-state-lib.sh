@@ -24,7 +24,7 @@ ENFORCEMENT_PATHS=(
   '.claude/hooks/block-audit-loop-write.sh'   # keeps Claude off the branch state files
   '.claude/hooks/lib/audit-loop-write-scan.sh'   # that hook's path and command scan
   '.claude/hooks/lib/gate-input-paths-guard.sh'  # that hook's protected-folder and context classes
-  '.claude/hooks/lib/hook-only-scripts-guard.sh' # that hook's recorder and reaper classes
+  '.claude/hooks/lib/hook-only-scripts-guard.sh' # that hook's recorder, reaper, context writer and effort writer classes
   '.claude/hooks/lib/rate-limits-guard.sh'    # that hook's per-session rate-limit reading arm
   '.claude/skills/gaia-usage/hooks/register.js' # the usage mod: writes the usage reading the checkpoint and the pause trust
   '.claude/skills/gaia-usage/hooks/hooks.json'  # names that mod's module

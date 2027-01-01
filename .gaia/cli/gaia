@@ -65027,7 +65027,8 @@ var run27 = (args) => {
 var HELP_TEXT22 = `Usage: gaia packages <subcommand> [args]
 
   sync-settings [--check] [--repo-root <path>]
-                             Generate <package>/.claude/settings.json.
+                             Generate <package>/.claude/settings.json and its
+                             copy of the usage mod.
 `;
 var HELP_TOKENS22 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var SUBCOMMAND_HANDLERS4 = {

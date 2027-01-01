@@ -13,10 +13,10 @@
 # profile. A session that could write a reading or a marker through its own
 # tools, run the CLI's write verb, or change the tier the bands follow could
 # silence or forge the checkpoint. The usage mod (.claude/skills/gaia-usage)
-# writes a reading through rate-limits.sh, in Claude Code's own process, and the
-# dispatch checkpoint hook writes the markers; a session's
-# Write, Edit, MultiEdit, Bash or Monitor call never does. The guard refuses the
-# natural spellings only; its header names the spellings it does not read.
+# writes a reading by running rate-limits.sh itself, not through a tool call, and
+# the dispatch checkpoint hook writes the markers; a session's Write, Edit,
+# MultiEdit, Bash or Monitor call never does. The guard refuses the natural
+# spellings only; its header names the spellings it does not read.
 #
 # The readings folder and the marker folder (the folder itself and
 # anything in it), and the legacy shared file, are guarded as paths, read the

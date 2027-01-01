@@ -1,7 +1,7 @@
 // Stores the account's usage windows for the session, through the write command
 // of .gaia/scripts/rate-limits.sh. It is the only writer of that reading: no
 // hook input or transcript carries the figures, and this API has them in the
-// terminal, in Claude Desktop and headless alike.
+// terminal and in headless runs.
 
 const COMMAND_TIMEOUT_MILLISECONDS = 5000;
 

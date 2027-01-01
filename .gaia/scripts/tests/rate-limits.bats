@@ -643,7 +643,7 @@ EOF
   jq_shim "$log"
   prepare_render
 
-  # A render never opens it, even at 96%, and nor does its writer.
+  # A render never opens it, even at 96%, and nor does the writer.
   rate_limits_seed_session "$MAIN" "$HOOK_SESSION" $((now - 60)) true seven_day 96 "$reset"
   PATH="$BATS_TEST_TMPDIR/shim:$PATH" CLAUDE_CONFIG_DIR="$sentinel" \
     render "$now" "$HOOK_SESSION" "{\"seven_day\":{\"used_percentage\":96,\"resets_at\":$reset}}"

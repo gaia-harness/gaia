@@ -4,10 +4,11 @@
 # gaia-statusline.sh as "$GAIA_DIRECTORY/statusline/rate-limits-reading.sh"; defines
 # one function and runs nothing at source time.
 #
-# A window Claude Code hands the statusline is drawn as it came. Each other
-# window comes from the stored readings, which this file never writes: the
-# usage mod (.claude/skills/gaia-usage) does. The file shape, the choice between
-# sessions and the bands live in scripts/rate-limits-lib.sh.
+# A window Claude Code hands the statusline is drawn from that figure, or as
+# `reset` once its reset time has passed. Each other window comes from the
+# stored readings, which this file never writes: the usage mod
+# (.claude/skills/gaia-usage) does. The file shape, the choice between sessions
+# and the bands live in scripts/rate-limits-lib.sh.
 #
 # Silent by design, like the rest of the statusline: a failure never prints and
 # never stops the render.

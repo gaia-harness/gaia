@@ -4,10 +4,11 @@
 #
 # The hook-only script classes of block-audit-loop-write.sh: the audit accept
 # recorder, the local-state reaper scripts, the context writers and the effort
-# writer, which execute only as hooks or as the statusline. Holds their deny reasons and the
-# matchers that name them, which the walker in audit-loop-write-scan.sh calls
-# by name. Sourced by that guard; it is not a
-# hook and carries no registration.
+# writer, which execute only as hooks or as the statusline. Holds the matchers
+# that name them, which the walker in audit-loop-write-scan.sh calls by name,
+# and their deny reasons, except the effort writer's, which is the effort
+# folder's in gate-input-paths-guard.sh. Sourced by that guard; it is not a hook
+# and carries no registration.
 #
 # Bash 3.2 compatible.
 

@@ -1,6 +1,7 @@
 /**
  * `gaia packages`: commands over the package registry (`.gaia/packages.json`).
- * `sync-settings` generates each package's `.claude/settings.json`.
+ * `sync-settings` generates each package's `.claude/settings.json` and
+ * its copy of the usage mod.
  */
 import {EXIT_CODES} from '../exit.js';
 import {structuredError} from '../stderr.js';
@@ -10,7 +11,8 @@ import {run as runSyncSettings} from './sync-settings.js';
 const HELP_TEXT = `Usage: gaia packages <subcommand> [args]
 
   sync-settings [--check] [--repo-root <path>]
-                             Generate <package>/.claude/settings.json.
+                             Generate <package>/.claude/settings.json and its
+                             copy of the usage mod.
 `;
 
 const HELP_TOKENS = new Set(['--help', '-h', 'help']);
