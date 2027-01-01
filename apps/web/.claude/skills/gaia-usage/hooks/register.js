@@ -4,6 +4,9 @@
 // terminal and in headless runs. Claude Desktop is not verified.
 
 const COMMAND_TIMEOUT_MILLISECONDS = 5000;
+// A person can delete a wrong reading, so unmoved figures are stored again after
+// this long. The write command changes nothing when the file still holds them.
+const REWRITE_AFTER_MILLISECONDS = 300000;
 
 // `resets_at` is NaN for a window with no reset time, which JSON writes as null,
 // and the write command takes null as "no reset time".
@@ -47,6 +50,7 @@ const writeReading = async ($, sessionId, reading) => {
 
 export const register = (on) => {
   let lastWritten = '';
+  let lastWrittenAt = 0;
 
   on('session.measure', async ($, event, next) => {
     const result = await next(event);
@@ -58,8 +62,13 @@ export const register = (on) => {
         // `/clear` starts a new session in the same module.
         const key = `${sessionId} ${reading}`;
 
-        if (key !== lastWritten && (await writeReading($, sessionId, reading))) {
+        const isDue =
+          key !== lastWritten ||
+          Date.now() - lastWrittenAt >= REWRITE_AFTER_MILLISECONDS;
+
+        if (isDue && (await writeReading($, sessionId, reading))) {
           lastWritten = key;
+          lastWrittenAt = Date.now();
         }
       }
     } catch {

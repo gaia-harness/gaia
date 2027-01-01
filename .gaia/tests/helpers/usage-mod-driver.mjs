@@ -3,8 +3,9 @@
 //
 //   node usage-mod-driver.mjs <mod folder> '<steps JSON>'
 //
-// A step is {"measure": [<rate limit>...], "session": "<id>"} or
-// {"command": ["argv", ...]}, which runs between two measurements. Commands the
+// A step is {"measure": [<rate limit>...], "session": "<id>"},
+// {"command": ["argv", ...]}, which runs between two measurements, or
+// {"elapse": <milliseconds>}, which moves the mod's clock forward. Commands the
 // mod starts run for real. Stdout is one line per measurement: the number of
 // write commands it started, then what the hook returned.
 import {spawnSync} from 'node:child_process';
@@ -22,6 +23,10 @@ const {register} = await import(
 
 let sessionId = '';
 let writeCount = 0;
+let elapsedMilliseconds = 0;
+const realNow = Date.now;
+
+Date.now = () => realNow() + elapsedMilliseconds;
 
 const run = async ([command, ...args], {cwd, timeoutMs} = {}) => {
   if (args.includes('write')) writeCount += 1;
@@ -54,6 +59,8 @@ for (const step of JSON.parse(stepsText)) {
     const child = spawnSync(step.command[0], step.command.slice(1));
 
     if (child.status !== 0) throw new Error(`step failed: ${step.command}`);
+  } else if (step.elapse) {
+    elapsedMilliseconds += step.elapse;
   } else {
     sessionId = step.session;
     writeCount = 0;

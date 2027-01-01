@@ -86,6 +86,14 @@ windows_of() {
   [ "$(windows_of "$SESSION_B")" = '{"seven_day":[42,1795708800]}' ]
 }
 
+@test "a deleted reading is stored again once the same figures are a few minutes old" {
+  drive "$MAIN/.claude/skills/gaia-usage" "$(jq -nc --arg session "$SESSION_A" --arg file "$FOLDER/$SESSION_A.json" '
+    {session: $session, measure: [{kind: "seven_day", percentUsed: 92, resetsAt: "2026-11-26T16:00:00Z"}]} as $measure
+    | [$measure, {command: ["rm", $file]}, {elapse: 60000}, $measure, {elapse: 300000}, $measure]')"
+  [ "$(cut -d' ' -f1 <<<"$output" | tr '\n' ' ')" = "1 0 1 " ] || { echo "$output"; return 1; }
+  [ "$(windows_of "$SESSION_A")" = '{"seven_day":[92,1795708800]}' ]
+}
+
 @test "outside a checkout, or with no bash to run, the mod stays silent and the turn's result is unchanged" {
   local steps
   steps="$(jq -nc --arg session "$SESSION_A" '[{session: $session, measure: [{kind: "seven_day", percentUsed: 7, resetsAt: "2026-11-26T16:00:00Z"}]}]')"

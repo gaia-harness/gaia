@@ -134,7 +134,25 @@ report_unstaged() {
 generated_problem='is current on disk, but the commit does not hold that version'
 source_problem='differs from the index, so the generated files in the commit may not match it'
 
-if [ "$check_staged" -eq 1 ] && [ "$generator_status" -eq 0 ]; then
+# settings_choice_differs <descriptor>: whether the fields that decide which
+# generated file a member owes differ between the index and the disk. A
+# descriptor the index does not hold differs.
+settings_choice_differs() {
+  local program='[.stack, .generatedSettings]' staged
+  staged="$(git -C "$root" show ":$1" 2>/dev/null | jq -c "$program" 2>/dev/null)"
+  [ "$staged" != "$(jq -c "$program" "$root/$1")" ]
+}
+
+# The root files are sources only when some package owes full generated settings.
+owes_generated_files=0
+while IFS="$(printf '\t')" read -r package_name package_path; do
+  [ -n "$package_name" ] && [ "$package_path" != . ] || continue
+  gaia_package_wants_settings "$package_name" && owes_generated_files=1
+done <<PACKAGE_LIST
+$(gaia_packages_list)
+PACKAGE_LIST
+
+if [ "$check_staged" -eq 1 ] && [ "$generator_status" -eq 0 ] && [ "$owes_generated_files" -eq 1 ]; then
   report_unstaged "$source_problem" .claude/settings.json .claude/skills/gaia-usage .gaia/packages.json
 fi
 
@@ -143,12 +161,15 @@ fi
 while IFS="$(printf '\t')" read -r package_name package_path; do
   [ -n "$package_name" ] || continue
   [ "$package_path" = . ] && continue
-  # The descriptor decides which generated file a member owes, so it is a source
-  # for every member.
-  if [ "$check_staged" -eq 1 ] && [ "$generator_status" -eq 0 ]; then
-    report_unstaged "$source_problem" "$package_path/gaia.package.json"
-  fi
   # Only a member with full generated settings owes the file and its entries.
+  # Any other member's descriptor is a source only for the fields that decide
+  # that.
+  if [ "$check_staged" -eq 1 ] && [ "$generator_status" -eq 0 ]; then
+    if gaia_package_wants_settings "$package_name" ||
+      settings_choice_differs "$package_path/gaia.package.json"; then
+      report_unstaged "$source_problem" "$package_path/gaia.package.json"
+    fi
+  fi
   gaia_package_wants_settings "$package_name" || continue
   if [ "$check_staged" -eq 1 ] && [ "$generator_status" -eq 0 ]; then
     # Joined in two steps: the release check reads a `.claude/` literal as a

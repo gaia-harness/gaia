@@ -1,4 +1,5 @@
 #!/usr/bin/env bats
+# gaia-line-limit: exempt until this file is split
 
 # Tests for the generated per-package Claude settings (SPEC-092 contract C8):
 # `gaia packages sync-settings`, `.gaia/scripts/check-settings-drift.sh`, the
@@ -271,6 +272,45 @@ regenerate() {
     apps/web/.claude/skills/gaia-usage/.claude-plugin/plugin.json
   run_hook
   [ "$status" -eq 0 ]
+}
+
+@test "the hook lets through an unstaged edit that no generated file depends on" {
+  local descriptor=packages/i18n/gaia.package.json
+  build_tree
+  write_package_registry "$TREE" '[{"name":"web","path":"apps/web"},{"name":"i18n","path":"packages/i18n"}]'
+  write_package_descriptor "$TREE" packages/i18n
+  jq '.name = "i18n" | del(.stack)' "$TREE/$descriptor" >"$TREE/changed.json"
+  mv "$TREE/changed.json" "$TREE/$descriptor"
+  regenerate
+  git -C "$TREE" add -A
+  git -C "$TREE" commit --quiet -m "library"
+
+  jq '.permissions.deny += ["Edit(extra/**)"]' "$TREE/.claude/settings.json" >"$TREE/changed.json"
+  mv "$TREE/changed.json" "$TREE/.claude/settings.json"
+  regenerate
+  git -C "$TREE" add .claude apps
+  jq '.globs.unitTests = []' "$TREE/$descriptor" >"$TREE/changed.json"
+  mv "$TREE/changed.json" "$TREE/$descriptor"
+  run_hook
+  [ "$status" -eq 0 ]
+
+  jq '.generatedSettings = false' "$TREE/$descriptor" >"$TREE/changed.json"
+  mv "$TREE/changed.json" "$TREE/$descriptor"
+  run_hook
+  [ "$status" -ne 0 ]
+  grep -qF -- "$descriptor differs from the index" <<<"$output"
+
+  write_packages_today "$TREE"
+  git -C "$TREE" add -A
+  git -C "$TREE" commit --quiet -m "root package"
+  jq '.permissions.deny += ["Edit(staged/**)"]' "$TREE/.claude/settings.json" >"$TREE/changed.json"
+  mv "$TREE/changed.json" "$TREE/.claude/settings.json"
+  git -C "$TREE" add .claude/settings.json
+  jq '.permissions.deny += ["Edit(unstaged/**)"]' "$TREE/.claude/settings.json" >"$TREE/changed.json"
+  mv "$TREE/changed.json" "$TREE/.claude/settings.json"
+  run_hook
+  [ "$status" -eq 0 ]
+  grep -qF -- "check-settings-drift: clean" <<<"$output"
 }
 
 @test "a descriptor change that opts a package in to full settings is drift until regenerated" {

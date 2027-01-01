@@ -286,11 +286,17 @@ The first that matches:
 The mod in `.claude/skills/gaia-usage/` records how much of the account's 5-hour and 7-day usage is spent. Claude Code loads it from that folder, with no install. Check that it does:
 
 ```bash
-claude plugin list --json | jq -r --arg folder "$(git rev-parse --show-toplevel)/.claude/skills/gaia-usage" \
-  'map(select(.installPath == $folder)) | if length == 0 then "missing" elif any(.[]; .enabled) then "on" else "off" end'
+MOD_FOLDER="$(git rev-parse --show-toplevel)/.claude/skills/gaia-usage"
+if [ -d "$MOD_FOLDER" ]; then
+  claude plugin list --json | jq -r --arg folder "$MOD_FOLDER" \
+    'map(select(.installPath == $folder)) | if length == 0 then "missing" elif any(.[]; .enabled) then "on" else "off" end'
+else
+  echo absent
+fi
 ```
 
 - `on`: say nothing.
+- `absent`: show the warning with the reason "this project does not have the mod's folder, `.claude/skills/gaia-usage/`. To restore it, take the folder from git history and run `./.gaia/cli/gaia packages sync-settings`".
 - `off`: show the warning with the reason "the mod is turned off. To turn it on, run `/plugin`".
 - `missing`: show it with the reason "Claude Code does not see the mod. Either this folder is not trusted yet (start `claude` here and accept the trust question), or Claude Code is older than GAIA needs (run `claude update`), or your organization's policy blocks it".
 - Anything else, an error included: show it with the reason "the check failed", and the error.

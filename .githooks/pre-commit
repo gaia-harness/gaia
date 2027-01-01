@@ -75,7 +75,7 @@ SETTINGS_DRIFT=$(printf '%s\n' "$PLAN" | while IFS="$TAB" read -r KIND VALUE; do
 done)
 if [ -n "$SETTINGS_DRIFT" ]; then
   bash "$ROOT/.gaia/scripts/check-settings-drift.sh" --staged "$ROOT" || {
-    printf "\x1b[31m✖ Generated package settings, or a package copy of the usage mod, are out of date, incomplete or not staged: run ./.gaia/cli/gaia packages sync-settings and stage the result\x1b[0m\n"
+    printf "\x1b[31m✖ Generated package settings, or a package copy of the usage mod, are out of date, incomplete or not staged, or a file they are generated from is not staged. Follow the Next step printed above for each named file; for an entry reported missing, run ./.gaia/cli/gaia packages sync-settings and stage the result\x1b[0m\n"
     exit 1
   }
 fi
