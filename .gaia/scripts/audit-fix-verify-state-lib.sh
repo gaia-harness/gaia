@@ -26,6 +26,12 @@ ENFORCEMENT_PATHS=(
   '.claude/hooks/lib/gate-input-paths-guard.sh'  # that hook's protected-folder and context classes
   '.claude/hooks/lib/hook-only-scripts-guard.sh' # that hook's recorder and reaper classes
   '.claude/hooks/lib/rate-limits-guard.sh'    # that hook's per-session rate-limit reading arm
+  '.claude/skills/gaia-usage/hooks/register.js' # the usage mod: writes the usage reading the checkpoint and the pause trust
+  '.claude/skills/gaia-usage/hooks/hooks.json'  # names that mod's module
+  '.claude/skills/gaia-usage/.claude-plugin/plugin.json' # without it Claude Code does not load the mod
+  'apps/web/.claude/skills/gaia-usage/hooks/register.js' # the web app's generated copy of the mod
+  'apps/web/.claude/skills/gaia-usage/hooks/hooks.json'  # names that copy's module
+  'apps/web/.claude/skills/gaia-usage/.claude-plugin/plugin.json' # that copy's manifest
   '.claude/hooks/lib/jq-availability.sh'      # every hook's fail-closed jq check
   '.claude/hooks/lib/hook-payload.sh'         # the hooks' one-jq payload reader
   '.gaia/scripts/audit-loop-state-lib.sh'     # locking and line parsing

@@ -8,7 +8,7 @@ Set up this machine, the GitHub repository and the team settings, doing only wha
 
 Values in capitals (`OWNER`, `MAY_RECORD_PROJECT`) are yours to remember. Each Bash call is a new shell, so declare the ones a block uses in the same call. `<owner>`, `<repo>` and `<default-branch>` stand for the same values.
 
-Contents: Pre-flight: Worktree check; Argument parse; Phase 0: Prerequisites (every run); Phase 1: Detect the situation; Phase 2: Per-machine setup; Phase 3: GitHub repository; Phase 3.5: Team settings (every run); Phase 3.7: Squash-only merges; Phase 4.5: Label sync (always evaluated); Phase 4.6: Statusline left side (every run); Phase 5: Owed setup features (every run); Phase 5.5: Land setup decisions; Phase 6: Finalize; On failure: re-run.
+Contents: Pre-flight: Worktree check; Argument parse; Phase 0: Prerequisites (every run); Phase 1: Detect the situation; Phase 2: Per-machine setup; Phase 3: GitHub repository; Phase 3.5: Team settings (every run); Phase 3.7: Squash-only merges; Phase 4.5: Label sync (always evaluated); Phase 4.6: Statusline left side (every run); Phase 4.7: Usage mod (every run); Phase 5: Owed setup features (every run); Phase 5.5: Land setup decisions; Phase 6: Finalize; On failure: re-run.
 
 ## Pre-flight: Worktree check
 
@@ -280,6 +280,24 @@ The first that matches:
 - `choice` is `gaia` or `user`: it stands. When `statusline-left` is owed, run `## Record a settled choice`.
 - `statusline-left` passes the declined check: skip silently.
 - Anything else: ask `## The question`.
+
+## Phase 4.7: Usage mod (every run)
+
+The mod in `.claude/skills/gaia-usage/` records how much of the account's 5-hour and 7-day usage is spent. Claude Code loads it from that folder, with no install. Check that it does:
+
+```bash
+claude plugin list --json | jq -r --arg folder "$(git rev-parse --show-toplevel)/.claude/skills/gaia-usage" \
+  'map(select(.installPath == $folder)) | if length == 0 then "missing" elif any(.[]; .enabled) then "on" else "off" end'
+```
+
+- `on`: say nothing.
+- `off`: show the warning with the reason "the mod is turned off. To turn it on, run `/plugin`".
+- `missing`: show it with the reason "Claude Code does not see the mod. Either this folder is not trusted yet (start `claude` here and accept the trust question), or Claude Code is older than 2.1.287 (run `claude update`), or your organization's policy blocks it".
+- Anything else, an error included: show it with the reason "the check failed", and the error.
+
+> Warning: GAIA's usage warnings will be missing, because <reason>. Without them Claude does not save its work and stop before the 5-hour limit, and `/gaia-next` does not pause. Everything else works.
+
+It never halts setup.
 
 ## Phase 5: Owed setup features (every run)
 

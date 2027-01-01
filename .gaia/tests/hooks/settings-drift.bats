@@ -190,6 +190,32 @@ regenerate() {
   [ "$status" -eq 0 ]
 }
 
+@test "a changed usage mod, or an edited package copy of it, is drift until regenerated" {
+  local file
+  build_tree
+  mkdir -p "$TREE/.claude/skills"
+  cp -R "$REPO_ROOT/.claude/skills/gaia-usage" "$TREE/.claude/skills/"
+  regenerate
+  git -C "$TREE" add -A
+  git -C "$TREE" commit --quiet -m "mod"
+  for file in .claude/skills/gaia-usage/hooks/register.js apps/web/.claude/skills/gaia-usage/hooks/register.js; do
+    echo "file: $file"
+    printf '// changed\n' >>"$TREE/$file"
+    run_drift
+    [ "$status" -eq 1 ]
+    grep -qF -- "apps/web/.claude/skills/gaia-usage/hooks/register.js" <<<"$output"
+    git -C "$TREE" add "$file"
+    run_hook
+    [ "$status" -ne 0 ]
+    grep -qF -- "packages sync-settings" <<<"$output"
+    regenerate
+    git -C "$TREE" add -A
+    run_hook
+    [ "$status" -eq 0 ]
+    diff -r "$TREE/.claude/skills/gaia-usage" "$TREE/apps/web/.claude/skills/gaia-usage"
+  done
+}
+
 @test "mutating only the overlay is drift" {
   build_tree
   printf '{"permissions":{"allow":["Edit(extra/**)"]}}\n' >"$TREE/apps/web/.claude/settings.overlay.json"

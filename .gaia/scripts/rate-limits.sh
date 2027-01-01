@@ -98,7 +98,7 @@ _rate_limits_write() {
   }
   root=$(_rate_limits_main_root) || return 1
   now=$(gaia_rate_limits_now) || return 1
-  gaia_rate_limits_write "$root" "$now" "$1" "$2" >/dev/null
+  gaia_rate_limits_write "$root" "$now" "$1" "$2"
 }
 
 case "${1-}" in

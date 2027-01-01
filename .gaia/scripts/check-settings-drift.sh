@@ -11,8 +11,9 @@
 # silent.
 #
 # Two checks per registered web-stack or opted-in package whose path is not `.`:
-#   1. `gaia packages sync-settings --check`: the generated file equals what the
-#      generator would write now (catches an overlay or root edit not synced).
+#   1. `gaia packages sync-settings --check`: the generated file, and the
+#      package's copy of the usage mod, equal what the generator would write now
+#      (catches an overlay, root or mod edit not synced).
 #   2. A presence assertion with jq, independent of the generator: every root
 #      PreToolUse handler appears as the same (command, if) pair, every root permissions.deny and
 #      sandbox.filesystem.denyRead entry appears in its re-anchored form, and
@@ -72,7 +73,7 @@ if [ "$generator_status" -eq 2 ]; then
   fail_unrunnable 'settings generation failed. Next step: fix the error above, then run ./.gaia/cli/gaia packages sync-settings.'
 elif [ "$generator_status" -ne 0 ]; then
   printf '%s\n' "$generator_output" >&2
-  printf 'check-settings-drift: generated settings are out of date. Next step: run ./.gaia/cli/gaia packages sync-settings and stage the result.\n' >&2
+  printf 'check-settings-drift: generated files are out of date. Next step: run ./.gaia/cli/gaia packages sync-settings and stage the result.\n' >&2
   status=1
 fi
 

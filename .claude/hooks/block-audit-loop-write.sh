@@ -2,7 +2,7 @@
 # PreToolUse Edit/Write/MultiEdit + Bash/Monitor hook: deny Claude any write,
 # edit, move or delete of the gate inputs, and any execution of the audit
 # accept recorder, of the local-state reaper scripts, or of the
-# statusline and the context writers. The gate
+# statusline, the context writers and the effort writer. The gate
 # inputs are
 #   <main>/.gaia/local/protected/                       never written through Claude's tools
 #     protected/checkpoint-override.json                the per-machine override
@@ -30,8 +30,8 @@
 # calls, so it stops those writes and no more: any process Claude
 # launches, such as a script Claude wrote and then ran, can still write the
 # record.
-# The dispatch checkpoint trusts each session's rate-limit reading (the
-# statusline writes it through the CLI's library) and its marker, and the 7-day
+# The dispatch checkpoint trusts each session's rate-limit reading (the usage
+# mod in .claude/skills/gaia-usage writes it through rate-limits.sh) and its marker, and the 7-day
 # bands trust the plan tier in the account profile, so Claude writing a reading
 # or a marker, running the CLI's write verb, or changing the tier would forge
 # the figure the checkpoint acts on. That arm lives in lib/rate-limits-guard.sh,
@@ -141,6 +141,11 @@
 #     files (`git add`, `git diff`, `grep`, `cat`, `shellcheck`, `bash -n`),
 #     sourcing the library to call a reader or `gaia_context_line`, and a
 #     data heredoc line naming a statusline script stay allowed.
+#   Effort writer execution: the same reading, with the effort folder's deny
+#     message. A command that SOURCES effort-lib.sh, or usage.sh, which loads
+#     it, and names gaia_effort_write or gaia_effort_remove as a whole word
+#     anywhere, is denied. Running usage.sh, and sourcing either to call
+#     gaia_effort_read, stay allowed.
 #   Plan tier: an Edit, Write or MultiEdit of a `.claude.json` whose new text
 #     (`content`, `new_string`, any `edits[].new_string`) names
 #     `organizationRateLimitTier`, and a command that writes a `.claude.json`
@@ -182,10 +187,10 @@
 # nitpicky and small-tail signals, up to the effective round cap (10 when none is set);
 # reintroduced, waiver-drift, an Accept, Stop or State-the-rule recommendation
 # and the cap still ask whatever the reading. Such a reading stands until the
-# next real statusline render overwrites it. A rate-limit reading has the same
-# residuals: sourcing .gaia/scripts/rate-limits-lib.sh and calling its writer
-# (directly or through .gaia/statusline/rate-limits-reading.sh), and a write
-# spelled through the wrappers above, a path in a variable or a `cd` followed
+# next real statusline render overwrites it. An effort reading has the same
+# residual: an effort writer command in one of those spellings. So has a
+# rate-limit reading: sourcing .gaia/scripts/rate-limits-lib.sh and calling its
+# writer, and a write spelled through the wrappers above, a path in a variable or a `cd` followed
 # by a relative name; such a reading stands until a higher real reading or the window's reset.
 # With jq absent, a quoted `'write'` or a doubled space before it passes the
 # jq-absent refusal, which matches the unquoted single-space literal only.
@@ -216,11 +221,11 @@ fi
 # Raw pre-filter. Every call this guard can bind carries one of these literals
 # in its payload (JSON never escapes those characters; the recorder name
 # contains `audit-loop`, every reaper script name contains `state-reaper`, and the
-# context writers are named by the three literals after it), so
+# context and effort writers are named by the literals after it), so
 # a payload without any is outside the remit with no
 # jq read at all. This is the path every ordinary Bash call takes.
 case "$payload" in
-  *audit-loop* | *state-reaper* | *gaia-statusline.sh* | *context-reading.sh* | *context-checkpoint-lib.sh* | *context-any-age-lib.sh* | *gaia-next-handoff-lib.sh* | *local/protected* | *cache/shared/context* | *cache/shared/effort* | *cache/shared/rate-limits* | *cache/rate-limit-checkpoint* | *organizationRateLimitTier* | *CLAUDE_CONFIG_DIR*rate-limits.sh* | *rate-limits.sh*write*) ;;
+  *audit-loop* | *state-reaper* | *gaia-statusline.sh* | *context-reading.sh* | *context-checkpoint-lib.sh* | *context-any-age-lib.sh* | *gaia-next-handoff-lib.sh* | *gaia_effort_write* | *gaia_effort_remove* | *local/protected* | *cache/shared/context* | *cache/shared/effort* | *cache/shared/rate-limits* | *cache/rate-limit-checkpoint* | *organizationRateLimitTier* | *CLAUDE_CONFIG_DIR*rate-limits.sh* | *rate-limits.sh*write*) ;;
   *) exit 0 ;;
 esac
 
@@ -233,7 +238,7 @@ if ! type gaia_require_jq >/dev/null 2>&1; then
   printf 'BLOCKED: block-audit-loop-write.sh cannot load lib/jq-availability.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2
 fi
-gaia_require_jq 'the audit loop state guard' "$payload" tool_input 'audit-loop' 'state-reaper' 'gaia-statusline.sh' 'context-reading.sh' 'context-checkpoint-lib.sh' 'context-any-age-lib.sh' 'gaia-next-handoff-lib.sh' 'local/protected' 'cache/shared/context' 'cache/shared/effort' 'cache/shared/rate-limits' 'cache/rate-limit-checkpoint' 'organizationRateLimitTier' 'CLAUDE_CONFIG_DIR' 'rate-limits.sh write'
+gaia_require_jq 'the audit loop state guard' "$payload" tool_input 'audit-loop' 'state-reaper' 'gaia-statusline.sh' 'context-reading.sh' 'context-checkpoint-lib.sh' 'context-any-age-lib.sh' 'gaia-next-handoff-lib.sh' 'gaia_effort_write' 'gaia_effort_remove' 'local/protected' 'cache/shared/context' 'cache/shared/effort' 'cache/shared/rate-limits' 'cache/rate-limit-checkpoint' 'organizationRateLimitTier' 'CLAUDE_CONFIG_DIR' 'rate-limits.sh write'
 
 set +e
 # shellcheck source=lib/hook-payload.sh
@@ -375,6 +380,9 @@ case "$tool_name" in
     runs_guarded_script "$command_line" context_writer_execute_matcher && deny context-writer
     if names_context_writer "$command_line" && runs_guarded_script "$command_line" context_writer_source_matcher; then
       deny context-writer
+    fi
+    if names_effort_writer "$command_line" && runs_guarded_script "$command_line" effort_writer_source_matcher; then
+      deny effort
     fi
 
     # Pre-filter per class: does the command name the path at all?

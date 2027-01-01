@@ -12,8 +12,9 @@
 # folder), and the 7-day bands trust the plan tier in Claude Code's account
 # profile. A session that could write a reading or a marker through its own
 # tools, run the CLI's write verb, or change the tier the bands follow could
-# silence or forge the checkpoint. The statusline writes a reading on each
-# render through the CLI's library and the dispatch checkpoint hook writes the markers; a session's
+# silence or forge the checkpoint. The usage mod (.claude/skills/gaia-usage)
+# writes a reading through rate-limits.sh, in Claude Code's own process, and the
+# dispatch checkpoint hook writes the markers; a session's
 # Write, Edit, MultiEdit, Bash or Monitor call never does. The guard refuses the
 # natural spellings only; its header names the spellings it does not read.
 #
@@ -38,7 +39,7 @@ GAIA_RATE_LIMITS_GUARD_MARKERS_SUFFIX='cache/rate-limit-checkpoint'
 GAIA_RATE_LIMITS_GUARD_TIER_FIELD='organizationRateLimitTier'
 
 # shellcheck disable=SC2034 # read by the sourcing guard's deny
-DENY_RATE_LIMITS_MESSAGE="BLOCKED: block-audit-loop-write.sh: a session's rate-limit reading (<main>/.gaia/local/cache/shared/rate-limits/<session>.json) is written by the statusline on each render, and the dispatch checkpoint trusts it, as it trusts the checkpoint markers under <main>/.gaia/local/cache/rate-limit-checkpoint/. Claude never writes, edits, moves or deletes a reading, a marker or the folder holding them, and never runs rate-limits.sh with the write verb. A human clears a wrong reading by deleting the file in their own shell outside Claude Code. Reading it (rate-limits.sh read, cat, jq) is allowed."
+DENY_RATE_LIMITS_MESSAGE="BLOCKED: block-audit-loop-write.sh: a session's rate-limit reading (<main>/.gaia/local/cache/shared/rate-limits/<session>.json) is written by GAIA's usage mod (.claude/skills/gaia-usage) when a figure moves, and the dispatch checkpoint trusts it, as it trusts the checkpoint markers under <main>/.gaia/local/cache/rate-limit-checkpoint/. Claude never writes, edits, moves or deletes a reading, a marker or the folder holding them, and never runs rate-limits.sh with the write verb. A human clears a wrong reading by deleting the file in their own shell outside Claude Code. Reading it (rate-limits.sh read, cat, jq) is allowed."
 
 # shellcheck disable=SC2034 # read by the sourcing guard's deny
 DENY_RATE_LIMITS_TIER_MESSAGE="BLOCKED: block-audit-loop-write.sh: the 7-day bands of the rate-limit readings (<main>/.gaia/local/cache/shared/rate-limits/) follow the plan tier in Claude Code's account profile, so Claude never writes a .claude.json that names organizationRateLimitTier, and never runs rate-limits.sh while setting CLAUDE_CONFIG_DIR. A human changes the tier in their own shell outside Claude Code. Reading it (jq of .claude.json) is allowed."

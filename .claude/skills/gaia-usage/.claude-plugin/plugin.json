@@ -1,0 +1,5 @@
+{
+  "name": "gaia-usage",
+  "version": "1.0.0",
+  "description": "Stores the account's 5-hour and 7-day usage for GAIA's usage warnings and pauses"
+}

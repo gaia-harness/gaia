@@ -14,6 +14,7 @@ import {z} from 'zod';
 import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
+import {USAGE_MOD_FOLDER} from '../packages/usage-copy.js';
 import {escapeRegExp} from '../util/escape-regexp.js';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import {resolveRepoRoot} from '../util/repo-root.js';
@@ -192,10 +193,15 @@ export const parseExcludePatterns = (text: string): RegExp[] =>
 // `.claude/settings.json` has no directory prefix and stays `shared`.
 const GENERATED_PACKAGE_SETTINGS = /^.+\/\.claude\/settings\.json$/;
 
+// The same command copies the root's usage mod into the package.
+const isGeneratedUsageCopy = (relativePath: string): boolean =>
+  relativePath.includes(`/${USAGE_MOD_FOLDER}/`);
+
 export const classifyPath = (relativePath: string): ManifestClass | null => {
   if (ADOPTER_OWNED_SENTINELS.has(relativePath)) return null;
   if (SCAFFOLD_ONLY_PATHS.has(relativePath)) return null;
   if (GENERATED_PACKAGE_SETTINGS.test(relativePath)) return null;
+  if (isGeneratedUsageCopy(relativePath)) return null;
   if (SHARED.has(relativePath)) return 'shared';
   if (SHARED_PREFIXES.some((prefix) => relativePath.startsWith(prefix)))
     return 'shared';

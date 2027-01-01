@@ -145,16 +145,14 @@ wait_for() {
   [ ! -e "$STUB_LOG" ] || { echo "stop_hook_active Stop launched the flusher" >&2; return 1; }
 }
 
-# ---------- effort level ----------
-
 # effort_payload <event> <sid> <cwd> <effort json>
 effort_payload() {
   jq -nc --arg event "$1" --arg session_id "$2" --arg cwd "$3" --argjson effort "$4" \
     '{hook_event_name: $event, session_id: $session_id, cwd: $cwd, stop_hook_active: false, effort: $effort}'
 }
 
-@test "a Stop in a linked worktree stores the session's level under the main checkout, a later Stop with no level removes it, and no other payload stores or changes one" {
-  local session=aaaaaaaa-1111-4222-8333-000000000001 other=aaaaaaaa-1111-4222-8333-000000000002
+@test "a Stop in a linked worktree stores the session's level under the main checkout, a later Stop with no valid level removes it, and no other payload stores one" {
+  local session=aaaaaaaa-1111-4222-8333-000000000001 other=aaaaaaaa-1111-4222-8333-000000000002 starting=aaaaaaaa-1111-4222-8333-000000000003
   local folder row event session_id cwd effort library_file
   stub_repo
   for library_file in main-root-lib.sh session-id-lib.sh effort-lib.sh; do
@@ -170,9 +168,12 @@ effort_payload() {
   wait_for "$folder/$session.json"
   [ "$(jq -r '[.session_id, .effort] | join(" ")' "$folder/$session.json")" = "$session xhigh" ]
 
-  # Each row: event|session id|cwd|effort. None may store a level.
+  # Each row: event|session id|cwd|effort. None may store or remove a level. A
+  # Stop with no valid level removes its session's file, so the SessionStart row
+  # that could store one has a session id no Stop row uses.
   local rows=(
-    "SessionStart|$other|$REPO|{\"level\":\"high\"}"
+    "SessionStart|$starting|$REPO|{\"level\":\"high\"}"
+    "SessionStart|$session|$REPO|null"
     "Stop|$other|$REPO|{\"level\":\"extreme\"}"
     "Stop|$other|$REPO|{\"level\":{\"name\":\"high\"}}"
     "Stop|$other|$REPO|null"
@@ -188,6 +189,8 @@ effort_payload() {
   done
   sleep 1
   [ "$(cd "$folder" && echo *)" = "$session.json" ]
+  # Where ../../escape lands, seen from the effort folder.
+  [ ! -e "$REPO/.gaia/local/cache/escape.json" ]
   [ "$(jq -r .effort "$folder/$session.json")" = xhigh ]
 
   fire "$(effort_payload Stop "$session" "$REPO" null)"

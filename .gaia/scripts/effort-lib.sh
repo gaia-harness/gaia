@@ -55,8 +55,8 @@ gaia_effort_remove() {
 }
 
 # gaia_effort_read <main-root> <session_id>: print the level and return 0, or
-# print nothing and return 1. No freshness window: the value is the level last
-# seen, whatever its age, and the directory's age sweep bounds it.
+# print nothing and return 1. No freshness window: the directory's age sweep
+# bounds the reading's age.
 gaia_effort_read() {
   local file level
   file=$(gaia_effort_file "${1:-}" "${2:-}") || return 1

@@ -8,10 +8,10 @@
 # Owns: one reading file per session (<main>/.gaia/local/cache/shared/rate-limits/<session_id>.json,
 # reached from every linked worktree, only for a UUID-shaped id), its one
 # writer (gaia_rate_limits_write), its one reader (gaia_rate_limits_report:
-# reader lines, due bands, the marker body), the latest-change choice, the
+# reader lines, due bands, the marker body, display records), the latest-change choice, the
 # bands, the tier map and the clock override.
-# Does not own: turning a statusline payload into a reading (the statusline
-# does that and calls the writer), drawing the usage segments, the dispatch
+# Does not own: turning Claude Code's figures into a reading (the usage mod in
+# .claude/skills/gaia-usage does that and calls the writer), drawing the usage segments, the dispatch
 # checkpoint's marker file (its hook writes the body this lib computes), or
 # the policy for acting on a reading. The jq program text lives in
 # rate-limits-programs-lib.sh, sourced from this file's folder.
@@ -38,7 +38,7 @@
 #     so a file's modification time moves only on a change;
 #   - no reset time: stored against the stored reset time, else nothing.
 # A session's figures are account-wide and change only when it receives a new
-# API response, so an idle session repeating an old figure never moves its file.
+# API response, so a repeated figure never moves its file.
 #
 # Latest-change choice, per window, over the GAIA_RATE_LIMITS_SCAN_LIMIT most
 # recently modified UUID-named regular files, each parsed on its own. An entry
@@ -47,9 +47,9 @@
 # and its confirmed a boolean. Ranking: unexpired over expired, confirmed over
 # unconfirmed, newest changed_at among confirmed, oldest among unconfirmed (a
 # new session's first figure may predate its first response, so it never
-# displaces a confirmed one), then the lower session id. The statusline and
-# the reader show this choice only while the session has no valid file; once
-# it has one, they show only its own windows:
+# displaces a confirmed one), then the lower session id. The reader, and the
+# statusline while Claude Code hands it no figure, show this choice only while
+# the session has no valid file; once it has one, they show only its own windows:
 # another session's file may belong to another account sharing this cache (a
 # second profile), so a window the own file lacks is never filled from it.
 #
@@ -107,7 +107,7 @@ GAIA_RATE_LIMITS_BURN_SECONDS=3600
 # Bounds the files one render or reader parses; idle sessions' files are the
 # oldest and drop out first.
 GAIA_RATE_LIMITS_SCAN_LIMIT=32
-# The writer (statusline) and readers are separate processes whose clocks may
+# The writer and the readers are separate processes whose clocks may
 # differ slightly; a changed_at further ahead than this is forged or broken.
 GAIA_RATE_LIMITS_FUTURE_SKEW_SECONDS=60
 # The longest a window of each name can run: a reset later than now plus this
@@ -243,17 +243,14 @@ _gaia_rate_limits_jq() {
 }
 
 # gaia_rate_limits_write <main-root> <now> <session-id> <input-json>: the one
-# writer, used by the statusline and the CLI's write verb. rc 0 written or
+# writer, used by the CLI's write verb. rc 0 written or
 # unchanged; rc 2 invalid input (stderr exactly `rate-limits: invalid
 # reading`, the file untouched); rc 1 the write failed, a bad `now`, no jq or
-# a session id that is not UUID-shaped (the last three with no output and
-# nothing created). Stdout on rc 0, 1 and 2: at most one display record per
-# window, five_hour before seven_day, from the own file as this write leaves it
-# when that file is valid, else the latest-change choice:
-#   <name><TAB><whole percentage><TAB><resets_at><TAB><live|reset>
+# a session id that is not UUID-shaped (the last three with nothing created).
+# No stdout.
 gaia_rate_limits_write() {
   local root="${1:-}" now="${2:-}" session_id="${3:-}" input="${4:-}" pattern='^[0-9]{1,12}$'
-  local directory file source output status body records="" temporary_file
+  local directory file source output temporary_file
   [ -n "$_GAIA_RATE_LIMITS_SIBLINGS_LOADED" ] || return 1
   [[ $now =~ $pattern ]] || return 1
   now=$((10#$now))
@@ -263,20 +260,10 @@ gaia_rate_limits_write() {
   file="$directory/$session_id.json"
   source=/dev/null
   [ -f "$file" ] && [ -r "$file" ] && source="$file"
-  _gaia_rate_limits_scan "$directory"
+  _GAIA_RATE_LIMITS_SCANNED=()
   output=$(_gaia_rate_limits_jq "$now" "$_GAIA_RATE_LIMITS_WRITE_PROGRAM" \
     --arg input "$input" 2>/dev/null <"$source") || return 1
-  status="${output%%$'\n'*}"
-  case $output in
-    *$'\n'*) output="${output#*$'\n'}" ;;
-    *) output="" ;;
-  esac
-  body="${output%%$'\n'*}"
-  case $output in
-    *$'\n'*) records="${output#*$'\n'}" ;;
-  esac
-  [ -z "$records" ] || printf '%s\n' "$records"
-  case $status in
+  case ${output%%$'\n'*} in
     invalid)
       printf 'rate-limits: invalid reading\n' >&2
       return 2
@@ -287,7 +274,7 @@ gaia_rate_limits_write() {
   esac
   [ -d "$directory" ] || mkdir -p "$directory" 2>/dev/null || return 1
   temporary_file="$file.tmp.$$"
-  printf '%s\n' "$body" 2>/dev/null >"$temporary_file" || {
+  printf '%s\n' "${output#*$'\n'}" 2>/dev/null >"$temporary_file" || {
     rm -f "$temporary_file" 2>/dev/null
     return 1
   }
@@ -298,9 +285,9 @@ gaia_rate_limits_write() {
   return 0
 }
 
-# gaia_rate_limits_report <main-root> <now> <own|reader|windows> <session-id> [<marker-file>]:
-# the one reader, used by the CLI (reader) and the dispatch hook (own, with
-# its marker file). `own` reads only the session's own file: rc 1 and no
+# gaia_rate_limits_report <main-root> <now> <own|reader|windows|display> <session-id> [<marker-file>]:
+# the one reader, used by the CLI (reader, windows), the dispatch hook (own, with
+# its marker file) and the statusline (display, windows). `own` reads only the session's own file: rc 1 and no
 # output when the id is not UUID-shaped or the file is missing, unreadable,
 # unparseable or not version 2. `reader` takes the own file's valid entries
 # alone when the id is UUID-shaped and that file is valid, else the
@@ -319,7 +306,8 @@ gaia_rate_limits_write() {
 # no output when no window is chosen; rc 1 and no output on a bad `now`, no jq
 # or any failure. `windows` reads the own file as `own` does and prints only
 #   window<TAB><name><TAB><whole percentage><TAB><resets_at><TAB><live|reset><TAB><resets label>
-# per own window, never the tier profile.
+# per own window, never the tier profile. `display` chooses windows as `reader`
+# does and prints the same records without the label, five_hour first.
 gaia_rate_limits_report() {
   local root="${1:-}" now="${2:-}" mode="${3:-}" session_id="${4:-}" pattern='^[0-9]{1,12}$'
   local directory file source=/dev/null output first set_index=0 has_marker=false record tab=$'\t'
@@ -337,7 +325,7 @@ gaia_rate_limits_report() {
       [ -n "$file" ] && [ -f "$file" ] && [ -r "$file" ] || return 1
       source="$file"
       ;;
-    reader)
+    reader | display)
       [ -n "$file" ] && [ -f "$file" ] && [ -r "$file" ] && source="$file"
       _gaia_rate_limits_scan "$directory"
       ;;

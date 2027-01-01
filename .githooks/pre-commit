@@ -67,13 +67,14 @@ fi
 # Generated package settings: a staged change to the root settings, the
 # registry, or a package's settings or overlay must leave every generated
 # `<package>/.claude/settings.json` current and complete, or a session launched
-# in the package runs without the root's guard hooks and denies.
+# in the package runs without the root's guard hooks and denies. The same holds
+# for a package's copy of the usage mod, without which it has no usage reading.
 SETTINGS_DRIFT=$(printf '%s\n' "$PLAN" | while IFS="$TAB" read -r KIND VALUE; do
   if [ "$KIND" = "settings-drift" ]; then printf 'x'; fi
 done)
 if [ -n "$SETTINGS_DRIFT" ]; then
   bash "$ROOT/.gaia/scripts/check-settings-drift.sh" || {
-    printf "\x1b[31m✖ Generated package settings are out of date or incomplete: run ./.gaia/cli/gaia packages sync-settings and stage the result\x1b[0m\n"
+    printf "\x1b[31m✖ Generated package settings, or a package copy of the usage mod, are out of date or incomplete: run ./.gaia/cli/gaia packages sync-settings and stage the result\x1b[0m\n"
     exit 1
   }
 fi

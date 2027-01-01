@@ -16,6 +16,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Changed
 
+- **Usage warnings no longer need GAIA's status bar:** Claude Code now hands GAIA the 5-hour and 7-day figures directly, so headless runs and projects with the status bar off get the same warnings as everyone else. A headless run therefore saves its work and stops when 90% of the 5-hour window is spent, and nothing restarts it after the reset. **Action required:** run `/update-gaia`, then start new sessions, because one that is already open does not load the change; `/setup-gaia` tells you when Claude Code does not load it (#3946).
 - **Usage records hold the effort level without GAIA's status bar:** the level came only from the status bar, so runs in Claude Desktop, headless runs and projects with the status bar off recorded none. GAIA now takes it from Claude Code itself, at the end of each turn and when a run is recorded, wherever Claude Code gives one (#3371).
 
 ## [2.4.9] - 2027-01-01
