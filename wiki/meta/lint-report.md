@@ -11,7 +11,7 @@ status: developing
 
 ## #11: Wiki drift check
 
-✓ Wiki in sync with HEAD (8564b1c).
+✓ Wiki in sync with HEAD (b2b1de5).
 
 ## #12: Dead repo-relative paths
 
