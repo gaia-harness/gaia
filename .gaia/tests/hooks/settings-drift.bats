@@ -274,7 +274,7 @@ regenerate() {
   [ "$status" -eq 0 ]
 }
 
-@test "the hook refuses an unstaged overlay, root mod or removed mod copy, naming the file" {
+@test "the hook refuses an unstaged overlay, root mod, removed mod copy or replaced full file, naming the file" {
   local overlay=apps/web/.claude/settings.overlay.json mod=.claude/skills/gaia-usage/hooks/register.js
   build_tree
   mkdir -p "$TREE/.claude/skills"
@@ -317,6 +317,10 @@ regenerate() {
   [ "$status" -ne 0 ]
   grep -qF -- "apps/web/$mod is current on disk" <<<"$output"
   git -C "$TREE" add apps/web/.claude/skills
+  run_hook
+  [ "$status" -ne 0 ]
+  grep -qF -- "apps/web/.claude/settings.json is current on disk" <<<"$output"
+  git -C "$TREE" add apps/web/.claude/settings.json
   run_hook
   [ "$status" -eq 0 ]
 }

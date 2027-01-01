@@ -3,8 +3,9 @@
  * warning stub instead of the full generated file. The stub shape is asserted
  * on the pure generator and by running its hook command; the run wrapper is
  * driven over a temp tree for who gets which file, restoring a deleted or
- * edited stub, leaving a hand-written file byte-unchanged, and keeping a
- * missing or edited stub out of the --check exit status.
+ * edited stub, replacing the full file of a member that stopped taking it,
+ * leaving a hand-written file byte-unchanged, and keeping a missing or edited
+ * stub out of the --check exit status.
  */
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {execFileSync} from 'node:child_process';
@@ -184,7 +185,51 @@ describe('run with non-web members', () => {
     expect(readFileSync(file('tools/tool'), 'utf8')).toBe(HAND_WRITTEN);
   });
 
-  test('sync names the full settings a member kept after it stopped taking them, and leaves the file', () => {
+  test('a member that stops taking full settings fails --check until sync writes the stub, and a hand-written file stays', () => {
+    run(['--repo-root', root]);
+    writeMember(root, 'optin', 'libs/optin', {});
+
+    expect(run(['--check', '--repo-root', root])).toBe(1);
+    expect(stdoutText()).not.toContain('stub-stale');
+    expect(run(['--repo-root', root])).toBe(0);
+    expect(readFileSync(file('libs/optin'), 'utf8')).toBe(
+      serializeSettings(generateStubSettings())
+    );
+    expect(readFileSync(file('tools/tool'), 'utf8')).toBe(HAND_WRITTEN);
+    expect(run(['--check', '--repo-root', root])).toBe(0);
+  });
+
+  test('a full file holding merge conflict markers fails --check once the member owes only the stub, and sync replaces it', () => {
+    run(['--repo-root', root]);
+    const conflicted = readFileSync(file('libs/optin'), 'utf8').replace(
+      '"permissions"',
+      '<<<<<<< ours\n=======\n>>>>>>> theirs\n  "permissions"'
+    );
+
+    writeFileSync(file('libs/optin'), conflicted);
+    writeMember(root, 'optin', 'libs/optin', {});
+
+    expect(run(['--check', '--repo-root', root])).toBe(1);
+    expect(run(['--repo-root', root])).toBe(0);
+    expect(readFileSync(file('libs/optin'), 'utf8')).toBe(
+      serializeSettings(generateStubSettings())
+    );
+  });
+
+  test('a hand-kept file that only mentions the full marker passes --check and stays', () => {
+    run(['--repo-root', root]);
+    const kept =
+      '{"$comment":"was gaia-generated-settings, now maintained by hand","permissions":{"allow":["Bash(grep gaia-generated-settings: x)"]}}\n';
+
+    writeFileSync(file('libs/optin'), kept);
+    writeMember(root, 'optin', 'libs/optin', {});
+
+    expect(run(['--check', '--repo-root', root])).toBe(0);
+    expect(run(['--repo-root', root])).toBe(0);
+    expect(readFileSync(file('libs/optin'), 'utf8')).toBe(kept);
+  });
+
+  test('sync names an unmarked full file a member kept after it stopped taking full settings, and leaves it', () => {
     const command = '"$(git rev-parse --show-toplevel)/.claude/hooks/a.sh"';
 
     writeFileSync(
@@ -195,8 +240,14 @@ describe('run with non-web members', () => {
     );
     run(['--repo-root', root]);
     expect(process.stderr.write).not.toHaveBeenCalled();
-    const before = readFileSync(file('libs/optin'), 'utf8');
+    const unmarked = JSON.parse(
+      readFileSync(file('libs/optin'), 'utf8')
+    ) as Record<string, unknown>;
 
+    delete unmarked.$comment;
+    const before = JSON.stringify(unmarked);
+
+    writeFileSync(file('libs/optin'), before);
     writeMember(root, 'optin', 'libs/optin', {});
 
     expect(run(['--repo-root', root])).toBe(0);

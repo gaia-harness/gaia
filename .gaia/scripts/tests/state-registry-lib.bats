@@ -195,6 +195,7 @@ expect_recognizes() {
     "worthiness-ledger|per-tree"
     "totally-made-up-thing.xyz|unknown"
     "setup-state.json|shared"
+    "setup-state.json.unreadable.2|main-only"
     "cache/shared/update-check.json|shared"
     "audit/security/deadbeef.md|shared"
     "telemetry/token-rates.override.json|shared"
@@ -445,6 +446,7 @@ retired_cost_state_violations() {
 expected_retention_table() {
   cat <<'TABLE'
 setup-state keep - - - - -
+setup-state-unreadable keep - - - - -
 effort-readings age 7 - - file *.json,*.json.tmp.*
 rate-limits-readings age 7 - - file *.json,*.json.tmp.*
 cache-shared-orphan-temps age 7 - - file -

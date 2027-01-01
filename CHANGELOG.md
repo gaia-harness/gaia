@@ -17,6 +17,9 @@ A release change that requires the adopter to act, run a command or hand-migrate
 ### Fixed
 
 - **The web template's tests no longer print story warnings they already accept:** a story with `storyScan: {rendersDocument: true}` is allowed the React warnings about nesting a whole document, but they were still printed on every run. Every other console error is still printed (#4765).
+- **`/setup-gaia` can finish when its own record is damaged:** when the file that holds your computer's setup progress could not be read, every run stopped at the same error until you deleted the file by hand. Setup now moves it aside, tells you where it went, and starts over, so it may ask again what you already answered (#4784).
+- **`/update-gaia` tells you when your tests workflow does not run for your default branch:** none of GAIA's CI checks can be required there, and in a project that had set those checks up, the update used to say nothing. There it now names the line in `.github/workflows/tests.yml` to change (#4746).
+- **A package that stops using GAIA's full Claude settings no longer keeps the old file:** GAIA now marks the settings files it generates, so syncing the settings replaces one that no longer belongs with the small warning file, and the commit hook refuses it until then. In such a package a file without the mark is never changed, and GAIA still only names an old one from before this release (#4782).
 
 ## [2.5.0] - 2027-01-01
 

@@ -6,8 +6,8 @@
  * plus the optional `<package>/.claude/settings.overlay.json`, for a web-stack
  * or opted-in member, and a one-hook warning stub for every other. A member
  * with the full file also gets a copy of the usage mod, and a copy any other
- * member holds is removed; its old full file is only warned about. Exit 0 when written or
- * up to date, 1 when `--check` finds drift, 2 on a generation or usage error. A
+ * member holds is removed. Its old full file is replaced by the stub, or only
+ * warned about when it has no marker. Exit 0 when written or up to date, 1 when `--check` finds drift, 2 on a generation or usage error. A
  * generation error writes nothing for any package.
  */
 import {existsSync, mkdirSync, readFileSync, rmSync} from 'node:fs';
@@ -19,6 +19,7 @@ import {atomicWriteFileSync} from '../util/atomic-write.js';
 import {loadPackages, wantsGeneratedSettings} from '../util/packages.js';
 import {resolveRepoRoot} from '../util/repo-root.js';
 import {
+  FULL_MARKER,
   generateSettings,
   generateStubSettings,
   serializeSettings,
@@ -37,8 +38,9 @@ const HELP_TEXT = `Usage: gaia packages sync-settings [--check] [--repo-root <pa
   Generates <package>/.claude/settings.json for every registered package not
   at the repo root. A web-stack or generatedSettings member gets the full file,
   from .claude/settings.json plus the package's optional
-  .claude/settings.overlay.json; every other member gets a warning stub, and a
-  hand-written file there is left alone.
+  .claude/settings.overlay.json; every other member gets a warning stub, which
+  also replaces a full file there that carries GAIA's marker. A file there
+  without a marker is left alone.
 
   Claude Code loads a mod only from the folder a session starts in, so a member
   with the full file also gets a copy of ${USAGE_MOD_FOLDER}/. Edit the
@@ -168,9 +170,30 @@ const currentContent = (absolute: string): string | undefined =>
   existsSync(absolute) ? readFileSync(absolute, 'utf8') : undefined;
 
 /**
+ * Only the top-level `$comment` counts: a file kept by hand may name the marker
+ * anywhere else. A file that does not parse, such as one holding merge conflict
+ * markers, counts when a line starts with the generated key.
+ * `check-settings-drift.sh` makes the same test with jq and grep.
+ */
+const isMarkedFullFile = (content: string): boolean => {
+  try {
+    const parsed = JSON.parse(content) as null | {$comment?: unknown};
+    const comment = parsed?.$comment;
+
+    return typeof comment === 'string' && comment.startsWith(`${FULL_MARKER}:`);
+  } catch {
+    return content
+      .split('\n')
+      .some((line) =>
+        line.trimStart().startsWith(`"$comment": "${FULL_MARKER}:`)
+      );
+  }
+};
+
+/**
  * A full file is stale when it differs. A stub is stale when missing or when
- * it carries the marker yet differs; a file without the marker is hand-written
- * and never touched.
+ * the file there carries a marker, the stub's or the full file's, yet differs;
+ * a file without a marker is never touched.
  */
 const isStale = (repoRoot: string, generated: GeneratedFile): boolean => {
   const current = currentContent(path.join(repoRoot, generated.file));
@@ -181,14 +204,25 @@ const isStale = (repoRoot: string, generated: GeneratedFile): boolean => {
 
   return (
     current === undefined ||
-    (current.includes(STUB_MARKER) && current !== generated.content)
+    ((isMarkedFullFile(current) || current.includes(STUB_MARKER)) &&
+      current !== generated.content)
   );
 };
 
 /**
+ * Whether a stale file fails `--check`. A missing or edited stub does not, but
+ * an old full file where the stub belongs does: its hooks and rules still apply.
+ */
+const isFailing = (repoRoot: string, {file, kind}: GeneratedFile): boolean =>
+  kind === 'full' ||
+  isMarkedFullFile(currentContent(path.join(repoRoot, file)) ?? '');
+
+/**
  * Whether a member that owes only the stub holds what looks like the full file
  * from when it took one: GAIA's hooks, and the repository root among its
- * folders. Generated files carry no marker, so a close copy by hand matches too.
+ * folders. It is asked only after the sync, which replaced each marked file, so
+ * this finds one generated before full files had a marker. A close copy by hand
+ * matches too.
  */
 const isLeftoverFullFile = (repoRoot: string, {file}: GeneratedFile) => {
   const current = currentContent(path.join(repoRoot, file)) ?? '';
@@ -274,12 +308,15 @@ export const run = (args: readonly string[]): number => {
   );
 
   if (options.check) {
-    // A stub never fails the check: it is reported on stdout for the drift
-    // script to turn into a warning, and the exit status ignores it.
-    for (const {file, member} of stale.filter(({kind}) => kind === 'stub')) {
+    const failing = stale.filter((candidate) => isFailing(repoRoot, candidate));
+
+    // A missing or edited stub never fails the check: it is reported on stdout
+    // for the drift script to turn into a warning.
+    for (const {file, member} of stale.filter(
+      (candidate) => !failing.includes(candidate)
+    )) {
       process.stdout.write(`stub-stale\t${member}\t${file}\n`);
     }
-    const failing = stale.filter(({kind}) => kind === 'full');
 
     if (failing.length === 0) {
       process.stdout.write('settings up to date\n');

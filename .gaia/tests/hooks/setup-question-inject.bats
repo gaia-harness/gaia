@@ -127,6 +127,13 @@ forget() { rm -rf "$REPO/.gaia/local"; }
     silent
   done
 
+  echo "case: a session started in the package folder whose shell moved to the root"
+  forget
+  export CLAUDE_PROJECT_DIR="$REPO/apps/web"
+  submit "hello" "$REPO"
+  gives_notice
+  unset CLAUDE_PROJECT_DIR
+
   echo "case: a worktree of a set-up project"
   forget
   mkdir -p "$REPO/.gaia/local"
@@ -140,6 +147,7 @@ forget() { rm -rf "$REPO/.gaia/local"; }
   submit "hello" "$REPO/apps/web"
   asks
   grep -qF "first run \`cd \"$REPO\"\` in a Bash call of its own" <<<"$(context)"
+  grep -qF "an exception to .claude/rules/shell-cwd.md" <<<"$(context)"
 
   echo "control: a shell still at the root is not told to move"
   submit "hello" "$REPO" "$OTHER_SESSION"

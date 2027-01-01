@@ -6,15 +6,15 @@
 # prompt.
 #
 # Complete means <main>/.gaia/local/setup-state.json holds a `completed_at`, even
-# when the file is damaged: /setup-gaia cannot repair it, so a question would
-# come back every session and no yes could end it.
+# when the file is damaged: setup did complete here, so there is nothing to ask.
 # Setup features still owed after an update are the status bar's nudge, never a
 # question here.
 #
 # /setup-gaia refuses in a linked worktree, and its relative script paths do not
-# resolve from a package folder, so a session in a worktree, or in a package with
-# GAIA's full settings such as apps/web, gets a notice naming the main checkout's
-# root instead of the question. Stub package settings do not register this hook.
+# resolve from a package folder, so a session in a worktree, or one started in a
+# package with GAIA's full settings such as apps/web, gets a notice naming the
+# main checkout's root instead of the question. Stub package settings do not
+# register this hook.
 #
 # Silent for:
 #   - the /setup-gaia prompt itself, and while setup runs (a setup-running
@@ -121,7 +121,7 @@ if [ "$session_root" = "$main_root" ]; then
   # Setup's commands are relative to the root, and the shell may have left it.
   cd_step=''
   if [ "$(cd "$cwd" && pwd -P)" != "$main_root" ]; then
-    cd_step="first run \`cd \"$main_root\"\` in a Bash call of its own, then "
+    cd_step="first run \`cd \"$main_root\"\` in a Bash call of its own (the shell has left the project's root and setup's commands are relative to it, so this is an exception to .claude/rules/shell-cwd.md), then "
   fi
   text="GAIA's /setup-gaia has never completed in this project on this computer. Before you act on the user's prompt, ask them once with AskUserQuestion:
 

@@ -252,9 +252,13 @@ const buildPermissions = (
   return permissions;
 };
 
+/** Tells the full generated file from a hand-written one. */
+export const FULL_MARKER = 'gaia-generated-settings';
+
 /**
- * Settings for the package at `packagePath` (never `.`). Key order follows the
- * root file; `additionalDirectories` is appended last inside `permissions`.
+ * Settings for the package at `packagePath` (never `.`). The marker comes
+ * first, then key order follows the root file; `additionalDirectories` is
+ * appended last inside `permissions`.
  */
 export const generateSettings = (
   rootSettings: JsonObject,
@@ -276,10 +280,15 @@ export const generateSettings = (
     ),
     `${'../'.repeat(depth - 1)}..`,
   ]);
-  const output: JsonObject = {};
+  // Claude Code loads a settings file with an unknown top-level key and ignores
+  // the key, and its published schema allows one. A `//` comment is an error.
+  const comment = `${FULL_MARKER}: written by gaia packages sync-settings, which replaces any edit`;
+  const output: JsonObject = {$comment: comment};
 
   for (const [key, value] of Object.entries(rootSettings)) {
-    if (key === 'sandbox') {
+    if (key === '$comment') {
+      // The marker holds this key, so a comment of the root file is left out.
+    } else if (key === 'sandbox') {
       output[key] = reanchorSandbox(value, prefix);
     } else if (key === 'env') {
       output[key] = mergeEnvironment(value, overlay.env);
