@@ -405,7 +405,7 @@ stage_state_advance() {
 
 # ---------- suppression ----------
 
-@test "no wiki nudge while worktree, setup incomplete, or mid-init" {
+@test "no wiki nudge while worktree or setup incomplete" {
   make_repo
   add_drift 25
   refresh
@@ -423,17 +423,6 @@ stage_state_advance() {
   render_fix
   assert_wiki_nudge 25
   printf '{}' > "$REPOSITORY_FIXTURE/.gaia/local/setup-state.json"
-  render_fix
-  [ "$status" -eq 0 ]
-  grep -qF -- "⚙️ /setup-gaia" <<<"$plain"
-  assert_no_wiki_nudge || return 1
-
-  echo "case: no wiki nudge renders while .claude/skills/gaia-init/SKILL.md exists"
-  printf '{"completed_at":"2026-01-01T00:00:00Z"}' > "$REPOSITORY_FIXTURE/.gaia/local/setup-state.json"
-  render_fix
-  assert_wiki_nudge 25
-  mkdir -p "$REPOSITORY_FIXTURE/.claude/skills/gaia-init"
-  : > "$REPOSITORY_FIXTURE/.claude/skills/gaia-init/SKILL.md"
   render_fix
   [ "$status" -eq 0 ]
   assert_no_wiki_nudge

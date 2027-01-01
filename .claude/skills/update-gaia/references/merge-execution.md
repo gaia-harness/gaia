@@ -149,7 +149,7 @@ After the walk, regenerate each package's settings with the project's own comman
 ./.gaia/cli/gaia packages sync-settings && bash .gaia/scripts/check-settings-drift.sh
 ```
 
-`settings.state` in the report is `pending-resolution` when the entry of `.claude/settings.json` is `open` or `pending-judgment`, `regenerated` when both commands succeeded, and else `stale`, with the output in `detail`. Do not retry, and do not edit an overlay.
+`settings.state` in the report is `pending-resolution` when the entry of `.claude/settings.json` is `open` or `pending-judgment`, `regenerated` when both commands succeeded, and else `stale`, with the output in `detail`. On `regenerated`, `detail` holds each line of the sync's output, stderr included, that starts with `warning:`, unchanged, and is left out when there is none. Do not retry, and do not edit an overlay.
 
 ### Step 8c: GitHub labels
 

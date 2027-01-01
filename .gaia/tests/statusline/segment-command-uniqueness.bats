@@ -20,7 +20,7 @@
 # bare command or an icon.
 #
 # The fixture mirrors the statusline half of codify-unclassified-segment.bats:
-# a MAIN git checkout with setup marked complete and no gaia-init gate file,
+# a MAIN git checkout with setup marked complete,
 # so the right-side indicators are eligible to render, and HOME pointing at an
 # empty dir so left-side delegation stays inert.
 

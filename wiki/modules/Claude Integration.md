@@ -56,10 +56,10 @@ The sync design is convergent: hooks never spawn `claude -p` sub-processes. No h
 
 The right side fits itself to the terminal width: each nudge sizes independently, shrinking through its own Large, Medium, and Small forms before collapsing to an icon (with a count, where the nudge has one), and falls back to a trailing `+N` for whatever still does not fit; the lowest-priority nudge still at its current size shrinks first. Claude Code does not re-run the statusline on a resize, so the `statusLine` block's `refreshInterval` re-runs it on a timer and the fit follows a resized terminal. The icon legend lives in [[Claude Skills]] § Statusline update indicators.
 
-Inside a linked worktree the right side renders only the one blocking per-clone nudge, `⚙️ /setup-gaia (Required)`, and only while setup is incomplete on main; every other indicator, `update-deps` and `update-gaia` included, is a main-checkout task queue and stays dark from a worktree, rendering only from the main checkout. The post-completion `/setup-gaia` nudge for a pending setup choice is one of that queue: it stays dark from a worktree, since `/setup-gaia` refuses to run there.
+The right side is a task queue for the main checkout, so it is empty inside a linked worktree. It is also empty until `/setup-gaia` completes: [[Single-session First-time Onboarding#The setup question]] asks for that.
 
 <!-- gaia:maintainer-only:start -->
-This repo runs the committed `settings.json` `statusLine`, the same command adopters get. The right side's maintainer-only `.gaia/cli/src` exemption lifts the gaia-init gate and treats setup as complete here, and the left segment resolves like any adopter's: the global statusline unless `.gaia/local/settings.json` chooses GAIA's bar.
+This repo runs the committed `settings.json` `statusLine`, the same command adopters get. The right side's maintainer-only `.gaia/cli/src` exemption treats setup as complete here, and the left segment resolves like any adopter's: the global statusline unless `.gaia/local/settings.json` chooses GAIA's bar.
 
 The committed command runs the session checkout's own copy of `.gaia/statusline/gaia-statusline.sh`, so from a linked worktree it runs that tree's copy. The script anchors its state reads on the one shared main-checkout resolver: it takes the session cwd from the status payload, resolves the main checkout from it, and reads the shared caches there. GAIA's left side names the main repo folder, not the worktree folder, because it reads the resolved main checkout. `EnterWorktree` does not survive `claude --resume`: a resumed session returns to main, and a statusline command loaded at session start is not hot-reloaded on `EnterWorktree`.
 <!-- gaia:maintainer-only:end -->
@@ -76,7 +76,7 @@ The pre-merge audit is `gaia audit run` ([[Audit Driver]]), run before a PR merg
 
 `.claude/skills/` holds workflow and context-triggered skills, and `apps/web/.claude/skills/` holds the scaffolders and the web app's context-triggered skills; list the folders directly for the current inventory.
 
-Claude cannot start a skill with `disable-model-invocation: true` on its own: the user types it ([[Claude Skills]] names the one exception). Every other skill also activates when its `description:` matches the task (`skeleton-loaders` when a task adds a loading state), except a `name-only` skill, whose description is not in the listing ([[Claude Skills]]).
+Claude cannot start a skill with `disable-model-invocation: true` on its own: the user types it ([[Claude Skills]] names the exceptions). Every other skill also activates when its `description:` matches the task (`skeleton-loaders` when a task adds a loading state), except a `name-only` skill, whose description is not in the listing ([[Claude Skills]]).
 
 ## settings.json
 

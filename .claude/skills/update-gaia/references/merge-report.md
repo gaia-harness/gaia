@@ -129,7 +129,7 @@ Contents: The report; File entries; Open items; Options; Summary rows.
 
 The orchestrator prints these in the review summary. Each backticked row is the exact text.
 
-**Package settings.** `regenerated`, or a sync that succeeded after the answers: `Package settings: regenerated and drift-clean`. Else `Package settings: stale (<detail>); run ./.gaia/cli/gaia packages sync-settings by hand`.
+**Package settings.** `regenerated`, or a sync that succeeded after the answers: `Package settings: regenerated and drift-clean`, then each `warning:` line in `settings.detail` as printed, or those of the later sync when the main session ran one. Else `Package settings: stale (<detail>); run ./.gaia/cli/gaia packages sync-settings by hand`.
 
 **Labels.**
 

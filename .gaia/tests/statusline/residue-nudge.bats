@@ -6,7 +6,7 @@
 # `aged_candidate_count` / `gh_ok` / `count_approximate` fields.
 #
 # The statusline half mirrors codify-unclassified-segment.bats: a MAIN git
-# checkout with setup marked complete and no gaia-init gate file, so the
+# checkout with setup marked complete, so the
 # right-side indicators are eligible to render; HOME points at an empty dir
 # so left-side delegation stays inert. The refresher half runs a real copy of
 # check-updates.sh against an isolated .gaia tree with a mock `gaia` binary

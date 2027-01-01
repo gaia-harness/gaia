@@ -495,6 +495,7 @@ ports-slot-lock owned - - - - -
 ports-launch-records owned - - - - -
 ports-session-registry owned - - - - -
 doctrine-injected-marker age 7 - - - -
+setup-question-markers age 7 - - - -
 rate-limit-checkpoint-markers age 7 - - file [!.]*,.*.*
 TABLE
 }
