@@ -115,7 +115,6 @@ Two figures come out of the graph and are kept apart. The **per-PR figure** is t
 
 `bash .gaia/scripts/usage.sh` is the adopter-facing command. With no arguments it prints its usage, which is the list of subcommands and flags; this page does not repeat it. Writes refuse invalid refs and cycles without writing anything. Readouts always exit 0 and degrade to a marked figure instead of failing.
 
-The close binding row's `effort` field is optional. It holds the effort level of the session the row names (see Recording a run). `schema_version` stays 1.
 ## Recording a run
 
 `bash .gaia/scripts/usage.sh record <ref> --workflow <w> [--pr <N>] [--issue <N>] [--start <iso>] [--json] [--quiet]` ends a maintenance-command run and prints its Cost line. `<ref>` is `command:<workflow>`, which is written under a unique run ref `command:<workflow>-<UTC stamp>-<4 hex>`. `--pr` and `--issue` write an edge from that number to the run ref. The workflow set is `GAIA_USAGE_START_SET` in `.gaia/scripts/usage-lib.sh`, which the flusher's start detection reads too.

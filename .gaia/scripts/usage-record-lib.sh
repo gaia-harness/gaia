@@ -6,7 +6,7 @@
 #   record <ref> --workflow <w> [--pr <N>] [--issue <N>] [--start <iso>] [--json]
 #   represented <ref> --workflow <w>
 #
-# Sourced by usage.sh at top level, after the other libraries, and relies on
+# Sourced by usage.sh at top level, and relies on
 # the globals and helpers it defines (_parse, _resolve_context, _error, _now,
 # _is_pr, the flag variables). Defines functions only; no
 # side effects at source time.
