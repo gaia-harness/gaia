@@ -43,7 +43,7 @@ require_all() {
   require_all "$DOCTRINE" \
     'Never ask.' \
     'At the warning band, chunk the work at the next phase boundary' \
-    'At the critical band, save state as `.claude/doctrine/context-checkpoint.md` does' \
+    'bring STATE.md up to date by `.claude/doctrine/execution.md` `## Run folder`' \
     'stop with a continuation prompt naming the reset time' \
     'schedule the wakeup after the reset' \
     'nothing resumes the work after the reset'

@@ -32,6 +32,7 @@ setup() {
   DOCTRINE_PATH="$REPO/.claude/doctrine/execution.md"
   mkdir -p "$TEMPORARY_DIRECTORY/norepo"
   cd "$TEMPORARY_DIRECTORY/norepo" || return 1
+  NOTE_START='This session was just compacted'
   make_repo
 }
 
@@ -90,18 +91,35 @@ assert_injects_keyed() {
   cmp "$TEMPORARY_DIRECTORY/rest" "$DOCTRINE_PATH"
 }
 
+# Context is the compaction note alone: no doctrine, no STATE.md, and no word of
+# a state file the session does not have.
+assert_note_alone() {
+  assert_envelope SessionStart
+  [ "$(wc -l <"$TEMPORARY_DIRECTORY/ctx" | tr -d ' ')" = 0 ]
+  grep -qF "$NOTE_START" "$TEMPORARY_DIRECTORY/ctx"
+  if grep -qF 'STATE.md' "$TEMPORARY_DIRECTORY/ctx"; then return 1; fi
+}
+
+# Takes the note off the front of the last assert_envelope's context.
+strip_note() {
+  case "$(head -n 1 "$TEMPORARY_DIRECTORY/ctx")" in "$NOTE_START"*) ;; *) echo 'no compaction note first' >&2; return 1 ;; esac
+  tail -n +2 "$TEMPORARY_DIRECTORY/ctx" >"$TEMPORARY_DIRECTORY/after-note"
+}
+
 assert_silent() {
   [ "$status" -eq 0 ]
   [ -z "$output" ]
   [ -z "$stderr" ]
 }
 
-@test "UAT-003: default branch in the main checkout is silent for every SessionStart source, and a feature branch injects" {
+@test "UAT-003: default branch in the main checkout never gets the doctrine, and a feature branch does" {
   local session_source
-  for session_source in startup resume clear compact; do
+  for session_source in startup resume clear; do
     run_hook "$(session_start_payload "s-$session_source" "$session_source" "$REPO")"
     assert_silent
   done
+  run_hook "$(session_start_payload s-compact compact "$REPO")"
+  assert_note_alone
   git -C "$REPO" checkout -q -b feat/123-example
   run_hook "$(session_start_payload s-control startup "$REPO")"
   assert_injects_keyed SessionStart "Branch key: branch:feat/123-example. "
@@ -303,7 +321,9 @@ assert_silent() {
   run_hook "$(session_start_payload d1 resume "$REPO")"
   assert_injects_keyed SessionStart "Branch key: branch:fix/7-x. "
   run_hook "$(session_start_payload d1 compact "$REPO")"
-  assert_injects_keyed SessionStart "Branch key: branch:fix/7-x. "
+  assert_envelope SessionStart
+  strip_note
+  tail -n +2 "$TEMPORARY_DIRECTORY/after-note" | cmp - "$DOCTRINE_PATH"
   run_hook "$(session_start_payload d1 clear "$REPO")"
   assert_injects_keyed SessionStart "Branch key: branch:fix/7-x. "
 
@@ -703,22 +723,38 @@ assert_no_rename_instruction() {
   cmp "$TEMPORARY_DIRECTORY/rest" "$DOCTRINE_PATH"
 }
 
-@test "UAT-023: a compact re-injects the branch's run STATE.md after the doctrine; startup and a branch with no STATE.md do not" {
+@test "UAT-023: each of three compactions gives the note, then the doctrine, then STATE.md as it is on disk; startup gives no note and no STATE.md" {
   git -C "$REPO" checkout -q -b feat/123-example
+  local state_file="$REPO/.gaia/local/runs/feat/123-example/STATE.md" round
+  local header="Run state re-injected after compaction, from $state_file:"
+
+  # case: no STATE.md yet, so the note names none
   run_hook "$(session_start_payload c1 compact "$REPO")"
-  assert_injects_keyed SessionStart "Branch key: branch:feat/123-example. "
-  mkdir -p "$REPO/.gaia/local/runs/feat/123-example"
-  printf 'NEXT: wait for the audit log at /tmp/audit.log\nhead abc123\n' >"$REPO/.gaia/local/runs/feat/123-example/STATE.md"
+  assert_envelope SessionStart
+  strip_note
+  tail -n +2 "$TEMPORARY_DIRECTORY/after-note" | cmp - "$DOCTRINE_PATH"
+  if grep -qF 'STATE.md' "$TEMPORARY_DIRECTORY/ctx"; then return 1; fi
+
+  # case: startup with a STATE.md
+  mkdir -p "${state_file%/*}"
+  printf 'NEXT: step 0\n' >"$state_file"
   run_hook "$(session_start_payload c2 startup "$REPO")"
   assert_injects_keyed SessionStart "Branch key: branch:feat/123-example. "
-  run_hook "$(session_start_payload c3 compact "$REPO")"
-  assert_envelope SessionStart
-  grep -qxF "Run state re-injected after compaction, from $REPO/.gaia/local/runs/feat/123-example/STATE.md:" "$TEMPORARY_DIRECTORY/ctx"
-  grep -qxF 'NEXT: wait for the audit log at /tmp/audit.log' "$TEMPORARY_DIRECTORY/ctx"
-  grep -qxF 'Last line.' "$TEMPORARY_DIRECTORY/ctx"
+
+  # case: one session compacts three times, and the file changes before each
+  for round in 1 2 3; do
+    printf 'Limit %s, set by the user\nNEXT: step %s\n' "$round" "$round" >"$state_file"
+    run_hook "$(session_start_payload c3 compact "$REPO")"
+    assert_envelope SessionStart
+    strip_note
+    grep -qF 'STATE.md below' <<<"$(head -n 1 "$TEMPORARY_DIRECTORY/ctx")"
+    [ "$(head -n 1 "$TEMPORARY_DIRECTORY/after-note" | cut -c1-37)" = 'Branch key: branch:feat/123-example. ' ]
+    { cat "$DOCTRINE_PATH"; printf '\n%s\n%s' "$header" "$(cat "$state_file")"; } >"$TEMPORARY_DIRECTORY/expected"
+    tail -n +2 "$TEMPORARY_DIRECTORY/after-note" | cmp - "$TEMPORARY_DIRECTORY/expected"
+  done
 }
 
-@test "a compact injects STATE.md alone when the doctrine is over the byte cap or missing" {
+@test "a compact injects the note and STATE.md when the doctrine is over the byte cap or missing" {
   git -C "$REPO" checkout -q -b feat/123-example
   mkdir -p "$REPO/.gaia/local/runs/feat/123-example"
   printf 'NEXT: wait for the audit log\n' >"$REPO/.gaia/local/runs/feat/123-example/STATE.md"
@@ -726,12 +762,14 @@ assert_no_rename_instruction() {
   awk 'BEGIN { for (line = 1; line <= 200; line++) print "doctrine line padded to pass the cap" }' >"$DOCTRINE_PATH"
   run_hook "$(session_start_payload c5 compact "$REPO")"
   assert_envelope SessionStart
-  [ "$(head -n 1 "$TEMPORARY_DIRECTORY/ctx")" = "$header" ]
+  strip_note
+  [ "$(head -n 1 "$TEMPORARY_DIRECTORY/after-note")" = "$header" ]
   [ "$(tail -n 1 "$TEMPORARY_DIRECTORY/ctx")" = 'NEXT: wait for the audit log' ]
   rm "$DOCTRINE_PATH"
   run_hook "$(session_start_payload c6 compact "$REPO")"
   assert_envelope SessionStart
-  [ "$(head -n 1 "$TEMPORARY_DIRECTORY/ctx")" = "$header" ]
+  strip_note
+  [ "$(head -n 1 "$TEMPORARY_DIRECTORY/after-note")" = "$header" ]
 }
 
 @test "UAT-024: an oversize STATE.md is cut to fit the 10,000-character cap and ends naming the full file" {
@@ -759,14 +797,15 @@ assert_no_rename_instruction() {
   [ "$(tail -n 1 "$TEMPORARY_DIRECTORY/ctx")" = "[truncated: read the full file at $state_file]" ]
 }
 
-@test "UAT-025: a default-branch session in the main checkout gets only its session STATE.md on compact, and nothing without one" {
+@test "UAT-025: a default-branch session in the main checkout gets the note and its session STATE.md on compact, and the note alone without one" {
   run_hook "$(session_start_payload s25 compact "$REPO")"
-  assert_silent
+  assert_note_alone
   mkdir -p "$REPO/.gaia/local/runs/session-s25"
   printf 'NEXT: the audit of the worktree is running\n' >"$REPO/.gaia/local/runs/session-s25/STATE.md"
   run_hook "$(session_start_payload s25 compact "$REPO")"
   assert_envelope SessionStart
-  [ "$(head -n 1 "$TEMPORARY_DIRECTORY/ctx")" = "Run state re-injected after compaction, from $REPO/.gaia/local/runs/session-s25/STATE.md:" ]
+  strip_note
+  [ "$(head -n 1 "$TEMPORARY_DIRECTORY/after-note")" = "Run state re-injected after compaction, from $REPO/.gaia/local/runs/session-s25/STATE.md:" ]
   [ "$(tail -n 1 "$TEMPORARY_DIRECTORY/ctx")" = 'NEXT: the audit of the worktree is running' ]
   run_hook "$(session_start_payload s25 startup "$REPO")"
   assert_silent
