@@ -111,7 +111,12 @@ fi
 mkdir -p "${marker%/*}" || exit 0
 : >"$marker" || exit 0
 
-session_root=$(cd "$cwd" && pwd -P) || exit 0
+# `cwd` follows the shell's `cd`, so it only tells a linked worktree from the
+# main checkout. In the main checkout the session's start folder decides.
+session_root=$(gaia_resolve_tree_root "$cwd") || exit 0
+if [ "$session_root" = "$main_root" ]; then
+  session_root=$(cd "${CLAUDE_PROJECT_DIR:-$cwd}" && pwd -P) || exit 0
+fi
 if [ "$session_root" = "$main_root" ]; then
   text="GAIA's /setup-gaia has never completed in this project on this computer. Before you act on the user's prompt, ask them once with AskUserQuestion:
 

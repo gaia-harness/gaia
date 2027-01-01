@@ -99,6 +99,7 @@ gaia_statusline_right() {
     SETUP_STATE_FILE="$state_root/.gaia/local/setup-state.json"
     SETUP_FEATURES_FILE="$state_root/.gaia/setup-features.json"
     setup_complete="false"
+    setup_completed_at=""
     setup_pending_count=0
     if [ -f "$SETUP_STATE_FILE" ]; then
       if command -v jq >/dev/null 2>&1; then
@@ -136,20 +137,17 @@ gaia_statusline_right() {
         else
           setup_completed_at=$(jq -r '.completed_at // "null"' "$SETUP_STATE_FILE" 2>/dev/null)
         fi
-        # Empty is a state file jq could not read.
-        if [ -n "$setup_completed_at" ] && [ "$setup_completed_at" != "null" ]; then
-          setup_complete="true"
-        fi
         case "$setup_pending_count" in
           ''|*[!0-9]*) setup_pending_count=0 ;;
         esac
-      else
-        # No jq: completion still reads from the file, but the pending count is
-        # skipped, so the post-completion nudge stays dark rather than erroring.
-        # Fallback: a complete state has a non-null completed_at value.
-        if grep -q '"completed_at"[[:space:]]*:[[:space:]]*"' "$SETUP_STATE_FILE" 2>/dev/null; then
-          setup_complete="true"
-        fi
+      fi
+      # Empty means no jq, or a state file jq could not read. A damaged file
+      # that holds a `completed_at` still counts as complete, as
+      # setup-question-inject.sh reads it, so one of the two always speaks.
+      if [ -n "$setup_completed_at" ]; then
+        [ "$setup_completed_at" = "null" ] || setup_complete="true"
+      elif grep -q '"completed_at"[[:space:]]*:[[:space:]]*"[^"]' "$SETUP_STATE_FILE" 2>/dev/null; then
+        setup_complete="true"
       fi
     fi
     # gaia:maintainer-only:start

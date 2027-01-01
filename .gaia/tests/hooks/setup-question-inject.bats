@@ -29,6 +29,8 @@ setup() {
   git -C "$REPO" commit -q -m init
   STATE="$REPO/.gaia/local/setup-state.json"
   export CLAUDE_CODE_ENTRYPOINT=cli
+  # A run inside a Claude Code session inherits that session's start folder.
+  unset CLAUDE_PROJECT_DIR
 }
 
 # submit <prompt> [cwd] [session id] [extra payload JSON]: one UserPromptSubmit,
@@ -131,6 +133,12 @@ forget() { rm -rf "$REPO/.gaia/local"; }
   printf '{"completed_at":"2027-01-01T00:00:00Z"}' >"$STATE"
   submit "hello" "$worktree"
   silent
+}
+
+@test "a session started in the main folder is asked after its shell moved into a subfolder" {
+  export CLAUDE_PROJECT_DIR="$REPO"
+  submit "hello" "$REPO/apps/web"
+  asks
 }
 
 @test "silent where nobody can answer, for text no person typed, and around setup itself" {

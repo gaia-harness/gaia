@@ -167,7 +167,12 @@ JSON
     [ "$status" -eq 0 ]
     grep -qE -- "update-deps|gaia-debt|setup-gaia" <<<"$output" && return 1
   done
-  true
+
+  echo "case: a damaged state file that holds a completion date"
+  printf '%s' '{"version":1,"completed_at":"2027-01-01T00:00:00Z","completed_steps":[' > "$MAIN/.gaia/local/setup-state.json"
+  run_statusline "$MAIN"
+  [ "$status" -eq 0 ]
+  grep -qF -- "update-deps" <<<"$output"
 }
 
 @test "a checkout with no git still renders, falling back to the install path" {
