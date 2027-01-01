@@ -301,7 +301,7 @@ test('a repeat counts the records in doubt with the new statements', async () =>
   expect(judgedClaims(calls)).toContain('the lookup finds three results');
 });
 
-test('exits 3 when a batch stays unfinished short of a stop,and the same command goes on', async () => {
+test('exits 3 when a batch stays unfinished short of a stop, and the same command goes on', async () => {
   branch();
 
   const failed = world({answers: {extract: () => new Error('logged out')}});
