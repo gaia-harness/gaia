@@ -104,7 +104,7 @@ mutate_registry() {
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 
-  jq -e '.entries[] | select(.id == "checkpoint-override") | .retention.class == "keep"' "$COMMITTED_REGISTRY" >/dev/null
+  jq -e '.entries[] | select(.id == "autonomy-switch") | .retention.class == "keep"' "$COMMITTED_REGISTRY" >/dev/null
   run bash "$LINT_SCRIPT" "$COMMITTED_REGISTRY"
   [ "$status" -eq 0 ]
 }

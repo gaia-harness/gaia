@@ -2,12 +2,11 @@
 
 # Tests for the default left side of .gaia/statusline/gaia-statusline.sh
 # (sourced sibling gaia-statusline-left.sh): project, branch with a linked-worktree
-# marker, model and effort, and a 10-cell context bar colored from the shared
-# threshold lib's bands. A user global statusLine.command still wins.
+# marker, model and effort, and a 10-cell context bar colored by
+# Claude Code's own percentage. A user global statusLine.command still wins.
 #
 # The bar color is asserted on the ANSI code that immediately precedes the
-# 10-cell bar (green 32, yellow 33, red 31), and the fire and skull markers on
-# their glyphs.
+# 10-cell bar (green 32, yellow 33, red 31).
 
 setup() {
   STATUSLINE_SOURCE=$(cd "$BATS_TEST_DIRNAME/../../statusline" && pwd)
@@ -21,7 +20,7 @@ setup() {
   git -C "$MAIN" config commit.gpgsign false
   mkdir -p "$MAIN/.gaia/statusline" "$MAIN/.gaia/scripts" "$MAIN/.gaia/local/protected"
   cp "$STATUSLINE_SOURCE"/*.sh "$MAIN/.gaia/statusline/"
-  cp "$SCRIPTS_SOURCE/main-root-lib.sh" "$SCRIPTS_SOURCE/context-checkpoint-lib.sh" "$SCRIPTS_SOURCE/session-id-lib.sh" "$SCRIPTS_SOURCE/rate-limits-lib.sh" "$SCRIPTS_SOURCE/rate-limits-programs-lib.sh" "$MAIN/.gaia/scripts/"
+  cp "$SCRIPTS_SOURCE/main-root-lib.sh" "$SCRIPTS_SOURCE/session-id-lib.sh" "$SCRIPTS_SOURCE/rate-limits-lib.sh" "$SCRIPTS_SOURCE/rate-limits-programs-lib.sh" "$MAIN/.gaia/scripts/"
   echo x >"$MAIN/README.md"
   git -C "$MAIN" add -A
   git -C "$MAIN" commit --quiet -m init
@@ -37,39 +36,13 @@ teardown() {
   return 0
 }
 
-# render_at <cwd> <used_tokens> <window>: the percentage is <used_tokens> over
-# the auto-compact setting the lib resolves for this render, so the
-# statusline's percentage fallback (no transcript) writes <used_tokens> exactly.
+# render_at <cwd> <context percentage>
 render_at() {
-  local cwd="$1" tokens="$2" window="$3" model_id="${MODEL_ID:-claude-opus-5-5}" setting json
-  setting=$(env -u CLAUDE_CODE_AUTO_COMPACT_WINDOW -u CLAUDE_CONFIG_DIR HOME="$TEMPORARY_HOME" bash -c '. "$1"; gaia_context_compaction_setting "$2" "$3" "$4"' _ "$SCRIPTS_SOURCE/context-checkpoint-lib.sh" "$window" "$model_id" "$cwd") || return 1
-  json=$(jq -n --arg current_directory "$cwd" --arg session_id "$SESSION_ID" --argjson tokens "$tokens" --argjson window "$window" --argjson setting "$setting" \
-    --arg model_id "$model_id" \
-    '{session_id: $session_id, workspace: {current_dir: $current_directory}, cwd: $current_directory, model: {display_name: "Claude Opus", id: $model_id}, effort: {level: "xhigh"},
-      context_window: {used_percentage: ($tokens / $setting * 100), context_window_size: $window}}')
-  PAYLOAD="$json" run env -u CLAUDE_CODE_AUTO_COMPACT_WINDOW -u CLAUDE_CONFIG_DIR HOME="$TEMPORARY_HOME" COLUMNS=300 bash -c "printf '%s' \"\$PAYLOAD\" | bash '$MAIN/.gaia/statusline/gaia-statusline.sh'"
-}
-
-# expect_bar_edges <window> <line> [<compaction_tokens>]: one below and at each
-# of the lib's thresholds for that line draws the band below and the band
-# itself. The lib is sourced in a child bash so the test's own state stays clean.
-expect_bar_edges() {
-  local window="$1" yellow red fire skull
-  read -r yellow red fire skull <<<"$(bash -c '. "$1"; gaia_context_bands "$2" "$3" "$4"' _ "$SCRIPTS_SOURCE/context-checkpoint-lib.sh" "$window" "$2" "${3:-}")"
-  [ -n "$skull" ] || { echo "no bands for window=$window line=$2"; return 1; }
-  expect_band "$window" "$((yellow - 1))" green none || return 1
-  expect_band "$window" "$yellow" yellow none || return 1
-  expect_band "$window" "$((red - 1))" yellow none || return 1
-  expect_band "$window" "$red" red none || return 1
-  expect_band "$window" "$((fire - 1))" red none || return 1
-  expect_band "$window" "$fire" red fire || return 1
-  expect_band "$window" "$((skull - 1))" red fire || return 1
-  expect_band "$window" "$skull" red skull
-}
-
-# library <function> <arguments...>: one lib function's output.
-library() {
-  bash -c '. "$1"; shift; "$@"' _ "$SCRIPTS_SOURCE/context-checkpoint-lib.sh" "$@"
+  local cwd="$1" percentage="$2" json
+  json=$(jq -n --arg current_directory "$cwd" --arg session_id "$SESSION_ID" --argjson percentage "$percentage" \
+    '{session_id: $session_id, workspace: {current_dir: $current_directory}, cwd: $current_directory, model: {display_name: "Claude Opus"}, effort: {level: "xhigh"},
+      context_window: {used_percentage: $percentage}}')
+  PAYLOAD="$json" run env -u CLAUDE_CONFIG_DIR HOME="$TEMPORARY_HOME" COLUMNS=300 bash -c "printf '%s' \"\$PAYLOAD\" | bash '$MAIN/.gaia/statusline/gaia-statusline.sh'"
 }
 
 # The color digit (1, 2 or 3 of 31/32/33) immediately before the 10-cell bar.
@@ -79,26 +52,24 @@ bar_color() {
   printf '%s' "${BASH_REMATCH[1]}"
 }
 
-# expect_band <window> <tokens> <green|yellow|red> <none|fire|skull>
-expect_band() {
-  local window="$1" tokens="$2" want_color="$3" want_marker="$4" code got
-  case "$want_color" in green) code=2 ;; yellow) code=3 ;; red) code=1 ;; esac
-  render_at "$MAIN" "$tokens" "$window"
+# expect_bar <context percentage> <green|yellow|red> <filled cells> <shown percent>
+expect_bar() {
+  local code got filled
+  case "$2" in green) code=2 ;; yellow) code=3 ;; red) code=1 ;; esac
+  render_at "$MAIN" "$1"
   [ "$status" -eq 0 ] || { echo "status $status"; return 1; }
   got=$(bar_color) || return 1
-  [ "$got" = "$code" ] || { echo "window=$window tokens=$tokens: color digit $got, want $code ($want_color)"; return 1; }
-  case "$want_marker" in
-    none) { grep -qF "🔥" <<<"$output" || grep -qF "💀" <<<"$output"; } && { echo "window=$window tokens=$tokens: unexpected marker"; return 1; } ;;
-    fire) grep -qF "🔥" <<<"$output" || { echo "window=$window tokens=$tokens: no fire marker"; return 1; } ;;
-    skull) grep -qF "💀" <<<"$output" || { echo "window=$window tokens=$tokens: no skull marker"; return 1; } ;;
-  esac
+  [ "$got" = "$code" ] || { echo "$1%: color digit $got, want $code ($2)"; return 1; }
+  filled=$(grep -o '▓' <<<"$output" | wc -l | tr -d ' ')
+  [ "$filled" = "$3" ] || { echo "$1%: $filled filled cells, want $3"; return 1; }
+  grep -qF " $4%" <<<"$output" || { echo "$1%: not shown as $4%: $output"; return 1; }
+  grep -qE "🔥|💀|⚠" <<<"$output" && { echo "$1%: unexpected marker: $output"; return 1; }
   return 0
 }
 
 @test "UAT-018: from a linked worktree the default left side names the main project, the marked branch, model and effort, and a 10-cell bar with a percent" {
   git -C "$MAIN" worktree add --quiet "$WORKTREE" -b feature
-  # 100000 of the 1M window's auto setting, 400000, is the 25% shown.
-  render_at "$WORKTREE" 100000 1000000
+  render_at "$WORKTREE" 25
   [ "$status" -eq 0 ]
   grep -qF "$(basename "$MAIN")" <<<"$output"
   grep -qF "🌳 feature" <<<"$output"
@@ -111,7 +82,7 @@ expect_band() {
 }
 
 @test "the main checkout shows its branch with no worktree marker" {
-  render_at "$MAIN" 250000 1000000
+  render_at "$MAIN" 62
   [ "$status" -eq 0 ]
   grep -qF "main" <<<"$output"
   grep -qF "🌳" <<<"$output" && return 1
@@ -145,7 +116,7 @@ choice_case() {
   echo "case: $1"
   rm -f "$MAIN/.gaia/local/settings.json"
   user_left_with_choice "$2"
-  render_at "$3" 250000 1000000
+  render_at "$3" 62
   [ "$status" -eq 0 ]
   "assert_${4}_left"
 }
@@ -166,7 +137,7 @@ choice_case() {
 
 @test "last resort: when the default left side cannot render, the bare label does" {
   rm "$MAIN/.gaia/statusline/gaia-statusline-left.sh"
-  render_at "$MAIN" 250000 1000000
+  render_at "$MAIN" 62
   [ "$status" -eq 0 ]
   grep -qF "Claude Code" <<<"$output"
 }
@@ -188,7 +159,7 @@ render_usage() {
   rm -rf "$MAIN/.gaia/local/cache/shared/rate-limits"
   json=$(jq -n --arg current_directory "$MAIN" --arg session_id "$SESSION_ID" \
     '{session_id: $session_id, workspace: {current_dir: $current_directory}, model: {display_name: "Claude Opus"}, effort: {level: "xhigh"},
-      context_window: {used_percentage: 21, context_window_size: 1000000}}')
+      context_window: {used_percentage: 21}}')
   [ "$rate_limits" = "-" ] || json=$(jq --argjson rate_limits "$rate_limits" '. + {rate_limits: $rate_limits}' <<<"$json")
   PAYLOAD="$json" run env -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CONFIG_DIR HOME="$TEMPORARY_HOME" COLUMNS=300 bash -c "printf '%s' \"\$PAYLOAD\" | bash '$MAIN/.gaia/statusline/gaia-statusline.sh'"
   PLAIN_OUTPUT=$(sed "s/${ESCAPE_CHARACTER}\[[0-9;]*m//g" <<<"$output")
@@ -274,47 +245,13 @@ expect_usage_color() {
   true
 }
 
-@test "context bar band edges by window and ask_tokens override" {
-  local default_line small_line maximum yellow red rest
-  default_line=$(library gaia_context_line 1000000 300000 50)
-  small_line=$(library gaia_context_line 200000 300000 50)
-  maximum=$(library gaia_context_ask_tokens_maximum "$(library gaia_context_compaction_from_setting auto 1000000)")
-  echo "case: UAT-022 1M window band edges with no override"
-  expect_bar_edges 1000000 "$default_line"
-  echo "case: UAT-022 200k window band edges with no override"
-  expect_bar_edges 200000 "$small_line"
-  echo "case: an override at the retired location leaves the band at the default"
-  printf '{"version":1,"context_checkpoint":{"ask_tokens":200000}}' >"$MAIN/.gaia/local/checkpoint-override.json"
-  expect_band 1000000 "$default_line" red none
-  expect_band 1000000 "$((default_line - 1))" yellow none
-  local override_file="$MAIN/.gaia/local/protected/checkpoint-override.json"
-  echo "case: UAT-019 an ask_tokens at the minimum moves the red edge and keeps yellow first, with no marker"
-  printf '{"version":1,"context_checkpoint":{"ask_tokens":200000}}' >"$override_file"
-  expect_bar_edges 1000000 200000
-  grep -qF "⚠ override" <<<"$output" && { echo "unexpected override marker"; return 1; }
-  echo "case: UAT-019 an ask_tokens above the maximum clamps to it and shows the marker"
-  printf '{"version":1,"context_checkpoint":{"ask_tokens":600000}}' >"$override_file"
-  read -r yellow red rest <<<"$(library gaia_context_bands 1000000 "$maximum")"
-  expect_band 1000000 "$((red - 1))" yellow none
-  expect_band 1000000 "$red" red none
-  grep -qF "⚠ override" <<<"$output" || { echo "no override marker"; return 1; }
-  echo "case: a raised /autocompact setting lifts the maximum, so the same override draws clean at the higher line"
-  printf '{"version":1,"context_checkpoint":{"ask_tokens":450000}}' >"$override_file"
-  mkdir -p "$TEMPORARY_HOME/.claude"
-  printf '%s' '{"modelSettings":{"claude-opus-5-5":{"autoCompactWindow":800000}}}' >"$TEMPORARY_HOME/.claude/settings.json"
-  expect_bar_edges 1000000 450000 "$(library gaia_context_compaction_from_setting 800000 1000000)"
-  grep -qF "⚠ override" <<<"$output" && { echo "unexpected override marker"; return 1; }
-  jq -e --argjson compaction "$(library gaia_context_compaction_from_setting 800000 1000000)" '.compaction_tokens == $compaction' "$MAIN/.gaia/local/cache/shared/context/$SESSION_ID.json" >/dev/null || { echo "reading lacks the compaction point"; return 1; }
-  rm -f "$TEMPORARY_HOME/.claude/settings.json"
-  echo "case: UAT-019 a non-integer ask_tokens reads as the default and shows the marker"
-  printf '{"version":1,"context_checkpoint":{"ask_tokens":"abc"}}' >"$override_file"
-  expect_band 1000000 "$((default_line - 1))" yellow none
-  expect_band 1000000 "$default_line" red none
-  grep -qF "⚠ override" <<<"$output" || { echo "no override marker"; return 1; }
-  echo "case: an ask_tokens of 0 (checkpoint off) draws no bands at any reading"
-  printf '{"version":1,"context_checkpoint":{"ask_tokens":0}}' >"$override_file"
-  expect_band 1000000 900000 green none
-  grep -qF "⚠ override" <<<"$output" && { echo "unexpected override marker"; return 1; }
-  true
+@test "the context bar shows Claude Code's own percentage, turns yellow at 70% and red at 80%, and stores nothing" {
+  expect_bar 0 green 0 0
+  expect_bar 69.4 green 7 69
+  expect_bar 69.5 yellow 7 70
+  expect_bar 79 yellow 8 79
+  expect_bar 80 red 8 80
+  expect_bar 92 red 9 92
+  expect_bar 104 red 10 104
+  [ ! -e "$MAIN/.gaia/local/cache/shared/context" ]
 }
-

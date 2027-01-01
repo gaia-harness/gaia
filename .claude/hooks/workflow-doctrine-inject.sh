@@ -159,7 +159,8 @@ fi
 compaction_state_line=""
 if [ "$event" = SessionStart ] && [ "$source" = compact ]; then
   lead_text="This session was just compacted: what you know from before is a summary. Any figure you have for how full the context is predates the compaction and is out of date. Never quote a file from the summary: read the file again first."
-  compaction_state_line=" Check limits and decisions in the run's STATE.md below before you act on them."
+  # Claude Code refuses a write to a file the session has only seen through a hook.
+  compaction_state_line=" Check limits and decisions in the run's STATE.md below before you act on them. Open that file with the Read tool before you change it."
   lead_text_pending=1
 fi
 

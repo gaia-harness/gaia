@@ -46,7 +46,9 @@ require_all() {
     'bring STATE.md up to date by `.claude/doctrine/execution.md` `## Run folder`' \
     'stop with a continuation prompt naming the reset time' \
     'schedule the wakeup after the reset' \
-    'nothing resumes the work after the reset'
+    'nothing resumes the work after the reset' \
+    'Run `bash .gaia/scripts/usage.sh handoff`' \
+    'the absolute path of the state file, the goal and the next step'
 }
 
 @test "the doctrine sends a lane's reading to its coordinator and falls back to the no-human policy" {

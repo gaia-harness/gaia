@@ -170,10 +170,9 @@ without_elapsed() { printf '%s' "${1%, *}"; }
   jq -s -e '[.[] | select(.kind == "binding" and .type == "start")] | length == 1 and all(.[]; has("effort") | not)' "$(ledger)" >/dev/null
 }
 
-@test "usage.sh records with no context library beside it, and names a missing library it does load" {
+@test "usage.sh records from a copied scripts folder, and names a missing library it loads" {
   local copied="$TEMPORARY_DIRECTORY/scripts" library
   cp -R "$SCRIPTS" "$copied"
-  rm -f "$copied/context-checkpoint-lib.sh"
   USAGE_SCRIPT="$copied/usage.sh"
   as_session "$SESSION_S"
   main_start s1 10:00 gaia-wiki

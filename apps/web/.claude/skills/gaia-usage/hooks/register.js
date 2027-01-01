@@ -1,7 +1,7 @@
 // Stores the account's usage windows for the session, through the write command
 // of .gaia/scripts/rate-limits.sh. It is the only writer of that reading: no
 // hook input or transcript carries the figures, and this API has them in the
-// terminal and in headless runs. Claude Desktop is not verified.
+// terminal, in headless runs and in Claude Desktop.
 
 const COMMAND_TIMEOUT_MILLISECONDS = 5000;
 // A person can delete a wrong reading, so unmoved figures are stored again after

@@ -19,8 +19,16 @@ A release change that requires the adopter to act, run a command or hand-migrate
 - **Usage warnings no longer need GAIA's status bar:** Claude Code now hands GAIA the 5-hour and 7-day figures directly, so headless runs and projects with the status bar off get the same warnings as everyone else. A headless run that starts agents is therefore told to save its work and stop once 90% of the 5-hour window is spent, and nothing restarts it after the reset. **Action required:** run `/update-gaia`, then start new sessions, because one that is already open does not load the change; `/setup-gaia` tells you when Claude Code does not load it (#3946).
 - **Usage records hold the effort level without GAIA's status bar:** the level came only from the status bar, so runs in Claude Desktop, headless runs and projects with the status bar off recorded none. GAIA now takes it from Claude Code itself, at the end of each turn and when a run is recorded, wherever Claude Code gives one (#3371).
 
+- **The status bar's context bar follows Claude Code's own figure:** it now shows the percent Claude Code reports, where 100% is the point you set for automatic compaction, and turns yellow at 70% and red at 80%. The fire and skull icons are gone, and nothing acts on the colors any more (#3999).
+- **GAIA now needs Claude Code 2.1.358 or later:** it is the version the usage warnings were proven on, and an older one may give none. **Action required:** run `claude update`, then start new sessions; if you use Claude Desktop, update the app (#3946).
+
+### Removed
+
+- **Sessions no longer stop at about 300,000 tokens to ask whether to continue or clear:** Claude Code compacts a full session on its own and GAIA helps it pick up afterwards, and a plain compaction kept as much as GAIA's save and restart did. A `/loop` running `/gaia-next` therefore keeps going instead of ending with a prompt to paste. To compact earlier, use Claude Code's `/autocompact`: GAIA no longer reads `.gaia/local/protected/checkpoint-override.json`, and `/update-gaia` offers to delete it with the leftover context readings (#3999, #3642, #3878).
+
 ### Fixed
 
+- **A package that stops using GAIA's full Claude settings no longer keeps an old copy of the usage mod:** nothing updated or removed it, and Claude Code still loaded it. Syncing the settings now deletes it, and the commit hook refuses a commit that leaves it behind (#3999).
 - **The commit hook no longer lets a stale copy of your app's Claude settings through:** when you changed the root `.claude/settings.json` and regenerated the app's copy but forgot to stage it, the commit passed and kept the old one, so a session started in the app ran without the new hook or permission. The hook now refuses it and names the file to stage, and it also checks when you change a package's `gaia.package.json` (#4778).
 
 ## [2.4.9] - 2027-01-01

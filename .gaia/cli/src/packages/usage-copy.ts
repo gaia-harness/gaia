@@ -26,6 +26,19 @@ const listFiles = (folder: string): string[] =>
       .toSorted((first, second) => first.localeCompare(second))
   : [];
 
+/** Every file of a package's copy, for a package that must hold none. */
+export const planUsageCopyRemoval = (
+  repoRoot: string,
+  packagePath: string
+): CopiedFile[] => {
+  const target = `${packagePath}/${USAGE_MOD_FOLDER}`;
+
+  return listFiles(path.join(repoRoot, target)).map((name) => ({
+    content: undefined,
+    file: `${target}/${name}`,
+  }));
+};
+
 /**
  * Every file the package's copy must hold, and every one it must not. A
  * project that deleted the root folder keeps no copy either.
@@ -43,8 +56,8 @@ export const planUsageCopy = (
       content: readFileSync(path.join(source, name), 'utf8'),
       file: `${target}/${name}`,
     })),
-    ...listFiles(path.join(repoRoot, target))
-      .filter((name) => !wanted.includes(name))
-      .map((name) => ({content: undefined, file: `${target}/${name}`})),
+    ...planUsageCopyRemoval(repoRoot, packagePath).filter(
+      ({file}) => !wanted.includes(file.slice(target.length + 1))
+    ),
   ];
 };

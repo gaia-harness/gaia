@@ -119,7 +119,7 @@ compare_segments() {
 }
 compare_runs() {
   local matcher
-  for matcher in record_words guarded_script_kind context_writer_execute_matcher context_writer_source_matcher; do
+  for matcher in record_words guarded_script_kind rate_limits_writer_source_matcher effort_writer_source_matcher; do
     [ "$(runs_view old_ "$1" "$matcher")" = "$(runs_view '' "$1" "$matcher")" ] || differ "runs $matcher" "$1"
   done
 }
@@ -169,7 +169,7 @@ inputs=(
   # Quote strips inside a word.
   'bash "audit-loop-grant.sh"' "bash a'udit-loop'-grant.sh" 'bash audit-loop-grant.sh""' '"" bash audit-loop-grant.sh' "bash ''''audit-loop-grant.sh''''" 'x "é"日'"'"'本 y' '{"a":"b"},{"c":"d"}'
   'bash .gaia/scripts/audit-loop-grant.sh' 'x; bash audit-loop-grant.sh' '$(bash state-reaper.sh)' '`state-reaper-lib.sh`' 'echo a$(audit-loop-grant.sh)' 'echo audit-loop-grant.sh; ls'
-  'a|sh "x y/audit-loop-grant.sh" z' "bash -n audit-loop-grant.sh && 'audit-loop-grant.sh'" 'x && ./gaia-statusline.sh' '(source usage.sh; gaia_context_write)' $'\n. context-reading.sh\n' 'echo "a;b" rate-limits-lib.sh'
+  'a|sh "x y/audit-loop-grant.sh" z' "bash -n audit-loop-grant.sh && 'audit-loop-grant.sh'" 'x && ./gaia-statusline.sh' '(source usage.sh; gaia_effort_write)' $'\n. rate-limits-lib.sh\n' 'echo "a;b" rate-limits-lib.sh'
   $'cat > f <<\'EOF\'\naudit-loop-grant.sh\n$(state-reaper.sh)\nEOF\n' $'cat > f <<EOF\nusage.sh;(x)\nEOF\nbash usage.sh' $'bash <<EOF\naudit-loop-grant.sh\nEOF'
   "$(repeat 150 'a;$(b)|é `c` ')audit-loop-grant.sh" "bash audit-loop-grant.sh $(repeat 300 'w; ')"
 )

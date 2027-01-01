@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-11-24
-updated: 2026-12-31
+updated: 2027-01-01
 tags: [concepts, autonomy, commands]
 ---
 
@@ -12,7 +12,7 @@ tags: [concepts, autonomy, commands]
 
 ## The queue
 
-`.gaia/scripts/gaia-next.sh pick` picks the job, reading state and changing none; its header owns the output shapes. The context band check runs before every tier below, and the usage pause check runs after it (`## Ending`). The order:
+`.gaia/scripts/gaia-next.sh pick` picks the job, reading state and changing none; its header owns the output shapes. The usage pause check runs before every tier below (`## Ending`). The order:
 
 1. **A park on the default branch or a detached HEAD**: interactive runs only. An unattended run denied on the default branch has no work branch, so `.gaia/scripts/autonomy-park.sh` saves its `## Parked` section and marker in the default branch's run folder instead, with no push and no comment. The run reads that section, resumes with the user, and removes the marker once the question is settled. The marker's head never releases it, since the default branch moves under every merge. A second park there while the marker stands is refused, so a park cannot replace a saved question that is still open. A park on a detached HEAD has no branch either: it saves the same way in its session's `session-<session id>` run folder, with the tree's path, and is offered next.
 2. **An open pull request** you authored whose branch exists in this clone. Tending it means fixing failing checks and acting on review comments, then driving it through [[PR Merge Workflow]]. The job runs in the linked worktree holding the branch, or one `gaia-next.sh worktree` adds, never in the main checkout: the main-checkout hop guard would deny checking the default branch back out.
@@ -43,16 +43,11 @@ A pull request whose job in this session ended with no progress, or with a perso
 
 - One job per run: when it finishes or stops partway, the run ends.
 - An audit park with a person present asks the parked question first ([[PR Merge Workflow#Run it]]), and the run goes on when the person picks a rerun. Otherwise a park ends the run, and the next unattended run skips the parked item.
-- A run in a session whose context reading is at or past the red band takes no job and hands off, and a `/loop` ends there too. The run saves its restart prompt at the session's save target (`.gaia/local/runs/session-<session id>/STATE.md` under the main checkout), so any launcher finds it by the ending session's id, and prints it for the human's `/clear` and paste. `.claude/skills/gaia-next/SKILL.md` `## 2. Pick the job` owns the steps and the prompt; `gaia_next_band_handoff` in `.gaia/scripts/gaia-next-handoff-lib.sh` owns the rule. Edge cases:
-  - The check runs only at `pick`, so the iteration that crosses the band ends normally and the handoff prints at the next one.
-  - A session with no reading (headless, scheduled) or with the checkpoint off never hands off.
-  - When a job's skull stop and the loop handoff both print in one session, the later loop handoff prompt is the one to paste: it restarts the loop, and the stopped job resumes from its own saved state.
-  - The check runs at `pick`, after step 1's checkout checks, so a run that step 1 ends (the main checkout dirty or on another branch) never reaches it and does not hand off.
 - A run whose own 5-hour or 7-day usage reading is at or past its line (the lines: [[Autonomy Switch]]) takes no job, and a `/loop` stops and resumes once after that window resets. `.claude/skills/gaia-next/SKILL.md` `## 2. Pick the job` owns the steps; `gaia_next_usage_pause` in `.gaia/scripts/gaia-next-usage-lib.sh` owns the rule. Edge cases:
   - The check runs only at `pick`, so a job under way runs to its end.
   - A session with no usage reading of its own never pauses ([[Per-session Rate-limit Reading And Dispatch Checkpoint]] says when it has none).
 - The loop ends when no work remains that the run may take: an empty queue, or one where every item is parked, skipped, handed back unfixed or left out as security-class. The command's step 3 owns how each kind of `/loop` continues or stops.
-- A human may set a [/goal](https://code.claude.com/docs/en/goal.md) for one job in an interactive session, for example until a pull request is merged. GAIA never runs `/gaia-next` under `/goal`: a goal ends on a model's reading of the transcript, not on the picker's stop outputs (`none`, `handoff`, `pause`).
+- A human may set a [/goal](https://code.claude.com/docs/en/goal.md) for one job in an interactive session, for example until a pull request is merged. GAIA never runs `/gaia-next` under `/goal`: a goal ends on a model's reading of the transcript, not on the picker's stop outputs (`none`, `pause`).
 
 ## Permission mode for an unattended run
 

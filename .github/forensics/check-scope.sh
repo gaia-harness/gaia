@@ -11,9 +11,10 @@
 # Precedence:
 #   0. File-name deny, at any depth and under any prefix (`name` rules): the
 #      install-time manifests pnpm reads and runs scripts from, and the two
-#      files that make a skill folder load code by itself (`plugin.json`,
-#      `hooks.json`). It overrides every allow, so one under an allowlisted
-#      directory still denies.
+#      files that give a skill folder code to run: `plugin.json` makes Claude
+#      Code load the folder as a plugin, and `hooks.json` names the code. It
+#      overrides every allow, so one under an allowlisted directory still
+#      denies.
 # Then longest-prefix wins:
 #   1. Exact-file match, allow or deny (e.g. `.gaia/manifest.json`). The
 #      file-level denylist entry `.gaia/cli/gaia-maintainer` is longer than
@@ -47,8 +48,8 @@ set -uo pipefail
 #     edit to them.
 #   - The `name` rules: pnpm runs lifecycle scripts from every workspace
 #     member's package.json and reads hooks and settings from the workspace
-#     file, the pnpmfile and .npmrc, and Claude Code loads code from a skill
-#     folder that holds a plugin.json or a hooks.json.
+#     file, the pnpmfile and .npmrc, and Claude Code loads a skill folder that
+#     holds a plugin.json as a plugin and runs the code its hooks.json names.
 RULES="
 dir|allow|.gaia/cli/
 dir|allow|.claude/skills/

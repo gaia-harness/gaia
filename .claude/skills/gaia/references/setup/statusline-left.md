@@ -15,13 +15,13 @@ printf '%s\n%s\n' "$EFFECTIVE_SOURCE" "$EFFECTIVE_STATUSLINE"
 
 The command is right when it names `gaia-statusline.sh`, or runs a script whose own text does; read that script. Otherwise print this and continue with the choice:
 
-> Warning: this project's effective statusLine (from `<EFFECTIVE_SOURCE>`) does not run `.gaia/statusline/gaia-statusline.sh`. Without it you get no GAIA nudges, and no context readings are written, so the context checkpoint has no reading to act on. To fix it, remove the `statusLine` key from `<EFFECTIVE_SOURCE>` (when that is `.claude/settings.local.json`), or point it at a wrapper that runs `gaia-statusline.sh`.
+> Warning: this project's effective statusLine (from `<EFFECTIVE_SOURCE>`) does not run `.gaia/statusline/gaia-statusline.sh`. Without it you get no GAIA nudges. To fix it, remove the `statusLine` key from `<EFFECTIVE_SOURCE>` (when that is `.claude/settings.local.json`), or point it at a wrapper that runs `gaia-statusline.sh`.
 
 ## The question
 
 `AskUserQuestion`, header `Statusline`: "You have your own global statusline. Which one should draw the left side of the statusline in this project?", options in this order:
 
-- **Use GAIA's statusline bar (Recommended)**: project, branch, model and effort, a context bar whose colors match the context checkpoint bands, and 5-hour and 7-day usage when Claude Code reports them.
+- **Use GAIA's statusline bar (Recommended)**: project, branch, model and effort, a context bar that turns yellow, then red, as Claude Code's automatic compaction gets near, and 5-hour and 7-day usage when Claude Code reports them.
 - **Keep my own statusline**: your global `statusLine.command` keeps drawing the left side.
 
 Dismissed: write and record nothing. Otherwise write `gaia` or `user`; the block keeps the file's other keys:
@@ -37,7 +37,7 @@ else
 fi && mv -f "$tmp" .gaia/local/settings.json || rm -f "$tmp"
 ```
 
-Then record it: `gaia` is `.gaia/cli/gaia setup record statusline-left applied`, `user` is `.gaia/cli/gaia setup record statusline-left declined`. It shows on the next render, with no restart. Never write `.gaia/local/protected/checkpoint-override.json`: only the user does.
+Then record it: `gaia` is `.gaia/cli/gaia setup record statusline-left applied`, `user` is `.gaia/cli/gaia setup record statusline-left declined`. It shows on the next render, with no restart.
 
 ## Record a settled choice
 

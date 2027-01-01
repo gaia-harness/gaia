@@ -72,15 +72,14 @@ Three places end differently on purpose:
 Each hook's header owns the details.
 
 - `.claude/hooks/workflow-doctrine-inject.sh` injects `execution.md` into a session on a working branch or in a linked worktree: at session start, after EnterWorktree, after a Bash call that checks out a branch, and after a compaction. A compaction also adds, in every session, a short note in front and the run's `STATE.md` behind, as it is on disk at that moment. The hook looks at the session's own tree, so `git -C <path>` into another tree, or `git worktree add` followed by `cd`, does not inject it.
-- `.claude/hooks/context-checkpoint-inject.sh` injects `.claude/doctrine/context-checkpoint.md` once per context band, from red upward.
 - `.claude/hooks/rate-limit-checkpoint-inject.sh` points at `.claude/doctrine/rate-limit-checkpoint.md` once per usage band and window, before a dispatch. It never blocks the dispatch.
 
-The context checkpoint reads what the statusline writes, and the rate-limit checkpoint what the usage mod writes. They stay silent in subagents and without a fresh reading.
+The rate-limit checkpoint reads what the usage mod writes. It stays silent in subagents and without a reading of the session's own.
 <!-- gaia:maintainer-only:start -->
 
 ## Measurements
 
-The hooks aim at a p50 of 50 ms on every path. Measure with `workflow-doctrine-timing.sh`, `context-checkpoint-timing.sh` and `rate-limit-checkpoint-timing.sh` in `.gaia/tests/hooks/`, on a quiet machine, and read each row beside the no-op baseline the script prints. Two paths are over it: the context checkpoint when it fires (50 to 52 ms) and every rate-limit path that has a reading (about 90 to 100 ms).
+The hooks aim at a p50 of 50 ms on every path. Measure with `workflow-doctrine-timing.sh` and `rate-limit-checkpoint-timing.sh` in `.gaia/tests/hooks/`, on a quiet machine, and read each row beside the no-op baseline the script prints. Every rate-limit path that has a reading is over it (about 90 to 100 ms).
 <!-- gaia:maintainer-only:end -->
 
 ## See also

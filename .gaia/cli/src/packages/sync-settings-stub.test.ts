@@ -9,6 +9,7 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {execFileSync} from 'node:child_process';
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -162,6 +163,25 @@ describe('run with non-web members', () => {
 
     expect(run(['--check', '--repo-root', root])).toBe(0);
     expect(stdoutText()).not.toContain('stub-stale');
+  });
+
+  test('a usage mod copy in a member with no full settings is drift, and sync removes it and keeps the hand-written settings', () => {
+    const copies = ['apps/api', 'tools/tool'].map((memberPath) =>
+      path.join(root, memberPath, '.claude/skills/gaia-usage/hooks/register.js')
+    );
+
+    run(['--repo-root', root]);
+
+    for (const copy of copies) {
+      mkdirSync(path.dirname(copy), {recursive: true});
+      writeFileSync(copy, '// old\n');
+      expect(run(['--check', '--repo-root', root])).toBe(1);
+      expect(run(['--repo-root', root])).toBe(0);
+      expect(existsSync(copy)).toBe(false);
+      expect(run(['--check', '--repo-root', root])).toBe(0);
+    }
+
+    expect(readFileSync(file('tools/tool'), 'utf8')).toBe(HAND_WRITTEN);
   });
 
   test('a stale full file on an opted-in member is drift', () => {

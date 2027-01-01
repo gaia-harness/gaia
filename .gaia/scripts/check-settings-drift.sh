@@ -20,7 +20,8 @@
 # Two checks per registered web-stack or opted-in package whose path is not `.`:
 #   1. `gaia packages sync-settings --check`: the generated file, and the
 #      package's copy of the usage mod, equal what the generator would write now
-#      (catches an overlay, root or mod edit not synced).
+#      (catches an overlay, root or mod edit not synced). It also fails on a copy
+#      in any other package, where there must be none.
 #   2. A presence assertion with jq, independent of the generator: every root
 #      PreToolUse handler appears as the same (command, if) pair, every root permissions.deny and
 #      sandbox.filesystem.denyRead entry appears in its re-anchored form, and
@@ -188,6 +189,11 @@ while IFS="$(printf '\t')" read -r package_name package_path; do
     settings_choice_differs "$package_path/gaia.package.json"; then
     report_unstaged "$source_problem" "$package_path/gaia.package.json"
   fi
+  # Before the filter below: a member that gave up full settings has its copy of
+  # the mod removed, and the commit has to hold that.
+  if [ "$check_staged" -eq 1 ] && [ "$generator_status" -eq 0 ]; then
+    report_unstaged "$generated_problem" "$package_path/.claude/skills/gaia-usage"
+  fi
   # Only a member with full generated settings owes the file and its entries.
   gaia_package_wants_settings "$package_name" || continue
   if [ "$check_staged" -eq 1 ] && [ "$generator_status" -eq 0 ]; then
@@ -195,7 +201,7 @@ while IFS="$(printf '\t')" read -r package_name package_path; do
     # root path, and the root has no overlay to ship.
     member_settings="$package_path/.claude"
     report_unstaged "$source_problem" "$member_settings/settings.overlay.json"
-    report_unstaged "$generated_problem" "$package_path/.claude/settings.json" "$package_path/.claude/skills/gaia-usage"
+    report_unstaged "$generated_problem" "$package_path/.claude/settings.json"
   fi
   generated_relative="$package_path/.claude/settings.json"
   generated="$root/$generated_relative"

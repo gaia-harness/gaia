@@ -2,7 +2,7 @@
 type: decision
 status: active
 created: 2026-12-01
-updated: 2026-12-03
+updated: 2027-01-01
 promoted_at: 2026-12-01T05:12:40Z
 promoted_hash: sha256:15e91c031cc43f74caa69614cd08a45ebf6fccbfeafce0869f693efe3cbd1a01
 pr_number: 3952
@@ -22,4 +22,3 @@ Before `/gaia-next` takes a job, `gaia-next.sh pick` compares the session's own 
 - **The window that resets last.** When both windows are over, the pause names the later reset, so one resume clears both instead of resuming into a second pause.
 - **One one-shot cron per pause.** `ScheduleWakeup` clamps to an hour, so waiting out a 7-day reset would chain many wakes; one `CronCreate` one-shot pinned a couple of minutes past the reset restarts the same loop with one scheduled wake. The resumed iteration is an ordinary run, so it re-reads everything at pick.
 - **Attended runs ask once.** An unattended run (switch live, or not an interactive terminal session) pauses on its own. An attended run asks, with the pause recommended, and `Take the job anyway` re-picks with `--skip-usage` for that pick only. The picker ignores the flag in an unattended run, so no driver can skip its own bound.
-- **The red-band handoff answers first.** A session at its context red band hands off before any usage pause: the one-shot cron lives in the session, and a session at its red band is ending ([[GAIA Next Red-Band Handoff]]).

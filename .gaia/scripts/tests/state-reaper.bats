@@ -292,9 +292,8 @@ stash_on() {
   local pair row_id kind young old days
   local -a pairs=(
     "doctrine-injected-marker|file|cache/doctrine-injected.young|cache/doctrine-injected.old"
-    "context-readings|file|cache/shared/context/young.json|cache/shared/context/old.json"
     "effort-readings|file|cache/shared/effort/young.json|cache/shared/effort/old.json"
-    "context-checkpoint-markers|file|cache/context-checkpoint/young|cache/context-checkpoint/old"
+    "rate-limit-checkpoint-markers|file|cache/rate-limit-checkpoint/young|cache/rate-limit-checkpoint/old"
     "cache-shared-orphan-temps|file|cache/shared/.updates.young1|cache/shared/.updates.old001"
     "telemetry-usage-tmp|file|telemetry/.usage-young.tmp.1|telemetry/.usage-old.tmp.1"
     "audit-security-notes|file|audit/security/young.md|audit/security/old.md"
@@ -305,7 +304,7 @@ stash_on() {
     "tech-debt-filing-scratch|file|cleanse/filing-outcomes-young.jsonl|cleanse/filing-outcomes-old.jsonl"
     "tech-debt-filing-scratch|file|cleanse/filing-retry/young.json|cleanse/filing-retry/old.json"
   )
-  [ "${#pairs[@]}" -eq 13 ]
+  [ "${#pairs[@]}" -eq 12 ]
   for pair in "${pairs[@]}"; do
     IFS='|' read -r row_id kind young old <<<"$pair"
     days="$(window "$row_id")"
@@ -397,30 +396,30 @@ stash_on() {
 # bats test_tags=whole-tree
 @test "sweeps remove old marker files and their temp files and leave directories and symlinks" {
   make_fixture
-  local context_days checkpoint_days
-  context_days=$(($(window context-readings) + 1))
-  checkpoint_days=$(($(window context-checkpoint-markers) + 1))
+  local effort_days checkpoint_days
+  effort_days=$(($(window effort-readings) + 1))
+  checkpoint_days=$(($(window rate-limit-checkpoint-markers) + 1))
   printf 'sentinel\n' >"$BATS_TEST_TMPDIR/elsewhere"
-  plant_file cache/shared/context/x.json "$context_days"
-  plant_file cache/shared/context/x.json.tmp.123 "$context_days"
-  plant_file cache/shared/context/notes.txt "$context_days"
-  plant_dir cache/shared/context/subdirectory "$context_days"
-  plant_link cache/shared/context/link.json "$BATS_TEST_TMPDIR/elsewhere" "$context_days"
-  plant_file cache/context-checkpoint/session-id "$checkpoint_days"
-  plant_file cache/context-checkpoint/.session-id.4242 "$checkpoint_days"
-  plant_dir cache/context-checkpoint/subdirectory "$checkpoint_days"
-  plant_link cache/context-checkpoint/link "$BATS_TEST_TMPDIR/elsewhere" "$checkpoint_days"
+  plant_file cache/shared/effort/x.json "$effort_days"
+  plant_file cache/shared/effort/x.json.tmp.123 "$effort_days"
+  plant_file cache/shared/effort/notes.txt "$effort_days"
+  plant_dir cache/shared/effort/subdirectory "$effort_days"
+  plant_link cache/shared/effort/link.json "$BATS_TEST_TMPDIR/elsewhere" "$effort_days"
+  plant_file cache/rate-limit-checkpoint/session-id "$checkpoint_days"
+  plant_file cache/rate-limit-checkpoint/.session-id.4242 "$checkpoint_days"
+  plant_dir cache/rate-limit-checkpoint/subdirectory "$checkpoint_days"
+  plant_link cache/rate-limit-checkpoint/link "$BATS_TEST_TMPDIR/elsewhere" "$checkpoint_days"
   run_reaper
   [ "$status" -eq 0 ]
-  absent cache/shared/context/x.json
-  absent cache/shared/context/x.json.tmp.123
-  absent cache/context-checkpoint/session-id
-  absent cache/context-checkpoint/.session-id.4242
-  present cache/shared/context/notes.txt
-  present cache/shared/context/subdirectory
-  present cache/shared/context/link.json
-  present cache/context-checkpoint/subdirectory
-  present cache/context-checkpoint/link
+  absent cache/shared/effort/x.json
+  absent cache/shared/effort/x.json.tmp.123
+  absent cache/rate-limit-checkpoint/session-id
+  absent cache/rate-limit-checkpoint/.session-id.4242
+  present cache/shared/effort/notes.txt
+  present cache/shared/effort/subdirectory
+  present cache/shared/effort/link.json
+  present cache/rate-limit-checkpoint/subdirectory
+  present cache/rate-limit-checkpoint/link
   [ "$(cat "$BATS_TEST_TMPDIR/elsewhere")" = sentinel ]
 }
 
@@ -447,9 +446,9 @@ stash_on() {
 # bats test_tags=whole-tree
 @test "the run lock: a held fresh lock, plain or through the shared helper, stops a run, a stale lock is reclaimed, and the run log counts removals" {
   make_fixture
-  local marker_days context_days
+  local marker_days effort_days
   marker_days=$(($(window doctrine-injected-marker) + 1))
-  context_days=$(($(window context-readings) + 1))
+  effort_days=$(($(window effort-readings) + 1))
   plant_file cache/doctrine-injected.one "$marker_days"
   mkdir -p "$LOCAL/cache/state-reaper/run.lock.d"
   run_reaper
@@ -458,17 +457,17 @@ stash_on() {
   absent cache/state-reaper/last-run.json
   rmdir "$LOCAL/cache/state-reaper/run.lock.d"
   plant_file cache/doctrine-injected.two "$marker_days"
-  plant_file cache/shared/context/old.json "$context_days"
-  plant_file cache/shared/context/new.json 1
+  plant_file cache/shared/effort/old.json "$effort_days"
+  plant_file cache/shared/effort/new.json 1
   run_reaper
   [ "$status" -eq 0 ]
   absent cache/doctrine-injected.one
   absent cache/doctrine-injected.two
-  absent cache/shared/context/old.json
-  present cache/shared/context/new.json
+  absent cache/shared/effort/old.json
+  present cache/shared/effort/new.json
   [ ! -e "$LOCAL/cache/state-reaper/run.lock.d" ]
   jq -e '.schema == 1 and (.started_at | type) == "string" and (.finished_at | type) == "string" and (.skipped | type) == "array"
-    and .removed["doctrine-injected-marker"] == 2 and .removed["context-readings"] == 1 and ([.removed[]] | add) == 3' \
+    and .removed["doctrine-injected-marker"] == 2 and .removed["effort-readings"] == 1 and ([.removed[]] | add) == 3' \
     "$LOCAL/cache/state-reaper/last-run.json" >/dev/null
 
   plant_file cache/doctrine-injected.one "$marker_days"

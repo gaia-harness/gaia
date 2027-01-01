@@ -97,7 +97,7 @@ assert_note_alone() {
   assert_envelope SessionStart
   [ "$(wc -l <"$TEMPORARY_DIRECTORY/ctx" | tr -d ' ')" = 0 ]
   grep -qF "$NOTE_START" "$TEMPORARY_DIRECTORY/ctx"
-  if grep -qF 'STATE.md' "$TEMPORARY_DIRECTORY/ctx"; then return 1; fi
+  if grep -qF -e 'STATE.md' -e 'Read tool' "$TEMPORARY_DIRECTORY/ctx"; then return 1; fi
 }
 
 # Takes the note off the front of the last assert_envelope's context.
@@ -733,7 +733,7 @@ assert_no_rename_instruction() {
   assert_envelope SessionStart
   strip_note
   tail -n +2 "$TEMPORARY_DIRECTORY/after-note" | cmp - "$DOCTRINE_PATH"
-  if grep -qF 'STATE.md' "$TEMPORARY_DIRECTORY/ctx"; then return 1; fi
+  if grep -qF -e 'STATE.md' -e 'Read tool' "$TEMPORARY_DIRECTORY/ctx"; then return 1; fi
 
   # case: startup with a STATE.md
   mkdir -p "${state_file%/*}"
@@ -748,6 +748,7 @@ assert_no_rename_instruction() {
     assert_envelope SessionStart
     strip_note
     grep -qF 'STATE.md below' <<<"$(head -n 1 "$TEMPORARY_DIRECTORY/ctx")"
+    grep -qF 'Open that file with the Read tool before you change it.' <<<"$(head -n 1 "$TEMPORARY_DIRECTORY/ctx")"
     [ "$(head -n 1 "$TEMPORARY_DIRECTORY/after-note" | cut -c1-37)" = 'Branch key: branch:feat/123-example. ' ]
     { cat "$DOCTRINE_PATH"; printf '\n%s\n%s' "$header" "$(cat "$state_file")"; } >"$TEMPORARY_DIRECTORY/expected"
     tail -n +2 "$TEMPORARY_DIRECTORY/after-note" | cmp - "$TEMPORARY_DIRECTORY/expected"

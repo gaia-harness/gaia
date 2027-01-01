@@ -362,7 +362,7 @@ old_gaia_safe_read_segments() {
 old_runs_guarded_script() {
   local command_line="$1" matcher="${2:-guarded_script_kind}" segments segment words word_index count word
   local -a segment_lines
-  if [ "$matcher" = guarded_script_kind ] || [ "$matcher" = context_writer_execute_matcher ] || [ "$matcher" = context_writer_source_matcher ]; then
+  if [ "$matcher" = guarded_script_kind ] || [ "$matcher" = rate_limits_writer_source_matcher ] || [ "$matcher" = effort_writer_source_matcher ]; then
     case "$matcher" in
       guarded_script_kind)
         case "$command_line" in
@@ -372,7 +372,7 @@ old_runs_guarded_script() {
         ;;
       *)
         case "$command_line" in
-          *gaia-statusline.sh* | *context-reading.sh* | *context-checkpoint-lib.sh* | *context-any-age-lib.sh* | *gaia-next-handoff-lib.sh* | *rate-limits-lib.sh* | *usage.sh*) ;;
+          *rate-limits-lib.sh* | *effort-lib.sh* | *usage.sh*) ;;
           *) return 1 ;;
         esac
         ;;

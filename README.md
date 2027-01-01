@@ -29,7 +29,7 @@ This creates the project, installs it, and opens Claude Code to finish the setup
 
 ### Requirements
 
-- **[Claude Code](https://code.claude.com/)** 2.1.334 or later (`claude update`)
+- **[Claude Code](https://code.claude.com/)** 2.1.358 or later (`claude update`)
 - **[Node.js](https://nodejs.org/)** 24.15.0 or later in the 24 line, or 26 or later
 - **[GitHub CLI](https://cli.github.com/)**, logged in with `gh auth login`
 - **git** 2.40 or later, and **[jq](https://jqlang.org/)** 1.6 or later

@@ -4183,7 +4183,6 @@ var PROTECTED_RECORDER_PATHS = [
   ".gaia/scripts/audit-triage-lib.sh",
   ".gaia/scripts/branch-authorship-lib.sh",
   ".gaia/scripts/branch-name-lib.sh",
-  ".gaia/scripts/context-checkpoint-lib.sh",
   ".gaia/scripts/exclusive-lock-lib.sh",
   ".gaia/scripts/main-root-lib.sh",
   ".gaia/scripts/session-id-lib.sh"
@@ -33017,6 +33016,13 @@ var IGNORED_NAMES = /* @__PURE__ */ new Set([".DS_Store"]);
 var listFiles = (folder) => existsSync3(folder) ? readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && !IGNORED_NAMES.has(entry.name)).map(
   (entry) => path26.relative(folder, path26.join(entry.parentPath, entry.name)).replaceAll(path26.sep, "/")
 ).toSorted((first, second) => first.localeCompare(second)) : [];
+var planUsageCopyRemoval = (repoRoot, packagePath) => {
+  const target = `${packagePath}/${USAGE_MOD_FOLDER}`;
+  return listFiles(path26.join(repoRoot, target)).map((name) => ({
+    content: void 0,
+    file: `${target}/${name}`
+  }));
+};
 var planUsageCopy = (repoRoot, packagePath) => {
   const source = path26.join(repoRoot, USAGE_MOD_FOLDER);
   const target = `${packagePath}/${USAGE_MOD_FOLDER}`;
@@ -33026,7 +33032,9 @@ var planUsageCopy = (repoRoot, packagePath) => {
       content: readFileSync6(path26.join(source, name), "utf8"),
       file: `${target}/${name}`
     })),
-    ...listFiles(path26.join(repoRoot, target)).filter((name) => !wanted.includes(name)).map((name) => ({ content: void 0, file: `${target}/${name}` }))
+    ...planUsageCopyRemoval(repoRoot, packagePath).filter(
+      ({ file: file2 }) => !wanted.includes(file2.slice(target.length + 1))
+    )
   ];
 };
 
@@ -64841,7 +64849,7 @@ var HELP_TEXT21 = `Usage: gaia packages sync-settings [--check] [--repo-root <pa
 
   Claude Code loads a mod only from the folder a session starts in, so a member
   with the full file also gets a copy of ${USAGE_MOD_FOLDER}/. Edit the
-  root folder, never the copy.
+  root folder, never the copy. A copy in any other member is removed.
 
   --check   Write nothing. Exit 0 when every full file and copy is current, 1
             naming each one that is missing, out of date, or not in the root
@@ -64910,12 +64918,19 @@ var generateAll = (repoRoot) => {
           throw error62;
         }
       } else {
-        files.push({
-          content: serializeSettings(generateStubSettings()),
-          file: `${entry.path}/.claude/settings.json`,
-          kind: "stub",
-          member: entry.name
-        });
+        files.push(
+          {
+            content: serializeSettings(generateStubSettings()),
+            file: `${entry.path}/.claude/settings.json`,
+            kind: "stub",
+            member: entry.name
+          },
+          ...planUsageCopyRemoval(repoRoot, entry.path).map((copy) => ({
+            ...copy,
+            kind: "full",
+            member: entry.name
+          }))
+        );
       }
     }
     return { files };

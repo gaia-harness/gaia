@@ -56,9 +56,8 @@ When the job carries `parked`, an attended run is taking up a park. First read t
   When anything was withheld, print the left-out line of `debt.md` (`### Offer-time reads`) with the count. On `none` after anything was withheld or handed back, say that no work remains that this run may take, not that none remains. Of a withheld issue say nothing else: no number, title, path or body.
 
 - **`pause`**: a usage window is at or past its line (`window`, `used_percentage`, `line`, `resets_label`, and for the wake `resume_minute`, `resume_hour`, `resume_day`, `resume_month`). Do `### Pause`.
-- **`handoff`**: this session's context is at or past the red band. Do `### Hand off`.
 
-On `pause` and `handoff` take no job: park nothing, and change no label, branch or worktree.
+On `pause` take no job: park nothing, and change no label, branch or worktree.
 
 ### Pause
 
@@ -67,17 +66,6 @@ On `pause` and `handoff` take no job: park nothing, and change no label, branch 
    - `Take the job anyway`: run `bash .gaia/scripts/gaia-next.sh pick --skip-usage` and act on its `job`. The next run checks again.
 2. **In a `/loop`:** end the loop: `ScheduleWakeup` with `stop: true` when it is self-paced, `CronDelete` of its job when it has a fixed interval. Then make exactly one `CronCreate`: `recurring: false`; the minute, hour, day of the month and month from the four `resume_` fields, any weekday; and as its prompt only `/loop`, or `/loop <interval>` with the same interval. When `CronCreate` fails, report that, the window, its figures and `resets_label`, and give that command in a bare fenced block to run after the reset.
 3. **Outside a loop:** report `<window> usage at <used_percentage>% (line <line>); no new job until <resets_label>`, and end the run. Schedule nothing.
-
-### Hand off
-
-1. Write the goal and the line `NEXT: paste the continuation prompt in a fresh session` to the STATE.md at `save_path`, and nowhere else. Rewrite it in place, and keep a `## Parked` section it has.
-2. Run `bash .gaia/scripts/usage.sh handoff`, and write the lines it prints to STATE.md. The first is the join line. The second never goes into the prompt.
-3. Write the restart prompt below to STATE.md too, then print `Run /clear, then paste the prompt below.` and the prompt in a bare fenced block.
-4. End the loop as step 3 does on `none`, or outside a loop the run.
-
-When 2 fails, or STATE.md cannot be written, report it and go on: the prompt is still printed and the loop still ends.
-
-**The restart prompt** starts again what was running: `/loop` for a self-paced loop, `/loop <interval>` with the same interval for a fixed one, `/gaia-next` for a single run. Without a join line, that command is the whole prompt. With one, the prompt is two numbered sentences, because a slash command works only at the start of a paste: 1. run the join line, word for word, once; 2. invoke the `loop` skill with the same interval (none when self-paced), or for a single run, run `/gaia-next`.
 
 ## 3. End the run
 
@@ -95,5 +83,5 @@ A `ScheduleWakeup` below applies inside a self-paced `/loop` only. After a job, 
 - **A person answered `Stop here`** to the audit's question, after a park or an exit 5, in any job (`pr`, `debt-resume` or `debt`): end the job with steps 2 to 4 of the no-progress ending above for its pull request, whether or not this run pushed a commit or required checks still run.
 - **A park:** `.gaia/scripts/autonomy-park.sh` prints what to do next; do it, and start no other job this run. In a self-paced `/loop`, then call `ScheduleWakeup` with `delaySeconds` 60, scheduling no work on the parked item.
 - **A failed pick or worktree, or a step 1 ending:** `gaia-next.sh pick` exited non-zero, or `gaia-next.sh worktree` exited non-zero in a pr job, or step 1 ended the run (a debt branch, a named branch with an open pull request, a dirty checkout, or a missing hook script). When a missing hook script ended it, call nothing, as step 1 says. Otherwise, in a self-paced `/loop`, call `ScheduleWakeup` with `stop: true`. A fixed-interval `/loop` makes no `CronDelete`, and its cron job keeps its interval.
-- **`none` or `handoff`:** end the loop: `ScheduleWakeup` with `stop: true` in a self-paced one, `CronDelete` of its job in a fixed-interval one. Outside a loop, report `none` in step 2's words.
+- **`none`:** end the loop: `ScheduleWakeup` with `stop: true` in a self-paced one, `CronDelete` of its job in a fixed-interval one. Outside a loop, report `none` in step 2's words.
 - **`pause`:** as `### Pause` says.

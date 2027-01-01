@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 #
-# The shape check a session id passes before a per-session reading (context,
-# effort, rate limits) joins it to a path. Sourcing defines one function and
+# The shape check a session id passes before a per-session reading (effort,
+# rate limits) joins it to a path. Sourcing defines one function and
 # runs no external command, so it is safe in the statusline's hot path, under
 # `set -u`, and with PATH empty. Bash 3.2 compatible.
 

@@ -16,27 +16,6 @@
       }
     },
     {
-      "id": "context-readings",
-      "path": "cache/shared/context/",
-      "match": "prefix",
-      "kind": "dir",
-      "scope": "shared",
-      "keyed_by": "session id, one file per Claude Code session (<session_id>.json)",
-      "why": "The statusline writes each session's context reading (<session_id>.json, tmp + mv) for the context checkpoint hook to read. Anchored to the main root so every worktree's render lands in one place the checkpoint hook finds. Must precede cache-shared, whose prefix would otherwise claim these files first.",
-      "writer": "code",
-      "retention": {
-        "class": "age",
-        "days": 7,
-        "types": [
-          "file"
-        ],
-        "names": [
-          "*.json",
-          "*.json.tmp.*"
-        ]
-      }
-    },
-    {
       "id": "effort-readings",
       "path": "cache/shared/effort/",
       "match": "prefix",
@@ -102,7 +81,7 @@
       "kind": "dir",
       "scope": "shared",
       "keyed_by": "singleton machine-scoped caches, each overwritten in place; update-gaia/<tag>/ additionally partitions by tag, a release tag or a local build's v<core>-dev.<sha> tag, and update-gaia/run/ holds the current update run's merge report and candidates and is removed by the next prune",
-      "why": "Machine-scoped release/update-check state (update-check.json, update-gaia/<tag>/, update-gaia/run/) that is a property of the machine, not of any one tree. Per-session context readings under context/ are the separate context-readings row, which precedes this one.",
+      "why": "Machine-scoped release/update-check state (update-check.json, update-gaia/<tag>/, update-gaia/run/) that is a property of the machine, not of any one tree.",
       "writer": "code",
       "retention": {
         "class": "owned",
@@ -121,19 +100,6 @@
       "retention": {
         "class": "owned",
         "owner": "the reaper's SessionStart launcher (stamp rewritten on each launch, lock reclaimed when stale) and the reaper's own run lock"
-      }
-    },
-    {
-      "id": "checkpoint-override",
-      "path": "protected/checkpoint-override.json",
-      "match": "exact",
-      "kind": "file",
-      "scope": "shared",
-      "keyed_by": "singleton per machine",
-      "why": "Machine-local override of the context checkpoint line. Lives in the protected folder and is hand-authored by a human; Claude tool writes to it are denied by block-audit-loop-write.sh.",
-      "writer": "hand-authored",
-      "retention": {
-        "class": "keep"
       }
     },
     {
@@ -171,7 +137,7 @@
       "kind": "file",
       "scope": "shared",
       "keyed_by": "singleton per machine",
-      "why": "GAIA's per-machine opt-ins (the statusline left-side choice). Written by /setup-gaia and read by the statusline from every tree; not write-guarded, unlike protected/checkpoint-override.json.",
+      "why": "GAIA's per-machine opt-ins (the statusline left-side choice). Written by /setup-gaia and read by the statusline from every tree; not write-guarded, unlike the files under protected/.",
       "writer": "code",
       "retention": {
         "class": "keep"
@@ -636,7 +602,7 @@
       "match": "prefix",
       "kind": "dir",
       "scope": "shared",
-      "keyed_by": "the normalized branch key with its branch: prefix dropped (slashes nest), or session-<session id> for a detached HEAD; one folder per key, never shared between keys",
+      "keyed_by": "the normalized branch key with its branch: prefix dropped (slashes nest), or session-<session id> for the default branch and a detached HEAD; one folder per key, never shared between keys",
       "why": "Execution-doctrine run folder (STATE.md checkpoint, findings, log.md) written by Claude through Bash while a branch or worktree session runs. Shared so a worktree's folder lands in the one main-anchored store and a resumed session finds it from any tree. The backstop reaper removes a folder once its branch is gone and it has sat idle past its window.",
       "writer": "hand-authored",
       "retention": {
@@ -759,27 +725,6 @@
       }
     },
     {
-      "id": "context-checkpoint-markers",
-      "path": "cache/context-checkpoint/",
-      "match": "prefix",
-      "kind": "dir",
-      "scope": "main-only",
-      "keyed_by": null,
-      "why": "Per-session marker written by context-checkpoint-inject.sh (tmp + mv) holding the highest context band the checkpoint has fired for, so each band fires once per session. Anchored to the main root so a session moving between the main checkout and a worktree sees one marker.",
-      "writer": "code",
-      "retention": {
-        "class": "age",
-        "days": 7,
-        "types": [
-          "file"
-        ],
-        "names": [
-          "[!.]*",
-          ".*.*"
-        ]
-      }
-    },
-    {
       "id": "rate-limit-checkpoint-markers",
       "path": "cache/rate-limit-checkpoint/",
       "match": "prefix",
@@ -802,6 +747,27 @@
     }
   ],
   "residue": [
+    {
+      "id": "context-readings-residue",
+      "path": "cache/shared/context/",
+      "match": "prefix",
+      "why": "Per-session context readings of the removed context checkpoint; nothing reads or writes them.",
+      "writer": "none-residue"
+    },
+    {
+      "id": "context-checkpoint-markers-residue",
+      "path": "cache/context-checkpoint/",
+      "match": "prefix",
+      "why": "Per-session markers of the removed context checkpoint; nothing reads or writes them.",
+      "writer": "none-residue"
+    },
+    {
+      "id": "checkpoint-override-residue",
+      "path": "protected/checkpoint-override.json",
+      "match": "exact",
+      "why": "Hand-written override of the removed context checkpoint; nothing reads it. Claude Code's /autocompact sets when a session compacts.",
+      "writer": "none-residue"
+    },
     {
       "id": "context-checkpoint-agent-markers-residue",
       "path": "cache/context-checkpoint-agents/",

@@ -620,209 +620,14 @@ worktree_for() {
   [[ "$step" == *'**Any other branch, or no name (a detached HEAD)**: when `git status --porcelain` prints nothing, check out the default branch'* ]]
 }
 
-@test "/gaia-next: the handoff bullet saves, prints the restart prompt, ends the loop and takes no job" {
-  local command_file="$REPO_ROOT/.claude/skills/gaia-next/SKILL.md"
-  local doctrine_file="$REPO_ROOT/.claude/doctrine/context-checkpoint.md"
-  local section end_step answers
-  section=$(awk '/^### Hand off/{f=1;next} f&&/^## /{exit} f' "$command_file")
-  end_step=$(awk '/^## 3\. End the run/{f=1;next} f' "$command_file")
-  answers=$(grep -m1 '^- `Clear and resume`' "$doctrine_file")
-  [ -n "$section" ]
-  grep -q '^- \*\*`handoff`\*\*: .*Do `### Hand off`' "$command_file"
-  # Saves to the object's save path, with the goal and the NEXT line, and carries the run's cost.
-  [[ "$section" == *'Write the goal and the line `NEXT: paste the continuation prompt in a fresh session` to the STATE.md at `save_path`'* ]]
-  [[ "$section" == *'keep a `## Parked` section'* ]]
-  [[ "$section" == *'bash .gaia/scripts/usage.sh handoff'* ]]
-  [[ "$section" == *'The second never goes into the prompt'* ]]
-  [[ "$section" == *'Write the restart prompt below to STATE.md'* ]]
-  # Prints the line and the three restart forms, plus the two-step join form.
-  [[ "$section" == *'Run /clear, then paste the prompt below.'* ]]
-  [[ "$section" == *'`/loop` for a self-paced loop'* ]]
-  [[ "$section" == *'`/loop <interval>` with the same interval for a fixed one'* ]]
-  [[ "$section" == *'`/gaia-next` for a single run'* ]]
-  [[ "$section" == *'run the join line, word for word, once'* ]]
-  [[ "$section" == *'invoke the `loop` skill with the same interval'* ]]
-  # Neither failure blocks the handoff.
-  [[ "$section" == *'When 2 fails, or STATE.md cannot be written, report it and go on: the prompt is still printed and the loop still ends'* ]]
-  # Takes no job: no park, no label change, no branch or worktree change.
-  grep -qxF 'On `pause` and `handoff` take no job: park nothing, and change no label, branch or worktree.' "$command_file"
-  [[ "$section" != *autonomy-park.sh* ]]
-  # Step 3 ends the loop for handoff beside none, and points to step 2's wording for none only.
-  [[ "$end_step" == *'**`none` or `handoff`:**'*'`ScheduleWakeup` with `stop: true`'*'`CronDelete`'*'report `none` in step 2'\''s words'* ]]
-  [ "$(grep -c "in step 2.s words" <<<"$end_step")" -eq 1 ]
-  # The doctrine's attended answer prints the loop restart inside a /loop, by pointer.
-  [[ "$answers" == *'Inside a `/loop` running `/gaia-next`'* ]]
-  [[ "$answers" == *'.claude/skills/gaia-next/SKILL.md` `## 2. Pick the job`'* ]]
-  [[ "$answers" != *'two numbered'* ]]
-}
-
-# band_reading <session> <used> <window> <age-seconds> [root]: this session's
-# context file under the root, written <age> seconds ago (negative: in the future).
-band_reading() {
-  local percent=0
-  # shellcheck source=/dev/null
-  . "$REPO_ROOT/.gaia/scripts/context-checkpoint-lib.sh"
-  [ "$3" -eq 0 ] || percent=$(($2 * 100 / $3))
-  gaia_context_write "${5:-$WORK}" "$1" "$percent" "$2" "$3" "$(($(date +%s) - $4))"
-}
-
-# default_bands <window>: "<line> <yellow> <red> <fire> <skull>" for that window
-# with no override and no stored compaction point, from the lib itself.
-default_bands() {
-  local line
-  # shellcheck source=/dev/null
-  . "$REPO_ROOT/.gaia/scripts/context-checkpoint-lib.sh"
-  line=$(gaia_context_effective_line "$BATS_TEST_TMPDIR/no-override" "$1")
-  printf '%s %s\n' "$line" "$(gaia_context_bands "$1" "$line")"
-}
-
 # pick_as <session> [root]: the picker run as that session.
 pick_as() {
   run --separate-stderr env CLAUDE_CODE_SESSION_ID="$1" bash "$NEXT" pick --root "${2:-$WORK}"
 }
 
-# context_file <root> <session>: the path of that session's context file.
-context_file() {
-  # shellcheck source=/dev/null
-  . "$REPO_ROOT/.gaia/scripts/context-checkpoint-lib.sh"
-  gaia_context_file "$1" "$2"
-}
-
-# assert_band <band|none>: the last pick handed off at that band, or took a job (none).
-assert_band() {
-  [ "$status" -eq 0 ] || return 1
-  [ "$(jq -r '.band // "none"' <<<"$output")" = "$1" ] || { echo "wanted $1: $output"; return 1; }
-}
-
-@test "pick: at or past the red band it returns a handoff with the save path and reads no queue tier" {
-  local session=0a1b2c3d-1111-4222-8333-444455556666 case_row used band expected red fire skull
-  read -r _ _ red fire skull <<<"$(default_bands 1000000)"
-  GH_PRS='2\tfeat/2-pr-work\n'
-  for case_row in "$red red" "$fire fire" "$skull skull" "1100000 skull"; do
-    read -r used band <<<"$case_row"
-    band_reading "$session" "$used" 1000000 10
-    pick_as "$session"
-    expected="$(jq -cn --arg band "$band" --argjson used "$used" --arg path "$WORK/.gaia/local/runs/session-$session/STATE.md" \
-      '{job: "handoff", band: $band, used_tokens: $used, context_window_size: 1000000, save_path: $path, skipped: []}')"
-    [ "$status" -eq 0 ] || return 1
-    [ "$output" = "$expected" ] || { echo "$case_row: $output"; return 1; }
-    [ "$stderr" = "gaia-next: context at the $band band ($used tokens); no new job this session" ] || { echo "$case_row: $stderr"; return 1; }
-  done
-  # autonomy on, and a gh that fails on any call and is never invoked
-  band_reading "$session" "$red" 1000000 10
-  autonomy_on
-  cp "$BIN/gh" "$BIN/gh.real"
-  printf '%s\n' '#!/usr/bin/env bash' 'echo invoked >> "$BATS_TEST_TMPDIR/gh-calls"' 'exit 1' > "$BIN/gh"
-  pick_as "$session"
-  assert_band red || return 1
-  [ ! -e "$BATS_TEST_TMPDIR/gh-calls" ] || return 1
-  mv "$BIN/gh.real" "$BIN/gh"
-  # a linked worktree --root reads and saves under the main checkout
-  git -C "$WORK" worktree add -q "$WORK/.claude/worktrees/side" -b feat/side
-  pick_as "$session" "$WORK/.claude/worktrees/side"
-  [ "$(jq -r .save_path <<<"$output")" = "$WORK/.gaia/local/runs/session-$session/STATE.md" ] || return 1
-  # a context file only under the linked worktree is not read
-  rm -f "$(context_file "$WORK" "$session")"
-  band_reading "$session" "$red" 1000000 10 "$WORK/.claude/worktrees/side"
-  pick_as "$session" "$WORK/.claude/worktrees/side"
-  assert_band none || return 1
-}
-
-@test "pick: a same-session reading older than the freshness window still hands off" {
-  local session=0a1b2c3d-1111-4222-8333-444455556666 red
-  read -r _ _ red _ _ <<<"$(default_bands 1000000)"
-  band_reading "$session" "$red" 1000000 3600
-  pick_as "$session"
-  assert_band red || return 1
-  band_reading "$session" "$red" 1000000 -30
-  pick_as "$session"
-  assert_band red || return 1
-  band_reading "$session" "$((red - 1))" 1000000 3600
-  pick_as "$session"
-  assert_band none || return 1
-}
-
-@test "pick: without a usable reading or with the checkpoint off it picks a queue job, never a handoff" {
-  local session=0a1b2c3d-1111-4222-8333-444455556666 file label
-  GH_PRS='1\tfeat/1-plan-work\n'
-  file="$(context_file "$WORK" "$session")"
-  # a usable 320000 reading everywhere a row below leaves it intact, so a row refuses for its one defect alone
-  refused() {
-    [ "$status" -eq 0 ] || return 1
-    jq -e '.job == "pr" and (has("band") | not) and (has("save_path") | not)' <<<"$output" >/dev/null || return 1
-    [ -z "$stderr" ] || return 1
-  }
-  band_reading "$session" 250000 1000000 10
-  pick_as "$session"; refused || return 1
-  band_reading "$session" 320000 1000000 10
-  run --separate-stderr env -u CLAUDE_CODE_SESSION_ID bash "$NEXT" pick --root "$WORK"; refused || return 1
-  for label in "" "not-a-uuid"; do
-    pick_as "$label"; refused || return 1
-  done
-  # the file a `../x` id would name holds a 320000 reading
-  printf '{"version":1,"used_tokens":320000,"context_window_size":1000000,"written_at":%s}\n' "$(date +%s)" > "${file%/*}/../x.json"
-  pick_as "../x"; refused || return 1
-  rm -f "$file"
-  pick_as "$session"; refused || return 1
-  printf 'not json' > "$file"
-  pick_as "$session"; refused || return 1
-  printf '{"version":2,"used_tokens":320000,"context_window_size":1000000,"written_at":%s}\n' "$(date +%s)" > "$file"
-  pick_as "$session"; refused || return 1
-  printf '{"version":1,"used_tokens":3.5,"context_window_size":1000000,"written_at":%s}\n' "$(date +%s)" > "$file"
-  pick_as "$session"; refused || return 1
-  band_reading "$session" 320000 1000000 -600
-  pick_as "$session"; refused || return 1
-  band_reading "$session" 320000 0 10
-  pick_as "$session"; refused || return 1
-  band_reading "$session" 900000 1000000 10
-  mkdir -p "$WORK/.gaia/local/protected"
-  printf '{"version":1,"context_checkpoint":{"ask_tokens":0}}\n' > "$WORK/.gaia/local/protected/checkpoint-override.json"
-  pick_as "$session"; refused || return 1
-  # red-proof: with the one defect removed, the same fixture hands off
-  rm "$WORK/.gaia/local/protected/checkpoint-override.json"
-  pick_as "$session"
-  assert_band skull || return 1
-  # the exact 61-second future edge, proved at the lib level with an explicit now
-  . "$REPO_ROOT/.gaia/scripts/context-any-age-lib.sh"
-  printf '{"version":1,"used_tokens":320000,"context_window_size":1000000,"written_at":1000060}\n' > "$file"
-  run gaia_context_read_any_age "$WORK" "$session" 1000000
-  [ "$status" -eq 0 ] && [ "$output" = "320000 1000000" ] || return 1
-  printf '{"version":1,"used_tokens":320000,"context_window_size":1000000,"written_at":1000061}\n' > "$file"
-  run gaia_context_read_any_age "$WORK" "$session" 1000000
-  [ "$status" -eq 1 ] && [ -z "$output" ] || return 1
-}
-
-@test "pick: the band line honors the override and the window cap" {
-  local session=0a1b2c3d-1111-4222-8333-444455556666 override="$WORK/.gaia/local/protected/checkpoint-override.json" line small_line lowered
-  read -r line _ _ _ _ <<<"$(default_bands 1000000)"
-  read -r small_line _ _ _ _ <<<"$(default_bands 200000)"
-  lowered=$((line - 50000))
-  mkdir -p "$WORK/.gaia/local/protected"
-  printf '{"version":1,"context_checkpoint":{"ask_tokens":%s}}\n' "$lowered" > "$override"
-  band_reading "$session" "$((lowered - 1))" 1000000 10
-  pick_as "$session"
-  assert_band none || return 1
-  band_reading "$session" "$lowered" 1000000 10
-  pick_as "$session"
-  assert_band red || return 1
-  rm "$override"
-  pick_as "$session"
-  assert_band none || return 1
-  band_reading "$session" "$small_line" 200000 10
-  pick_as "$session"
-  assert_band red || return 1
-  band_reading "$session" "$((small_line - 1))" 200000 10
-  pick_as "$session"
-  assert_band none || return 1
-  printf 'not json' > "$override"
-  band_reading "$session" "$line" 1000000 10
-  pick_as "$session"
-  assert_band red || return 1
-}
-
-# pause_section: the command's `### Pause`, cut before `### Hand off`.
+# pause_section: the command's `### Pause`.
 pause_section() {
-  awk '/^### Pause/{f=1;next} f&&/^### /{exit} f' "$REPO_ROOT/.claude/skills/gaia-next/SKILL.md"
+  awk '/^### Pause/{f=1;next} f&&/^##/{exit} f' "$REPO_ROOT/.claude/skills/gaia-next/SKILL.md"
 }
 
 @test "/gaia-next: an unattended pause stops the loop and creates one one-shot resume at the pause pin" {
@@ -861,7 +666,7 @@ pause_section() {
   local section session=0a1b2c3d-5555-4666-8777-888899990000 now stamp before after
   section=$(pause_section)
   [ -n "$section" ]
-  grep -qxF 'On `pause` and `handoff` take no job: park nothing, and change no label, branch or worktree.' "$REPO_ROOT/.claude/skills/gaia-next/SKILL.md"
+  grep -qxF 'On `pause` take no job: park nothing, and change no label, branch or worktree.' "$REPO_ROOT/.claude/skills/gaia-next/SKILL.md"
   [[ "$section" != *autonomy-park.sh* ]]
 
   park feat/2-pr-work question
@@ -907,7 +712,7 @@ pause_section() {
 # to take, otherwise the one for a job that finished.
 end_bullets() {
   local lead='The job finished'
-  [ "$1" = none ] && lead='`none` or'
+  [ "$1" = none ] && lead='`none`'
   awk -v lead="$lead" '/^## 3\. End the run/{f=1;next} f&&index($0, "- **" lead)==1' "$REPO_ROOT/.claude/skills/gaia-next/SKILL.md"
 }
 

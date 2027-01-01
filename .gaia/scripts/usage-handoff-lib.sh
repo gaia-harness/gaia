@@ -5,7 +5,7 @@
 #   join --workflow <w> --session <origin session id> --start <origin start>
 #
 # A run's start row is keyed by the session that started it, so a run continued
-# after /clear, or in a fresh session the audit loop or the context checkpoint
+# after /clear, or in a fresh session the audit loop or the rate-limit checkpoint
 # hands off to, would close in a session with no start and cost only that
 # session. `handoff`, run in the session handing off, prints the `join` line its
 # continuation prompt carries; `join`, run first in the continuing session,

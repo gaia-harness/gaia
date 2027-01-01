@@ -2,12 +2,9 @@
 # PreToolUse Edit/Write/MultiEdit + Bash/Monitor hook: deny Claude any write,
 # edit, move or delete of the gate inputs, and any execution of the audit
 # accept recorder, of the local-state reaper scripts, or of the
-# statusline, the context writers and the effort writer. The gate
-# inputs are
+# rate-limit and effort writers. The gate inputs are
 #   <main>/.gaia/local/protected/                       never written through Claude's tools
-#     protected/checkpoint-override.json                the per-machine override
 #     protected/audit/                                  the audit driver's verdict records
-#   <main>/.gaia/local/cache/shared/context/            per-session context readings
 #   <main>/.gaia/local/cache/shared/effort/             per-session effort readings
 #   <main>/.gaia/local/cache/shared/rate-limits/        per-session rate-limit readings
 #   <main>/.gaia/local/cache/rate-limit-checkpoint/     per-session checkpoint markers
@@ -19,9 +16,7 @@
 # protected folder:
 # audit-loop-grant.sh records a human's park accept in the driver's record
 # folder, and if Claude could write there through its own tools it could forge
-# an accept. The context checkpoints trust the context readings (the
-# statusline writes one per render) and the override (written only by a
-# human), so Claude writing either would move the checkpoint line. The usage
+# an accept. The usage
 # record of a run trusts the effort readings (the end-of-turn hook writes them)
 # for the sessions other than the one recording.
 # The merge gate allows a merge on the audit driver's clean record alone, so a
@@ -38,8 +33,7 @@
 # sourced below.
 # The recorder reads a hook payload on stdin, so a forged payload piped to it
 # from Bash would mint an accept: this guard denies executing it. The writer
-# hooks and the statusline run as their own processes, so they are not subject
-# to this guard.
+# hooks run as their own processes, so they are not subject to this guard.
 # The reaper prunes spent entries under the protected folder, which Claude never
 # writes or deletes, so the reaper and its SessionStart launcher run only as
 # hooks too. The post-merge cleanup script never removes anything from the
@@ -53,7 +47,6 @@
 #     re-appended), so a linked worktree's `.gaia/local` symlink to the main
 #     checkout resolves to the real directory. Denied when the result is
 #     <main>/.gaia/local/protected or lies inside it, or lies inside
-#     <main>/.gaia/local/cache/shared/context/ or
 #     <main>/.gaia/local/cache/shared/effort/, or is
 #     <main>/.gaia/local/cache/shared/rate-limits or
 #     <main>/.gaia/local/cache/rate-limit-checkpoint, or lies inside either
@@ -61,7 +54,7 @@
 #     gaia_resolve_main_root of the payload cwd), or when the literal path
 #     contains or ends in one of those spellings (catches a worktree spelling
 #     whose symlink target cannot be resolved). A sibling inside the folder
-#     such as `protected/checkpoint-override.json.bak` is guarded; a sibling
+#     such as `protected/autonomy.json.bak` is guarded; a sibling
 #     beside the folder such as `.gaia/local/protected-notes.md` is not.
 #     `.claude/settings.json`, `.claude/settings.local.json` and GAIA's
 #     writable opt-ins file `.gaia/local/settings.json` are not this guard's
@@ -91,7 +84,7 @@
 #     quoting or its target means something else there: it is denied on any
 #     redirect (a redirect to /dev/null or a descriptor duplication such as
 #     2>&1 is not one) or verb anywhere. The deny message follows what the
-#     command writes: the audit loop state, the override, or the folder.
+#     command writes: the audit loop state, or the folder.
 #   Recorder execution: a command that EXECUTES audit-loop-grant.sh is
 #     denied. The command is split on `;`, `&&`,
 #     `||`, `|`, `&`, `(`, `)`, backticks, `$(` and newlines; each simple
@@ -105,9 +98,9 @@
 #     (`git add`, `git diff`, `git grep -l`, `git log`, `shellcheck`, `cat`,
 #     `grep`, `bash -n`) is allowed, because staging, gate discovery and commits
 #     name these paths. The split ignores quotes, here and in the reaper and
-#     context writer readings below, so a quoted `;`, `&`, `|`, `(`, `)`,
+#     writer readings below, so a quoted `;`, `&`, `|`, `(`, `)`,
 #     backtick or newline in an argument can deny a command that only names a
-#     recorder, reaper or context writer script; the Read tool, or one grep
+#     recorder, reaper or writer script; the Read tool, or one grep
 #     with a `-e <pattern>` per alternative and none of those characters, still
 #     reads one. A heredoc body the verb-arming walker proves is data (a
 #     `cat` or `tee` into a file) is not read as commands, so a line of it
@@ -128,19 +121,10 @@
 #     as its first argument (command word, or the script argument of bash, sh,
 #     zsh, dash, ksh, `source`, `.` or `exec`; quoted or not). `rate-limits.sh
 #     read`, `cat` and `jq .` of a reading, and `git add`, `git diff`,
-#     `shellcheck` or `bash -n` naming either script stay allowed.
-#   Context writer execution: the same reading, with its own deny message, over
-#     two criteria. A command that EXECUTES gaia-statusline.sh or
-#     context-reading.sh (matched by exact base name, so gaia-statusline-left.sh,
-#     gaia-statusline-right.sh and a bats suite path never match), or that
-#     SOURCES context-checkpoint-lib.sh (directly, or through
-#     context-any-age-lib.sh or gaia-next-handoff-lib.sh, which load it) or
-#     context-reading.sh (`source` or `.` script argument) and names gaia_context_write or
-#     gaia_statusline_write_context as a whole word anywhere in the command, is
-#     denied: either mints the context reading the checkpoint trusts. Naming the
-#     files (`git add`, `git diff`, `grep`, `cat`, `shellcheck`, `bash -n`),
-#     sourcing the library to call a reader or `gaia_context_line`, and a
-#     data heredoc line naming a statusline script stay allowed.
+#     `shellcheck` or `bash -n` naming either script stay allowed. A command
+#     that SOURCES rate-limits-lib.sh and names gaia_rate_limits_write as a
+#     whole word anywhere is denied too; sourcing it to call a reader stays
+#     allowed.
 #   Effort writer execution: the same reading, with the effort folder's deny
 #     message. A command that SOURCES effort-lib.sh, or usage.sh, which loads
 #     it, and names gaia_effort_write or gaia_effort_remove as a whole word
@@ -178,21 +162,14 @@
 # through `<elsewhere>/protected/...`, or a `mv` or `ln` through the alias),
 # since the `ln -s` that names the folder is denied but the parent alias is not;
 # `mkdir`, which is not a write verb, so creating the folder or a directory
-# inside it stays allowed; a context reading minted through a spelling the
-# context writer execution match misses (the wrappers, variables, substitutions
-# and quoting tricks listed above for the recorder, a copy of the statusline
-# or the library under another name, a script Claude writes that never names
-# them). A name match is bypassable, so the residual stays, bounded: a minted
-# low reading yields automatic units on the fallback and the enriching, stalled,
-# nitpicky and small-tail signals, up to the effective round cap (10 when none is set);
-# reintroduced, waiver-drift, an Accept, Stop or State-the-rule recommendation
-# and the cap still ask whatever the reading. Such a reading stands until the
-# next real statusline render overwrites it. An effort reading has the same
-# residual: an effort writer command in one of those spellings. So has a
-# rate-limit reading: sourcing .gaia/scripts/rate-limits-lib.sh and calling its
-# writer, and a write spelled through the wrappers above, a path in a variable
-# or a `cd` followed by a relative name; such a reading stands until the
-# account's real figure next moves or the window resets.
+# inside it stays allowed; an effort writer or rate-limit writer command in one
+# of the spellings the execution match misses (the wrappers, variables,
+# substitutions and quoting tricks listed above for the recorder, a copy of the
+# library under another name, a script Claude writes that never names it), and
+# a rate-limit reading written through a path in a variable or a `cd` followed
+# by a relative name. A name match is bypassable, so the residual stays,
+# bounded: an effort reading stands until the end-of-turn hook next writes, a
+# rate-limit reading until the usage mod next stores one.
 # With jq absent, a quoted `'write'` or a doubled space before it passes the
 # jq-absent refusal, which matches the unquoted single-space literal only.
 #
@@ -222,11 +199,11 @@ fi
 # Raw pre-filter. Every call this guard can bind carries one of these literals
 # in its payload (JSON never escapes those characters; the recorder name
 # contains `audit-loop`, every reaper script name contains `state-reaper`, and the
-# context and effort writers are named by the literals after it), so
+# rate-limit and effort writers are named by the literals after it), so
 # a payload without any is outside the remit with no
 # jq read at all. This is the path every ordinary Bash call takes.
 case "$payload" in
-  *audit-loop* | *state-reaper* | *gaia-statusline.sh* | *context-reading.sh* | *context-checkpoint-lib.sh* | *context-any-age-lib.sh* | *gaia-next-handoff-lib.sh* | *gaia_effort_write* | *gaia_effort_remove* | *local/protected* | *cache/shared/context* | *cache/shared/effort* | *cache/shared/rate-limits* | *cache/rate-limit-checkpoint* | *organizationRateLimitTier* | *CLAUDE_CONFIG_DIR*rate-limits.sh* | *rate-limits.sh*write*) ;;
+  *audit-loop* | *state-reaper* | *gaia_rate_limits_write* | *gaia_effort_write* | *gaia_effort_remove* | *local/protected* | *cache/shared/effort* | *cache/shared/rate-limits* | *cache/rate-limit-checkpoint* | *organizationRateLimitTier* | *CLAUDE_CONFIG_DIR*rate-limits.sh* | *rate-limits.sh*write*) ;;
   *) exit 0 ;;
 esac
 
@@ -239,7 +216,7 @@ if ! type gaia_require_jq >/dev/null 2>&1; then
   printf 'BLOCKED: block-audit-loop-write.sh cannot load lib/jq-availability.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2
 fi
-gaia_require_jq 'the audit loop state guard' "$payload" tool_input 'audit-loop' 'state-reaper' 'gaia-statusline.sh' 'context-reading.sh' 'context-checkpoint-lib.sh' 'context-any-age-lib.sh' 'gaia-next-handoff-lib.sh' 'gaia_effort_write' 'gaia_effort_remove' 'local/protected' 'cache/shared/context' 'cache/shared/effort' 'cache/shared/rate-limits' 'cache/rate-limit-checkpoint' 'organizationRateLimitTier' 'CLAUDE_CONFIG_DIR' 'rate-limits.sh write'
+gaia_require_jq 'the audit loop state guard' "$payload" tool_input 'audit-loop' 'state-reaper' 'gaia_rate_limits_write' 'gaia_effort_write' 'gaia_effort_remove' 'local/protected' 'cache/shared/effort' 'cache/shared/rate-limits' 'cache/rate-limit-checkpoint' 'organizationRateLimitTier' 'CLAUDE_CONFIG_DIR' 'rate-limits.sh write'
 
 set +e
 # shellcheck source=lib/hook-payload.sh
@@ -291,17 +268,14 @@ fi
 
 DENY_BASH_TRIGGER="Trigger: the command names that path and either redirects into it or carries a write, move or delete verb (rm, mv, cp, tee, ln, touch, sed -i, an interpreter given -c or -e, and the like) outside quotes; in a command holding a heredoc, an unclosed quote, a command substitution inside double quotes, or a redirect target built from a variable or a glob, any redirect or such verb anywhere counts. To read the path, run the read alone in its own call. A command that names the path only as quoted text and redirects elsewhere is allowed, so stage a note that mentions it with printf and a quoted string, no heredoc, or leave the literal path out of the command."
 
-# deny <state|override|folder|context|effort|recorder|reaper|context-writer|rate-limits|rate-limits-tier> [bash]
+# deny <state|folder|effort|recorder|reaper|rate-limits|rate-limits-tier> [bash]
 deny() {
   local message
   case "$1" in
-    context) message="$DENY_CONTEXT_MESSAGE" ;;
     effort) message="$DENY_EFFORT_MESSAGE" ;;
-    override) message="$DENY_OVERRIDE_MESSAGE" ;;
     folder) message="$DENY_FOLDER_MESSAGE" ;;
     recorder) message="$DENY_RECORDER_MESSAGE" ;;
     reaper) message="$DENY_REAPER_MESSAGE" ;;
-    context-writer) message="$DENY_CONTEXT_WRITER_MESSAGE" ;;
     rate-limits) message="$DENY_RATE_LIMITS_MESSAGE" ;;
     rate-limits-tier) message="$DENY_RATE_LIMITS_TIER_MESSAGE" ;;
     *) message="$DENY_STATE_MESSAGE" ;;
@@ -353,7 +327,6 @@ case "$tool_name" in
     if [ -n "$main_root" ]; then
       case "$resolved" in
         "$main_root/.gaia/local/protected" | "$main_root/.gaia/local/protected"/*) deny "$(protected_class "$resolved" "$main_root/.gaia/local/protected")" ;;
-        "$main_root/.gaia/local/cache/shared/context" | "$main_root/.gaia/local/cache/shared/context"/*) deny context ;;
       esac
     fi
     # Resolved spelling that still names a guarded path (a symlinked checkout
@@ -378,19 +351,16 @@ case "$tool_name" in
       fi
       deny "$SCRIPT_KIND"
     fi
-    runs_guarded_script "$command_line" context_writer_execute_matcher && deny context-writer
-    if names_context_writer "$command_line" && runs_guarded_script "$command_line" context_writer_source_matcher; then
-      deny context-writer
-    fi
     if names_effort_writer "$command_line" && runs_guarded_script "$command_line" effort_writer_source_matcher; then
       deny effort
+    fi
+    if names_rate_limits_writer "$command_line" && runs_guarded_script "$command_line" rate_limits_writer_source_matcher; then
+      deny rate-limits
     fi
 
     # Pre-filter per class: does the command name the path at all?
     protected_names_re='\.gaia/local/protected(/|[[:space:]"'\'';|&)<>]|$)'
     state_subpath_re='\.gaia/local/protected/audit-loop(/|[[:space:]"'\'';|&)<>]|$)'
-    override_subpath_re='\.gaia/local/protected/checkpoint-override\.json([[:space:]"'\'';|&)<>]|$)'
-    context_names_re='\.gaia/local/cache/shared/context(/|[[:space:]"'\'';|&)<>]|$)'
     effort_names_re='\.gaia/local/cache/shared/effort(/|[[:space:]"'\'';|&)<>]|$)'
     shell_scan "$command_line"
     if [[ "$command_line" =~ $protected_names_re ]] && writes_named "$command_line" "$protected_names_re"; then
@@ -398,13 +368,7 @@ case "$tool_name" in
       if [[ "$command_line" =~ $state_subpath_re ]] && writes_named "$command_line" "$state_subpath_re"; then
         deny state bash
       fi
-      if [[ "$command_line" =~ $override_subpath_re ]] && writes_named "$command_line" "$override_subpath_re"; then
-        deny override bash
-      fi
       deny folder bash
-    fi
-    if [[ "$command_line" =~ $context_names_re ]] && writes_named "$command_line" "$context_names_re"; then
-      deny context bash
     fi
     if [[ "$command_line" =~ $effort_names_re ]] && writes_named "$command_line" "$effort_names_re"; then
       deny effort bash

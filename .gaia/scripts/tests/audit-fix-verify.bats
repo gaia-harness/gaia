@@ -215,17 +215,14 @@ enforcement_paths() {
   sed -n '/^ENFORCEMENT_PATHS=(/,/^)/p' "$REAL_STATE_LIBRARY" | sed -n "s/^  '\([^']*\)'.*/\1/p"
 }
 
-# The context checkpoint and statusline writer chain the gate trusts.
-checkpoint_enforcement_paths() {
+# The libraries behind the per-session readings.
+reading_enforcement_paths() {
   printf '%s\n' \
-    '.gaia/scripts/context-checkpoint-lib.sh' \
     '.gaia/scripts/session-id-lib.sh' \
     '.gaia/scripts/effort-lib.sh' \
-    '.gaia/statusline/gaia-statusline.sh' \
-    '.gaia/statusline/context-reading.sh' \
-    '.gaia/statusline/gaia-statusline-left.sh' \
-    '.gaia/statusline/gaia-statusline-right.sh' \
-    '.gaia/statusline/setup-owed.sh'
+    '.gaia/scripts/rate-limits.sh' \
+    '.gaia/scripts/rate-limits-lib.sh' \
+    '.gaia/scripts/rate-limits-programs-lib.sh'
 }
 
 @test "each named enforcement path is on the enforcement list, and an unallowed fixer edit to the moved libraries fails enforcement-path" {
@@ -245,7 +242,7 @@ checkpoint_enforcement_paths() {
     }
   done < <(moved_library_paths)
   [ "$listed" -eq "$(moved_library_paths | wc -l | tr -d ' ')" ] || return 1
-  # row: each loop and statusline addition is listed (the all-paths refusal test below
+  # row: each reading library is listed (the all-paths refusal test below
   # builds the repository and runs the check)
   listed=0
   while IFS= read -r file_path; do
@@ -254,8 +251,8 @@ checkpoint_enforcement_paths() {
       echo "$file_path: not on the verifier's enforcement list"
       return 1
     }
-  done < <(checkpoint_enforcement_paths)
-  [ "$listed" -eq "$(checkpoint_enforcement_paths | wc -l | tr -d ' ')" ] || return 1
+  done < <(reading_enforcement_paths)
+  [ "$listed" -eq "$(reading_enforcement_paths | wc -l | tr -d ' ')" ] || return 1
   # row: a fixer edit to every moved library with no allowance fails
   # enforcement-path, one repository and one check for all of them
   while IFS= read -r file_path; do
