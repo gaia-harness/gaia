@@ -2272,8 +2272,10 @@ bash_call_passes() {
 
 # bats test_tags=protected
 @test "Claude's commit is refused when a later pre-commit step stages a protected file" {
-  mkdir -p "$TREE/.githooks"
+  mkdir -p "$TREE/.githooks" "$TREE/.gaia/cli"
   cp "$REPO_ROOT/.githooks/pre-commit" "$TREE/.githooks/pre-commit"
+  printf '#!/bin/sh\nexit 0\n' >"$TREE/.gaia/cli/gaia"
+  chmod +x "$TREE/.gaia/cli/gaia"
   # Stands in for a step that rebuilds and stages a protected file.
   printf '#!/usr/bin/env bash\nprintf "rebuilt\\n" >"$1/.claude/rules/r.md"\ngit -C "$1" add .claude/rules/r.md\n' >"$TREE/.gaia/scripts/cli-autobundle.sh"
   printf 'app 2\n' >"$TREE/apps/web/src/notes.txt"
@@ -2302,10 +2304,11 @@ bash_call_passes() {
     "$stage" "$scripts/precommit-packages-real.sh" >"$scripts/precommit-packages.sh"
   printf '#!/usr/bin/env bash\nexec "%s" autobundle\n' "$stage" >"$scripts/cli-autobundle.sh"
   printf '#!/usr/bin/env bash\nexec "%s" labels\n' "$stage" >"$TREE/.gaia/cli/gaia-maintainer"
+  printf '#!/usr/bin/env bash\nexec "%s" value-sets\n' "$stage" >"$TREE/.gaia/cli/gaia"
   printf '#!/usr/bin/env bash\nexec "%s" settings-drift\n' "$stage" >"$scripts/check-settings-drift.sh"
   # pnpm -C <package> <script>, or pnpm -C <package> exec <binary>.
   printf '#!/bin/sh\nstep=$3\n[ "$step" != exec ] || step=$4\nexec "%s" "$step"\n' "$stage" >"$TREE/node_modules/.bin/pnpm"
-  chmod +x "$stage" "$TREE/.gaia/cli/gaia-maintainer" "$TREE/node_modules/.bin/pnpm"
+  chmod +x "$stage" "$TREE/.gaia/cli/gaia-maintainer" "$TREE/.gaia/cli/gaia" "$TREE/node_modules/.bin/pnpm"
   printf '{"scripts":{"typecheck":"x","test:lint-staged":"x"},"lint-staged":{"*":"x"}}\n' >"$TREE/apps/web/package.json"
   # Unprotected staged paths that together reach every step.
   printf 'app 2\n' >"$TREE/apps/web/app/notes.txt"
@@ -2314,7 +2317,7 @@ bash_call_passes() {
   git -C "$TREE" add apps/web/app/notes.txt .gaia/labels.json "$overlay"
   before=$(git -C "$TREE" rev-parse HEAD)
 
-  for step in detector plan autobundle labels settings-drift typecheck lint-staged test:lint-staged; do
+  for step in detector plan autobundle labels settings-drift value-sets typecheck lint-staged test:lint-staged; do
     echo "case: $step stages a protected file"
     git -C "$TREE" reset -q -- .claude/rules/r.md
     git -C "$TREE" checkout -q -- .claude/rules/r.md

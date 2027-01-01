@@ -74,3 +74,19 @@ Run Playwright tests|playwright
 EOF
   [ "$checked" -eq 6 ]
 }
+
+# A required check that no job reports blocks every merge.
+# bats test_tags=whole-tree
+@test "the scrubbed tests.yml has no Value sets job, and /setup-gaia requires only checks it reports" {
+  require_yaml_parser
+  local jobs check checked=0
+  scrub_workflow
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  jobs="$(field "'\n'.join(str(job.get('name')) for job in jobs.values())")"
+  grep -qxF 'Value sets' <<<"$jobs" && { echo "a release carries the Value sets job" >&2; return 1; }
+  while IFS= read -r check; do
+    grep -qxF -- "$check" <<<"$jobs" || { echo "no job reports the required check $check" >&2; return 1; }
+    checked=$((checked + 1))
+  done < <(jq -r '.features[] | select(.id == "required-ci-checks") | .checks[]' "$REPO_ROOT/.gaia/setup-features.json")
+  [ "$checked" -gt 0 ]
+}

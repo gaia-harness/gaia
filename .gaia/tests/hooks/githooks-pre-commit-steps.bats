@@ -33,6 +33,10 @@ setup() {
   cp "$REPO_ROOT/.gaia/scripts/main-root-lib.sh" "$REPO/.gaia/scripts/"
   cp "$REPO_ROOT/.claude/hooks/lib/gaia-packages.sh" "$REPO/.claude/hooks/lib/"
   cp "$REPO_ROOT/.claude/hooks/lib/safe-read.sh" "$REPO/.claude/hooks/lib/"
+  # Stands in for the CLI's value-set check, which has its own hook suite.
+  mkdir -p "$REPO/.gaia/cli"
+  printf '#!/bin/sh\nexit 0\n' >"$REPO/.gaia/cli/gaia"
+  chmod +x "$REPO/.gaia/cli/gaia"
   : >"$STEP_LOG"
   printf '#!/bin/sh\necho lint-staged >> "%s"\n' "$STEP_LOG" >"$REPO/node_modules/.bin/lint-staged"
   chmod +x "$REPO/node_modules/.bin/lint-staged"

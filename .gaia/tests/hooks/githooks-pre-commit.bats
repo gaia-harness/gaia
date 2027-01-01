@@ -45,6 +45,11 @@ setup() {
   cp "$REPO_ROOT/.claude/hooks/lib/gaia-packages.sh" "$REPO/.claude/hooks/lib/"
   cp "$REPO_ROOT/.claude/hooks/lib/safe-read.sh" "$REPO/.claude/hooks/lib/"
 
+  # Stands in for the CLI's value-set check, which has its own hook suite.
+  mkdir -p "$REPO/.gaia/cli"
+  printf '#!/bin/sh\nexit 0\n' >"$REPO/.gaia/cli/gaia"
+  chmod +x "$REPO/.gaia/cli/gaia"
+
   # Every stub invocation appends its argv and succeeds, so the hook runs to
   # completion under errexit and each test reads back which steps fired.
   PNPM_LOG="$REPO/pnpm.log"

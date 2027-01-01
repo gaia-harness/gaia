@@ -7,6 +7,13 @@ const VALUE_SETS_CONFIG_PATH = '.gaia/value-sets.json';
 
 const MANIFEST_PATH = '.gaia/manifest.json';
 
+/** The files that decide what a run excludes and which findings it reports. */
+export const POLICY_PATHS: ReadonlySet<string> = new Set([
+  MAINTAINER_MARKER_PATH,
+  MANIFEST_PATH,
+  VALUE_SETS_CONFIG_PATH,
+]);
+
 const NON_HARNESS_PREFIXES = ['apps/', 'packages/'];
 
 export type CannotRun = {ok: false; reason: string};

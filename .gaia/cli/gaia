@@ -77217,6 +77217,11 @@ import { existsSync as existsSync56, readFileSync as readFileSync83 } from "node
 import path213 from "node:path";
 var VALUE_SETS_CONFIG_PATH = ".gaia/value-sets.json";
 var MANIFEST_PATH = ".gaia/manifest.json";
+var POLICY_PATHS = /* @__PURE__ */ new Set([
+  MAINTAINER_MARKER_PATH,
+  MANIFEST_PATH,
+  VALUE_SETS_CONFIG_PATH
+]);
 var NON_HARNESS_PREFIXES = ["apps/", "packages/"];
 var isRecord8 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 var isFilled = (value) => typeof value === "string" && value.trim() !== "";
@@ -78116,6 +78121,7 @@ var readTypescriptFile = (ts, path224, text) => {
 // src/value-sets/report.ts
 var CLEAN_LINE = "value-sets: no duplicate value sets";
 var CANNOT_RUN_PREFIX = "value-sets: cannot run: ";
+var NOT_CHECKED_PREFIX = "value-sets: not checked: ";
 var formatCandidates = (candidates) => `${JSON.stringify(candidates, null, 2)}
 `;
 
@@ -78224,11 +78230,9 @@ var readEntry = (root, relative) => {
   }
   return language === void 0 ? void 0 : decodeEntry(relative, language, bytes);
 };
+var firstLineOf = (bytes) => bytes.subarray(0, FIRST_LINE_LIMIT_BYTES).toString("latin1").split("\n", 1)[0] ?? "";
 var readStagedEntry = (relative, bytes) => {
-  const language = languageOf(
-    relative,
-    () => bytes.subarray(0, FIRST_LINE_LIMIT_BYTES).toString("latin1").split("\n", 1)[0] ?? ""
-  );
+  const language = languageOf(relative, () => firstLineOf(bytes));
   return language === void 0 ? void 0 : decodeEntry(relative, language, bytes);
 };
 var inScope = (listed2, exclude) => {
@@ -78245,6 +78249,19 @@ var readStagedScope = (staged, exclude) => {
   );
   return [...contents].map(
     ([relative, bytes]) => readStagedEntry(relative, bytes)
+  );
+};
+var hasChangeInScope = (changes, exclude) => {
+  const scoped = new Set(
+    inScope(
+      changes.map((change) => change.path),
+      exclude
+    )
+  );
+  return changes.some(
+    (change) => scoped.has(change.path) && (languageOf(change.path, () => "") !== void 0 || path214.extname(change.path) === "" && change.readSides().some(
+      (bytes) => languageOf(change.path, () => firstLineOf(bytes)) !== void 0
+    ))
   );
 };
 var collectScope = (options) => {
@@ -78298,6 +78315,33 @@ var readObjects = (root, objects) => {
     return output2.subarray(start, end);
   });
 };
+var CHANGE_RECORD = /^:(?<oldMode>\d+) (?<newMode>\d+) (?<oldObject>[\da-f]+) (?<newObject>[\da-f]+) /;
+var REGULAR_MODE_PREFIX = "100";
+var listStagedChanges = (root) => {
+  const records = splitZStream(
+    execGaiaGitRaw(
+      gitZArgs("diff", ["--cached", "--raw", "--no-abbrev", "--no-renames"]),
+      root
+    )
+  );
+  const changes = [];
+  for (let index = 0; index + 1 < records.length; index += 2) {
+    const groups = CHANGE_RECORD.exec(records[index] ?? "")?.groups;
+    if (groups === void 0) throw new Error("git printed an unknown change");
+    const { newMode = "", newObject = "", oldMode = "", oldObject = "" } = groups;
+    const objects = [
+      { mode: oldMode, object: oldObject },
+      { mode: newMode, object: newObject }
+    ].filter(({ mode }) => mode.startsWith(REGULAR_MODE_PREFIX)).map(({ object: object2 }) => object2);
+    if (objects.length > 0) {
+      changes.push({
+        path: records[index + 1] ?? "",
+        readSides: () => readObjects(root, objects)
+      });
+    }
+  }
+  return changes;
+};
 var listStagedFiles = (root) => {
   const objects = /* @__PURE__ */ new Map();
   for (const entry of splitZStream(
@@ -78341,6 +78385,8 @@ var HELP_TEXT66 = `Usage: gaia value-sets [--candidates] [--config <path> | --po
                        maintainer marker file only from <dir>.
   --staged             Read every file, those included, from the git index, as
                        the commit hook does, and no unstaged or untracked file.
+                       When the check cannot run and the commit changes no file
+                       it reads, say so and exit 0.
 
   Exit 0 clean, 1 findings, 2 cannot run.
 `;
@@ -78396,6 +78442,14 @@ var readIndex = (root) => {
     return void 0;
   }
 };
+var isCommitOutOfScope = (root, exclude) => {
+  try {
+    const changes = listStagedChanges(root);
+    return !changes.some((change) => POLICY_PATHS.has(change.path)) && !hasChangeInScope(changes, exclude);
+  } catch {
+    return false;
+  }
+};
 var readScope = (files, load2, root) => {
   const ts = files.some((file2) => file2.language === "typescript") ? load2(root) : void 0;
   const readings = [];
@@ -78439,6 +78493,15 @@ var runValueSets = (argv, dependencies) => {
   const staged = parsed2.isStaged ? readIndex(root) : void 0;
   if (parsed2.isStaged && staged === void 0)
     return cannotRun("cannot list the staged files");
+  const cannotRead = (reason, exclude = []) => {
+    if (!parsed2.isStaged || parsed2.candidates || !isCommitOutOfScope(root, exclude))
+      return cannotRun(reason);
+    writeErr(
+      `${NOT_CHECKED_PREFIX}${reason}; this commit changes no file the check reads
+`
+    );
+    return EXIT_CLEAN;
+  };
   const policyResult = loadPolicy({
     configPath: parsed2.configPath,
     cwd,
@@ -78446,12 +78509,12 @@ var runValueSets = (argv, dependencies) => {
     root,
     staged
   });
-  if (!policyResult.ok) return cannotRun(policyResult.reason);
+  if (!policyResult.ok) return cannotRead(policyResult.reason);
   const { policy } = policyResult;
   const scope = collectScope({ exclude: policy.exclude, root, staged });
-  if (!scope.ok) return cannotRun(scope.reason);
+  if (!scope.ok) return cannotRead(scope.reason, policy.exclude);
   const read = readScope(scope.files, dependencies.loadTypescript, root);
-  if (!read.ok) return cannotRun(read.reason);
+  if (!read.ok) return cannotRead(read.reason, policy.exclude);
   const { readings } = read;
   if (parsed2.candidates) {
     writeOut(formatCandidates(findCandidates(readings, policy.harnessPaths)));

@@ -41,7 +41,11 @@ proof_install_machinery() {
 # staged hook by its own path, so the hook still finds its sibling scripts.
 proof_enable_hooks() {
   local dir="$1" hooks_directory="$2"
-  mkdir -p "$hooks_directory"
+  mkdir -p "$hooks_directory" "$dir/.gaia/cli"
+  # Stands in for the hook's value-set check: the scratch tree installs no
+  # root `typescript`, which the real one reads the project's files with.
+  printf '#!/bin/sh\nexit 0\n' >"$dir/.gaia/cli/gaia"
+  chmod +x "$dir/.gaia/cli/gaia"
   printf '#!/bin/sh\nexec "%s/.githooks/pre-commit" "$@"\n' "$dir" >"$hooks_directory/pre-commit"
   chmod +x "$hooks_directory/pre-commit"
   git -C "$dir" config core.hooksPath "$hooks_directory"

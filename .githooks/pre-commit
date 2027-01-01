@@ -105,6 +105,32 @@ if [ -n "$DOCTOR_DIRS" ]; then
   exit 1
 fi
 
+# Duplicate value sets in what is being committed: an unstaged edit does not
+# count, and neither does an unstaged fix or exclusion. The CLI decides whether
+# this commit changes a file the check reads, and only such a commit is refused
+# when the check cannot run. Without Node nothing can ask the CLI, so only a
+# commit of Markdown alone, which the check never reads, goes through.
+VALUE_SETS_STATUS=0
+VALUE_SETS_FINDINGS=""
+if command -v node >/dev/null 2>&1; then
+  VALUE_SETS_FINDINGS=$(cd "$ROOT" && .gaia/cli/gaia value-sets --staged) || VALUE_SETS_STATUS=$?
+elif ! git -C "$ROOT" diff --cached --quiet -- . ':(exclude)*.md'; then
+  printf 'value-sets: cannot run: node is not on PATH\n' >&2
+  VALUE_SETS_STATUS=2
+fi
+# Findings are on stdout, so an exit 1 without any is a CLI that broke.
+if [ "$VALUE_SETS_STATUS" -eq 1 ] && [ -n "$VALUE_SETS_FINDINGS" ]; then
+  printf "\x1b[31m✖ This commit would hold the same list of values in two places:\x1b[0m\n"
+  printf '%s\n' "$VALUE_SETS_FINDINGS"
+  printf 'Keep one list, and import it or derive from it in the other place. When both have to stay, mark the copy with a comment, or exclude its file with a reason in .gaia/value-sets.json. How to do each: wiki/decisions/Duplicate Value Set Check.md, "Fixing a finding". Then stage the change, because this check reads only what is staged, and commit again.\n'
+  exit 1
+fi
+if [ "$VALUE_SETS_STATUS" -ne 0 ]; then
+  printf "\x1b[31m✖ The check for duplicate lists of values could not run\x1b[0m\n"
+  printf 'The reason is printed above. When it is about typescript, run this, then commit again: pnpm -C "%s" install\nWhen it names node, put Node on the PATH of the program you commit with. When it names a file, fix that file and stage it.\n' "$ROOT"
+  exit 1
+fi
+
 # The helper counts a staged path only when it matches a package's
 # preCommitSource globs, with every status in the count (`D` is load-bearing:
 # deleting a shared helper, fixture, or spec breaks the types of every file that

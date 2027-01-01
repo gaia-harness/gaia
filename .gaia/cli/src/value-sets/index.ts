@@ -3,13 +3,18 @@ import type {Ts} from '../util/load-typescript.js';
 import {loadTypescript} from '../util/load-typescript.js';
 import {resolveRepoRoot} from '../util/repo-root.js';
 import {findCandidates, findStrict} from './compare.js';
-import {loadPolicy} from './policy.js';
+import {loadPolicy, POLICY_PATHS} from './policy.js';
 import {readShellFile} from './read-shell.js';
 import {readTypescriptFile} from './read-typescript.js';
-import {CANNOT_RUN_PREFIX, CLEAN_LINE, formatCandidates} from './report.js';
-import {collectScope} from './scope.js';
+import {
+  CANNOT_RUN_PREFIX,
+  CLEAN_LINE,
+  formatCandidates,
+  NOT_CHECKED_PREFIX,
+} from './report.js';
+import {collectScope, hasChangeInScope} from './scope.js';
 import type {ScopeFile} from './scope.js';
-import {listStagedFiles} from './staged.js';
+import {listStagedChanges, listStagedFiles} from './staged.js';
 import type {StagedFiles} from './staged.js';
 import type {FileReading} from './types.js';
 
@@ -32,6 +37,8 @@ const HELP_TEXT = `Usage: gaia value-sets [--candidates] [--config <path> | --po
                        maintainer marker file only from <dir>.
   --staged             Read every file, those included, from the git index, as
                        the commit hook does, and no unstaged or untracked file.
+                       When the check cannot run and the commit changes no file
+                       it reads, say so and exit 0.
 
   Exit 0 clean, 1 findings, 2 cannot run.
 `;
@@ -120,6 +127,23 @@ const readIndex = (root: string): StagedFiles | undefined => {
   }
 };
 
+/** True only when it is certain that the commit changes no file this check reads. */
+const isCommitOutOfScope = (
+  root: string,
+  exclude: readonly string[]
+): boolean => {
+  try {
+    const changes = listStagedChanges(root);
+
+    return (
+      !changes.some((change) => POLICY_PATHS.has(change.path)) &&
+      !hasChangeInScope(changes, exclude)
+    );
+  } catch {
+    return false;
+  }
+};
+
 type ReadResult =
   {ok: false; reason: string} | {ok: true; readings: FileReading[]};
 
@@ -193,6 +217,26 @@ export const runValueSets = (
   if (parsed.isStaged && staged === undefined)
     return cannotRun('cannot list the staged files');
 
+  // A commit that the check has nothing to say about is not held up by a check
+  // that cannot run.
+  const cannotRead = (
+    reason: string,
+    exclude: readonly string[] = []
+  ): number => {
+    if (
+      !parsed.isStaged ||
+      parsed.candidates ||
+      !isCommitOutOfScope(root, exclude)
+    )
+      return cannotRun(reason);
+
+    writeErr(
+      `${NOT_CHECKED_PREFIX}${reason}; this commit changes no file the check reads\n`
+    );
+
+    return EXIT_CLEAN;
+  };
+
   const policyResult = loadPolicy({
     configPath: parsed.configPath,
     cwd,
@@ -201,16 +245,16 @@ export const runValueSets = (
     staged,
   });
 
-  if (!policyResult.ok) return cannotRun(policyResult.reason);
+  if (!policyResult.ok) return cannotRead(policyResult.reason);
 
   const {policy} = policyResult;
   const scope = collectScope({exclude: policy.exclude, root, staged});
 
-  if (!scope.ok) return cannotRun(scope.reason);
+  if (!scope.ok) return cannotRead(scope.reason, policy.exclude);
 
   const read = readScope(scope.files, dependencies.loadTypescript, root);
 
-  if (!read.ok) return cannotRun(read.reason);
+  if (!read.ok) return cannotRead(read.reason, policy.exclude);
 
   const {readings} = read;
 

@@ -336,7 +336,7 @@ describe('the machinery copy', () => {
         'bin/gh',
         String.raw`#!/usr/bin/env bash
 case "$*" in
-  *contents*) printf '%s\n' 'on: pull_request' 'jobs:' '  one:' '    name: Value sets' ;;
+  *contents*) printf '%s\n' 'on: pull_request' 'jobs:' '  one:' '    name: Vitest and Playwright' ;;
   *) echo main ;;
 esac
 `
@@ -364,7 +364,7 @@ esac
         }
       );
 
-      expect(jobs).toBe('Value sets\n');
+      expect(jobs).toBe('Vitest and Playwright\n');
     } finally {
       rmSync(folder, {force: true, recursive: true});
     }

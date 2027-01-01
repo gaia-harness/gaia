@@ -402,4 +402,61 @@ esac
       'value-sets: cannot run: --config and --staged cannot be used together\n'
     );
   });
+
+  test('a staged run that cannot read its scope holds up only a commit that changes a file it reads', () => {
+    const root = buildTree(
+      {'a.ts': 'export const x = 1;\n', 'bin/tool': '#!/bin/sh\necho 1\n'},
+      {linkTypescript: false}
+    );
+
+    const git = (...argv: string[]): void => {
+      execFileSync(
+        'git',
+        ['-c', 'user.name=test', '-c', 'user.email=test@example.com', ...argv],
+        {cwd: root, stdio: 'ignore'}
+      );
+    };
+
+    git('add', '-A');
+    expect(execute(root, ['--staged']).code).toBe(2);
+    git('commit', '--quiet', '--no-verify', '-m', 'base');
+
+    const codeAfter = (change: () => void): number => {
+      git('reset', '--hard', '--quiet');
+      change();
+      git('add', '-A');
+
+      return execute(root, ['--staged']).code;
+    };
+
+    const write = (relative: string, text: string) => () => {
+      mkdirSync(path.dirname(path.join(root, relative)), {recursive: true});
+      writeFileSync(path.join(root, relative), text);
+    };
+
+    expect({
+      deletedShellWithoutExtension: codeAfter(() => {
+        rmSync(path.join(root, 'bin/tool'));
+      }),
+      docs: codeAfter(write('docs/note.md', '# note\n')),
+      exclusions: codeAfter(write('.gaia/value-sets.json', '{"version":1}')),
+      noExtensionNoShebang: codeAfter(write('LICENSE', 'text\n')),
+      shell: codeAfter(write('run.sh', 'echo 1\n')),
+      unreadDirectory: codeAfter(write('dist/b.ts', 'export {};\n')),
+    }).toEqual({
+      deletedShellWithoutExtension: 2,
+      docs: 0,
+      exclusions: 2,
+      noExtensionNoShebang: 0,
+      shell: 2,
+      unreadDirectory: 0,
+    });
+
+    codeAfter(write('docs/note.md', '# note\n'));
+    expect(execute(root, ['--staged']).stderr).toBe(
+      'value-sets: not checked: the typescript package could not be loaded from this project; this commit changes no file the check reads\n'
+    );
+    // Without --staged the same tree still cannot be checked.
+    expect(execute(root).code).toBe(2);
+  });
 });

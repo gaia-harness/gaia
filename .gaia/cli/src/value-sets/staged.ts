@@ -40,6 +40,50 @@ const readObjects = (root: string, objects: readonly string[]): Buffer[] => {
   });
 };
 
+// `:<old mode> <new mode> <old object> <new object> <status>`, then the path as
+// a record of its own.
+const CHANGE_RECORD =
+  /^:(?<oldMode>\d+) (?<newMode>\d+) (?<oldObject>[\da-f]+) (?<newObject>[\da-f]+) /;
+
+const REGULAR_MODE_PREFIX = '100';
+
+/** A path the commit adds, changes or deletes, with the bytes of each side that is a regular file. */
+export type StagedChange = {path: string; readSides: () => Buffer[]};
+
+/** Throws when git cannot list the changes. */
+export const listStagedChanges = (root: string): StagedChange[] => {
+  const records = splitZStream(
+    execGaiaGitRaw(
+      gitZArgs('diff', ['--cached', '--raw', '--no-abbrev', '--no-renames']),
+      root
+    )
+  );
+  const changes: StagedChange[] = [];
+
+  for (let index = 0; index + 1 < records.length; index += 2) {
+    const groups = CHANGE_RECORD.exec(records[index] ?? '')?.groups;
+
+    if (groups === undefined) throw new Error('git printed an unknown change');
+
+    const {newMode = '', newObject = '', oldMode = '', oldObject = ''} = groups;
+    const objects = [
+      {mode: oldMode, object: oldObject},
+      {mode: newMode, object: newObject},
+    ]
+      .filter(({mode}) => mode.startsWith(REGULAR_MODE_PREFIX))
+      .map(({object}) => object);
+
+    if (objects.length > 0) {
+      changes.push({
+        path: records[index + 1] ?? '',
+        readSides: () => readObjects(root, objects),
+      });
+    }
+  }
+
+  return changes;
+};
+
 /**
  * Lists the index git names for this process: a commit hook inherits
  * `GIT_INDEX_FILE`, which for `git commit <path>` is not the repository's own.

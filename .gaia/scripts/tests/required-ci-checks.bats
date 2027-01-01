@@ -102,11 +102,14 @@ protection_with() {
   done
   # The option ignores the job this checkout adds, and reads the list of the
   # script's own checkout.
-  printf '%s\n' '  five:' '    name: Value sets' >>"$REMOTE_WORKFLOW"
-  printf '%s\n' '    name: Vitest and Playwright' >>"$PROJECT/.github/workflows/tests.yml"
+  printf '%s\n' '  five:' '    name: Vitest and Playwright' >>"$PROJECT/.github/workflows/tests.yml"
   run_script jobs --owner acme --repo app --pull-requests-into trunk
   [ "$status" -eq 0 ]
-  [ "$output" = 'Value sets' ]
+  [ -z "$output" ] || { echo "the checkout's own job was listed: $output"; return 1; }
+  printf '%s\n' '  five:' '    name: Vitest and Playwright' >>"$REMOTE_WORKFLOW"
+  run_script jobs --owner acme --repo app --pull-requests-into trunk
+  [ "$status" -eq 0 ]
+  [ "$output" = 'Vitest and Playwright' ]
   cp "$REMOTE_WORKFLOW" "$PROJECT/.github/workflows/tests.yml"
   run_script jobs --owner acme --repo app
   [ "$status" -eq 0 ]

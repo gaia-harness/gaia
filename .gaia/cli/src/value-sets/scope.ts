@@ -4,7 +4,7 @@ import path from 'node:path';
 import {execGaiaGitRaw} from '../util/git-env.js';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import type {CannotRun} from './policy.js';
-import type {StagedFiles} from './staged.js';
+import type {StagedChange, StagedFiles} from './staged.js';
 import type {SetLanguage} from './types.js';
 
 export type ScopeFile = {language: SetLanguage; path: string; text: string};
@@ -156,18 +156,17 @@ const readEntry = (root: string, relative: string): ScopeEntry | undefined => {
     );
 };
 
+const firstLineOf = (bytes: Buffer): string =>
+  bytes
+    .subarray(0, FIRST_LINE_LIMIT_BYTES)
+    .toString('latin1')
+    .split('\n', 1)[0] ?? '';
+
 const readStagedEntry = (
   relative: string,
   bytes: Buffer
 ): ScopeEntry | undefined => {
-  const language = languageOf(
-    relative,
-    () =>
-      bytes
-        .subarray(0, FIRST_LINE_LIMIT_BYTES)
-        .toString('latin1')
-        .split('\n', 1)[0] ?? ''
-  );
+  const language = languageOf(relative, () => firstLineOf(bytes));
 
   return language === undefined ? undefined : (
       decodeEntry(relative, language, bytes)
@@ -207,6 +206,32 @@ const readStagedScope = (
 
   return [...contents].map(([relative, bytes]) =>
     readStagedEntry(relative, bytes)
+  );
+};
+
+/** True when one of `changes` adds, edits or deletes a file this check reads. */
+export const hasChangeInScope = (
+  changes: readonly StagedChange[],
+  exclude: readonly string[]
+): boolean => {
+  const scoped = new Set(
+    inScope(
+      changes.map((change) => change.path),
+      exclude
+    )
+  );
+
+  return changes.some(
+    (change) =>
+      scoped.has(change.path) &&
+      (languageOf(change.path, () => '') !== undefined ||
+        (path.extname(change.path) === '' &&
+          change
+            .readSides()
+            .some(
+              (bytes) =>
+                languageOf(change.path, () => firstLineOf(bytes)) !== undefined
+            )))
   );
 };
 

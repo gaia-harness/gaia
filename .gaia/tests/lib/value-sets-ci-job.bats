@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 #
-# The `Value sets` job of the shipped tests.yml: its check step is extracted and
+# The `Value sets` job of tests.yml, which no release carries: its check step is extracted and
 # run in a throwaway git work tree holding the committed CLI bundle, with a stub
 # `gh` serving the base commit's policy files. Test inputs holding a literal
 # value set are written at run time inside $BATS_TEST_TMPDIR.
@@ -188,7 +188,7 @@ write_base_file() {
   grep -qF "second.sh" <<<"$output" || { echo "finding does not name second.sh: $output"; return 1; }
 }
 
-@test "the Value sets job has no filter or condition, installs at the root and is a required check" {
+@test "the Value sets job has no filter or condition, and installs at the root" {
   require_yaml_parser
   run python3 - "$WORKFLOW" <<'PY'
 import sys, yaml
@@ -233,6 +233,4 @@ for problem in problems:
 PY
   [ "$status" -eq 0 ] || { echo "$output"; return 1; }
   [ -z "$output" ] || { echo "$output"; return 1; }
-  jq -e '.features[] | select(.id == "required-ci-checks") | .checks | index(["Value sets"]) != null' "$REPO_ROOT/.gaia/setup-features.json" >/dev/null \
-    || { echo "the required-ci-checks list lacks Value sets"; return 1; }
 }
