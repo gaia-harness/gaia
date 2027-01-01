@@ -64954,7 +64954,9 @@ var isMarkedFullFile = (content) => {
     const comment = parsed2?.$comment;
     return typeof comment === "string" && comment.startsWith(`${FULL_MARKER}:`);
   } catch {
-    return false;
+    return content.split("\n").some(
+      (line) => line.trimStart().startsWith(`"$comment": "${FULL_MARKER}:`)
+    );
   }
 };
 var isStale2 = (repoRoot, generated) => {

@@ -163,6 +163,22 @@ MEMBER_PATHS
   return 1
 }
 
+# staged_is_marked_full <file>: the marker test `gaia packages sync-settings`
+# makes, on the staged file. One that does not parse, such as one holding merge
+# conflict markers, is tested as text.
+staged_is_marked_full() {
+  local staged
+  staged="$(git -C "$root" show ":$1" 2>/dev/null)"
+  if printf '%s' "$staged" | jq empty >/dev/null 2>&1; then
+    # Slurped, because jq 1.6 exits 0 on no input, which would read as marked.
+    printf '%s' "$staged" |
+      jq -es 'length == 1 and (.[0]."$comment" | type == "string" and startswith("gaia-generated-settings:"))' >/dev/null 2>&1
+  else
+    # shellcheck disable=SC2016 # `$comment` is the literal JSON key
+    grep -q '^[[:space:]]*"\$comment": "gaia-generated-settings:' <<<"$staged"
+  fi
+}
+
 # The root files are sources only when some package owes full generated settings,
 # in the registry on disk or, with `--staged`, in the index's.
 owes_generated_files=0
@@ -197,10 +213,8 @@ while IFS="$(printf '\t')" read -r package_name package_path; do
   # Only a member with full generated settings owes the file and its entries.
   if ! gaia_package_wants_settings "$package_name"; then
     # Check 1 reads the disk, where the stub already replaced the old full file.
-    # The same marker test `gaia packages sync-settings` makes, on the staged file.
     if [ "$check_staged" -eq 1 ] && [ "$generator_status" -eq 0 ] &&
-      git -C "$root" show ":$package_path/.claude/settings.json" 2>/dev/null |
-      jq -e '."$comment" | type == "string" and startswith("gaia-generated-settings:")' >/dev/null 2>&1; then
+      staged_is_marked_full "$package_path/.claude/settings.json"; then
       report_unstaged "$generated_problem" "$package_path/.claude/settings.json"
     fi
     continue

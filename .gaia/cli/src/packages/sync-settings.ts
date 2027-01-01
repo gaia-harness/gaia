@@ -171,7 +171,9 @@ const currentContent = (absolute: string): string | undefined =>
 
 /**
  * Only the top-level `$comment` counts: a file kept by hand may name the marker
- * anywhere else. `check-settings-drift.sh` makes the same test with jq.
+ * anywhere else. A file that does not parse, such as one holding merge conflict
+ * markers, counts when a line starts with the generated key.
+ * `check-settings-drift.sh` makes the same test with jq and grep.
  */
 const isMarkedFullFile = (content: string): boolean => {
   try {
@@ -180,7 +182,11 @@ const isMarkedFullFile = (content: string): boolean => {
 
     return typeof comment === 'string' && comment.startsWith(`${FULL_MARKER}:`);
   } catch {
-    return false;
+    return content
+      .split('\n')
+      .some((line) =>
+        line.trimStart().startsWith(`"$comment": "${FULL_MARKER}:`)
+      );
   }
 };
 

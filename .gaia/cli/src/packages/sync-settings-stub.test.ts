@@ -199,6 +199,23 @@ describe('run with non-web members', () => {
     expect(run(['--check', '--repo-root', root])).toBe(0);
   });
 
+  test('a full file holding merge conflict markers fails --check once the member owes only the stub, and sync replaces it', () => {
+    run(['--repo-root', root]);
+    const conflicted = readFileSync(file('libs/optin'), 'utf8').replace(
+      '"permissions"',
+      '<<<<<<< ours\n=======\n>>>>>>> theirs\n  "permissions"'
+    );
+
+    writeFileSync(file('libs/optin'), conflicted);
+    writeMember(root, 'optin', 'libs/optin', {});
+
+    expect(run(['--check', '--repo-root', root])).toBe(1);
+    expect(run(['--repo-root', root])).toBe(0);
+    expect(readFileSync(file('libs/optin'), 'utf8')).toBe(
+      serializeSettings(generateStubSettings())
+    );
+  });
+
   test('a hand-kept file that only mentions the full marker passes --check and stays', () => {
     run(['--repo-root', root]);
     const kept =

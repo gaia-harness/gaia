@@ -127,6 +127,55 @@ run_drift() {
   [ "$(cksum <"$TREE/apps/api/.claude/settings.json")" = "$original" ]
 }
 
+stage_all() {
+  git -C "$TREE" init -q
+  git -C "$TREE" add -A
+}
+
+run_drift_staged() {
+  run bash "$TREE/.gaia/scripts/check-settings-drift.sh" --staged "$TREE"
+}
+
+@test "a staged full file holding merge conflict markers fails the drift check on a stub-only member" {
+  sync_settings
+  local settings="$TREE/libs/optin/.claude/settings.json"
+  sed -i.bak $'s/^  "permissions"/<<<<<<< ours\\\n=======\\\n>>>>>>> theirs\\\n  "permissions"/' "$settings"
+  rm "$settings.bak"
+  grep -q '^<<<<<<< ours$' "$settings"
+  stage_all
+  write_member optin libs/optin ''
+  git -C "$TREE" add libs/optin/gaia.package.json
+  # The disk holds the stub while the index still holds the conflicted file.
+  rm "$settings"
+  sync_settings
+  run_drift_staged
+  [ "$status" -eq 1 ]
+  grep -qF -- "libs/optin/.claude/settings.json is current on disk" <<<"$output"
+}
+
+@test "an unstaged stub passes the staged drift check under a jq that exits 0 on no input" {
+  sync_settings
+  stage_all
+  git -C "$TREE" rm -q --cached apps/api/.claude/settings.json
+  # jq 1.6 behavior for `jq -e <program>` reading an empty stdin.
+  local real_jq
+  real_jq=$(command -v jq)
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  cat >"$BATS_TEST_TMPDIR/bin/jq" <<SHIM
+#!/bin/sh
+if [ "\$#" -eq 2 ] && [ "\$1" = -e ] && [ "\$2" != . ]; then
+  input=\$(cat)
+  [ -n "\$input" ] || exit 0
+  printf '%s' "\$input" | "$real_jq" "\$@"
+  exit
+fi
+exec "$real_jq" "\$@"
+SHIM
+  chmod +x "$BATS_TEST_TMPDIR/bin/jq"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run_drift_staged
+  [ "$status" -eq 0 ]
+}
+
 @test "a missing or stale generated file on a web or opted-in member fails the drift check" {
   sync_settings
   local web="$TREE/apps/web/.claude/settings.json" optin="$TREE/libs/optin/.claude/settings.json"
