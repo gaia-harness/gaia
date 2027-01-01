@@ -1,5 +1,6 @@
 import {useState} from 'react';
 import type {DataStrategyFunction, RouteObject} from 'react-router';
+import {initReactI18next} from 'react-i18next';
 import {
   createMemoryRouter,
   data,
@@ -9,15 +10,19 @@ import {
   useRouteError,
 } from 'react-router';
 import {RouterProvider} from 'react-router/dom';
+import i18next from 'i18next';
 import {describe, expect, onTestFinished, test, vi} from 'vitest';
 import {render} from 'vitest-browser-react';
 import RouteError from '~/components/errors/route-error';
 import {Toaster} from '~/components/ui/toast';
 import {useKeepPage} from '~/hooks/use-keep-page';
 import {useKeepScroll} from '~/hooks/use-keep-scroll';
+import i18n from '~/i18n';
 import {keepPageMiddleware} from '~/middleware/keep-page';
 
-// No language is loaded here, so each text shows as its key.
+// i18next's built-in `cimode` language shows each text as its key.
+await i18next.use(initReactI18next).init({...i18n, lng: 'cimode'});
+
 const LOAD_FAILED = 'dataNotLoaded';
 const SEND_FAILED = 'sendNotConfirmed';
 const TRY_AGAIN = 'tryAgain';

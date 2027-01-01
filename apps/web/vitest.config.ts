@@ -57,7 +57,7 @@ const createStorybookProject = (
   name: string,
   {
     initialGlobals,
-    setupFiles,
+    setupFiles = [],
   }: {initialGlobals?: Record<string, unknown>; setupFiles?: string[]} = {}
 ) => ({
   plugins: [
@@ -70,7 +70,9 @@ const createStorybookProject = (
   test: {
     browser: createBrowserOptions(name),
     name,
-    setupFiles,
+    // Last, so it drops the warnings a story declares before another setup
+    // file's console wrapper records them.
+    setupFiles: [...setupFiles, './test/setup.storybook.ts'],
     testTimeout: coldImportTestTimeout,
   },
 });
@@ -138,7 +140,7 @@ export default defineConfig({
       '**/package.json',
       '**/{vitest,vite}.config.*',
       '**/.storybook/**',
-      '**/test/setup{,.browser,.story-dark}.ts',
+      '**/test/setup{,.browser,.story-dark,.storybook}.ts',
     ],
     maxWorkers: workersPerPool,
     onConsoleLog: (message) => {
