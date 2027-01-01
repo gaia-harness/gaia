@@ -10,6 +10,8 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+## [2.5.1] - 2027-01-01
+
 ### Changed
 
 - **The web template's dark story checks work again:** since 2.5.0, a Storybook test update switched them off without a word, so a story that logged a console or page error, rendered nothing, stayed on a loading state or lost the dark theme still passed. The setup now also fails when it cannot see the story, so a later update cannot hide this again. **Action required:** run `pnpm test:ci` after the update, because your own stories may now fail on problems that were hidden: fix the story or the component, or, when a story stays on a loading state, shows only a toast or renders nothing on purpose, set the `storyScan` parameter the failure names. If you changed `apps/web/test/setup.story-dark.ts` or `apps/web/vitest.config.ts`, take GAIA's changes to both: an old copy of the first goes on checking nothing, and an old copy of the second fails stories that render a whole document (#4765).
@@ -1371,7 +1373,8 @@ GAIA v1.0.0 is the inaugural public release of the GAIA React workflow, a Claude
 - **Quality gate.** Mandatory pre-commit pipeline: simplify, localization check, typecheck, lint, unit tests, E2E tests, dev smoke test, build. Zero warnings tolerated.
 - **Release tooling.** Tag-triggered `release.yml` builds a scrubbed tarball; `create-gaia` bootstrapper consumes it via `npx create-gaia@latest my-app`.
 
-[Unreleased]: https://github.com/gaia-harness/gaia/compare/v2.5.0...HEAD
+[Unreleased]: https://github.com/gaia-harness/gaia/compare/v2.5.1...HEAD
+[2.5.1]: https://github.com/gaia-harness/gaia/releases/tag/v2.5.1
 [2.5.0]: https://github.com/gaia-harness/gaia/releases/tag/v2.5.0
 [2.4.9]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.9
 [2.4.8]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.8
