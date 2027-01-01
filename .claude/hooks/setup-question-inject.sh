@@ -31,7 +31,7 @@
 # nothing, because a question on every prompt is worse than none.
 #
 # Every prompt pays for this hook, so a completed clone exits after one file
-# read, before any git or jq. It needs no jq at all: a new machine may lack it.
+# read, before any git. It needs no jq: a new machine may lack it.
 # Every path exits 0.
 
 set -uo pipefail

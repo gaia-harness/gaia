@@ -315,7 +315,7 @@ reset_setup_choices() {
   grep -qF -- "📦 /update-deps (3 outdated)" <<<"$output"
   grep -qF -- "🐛 /gaia-debt (5 issues)" <<<"$output"
   [ "${output//[[:space:]]/}" = "$(sed -E 's/⚙️ \/setup-gaia \(2 choices pending\) │ //' <<<"$with_list" | tr -d '[:space:]')" ]
-  echo "case: a malformed list renders no setup slot, no Required segment, and exits 0"
+  echo "case: a malformed list renders no setup slot and exits 0"
   arm_other_nudges
   printf '{' > "$MAIN/.gaia/setup-features.json"
   render "$MAIN"
