@@ -143,7 +143,7 @@ gaia_statusline_right() {
       fi
       # Empty means no jq, or a state file jq could not read. A damaged file
       # that holds a `completed_at` still counts as complete, as
-      # setup-question-inject.sh reads it, so one of the two always speaks.
+      # setup-question-inject.sh reads it.
       if [ -n "$setup_completed_at" ]; then
         [ "$setup_completed_at" = "null" ] || setup_complete="true"
       elif grep -q '"completed_at"[[:space:]]*:[[:space:]]*"[^"]' "$SETUP_STATE_FILE" 2>/dev/null; then
