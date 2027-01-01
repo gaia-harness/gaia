@@ -10,10 +10,13 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+### Changed
+
+- **The web template's dark story checks work again:** since 2.5.0, a Storybook test update switched them off without a word, so a story that logged a console or page error, rendered nothing, stayed on a loading state or lost the dark theme still passed. The setup now also fails when it cannot see the story, so a later update cannot hide this again. **Action required:** run `pnpm test:ci` after the update, because your own stories may now fail on problems that were hidden: fix the story or the component, or, when a story stays on a loading state, shows only a toast or renders nothing on purpose, set the `storyScan` parameter the failure names. If you changed `apps/web/test/setup.story-dark.ts`, take GAIA's change to it, since a copy you keep as it was goes on checking nothing (#4765).
+
 ### Fixed
 
-- **The web template's dark story checks work again:** since 2.5.0, a Storybook test update switched them off without a word, so a story that logged a console or page error, rendered nothing, stayed on a loading state or lost the dark theme still passed. The setup now also fails when it cannot see the story, so a later update cannot hide this again. **Action required:** run `pnpm test:ci` after the update, because your own stories may now fail on problems that were hidden: fix the story or the component, or, when the story does it on purpose, set the `storyScan` parameter the failure names. If you changed `test/setup.story-dark.ts`, take GAIA's change to it, since a copy you keep as it was goes on checking nothing (#4765).
-- **The web template's tests no longer print story warnings they already accept:** a story with `storyScan: {rendersDocument: true}` is allowed the React warnings about nesting a whole document, and those filled the output of every run. Every other console error is still printed (#4765).
+- **The web template's tests no longer print story warnings they already accept:** a story with `storyScan: {rendersDocument: true}` is allowed the React warnings about nesting a whole document, but they were still printed on every run. Every other console error is still printed (#4765).
 
 ## [2.5.0] - 2027-01-01
 
