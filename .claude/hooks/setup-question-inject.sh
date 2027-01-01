@@ -120,7 +120,7 @@ if [ "$session_root" = "$main_root" ]; then
 - first option: \"Run setup now (Recommended)\", description \"Checks the tools GAIA needs, installs what is missing and offers the project's GitHub settings.\"
 - second option: \"Not now\", description \"Goes on with your request. GAIA asks again in your next session.\"
 
-When they choose to run it, they have started /setup-gaia. The Skill tool refuses it, so read $main_root/.claude/skills/setup-gaia/SKILL.md whole and run it from its \"## Pre-flight: Worktree check\" to its end, with RECONFIGURE empty. Their request follows setup, so leave the /clear line out of setup's closing message. When setup halts instead, give its failure message. Either way, then act on their prompt in the same turn.
+When they choose to run it, they have started /setup-gaia. The Skill tool refuses it, so read $main_root/.claude/skills/setup-gaia/SKILL.md whole and run it from its \"## Pre-flight: Worktree check\" to its end, with RECONFIGURE empty. When setup halts instead, give its failure message. Either way, then act on their prompt in the same turn.
 
 On any other answer, a dismissed question included, tell them this, then act on their prompt in the same turn:
 
