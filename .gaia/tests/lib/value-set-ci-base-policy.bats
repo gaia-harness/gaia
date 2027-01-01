@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 #
-# Flow test: the shipped CI job runs the value-set check on a pull request that
+# Flow test: the CI job runs the value-set check on a pull request that
 # touches only a shell file, taking the exclusion config, the manifest and the
 # maintainer marker from the base commit through the contents API. The check
 # step is extracted from the workflow and run in a temporary git work tree
@@ -21,7 +21,7 @@ setup() {
   : >"$GH_LOG"
 }
 
-@test "the shipped job checks a shell-only pull request against the base commit's exclusion config, manifest and marker" {
+@test "the job checks a shell-only pull request against the base commit's exclusion config, manifest and marker" {
   if ! { command -v python3 >/dev/null 2>&1 && python3 -c 'import yaml' >/dev/null 2>&1; }; then
     [ -z "${GITHUB_ACTIONS:-}" ] || { echo "no python3 + PyYAML on a CI runner" >&2; return 1; }
     skip "no YAML parser available (python3 + PyYAML)"

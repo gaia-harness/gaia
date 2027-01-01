@@ -58,7 +58,7 @@ const HELP_TEXT = `Usage: gaia <subcommand> [args]
   residue-tally [--count-only] [--exclude-token T ...]
   residue-cursor advance --token T|clear
   residue-record --disposition dismissed|kept|suppressed --token T [--token T ...] --reason-file F
-  value-sets [--candidates] [--config <path> | --policy-from <dir>]
+  value-sets [--candidates] [--config <path> | --policy-from <dir> | --staged]
 `;
 
 const SUBCOMMAND_HANDLERS: Readonly<

@@ -4046,17 +4046,17 @@ import { execFileSync } from "node:child_process";
 var MAX_GIT_BUFFER_BYTES = 64 * 1024 * 1024;
 
 // src/util/git-env.ts
-var execGaiaGitRaw = (args, cwd, {
+var callOptions = (cwd, {
   input: input2,
+  maxBufferBytes = MAX_GIT_BUFFER_BYTES,
   timeoutInMilliseconds
-} = {}) => {
+}) => {
   const env = { ...process.env };
   delete env.GIT_DIR;
   delete env.GIT_WORK_TREE;
   delete env.GIT_COMMON_DIR;
-  return execFileSync("git", args, {
+  return {
     cwd,
-    encoding: "utf8",
     env,
     input: input2,
     // Node's 1 MiB default throws ENOBUFS on a large-output git command
@@ -4064,11 +4064,13 @@ var execGaiaGitRaw = (args, cwd, {
     // The docblock above declares this the one chokepoint every git-shelling
     // resolver routes through, so the ceiling belongs here rather than at the
     // next caller to need it.
-    maxBuffer: MAX_GIT_BUFFER_BYTES,
+    maxBuffer: maxBufferBytes,
     stdio: [input2 === void 0 ? "ignore" : "pipe", "pipe", "pipe"],
     timeout: timeoutInMilliseconds
-  });
+  };
 };
+var execGaiaGitRaw = (args, cwd, options = {}) => execFileSync("git", args, { ...callOptions(cwd, options), encoding: "utf8" });
+var execGaiaGitBytes = (args, cwd, options = {}) => execFileSync("git", args, callOptions(cwd, options));
 var execGaiaGit = (args, cwd) => execGaiaGitRaw(args, cwd).trim();
 
 // src/util/main-root.ts
@@ -28077,8 +28079,8 @@ var judgeFile = (context, textAtBase, file2) => {
 var findOffenders = (context) => {
   const { allTrackedPaths, textAtBase } = context;
   if (textAtBase === void 0) return [];
-  const inScope = [...allTrackedPaths].filter(isInScope);
-  return inScope.toSorted(compareBytes).map((file2) => judgeFile(context, textAtBase, file2)).filter((growth) => growth !== void 0);
+  const inScope2 = [...allTrackedPaths].filter(isInScope);
+  return inScope2.toSorted(compareBytes).map((file2) => judgeFile(context, textAtBase, file2)).filter((growth) => growth !== void 0);
 };
 var offendersByContext = /* @__PURE__ */ new WeakMap();
 var offendersOf = (context) => {
@@ -45523,8 +45525,8 @@ var redirectIfLeft = async (flow, redirected) => {
 };
 var judgeStanding = async (flow, why) => {
   const { context, heldOut, isParkHeld, isSecurityTestsOnly, steps } = flow;
-  const inScope = isSecurityTestsOnly === true ? standingSecurityTests(context) : context.state.findings;
-  const candidates = [.../* @__PURE__ */ new Set([...inScope, ...heldOut])];
+  const inScope2 = isSecurityTestsOnly === true ? standingSecurityTests(context) : context.state.findings;
+  const candidates = [.../* @__PURE__ */ new Set([...inScope2, ...heldOut])];
   heldOut.length = 0;
   parkProtectedCritical(
     await steps.recordPreexisting(
@@ -77219,6 +77221,11 @@ import { existsSync as existsSync56, readFileSync as readFileSync83 } from "node
 import path213 from "node:path";
 var VALUE_SETS_CONFIG_PATH = ".gaia/value-sets.json";
 var MANIFEST_PATH = ".gaia/manifest.json";
+var POLICY_PATHS = /* @__PURE__ */ new Set([
+  MAINTAINER_MARKER_PATH,
+  MANIFEST_PATH,
+  VALUE_SETS_CONFIG_PATH
+]);
 var NON_HARNESS_PREFIXES = ["apps/", "packages/"];
 var isRecord8 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 var isFilled = (value) => typeof value === "string" && value.trim() !== "";
@@ -77294,7 +77301,12 @@ var configSource = (options) => {
     shown: VALUE_SETS_CONFIG_PATH
   };
 };
+var readStagedText = (staged, relative) => new Map(staged.read([relative])).get(relative)?.toString("utf8");
 var loadExclude = (options) => {
+  if (options.staged !== void 0) {
+    const staged = readStagedText(options.staged, VALUE_SETS_CONFIG_PATH);
+    return staged === void 0 ? { exclude: [], ok: true } : interpretConfig2(staged, VALUE_SETS_CONFIG_PATH);
+  }
   const source = configSource(options);
   const text = readText(source.file);
   let exclude = [];
@@ -77315,12 +77327,11 @@ var loadExclude = (options) => {
   }
   return { exclude, ok: true };
 };
-var loadHarnessPaths = (policyDirectory) => {
+var loadHarnessPaths = (manifestText, isMaintainerRepository2) => {
   const cannotParse = {
     ok: false,
     reason: `cannot parse ${MANIFEST_PATH}`
   };
-  const manifestText = readText(path213.join(policyDirectory, MANIFEST_PATH));
   let files = {};
   if (manifestText !== void 0) {
     let manifest;
@@ -77332,7 +77343,7 @@ var loadHarnessPaths = (policyDirectory) => {
     if (!isRecord8(manifest) || !isRecord8(manifest.files)) return cannotParse;
     ({ files } = manifest);
   }
-  if (existsSync56(path213.join(policyDirectory, MAINTAINER_MARKER_PATH))) {
+  if (isMaintainerRepository2) {
     return { harnessPaths: /* @__PURE__ */ new Set(), ok: true };
   }
   return {
@@ -77348,7 +77359,14 @@ var loadPolicy = (options) => {
   const exclude = loadExclude(options);
   if (!exclude.ok) return exclude;
   const policyDirectory = options.policyFrom === void 0 ? options.root : path213.resolve(options.cwd, options.policyFrom);
-  const harness = loadHarnessPaths(policyDirectory);
+  const { staged } = options;
+  const harness = staged === void 0 ? loadHarnessPaths(
+    readText(path213.join(policyDirectory, MANIFEST_PATH)),
+    existsSync56(path213.join(policyDirectory, MAINTAINER_MARKER_PATH))
+  ) : loadHarnessPaths(
+    readStagedText(staged, MANIFEST_PATH),
+    staged.paths.includes(MAINTAINER_MARKER_PATH)
+  );
   if (!harness.ok) return harness;
   return {
     ok: true,
@@ -78107,6 +78125,7 @@ var readTypescriptFile = (ts, path224, text) => {
 // src/value-sets/report.ts
 var CLEAN_LINE = "value-sets: no duplicate value sets";
 var CANNOT_RUN_PREFIX = "value-sets: cannot run: ";
+var NOT_CHECKED_PREFIX = "value-sets: not checked: ";
 var formatCandidates = (candidates) => `${JSON.stringify(candidates, null, 2)}
 `;
 
@@ -78173,12 +78192,12 @@ var isShellShebang = (line) => {
   const named = path214.basename(program) === "env" ? rest.find((token) => !token.startsWith("-")) : program;
   return named !== void 0 && SHELL_INTERPRETERS.has(path214.basename(named));
 };
-var languageOf = (relative, absolute) => {
+var languageOf = (relative, firstLine) => {
   const extension = path214.extname(relative);
   if (TYPESCRIPT_EXTENSIONS.has(extension)) return "typescript";
   if (SHELL_EXTENSIONS2.has(extension)) return "shell";
   if (extension !== "") return void 0;
-  return isShellShebang(readFirstLine(absolute)) ? "shell" : void 0;
+  return isShellShebang(firstLine()) ? "shell" : void 0;
 };
 var isRegularFile = (absolute) => {
   try {
@@ -78191,18 +78210,7 @@ var byPath = (a, b) => {
   if (a < b) return -1;
   return a > b ? 1 : 0;
 };
-var readEntry = (root, relative) => {
-  const absolute = path214.join(root, relative);
-  if (!isRegularFile(absolute)) return void 0;
-  let language;
-  let bytes;
-  try {
-    language = languageOf(relative, absolute);
-    bytes = language === void 0 ? Buffer.alloc(0) : readFileSync84(absolute);
-  } catch {
-    return { ok: false, reason: `cannot read ${relative}` };
-  }
-  if (language === void 0) return void 0;
+var decodeEntry = (relative, language, bytes) => {
   try {
     return {
       language,
@@ -78213,28 +78221,189 @@ var readEntry = (root, relative) => {
     return { ok: false, reason: `${relative} is not valid UTF-8` };
   }
 };
-var collectScope = (options) => {
-  const { exclude, root } = options;
-  let listed2;
+var readEntry = (root, relative) => {
+  const absolute = path214.join(root, relative);
+  if (!isRegularFile(absolute)) return void 0;
+  let language;
+  let bytes;
   try {
-    listed2 = execGaiaGitRaw(
-      gitZArgs("ls-files", ["--cached", "--others", "--exclude-standard"]),
-      root
-    );
+    language = languageOf(relative, () => readFirstLine(absolute));
+    bytes = language === void 0 ? Buffer.alloc(0) : readFileSync84(absolute);
   } catch {
-    return { ok: false, reason: "cannot list files" };
+    return { ok: false, reason: `cannot read ${relative}` };
   }
+  return language === void 0 ? void 0 : decodeEntry(relative, language, bytes);
+};
+var firstLineOf = (bytes) => bytes.subarray(0, FIRST_LINE_LIMIT_BYTES).toString("latin1").split("\n", 1)[0] ?? "";
+var readStagedEntry = (relative, bytes) => {
+  const language = languageOf(relative, () => firstLineOf(bytes));
+  return language === void 0 ? void 0 : decodeEntry(relative, language, bytes);
+};
+var inScope = (listed2, exclude) => {
   const isExcludedByConfig = exclude.length > 0 ? (0, import_picomatch8.default)([...exclude], { dot: true }) : () => false;
-  const paths = [...new Set(splitZStream(listed2))].filter(
+  return [...new Set(listed2)].filter(
     (relative) => !relative.split("/").slice(0, -1).some((segment) => EXCLUDED_DIRECTORIES.has(segment))
   ).filter((relative) => !isExcludedByConfig(relative)).toSorted(byPath);
+};
+var readStagedScope = (staged, exclude) => {
+  const contents = staged.read(
+    inScope(staged.paths, exclude).filter(
+      (relative) => path214.extname(relative) === "" || languageOf(relative, () => "") !== void 0
+    )
+  );
+  return Array.from(
+    contents,
+    ([relative, bytes]) => readStagedEntry(relative, bytes)
+  );
+};
+var hasChangeInScope = (changes, exclude) => {
+  const scoped = new Set(
+    inScope(
+      changes.map((change) => change.path),
+      exclude
+    )
+  );
+  return changes.some(
+    (change) => scoped.has(change.path) && (languageOf(change.path, () => "") !== void 0 || path214.extname(change.path) === "" && change.readSides().some(
+      (bytes) => languageOf(change.path, () => firstLineOf(bytes)) !== void 0
+    ))
+  );
+};
+var collectScope = (options) => {
+  const { exclude, root, staged } = options;
+  let entries;
+  try {
+    entries = staged === void 0 ? inScope(
+      splitZStream(
+        execGaiaGitRaw(
+          gitZArgs("ls-files", [
+            "--cached",
+            "--others",
+            "--exclude-standard"
+          ]),
+          root
+        )
+      ),
+      exclude
+    ).map((relative) => readEntry(root, relative)) : readStagedScope(staged, exclude);
+  } catch {
+    return {
+      ok: false,
+      reason: staged === void 0 ? "cannot list files" : "cannot read the staged files"
+    };
+  }
   const files = [];
-  for (const relative of paths) {
-    const entry = readEntry(root, relative);
+  for (const entry of entries) {
     if (entry !== void 0 && "ok" in entry) return entry;
     if (entry !== void 0) files.push(entry);
   }
   return { files, ok: true };
+};
+
+// src/value-sets/staged.ts
+var REGULAR_ENTRY = /^100\d{3} (?<object>[\da-f]+) 0\t(?<path>.+)$/s;
+var NEWLINE_BYTE2 = 10;
+var BATCH_BYTES = 16 * 1024 * 1024;
+var toInput = (objects) => objects.map((object2) => `${object2}
+`).join("");
+var blobSize = (object2, header) => {
+  const [, type, size] = header.split(" ");
+  if (type !== "blob") throw new Error(`git cannot read object ${object2}`);
+  return Number(size);
+};
+var toBatches = (root, objects) => {
+  if (objects.length === 0) return [];
+  const headers = execGaiaGitRaw(["cat-file", "--batch-check"], root, {
+    input: toInput(objects)
+  }).split("\n");
+  const batches = [];
+  let total = 0;
+  for (const [index, object2] of objects.entries()) {
+    const size = blobSize(object2, headers[index] ?? "");
+    const batch = batches.at(-1);
+    if (batch === void 0 || total + size > BATCH_BYTES) {
+      batches.push([{ object: object2, size }]);
+      total = size;
+    } else {
+      batch.push({ object: object2, size });
+      total += size;
+    }
+  }
+  return batches;
+};
+var readBatch = (root, batch) => {
+  const output2 = execGaiaGitBytes(["cat-file", "--batch"], root, {
+    input: toInput(batch.map(({ object: object2 }) => object2)),
+    // Node counts stderr against this limit too, so git's warnings, trace
+    // lines and answer headers need room beyond the content.
+    maxBufferBytes: batch.reduce(
+      (bytes, { size }) => bytes + size,
+      MAX_GIT_BUFFER_BYTES
+    )
+  });
+  let offset = 0;
+  return batch.map(({ size }) => {
+    const start = output2.indexOf(NEWLINE_BYTE2, offset) + 1;
+    offset = start + size + 1;
+    return output2.subarray(start, start + size);
+  });
+};
+var readObjects = function* readObjects2(root, objects) {
+  for (const batch of toBatches(root, objects)) {
+    yield* readBatch(root, batch);
+  }
+};
+var CHANGE_RECORD = /^:(?<oldMode>\d+) (?<newMode>\d+) (?<oldObject>[\da-f]+) (?<newObject>[\da-f]+) /;
+var REGULAR_MODE_PREFIX = "100";
+var listStagedChanges = (root) => {
+  const records = splitZStream(
+    execGaiaGitRaw(
+      gitZArgs("diff", ["--cached", "--raw", "--no-abbrev", "--no-renames"]),
+      root
+    )
+  );
+  const changes = [];
+  for (let index = 0; index + 1 < records.length; index += 2) {
+    const groups = CHANGE_RECORD.exec(records[index] ?? "")?.groups;
+    if (groups === void 0) throw new Error("git printed an unknown change");
+    const { newMode = "", newObject = "", oldMode = "", oldObject = "" } = groups;
+    const objects = [
+      { mode: oldMode, object: oldObject },
+      { mode: newMode, object: newObject }
+    ].filter(({ mode }) => mode.startsWith(REGULAR_MODE_PREFIX)).map(({ object: object2 }) => object2);
+    if (objects.length > 0) {
+      changes.push({
+        path: records[index + 1] ?? "",
+        readSides: () => [...readObjects(root, objects)]
+      });
+    }
+  }
+  return changes;
+};
+var listStagedFiles = (root) => {
+  const objects = /* @__PURE__ */ new Map();
+  for (const entry of splitZStream(
+    execGaiaGitRaw(gitZArgs("ls-files", ["--stage"]), root)
+  )) {
+    const groups = REGULAR_ENTRY.exec(entry)?.groups;
+    if (groups?.path !== void 0 && groups.object !== void 0) {
+      objects.set(groups.path, groups.object);
+    }
+  }
+  return {
+    paths: [...objects.keys()],
+    *read(paths) {
+      const held = paths.filter((file2) => objects.has(file2));
+      let index = 0;
+      for (const bytes of readObjects(
+        root,
+        held.map((file2) => objects.get(file2) ?? "")
+      )) {
+        yield [held[index] ?? "", bytes];
+        index += 1;
+      }
+    }
+  };
 };
 
 // src/value-sets/index.ts
@@ -78242,7 +78411,7 @@ var EXIT_CLEAN = 0;
 var EXIT_FINDINGS = 1;
 var EXIT_CANNOT_RUN = 2;
 var HELP_TOKENS65 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
-var HELP_TEXT66 = `Usage: gaia value-sets [--candidates] [--config <path> | --policy-from <dir>]
+var HELP_TEXT66 = `Usage: gaia value-sets [--candidates] [--config <path> | --policy-from <dir> | --staged]
 
   Fail when two value sets in this project's TypeScript or shell hold the same
   three or more values, or one hand-narrows another, unless a marker declares it.
@@ -78251,18 +78420,25 @@ var HELP_TEXT66 = `Usage: gaia value-sets [--candidates] [--config <path> | --po
                        subsets, same-file subsets) as a JSON array and exit 0.
   --config <path>      Read exclusions from this file instead of
                        .gaia/value-sets.json.
-  --policy-from <dir>  Read .gaia/value-sets.json, .gaia/manifest.json and the
-                       maintainer marker file only from <dir>.
+  --policy-from <dir>  Apply .gaia/value-sets.json, .gaia/manifest.json and the
+                       maintainer marker file only from <dir>. The project's
+                       own .gaia/value-sets.json, if any, must still be valid.
+  --staged             Read every file, those included, from the git index, as
+                       the commit hook does, and no unstaged or untracked file.
+                       When the check cannot run and the commit changes no file
+                       it reads, say so and exit 0.
 
   Exit 0 clean, 1 findings, 2 cannot run.
 `;
 var VALUE_FLAGS8 = /* @__PURE__ */ new Set(["--config", "--policy-from"]);
+var POLICY_SOURCES = [...VALUE_FLAGS8, "--staged"];
+var SWITCHES2 = /* @__PURE__ */ new Set(["--candidates", "--staged"]);
 var parseArguments5 = (argv) => {
   const seen = /* @__PURE__ */ new Map();
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index] ?? "";
     const isValueFlag2 = VALUE_FLAGS8.has(token);
-    if (token !== "--candidates" && !isValueFlag2)
+    if (!SWITCHES2.has(token) && !isValueFlag2)
       return { message: `unknown argument ${token}`, ok: false };
     if (seen.has(token))
       return { message: `${token} given more than once`, ok: false };
@@ -78277,15 +78453,17 @@ var parseArguments5 = (argv) => {
   }
   const configPath = seen.get("--config");
   const policyFrom = seen.get("--policy-from");
-  if (configPath !== void 0 && policyFrom !== void 0) {
+  const sources = POLICY_SOURCES.filter((flag) => seen.has(flag));
+  if (sources.length > 1) {
     return {
-      message: "--config and --policy-from cannot be used together",
+      message: `${sources.join(" and ")} cannot be used together`,
       ok: false
     };
   }
   return {
     candidates: seen.has("--candidates"),
     configPath,
+    isStaged: seen.has("--staged"),
     ok: true,
     policyFrom
   };
@@ -78295,6 +78473,21 @@ var resolveRoot6 = (cwd) => {
     return resolveRepoRoot(cwd) || void 0;
   } catch {
     return void 0;
+  }
+};
+var readIndex = (root) => {
+  try {
+    return listStagedFiles(root);
+  } catch {
+    return void 0;
+  }
+};
+var isCommitOutOfScope = (root, exclude) => {
+  try {
+    const changes = listStagedChanges(root);
+    return !changes.some((change) => POLICY_PATHS.has(change.path)) && !hasChangeInScope(changes, exclude);
+  } catch {
+    return false;
   }
 };
 var readScope = (files, load2, root) => {
@@ -78337,18 +78530,31 @@ var runValueSets = (argv, dependencies) => {
   if (!parsed2.ok) return cannotRun(parsed2.message);
   const root = resolveRoot6(cwd);
   if (root === void 0) return cannotRun("not inside a git work tree");
+  const staged = parsed2.isStaged ? readIndex(root) : void 0;
+  if (parsed2.isStaged && staged === void 0)
+    return cannotRun("cannot list the staged files");
+  const cannotRead = (reason, exclude = []) => {
+    if (!parsed2.isStaged || parsed2.candidates || !isCommitOutOfScope(root, exclude))
+      return cannotRun(reason);
+    writeErr(
+      `${NOT_CHECKED_PREFIX}${reason}; this commit changes no file the check reads
+`
+    );
+    return EXIT_CLEAN;
+  };
   const policyResult = loadPolicy({
     configPath: parsed2.configPath,
     cwd,
     policyFrom: parsed2.policyFrom,
-    root
+    root,
+    staged
   });
-  if (!policyResult.ok) return cannotRun(policyResult.reason);
+  if (!policyResult.ok) return cannotRead(policyResult.reason);
   const { policy } = policyResult;
-  const scope = collectScope({ exclude: policy.exclude, root });
-  if (!scope.ok) return cannotRun(scope.reason);
+  const scope = collectScope({ exclude: policy.exclude, root, staged });
+  if (!scope.ok) return cannotRead(scope.reason, policy.exclude);
   const read = readScope(scope.files, dependencies.loadTypescript, root);
-  if (!read.ok) return cannotRun(read.reason);
+  if (!read.ok) return cannotRead(read.reason, policy.exclude);
   const { readings } = read;
   if (parsed2.candidates) {
     writeOut(formatCandidates(findCandidates(readings, policy.harnessPaths)));
@@ -80734,7 +80940,7 @@ var HELP_TEXT77 = `Usage: gaia <subcommand> [args]
   residue-tally [--count-only] [--exclude-token T ...]
   residue-cursor advance --token T|clear
   residue-record --disposition dismissed|kept|suppressed --token T [--token T ...] --reason-file F
-  value-sets [--candidates] [--config <path> | --policy-from <dir>]
+  value-sets [--candidates] [--config <path> | --policy-from <dir> | --staged]
 `;
 var SUBCOMMAND_HANDLERS11 = {
   audit: run3,

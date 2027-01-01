@@ -1,10 +1,18 @@
 import {existsSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import {MAINTAINER_MARKER_PATH} from '../fitness/rules/line-limit.js';
+import type {StagedFiles} from './staged.js';
 
 const VALUE_SETS_CONFIG_PATH = '.gaia/value-sets.json';
 
 const MANIFEST_PATH = '.gaia/manifest.json';
+
+/** The files that decide what a run excludes and which findings it reports. */
+export const POLICY_PATHS: ReadonlySet<string> = new Set([
+  MAINTAINER_MARKER_PATH,
+  MANIFEST_PATH,
+  VALUE_SETS_CONFIG_PATH,
+]);
 
 const NON_HARNESS_PREFIXES = ['apps/', 'packages/'];
 
@@ -22,6 +30,7 @@ type PolicyOptions = {
   cwd: string;
   policyFrom?: string;
   root: string;
+  staged?: StagedFiles;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -125,7 +134,21 @@ const configSource = (
   };
 };
 
+const readStagedText = (
+  staged: StagedFiles,
+  relative: string
+): string | undefined =>
+  new Map(staged.read([relative])).get(relative)?.toString('utf8');
+
 const loadExclude = (options: PolicyOptions): ConfigResult => {
+  if (options.staged !== undefined) {
+    const staged = readStagedText(options.staged, VALUE_SETS_CONFIG_PATH);
+
+    return staged === undefined ?
+        {exclude: [], ok: true}
+      : interpretConfig(staged, VALUE_SETS_CONFIG_PATH);
+  }
+
   const source = configSource(options);
   const text = readText(source.file);
   let exclude: readonly string[] = [];
@@ -157,13 +180,13 @@ const loadExclude = (options: PolicyOptions): ConfigResult => {
 };
 
 const loadHarnessPaths = (
-  policyDirectory: string
+  manifestText: string | undefined,
+  isMaintainerRepository: boolean
 ): CannotRun | {harnessPaths: ReadonlySet<string>; ok: true} => {
   const cannotParse: CannotRun = {
     ok: false,
     reason: `cannot parse ${MANIFEST_PATH}`,
   };
-  const manifestText = readText(path.join(policyDirectory, MANIFEST_PATH));
   let files: Record<string, unknown> = {};
 
   if (manifestText !== undefined) {
@@ -180,7 +203,7 @@ const loadHarnessPaths = (
     ({files} = manifest);
   }
 
-  if (existsSync(path.join(policyDirectory, MAINTAINER_MARKER_PATH))) {
+  if (isMaintainerRepository) {
     return {harnessPaths: new Set(), ok: true};
   }
 
@@ -198,7 +221,8 @@ const loadHarnessPaths = (
 /**
  * Loads the three policy inputs. Without `policyFrom` they come from `root`
  * (`configPath` replacing only the config's source); with it they come only
- * from that directory, where CI places the base branch's copies.
+ * from that directory, where CI places the base branch's copies. With `staged`
+ * they come from the index, so an unstaged exclusion hides nothing from a commit.
  */
 export const loadPolicy = (
   options: PolicyOptions
@@ -211,7 +235,17 @@ export const loadPolicy = (
     options.policyFrom === undefined ?
       options.root
     : path.resolve(options.cwd, options.policyFrom);
-  const harness = loadHarnessPaths(policyDirectory);
+  const {staged} = options;
+  const harness =
+    staged === undefined ?
+      loadHarnessPaths(
+        readText(path.join(policyDirectory, MANIFEST_PATH)),
+        existsSync(path.join(policyDirectory, MAINTAINER_MARKER_PATH))
+      )
+    : loadHarnessPaths(
+        readStagedText(staged, MANIFEST_PATH),
+        staged.paths.includes(MAINTAINER_MARKER_PATH)
+      );
 
   if (!harness.ok) return harness;
 

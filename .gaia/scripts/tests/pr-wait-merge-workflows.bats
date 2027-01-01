@@ -203,12 +203,12 @@ on_a_free_plan() {
 
 # gaia_jobs [<branches>]: the tests workflow, run for pull requests into <branches>.
 gaia_jobs() {
-  printf '%s\n' 'on:' '  pull_request:' "    branches: ${1:-[main]}" 'jobs:' '  one:' '    name: Vitest and Playwright' '  two:' '    name: Value sets' '  three:' '    name: Run Chromatic' >"$STUB_DIRECTORY/tests.yml"
+  printf '%s\n' 'on:' '  pull_request:' "    branches: ${1:-[main]}" 'jobs:' '  one:' '    name: Vitest and Playwright' '  two:' '    name: Run Chromatic' >"$STUB_DIRECTORY/tests.yml"
 }
 
-# checks <Vitest bucket> <Chromatic bucket>, beside a GAIA job that passed.
+# checks <Vitest bucket> <Chromatic bucket>
 checks() {
-  printf '[{"name":"Vitest and Playwright","bucket":"%s"},{"name":"Value sets","bucket":"pass"},{"name":"Run Chromatic","bucket":"%s"}]\n' "$1" "$2" \
+  printf '[{"name":"Vitest and Playwright","bucket":"%s"},{"name":"Run Chromatic","bucket":"%s"}]\n' "$1" "$2" \
     >"$STUB_DIRECTORY/checks.json"
 }
 
@@ -228,7 +228,7 @@ checks() {
   # Nothing there stops the merge, so a wait for it goes on.
   expect 'failed, plain' 5 TIMEOUT 'still open' || return 1
   printf '[]\n' >"$STUB_DIRECTORY/checks.json"
-  expect 'none registered' 5 TIMEOUT 'not yet present and passed: Vitest and Playwright, Value sets' --until-green
+  expect 'none registered' 5 TIMEOUT 'not yet present and passed: Vitest and Playwright' --until-green
 }
 
 @test "where GitHub offers no required checks, an unread job list holds, and a project without the jobs requires nothing" {
@@ -275,7 +275,7 @@ checks() {
   checks fail pass
   expect 'failed' 4 CHECK_FAILED 'so do not merge' --where-unenforced || return 1
   printf '[]\n' >"$STUB_DIRECTORY/checks.json"
-  expect 'none registered' 5 TIMEOUT 'not yet present and passed: Vitest and Playwright, Value sets' --where-unenforced || return 1
+  expect 'none registered' 5 TIMEOUT 'not yet present and passed: Vitest and Playwright' --where-unenforced || return 1
   rm "$STUB_DIRECTORY/tests.yml"
   WORKFLOW_FAILURE='Server Error (HTTP 500)' expect 'unread job list' 5 TIMEOUT 'could not be read' --where-unenforced
 }

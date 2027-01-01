@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-04-20
-updated: 2026-12-31
+updated: 2027-01-01
 tags: [concept, ci, quality]
 ---
 
@@ -20,7 +20,7 @@ Any non-empty `CI`, including `CI=false` or `CI=0`, skips hook setup. A shell th
 
 ## What it runs
 
-The hook decides which package a staged path belongs to from the registry and descriptors in [[Package Descriptor]], and refuses to commit when that registry cannot be read. A package is affected when a staged path matches its `preCommitSource` globs, or sits anywhere in it when that list is empty. For each affected package it runs typecheck, lint-staged, and `test:lint-staged`, each only if the package defines it, so a library with just `typecheck` does not fail on a missing script. It also guards generated settings drift, retired root frontend paths, and duplicate react-doctor configs. The hook file is the source of truth for the arms.
+The hook decides which package a staged path belongs to from the registry and descriptors in [[Package Descriptor]], and refuses to commit when that registry cannot be read. A package is affected when a staged path matches its `preCommitSource` globs, or sits anywhere in it when that list is empty. For each affected package it runs typecheck, lint-staged, and `test:lint-staged`, each only if the package defines it, so a library with just `typecheck` does not fail on a missing script. It also guards generated settings drift, retired root frontend paths, and duplicate react-doctor configs, and refuses a commit that would hold a duplicated value set, before those steps ([[Duplicate Value Set Check#The commit hook]]). The hook file is the source of truth for the arms.
 
 ## What the audit already checked
 

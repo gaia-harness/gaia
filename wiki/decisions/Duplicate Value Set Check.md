@@ -4,7 +4,7 @@ status: active
 priority: 2
 date: 2026-11-24
 created: 2026-11-24
-updated: 2026-11-24
+updated: 2027-01-01
 tags: [decision, quality, ci, single-source-of-truth]
 ---
 
@@ -12,7 +12,7 @@ tags: [decision, quality, ci, single-source-of-truth]
 
 `gaia value-sets` fails when two value sets in a project's TypeScript or shell hold the same values, or one hand-narrows another, unless a verified marker declares the copy. It enforces the code half of `.claude/rules/single-source-of-truth.md` deterministically: a session follows that rule only when it remembers to search, and a pull request audit sees only the branch's diff, so a copy made earlier in an untouched file drifts unseen.
 
-Two places run it: the first step of the [[Quality Gate]], on every commit whatever is staged, and a CI job on every pull request.
+Two places run it on every commit, whatever is staged: the first step of the [[Quality Gate]], which reads the working tree and finds a duplicate before Claude tries to commit, and `.githooks/pre-commit`, which reads what the commit will hold and covers people's commits too.
 
 ## What is a value set
 
@@ -31,7 +31,7 @@ Never read: a set computed from another (filtered, sliced, spread), a set holdin
 
 ## Scope
 
-Every tracked, staged and untracked-but-not-ignored file with a TypeScript extension (`.ts`, `.tsx`, `.mts`, `.cts`) or a shell extension (`.sh`, `.bash`, `.bats`), or no extension and a first-line shebang naming `sh`, `bash` or `bats` directly or through `env`. Content is the working tree's, never the index. A path that is not a regular file (a symbolic link, a FIFO or another special file) is skipped. The run always reads the whole project, never only the changed files.
+Every tracked, staged and untracked-but-not-ignored file with a TypeScript extension (`.ts`, `.tsx`, `.mts`, `.cts`) or a shell extension (`.sh`, `.bash`, `.bats`), or no extension and a first-line shebang naming `sh`, `bash` or `bats` directly or through `env`. Content is the working tree's, never the index; `--staged` is the one exception ([[#The commit hook]]). A path that is not a regular file (a symbolic link, a FIFO or another special file) is skipped. The run always reads the whole project, never only the changed files.
 
 Any path under a directory named `node_modules`, `.git`, `dist`, `build`, `.react-router`, `storybook-static`, `coverage`, `fixtures`, `test-fixtures` or `__snapshots__` is never read. The CLI fixes this list; only the config below extends it.
 
@@ -61,7 +61,7 @@ A literal set that must stay a copy, or a deliberately narrower one, carries a m
 
 - `0`: clean, or `--candidates` ran.
 - `1`: at least one finding.
-- `2`: the check cannot run, or the arguments are bad. The cause is one stderr line, no findings are printed, and the check never passes a scope it could not read: the project's `typescript` cannot be loaded from the scanned project root while TypeScript files are in scope, a file cannot be read, a TypeScript file has syntax errors, a shell file is not valid UTF-8, the run is outside a git work tree, the manifest cannot be parsed, the config is malformed, or an argument is unknown or repeated, or `--config` and `--policy-from` are both given.
+- `2`: the check cannot run, or the arguments are bad. The cause is one stderr line, no findings are printed, and the check never passes a scope it could not read: the project's `typescript` cannot be loaded from the scanned project root while TypeScript files are in scope, a file cannot be read, a TypeScript file has syntax errors, a shell file is not valid UTF-8, the run is outside a git work tree, the manifest cannot be parsed, the config is malformed, or an argument is unknown or repeated, or more than one of `--config`, `--policy-from` and `--staged` is given. With `--staged` and without `--candidates`, a scope, a config or a manifest the check cannot read exits `0` instead when the commit changes no file the check reads.
 
 ## Output
 
@@ -84,12 +84,18 @@ A clean run prints `value-sets: no duplicate value sets`. A run that cannot read
 
 `gaia value-sets --candidates` prints a JSON array to stdout and exits 0 whatever it finds. Each object is `{"kind", "values", "sites"}`: `kind` is `two-value-duplicate`, `two-value-subset` or `same-file-subset`, `values` the sorted strings, and `sites` a list of `{"path", "line", "name"}`. It holds the matches strict mode does not fail on, ordered by the first site's path then line, never repeats a strict finding, and never collects an options-only arm. No match prints `[]`. A scope it cannot read exits 2 with nothing on stdout.
 
-## CI
+## The commit hook
 
-The shipped Tests workflow has a `Value sets` job that runs on every pull request, with no path filter, no `if:` condition and no early exit, so a pull request that changes only shell files, or only a README, still runs it. It checks out the whole head tree and installs the root dependencies so the project's `typescript` loads from the repository root, then runs `gaia value-sets --policy-from <dir>`. `<dir>` holds the base commit's copies of `.gaia/value-sets.json` and `.gaia/manifest.json`, so a pull request cannot exclude its own duplicate or list its own file as harness through those files. One that edits the workflow job or the committed CLI bundle is not stopped by this; review of those files covers it. A file absent at the base stays absent in `<dir>`: no config means no exclusions, and no manifest means no harness files; a failed fetch for any other reason exits 2, never falling back to the head's copy. The head's own config is still checked for shape and never applied. Its name is in the required-check list `/setup-gaia` registers ([[Setup Features]]).
+`.githooks/pre-commit` runs `gaia value-sets --staged` before its slow steps. `--staged` takes every file, the exclusion config, the manifest and the maintainer marker from the git index, so an unstaged edit never refuses a commit and an unstaged fix or exclusion never lets one through: stage it, then commit again. Only `typescript` comes from the working tree's install.
+
+- **The check cannot run.** The commit is refused only when it adds, changes or deletes a file in scope, the config, the manifest or the marker, and the hook says what to run. Any other commit goes through with a `value-sets: not checked: <cause>` line. Without Node on `PATH` the hook cannot ask the CLI, so only a commit of Markdown alone goes through.
+- **A duplicate the project already holds** refuses every commit, even one that touches neither place.
+- **Not covered:** `git commit --no-verify`, edits and merges on GitHub, a clean `git merge`, which runs no `pre-commit`, and a commit of only migration renames, which leaves the hook before the check. The next commit reports what slipped through.
 
 <!-- gaia:maintainer-only:start -->
-In the maintainer repo the base commit's `.claude/rules/maintainers/harness-triage-threshold.md` also lands in `<dir>`, so a pull request that deletes the marker file keeps its harness findings.
+## CI
+
+GAIA's own repository also runs a `Value sets` job in the Tests workflow, a required check that no release carries. It runs on every pull request, with no path filter, no `if:` condition and no early exit, so a pull request that changes only shell files, or only a README, still runs it. It checks out the whole head tree and installs the root dependencies so the project's `typescript` loads from the repository root, then runs `gaia value-sets --policy-from <dir>`. `<dir>` holds the base commit's copies of `.gaia/value-sets.json`, `.gaia/manifest.json` and `.claude/rules/maintainers/harness-triage-threshold.md`, so a pull request cannot exclude its own duplicate, list its own file as harness, or hide harness findings by deleting the marker file. One that edits the workflow job or the committed CLI bundle is not stopped by this; review of those files covers it. A file absent at the base stays absent in `<dir>`: no config means no exclusions, and no manifest means no harness files; a failed fetch for any other reason exits 2, never falling back to the head's copy. The head's own config is still checked for shape and never applied.
 <!-- gaia:maintainer-only:end -->
 
 ## Fixing a finding

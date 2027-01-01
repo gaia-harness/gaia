@@ -1,75 +1,11 @@
 import {afterEach, describe, expect, test} from 'vitest';
-import {execFileSync} from 'node:child_process';
-import {
-  mkdirSync,
-  mkdtempSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
-import {tmpdir} from 'node:os';
-import path from 'node:path';
-import {fileURLToPath} from 'node:url';
-import {loadTypescript} from '../util/load-typescript.js';
-import {runValueSets} from './index.js';
+import {buildTree, execute, makeFolder, removeTrees} from './tree-fixture.js';
+import type {Tree} from './tree-fixture.js';
 
-const CLI_TYPESCRIPT = realpathSync(
-  path.resolve(
-    path.dirname(fileURLToPath(import.meta.url)),
-    '../../node_modules/typescript'
-  )
-);
 const MAINTAINER_MARKER =
   '.claude/rules/maintainers/harness-triage-threshold.md';
 
-const temporaryRoots: string[] = [];
-
-type Tree = Record<string, string>;
-
-const buildTree = (files: Tree, options: {linkTypescript?: boolean} = {}) => {
-  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'value-sets-')));
-
-  temporaryRoots.push(root);
-  execFileSync('git', ['init', '--quiet'], {cwd: root});
-
-  for (const [relativePath, text] of Object.entries(files)) {
-    const target = path.join(root, relativePath);
-
-    mkdirSync(path.dirname(target), {recursive: true});
-    writeFileSync(target, text);
-  }
-
-  if (options.linkTypescript !== false) {
-    mkdirSync(path.join(root, 'node_modules'), {recursive: true});
-    symlinkSync(CLI_TYPESCRIPT, path.join(root, 'node_modules', 'typescript'));
-  }
-
-  return root;
-};
-
-const execute = (root: string, argv: string[] = []) => {
-  let stdout = '';
-  let stderr = '';
-  const code = runValueSets(argv, {
-    cwd: root,
-    loadTypescript,
-    writeErr: (text) => {
-      stderr += text;
-    },
-    writeOut: (text) => {
-      stdout += text;
-    },
-  });
-
-  return {code, stderr, stdout};
-};
-
-afterEach(() => {
-  for (const root of temporaryRoots.splice(0)) {
-    rmSync(root, {force: true, recursive: true});
-  }
-});
+afterEach(removeTrees);
 
 describe('runValueSets', () => {
   test('three shared values fail under any names, in one file or across TypeScript and shell, and a clean tree prints the clean line', () => {
@@ -290,9 +226,7 @@ esac
     );
     expect(syntax.stdout).toBe('');
 
-    const outside = realpathSync(mkdtempSync(path.join(tmpdir(), 'no-git-')));
-
-    temporaryRoots.push(outside);
+    const outside = makeFolder();
 
     const notGit = execute(outside);
 

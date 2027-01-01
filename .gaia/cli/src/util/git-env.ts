@@ -10,7 +10,43 @@
  * route through here rather than `execFileSync('git', ...)` directly.
  */
 import {execFileSync} from 'node:child_process';
+import type {ExecFileSyncOptionsWithBufferEncoding} from 'node:child_process';
 import {MAX_GIT_BUFFER_BYTES} from './git-buffer.js';
+
+type GitCallOptions = {
+  input?: string;
+  /** For a caller that knows how large the output is. */
+  maxBufferBytes?: number;
+  timeoutInMilliseconds?: number;
+};
+
+const callOptions = (
+  cwd: string,
+  {
+    input,
+    maxBufferBytes = MAX_GIT_BUFFER_BYTES,
+    timeoutInMilliseconds,
+  }: GitCallOptions
+): ExecFileSyncOptionsWithBufferEncoding => {
+  const env = {...process.env};
+  delete env.GIT_DIR;
+  delete env.GIT_WORK_TREE;
+  delete env.GIT_COMMON_DIR;
+
+  return {
+    cwd,
+    env,
+    input,
+    // Node's 1 MiB default throws ENOBUFS on a large-output git command
+    // (`git log` over a long history, `git status` on a very dirty tree).
+    // The docblock above declares this the one chokepoint every git-shelling
+    // resolver routes through, so the ceiling belongs here rather than at the
+    // next caller to need it.
+    maxBuffer: maxBufferBytes,
+    stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+    timeout: timeoutInMilliseconds,
+  };
+};
 
 /**
  * The env-stripped call itself, returning git's output **verbatim**.
@@ -25,31 +61,16 @@ import {MAX_GIT_BUFFER_BYTES} from './git-buffer.js';
 export const execGaiaGitRaw = (
   args: string[],
   cwd: string,
-  {
-    input,
-    timeoutInMilliseconds,
-  }: {input?: string; timeoutInMilliseconds?: number} = {}
-): string => {
-  const env = {...process.env};
-  delete env.GIT_DIR;
-  delete env.GIT_WORK_TREE;
-  delete env.GIT_COMMON_DIR;
+  options: GitCallOptions = {}
+): string =>
+  execFileSync('git', args, {...callOptions(cwd, options), encoding: 'utf8'});
 
-  return execFileSync('git', args, {
-    cwd,
-    encoding: 'utf8',
-    env,
-    input,
-    // Node's 1 MiB default throws ENOBUFS on a large-output git command
-    // (`git log` over a long history, `git status` on a very dirty tree).
-    // The docblock above declares this the one chokepoint every git-shelling
-    // resolver routes through, so the ceiling belongs here rather than at the
-    // next caller to need it.
-    maxBuffer: MAX_GIT_BUFFER_BYTES,
-    stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
-    timeout: timeoutInMilliseconds,
-  });
-};
+/** `execGaiaGitRaw` as bytes, for output that may not be valid UTF-8. */
+export const execGaiaGitBytes = (
+  args: string[],
+  cwd: string,
+  options: GitCallOptions = {}
+): Buffer => execFileSync('git', args, callOptions(cwd, options));
 
 /** `execGaiaGitRaw` trimmed, the right default for single-value forms. */
 export const execGaiaGit = (args: string[], cwd: string): string =>
