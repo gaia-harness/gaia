@@ -602,7 +602,7 @@
       "match": "prefix",
       "kind": "dir",
       "scope": "shared",
-      "keyed_by": "the normalized branch key with its branch: prefix dropped (slashes nest), or session-<session id> for the default branch and a detached HEAD; one folder per key, never shared between keys",
+      "keyed_by": "the normalized branch key with its branch: prefix dropped (slashes nest), which a park on the default branch also uses; session-<session id> holds a session's own STATE.md on the default branch or a detached HEAD, and a park on a detached HEAD; one folder per key, never shared between keys",
       "why": "Execution-doctrine run folder (STATE.md checkpoint, findings, log.md) written by Claude through Bash while a branch or worktree session runs. Shared so a worktree's folder lands in the one main-anchored store and a resumed session finds it from any tree. The backstop reaper removes a folder once its branch is gone and it has sat idle past its window.",
       "writer": "hand-authored",
       "retention": {
