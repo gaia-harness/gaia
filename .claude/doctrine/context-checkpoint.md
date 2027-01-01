@@ -10,7 +10,7 @@ Act once no background task, sub-agent or monitor is running and nothing is half
 
 1. Commit and push work that is at a clean point.
 2. Save your place before you ask anything, never in the scratchpad: in the research folder's current-state file when there is one, else in `.gaia/local/runs/<branch>/STATE.md`, or in `.gaia/local/runs/session-<session id>/STATE.md` on the default branch or a detached HEAD with no run folder.
-3. Before you write it, read `.claude/doctrine/execution.md` `## Run folder`: it says what STATE.md holds and how to rewrite it.
+3. Before you write the file, read `.claude/doctrine/execution.md` `## Run folder`.
 4. With a person present, ask one `AskUserQuestion` (header `Checkpoint`) with exactly two options, `Continue here` and `Clear and resume`, the recommended one first and marked `(Recommended)`, with a one-line reason.
 
 ## Recommending

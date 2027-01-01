@@ -50,7 +50,7 @@
 # hashed off-grammar branch. On EnterWorktree onto the harness's worktree
 # spelling, a line naming the rename to the canonical branch precedes the key
 # line. Nothing is written to stderr and every path exits
-# 0: any failure means no injection.
+# 0: a failure means no doctrine, and a pending lead text is still printed.
 #
 # Dedupe: a per-session marker under <main root>/.gaia/local/cache holds the
 # last injected key. startup and PostToolUse skip when it matches; clear,
@@ -67,7 +67,7 @@
 # note, and the run's STATE.md follows the doctrine, cut to what fits under
 # Claude Code's 10,000-character additionalContext cap
 # (.claude/hooks/lib/run-state-inject.sh says which file and how it is cut).
-# Both are built anew for each compaction, from the file as it is on disk. A
+# STATE.md is read from disk at each compaction. A
 # default-branch session in the main checkout gets the note and its
 # `session-<id>` STATE.md, without the doctrine. STATE.md needs jq and a
 # well-formed session id; without them the note comes without it.
@@ -159,7 +159,7 @@ fi
 compaction_state_line=""
 if [ "$event" = SessionStart ] && [ "$source" = compact ]; then
   lead_text="This session was just compacted: what you know from before is a summary. Any figure you have for how full the context is predates the compaction and is out of date. Never quote a file from the summary: read the file again first."
-  compaction_state_line=" Check limits and rulings in the run's STATE.md below before you act on them."
+  compaction_state_line=" Check limits and decisions in the run's STATE.md below before you act on them."
   lead_text_pending=1
 fi
 

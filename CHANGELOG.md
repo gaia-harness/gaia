@@ -12,7 +12,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Added
 
-- **Claude picks up more reliably after a compaction:** each time Claude Code compacts a session, GAIA now tells Claude that what it remembers is a summary, that any context figure from before is out of date, and to read a file again before quoting it. The saved state of a longer task now puts the limits you set first and is updated when a fact arises, so Claude can check a limit you gave early on even after several compactions (#3999).
+- **Claude picks up more reliably after a compaction:** each time Claude Code compacts a session, GAIA now tells Claude that what it remembers is a summary, that any context figure from before is out of date, and to read a file again before quoting it. The saved state of a longer task now starts with the limits you set and is updated when a fact arises, so Claude can check a limit you gave early on even after several compactions (#3999).
 
 ## [2.4.9] - 2027-01-01
 

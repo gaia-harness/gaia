@@ -25,7 +25,7 @@ In a worktree, `.gaia/local` is the main checkout's, and Edit, Write, heredocs, 
 
 ### STATE.md
 
-After every compaction a hook puts this file back as it is on disk, cut at the end when it is too long. So keep it current, at most 4 KB, rewritten in place, in this order:
+After every compaction a hook puts this file, as it is on disk, back in your context, cut at the end when it is too long. So keep it current, at most 4 KB, rewritten in place, in this order:
 
 1. Limits set for the session, such as a cost cap, a stop point or something not to touch, and who set each.
 2. The goal, and the decisions: made, with who made them, and open.

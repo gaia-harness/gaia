@@ -44,8 +44,7 @@ resolve_physical() {
 # Decides whether the Bash command just run added a linked worktree under a
 # .claude/worktrees/ directory and, if so, builds $lead_text. Advisory only: a
 # command it cannot parse, a path git does not list, or a tree elsewhere leaves
-# $lead_text empty. The repository and the relative-path base come from the -C
-# directory or the payload cwd, never this process's own.
+# $lead_text empty.
 compute_backstop() {
   local invocation_regex tail_text base_directory repo_directory word target_word target
   local count index porcelain line record record_physical in_match=0 branch="" detached=0
