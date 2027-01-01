@@ -731,7 +731,7 @@
       "kind": "file",
       "scope": "main-only",
       "keyed_by": null,
-      "why": "Empty per-session marker written by setup-question-inject.sh so the question whether to run /setup-gaia is asked once per session. Anchored to the main root so a session moving between the main checkout and a worktree sees one marker. The window matches how long Claude Code keeps a session resumable by default, so a resumed session is not asked again.",
+      "why": "Empty per-session marker written by setup-question-inject.sh so the question whether to run /setup-gaia is asked once per session. Anchored to the main root so a session moving between the main checkout and a worktree sees one marker. Each later prompt refreshes the marker, and the window matches how long Claude Code keeps a session resumable by default, so a resumed session is not asked again.",
       "writer": "code",
       "retention": {
         "class": "age",

@@ -101,7 +101,12 @@ if [ -f "$running" ] && [ -n "$(find "$running" -mmin -120)" ]; then exit 0; fi
 if autonomy_active "$cwd"; then exit 0; fi
 
 marker="$main_root/.gaia/local/cache/setup-question.$session_id"
-if [ -e "$marker" ]; then exit 0; fi
+# The reaper ages the marker by mtime, and a session stays resumable from its
+# last use, not from when it was asked.
+if [ -e "$marker" ]; then
+  touch "$marker"
+  exit 0
+fi
 mkdir -p "${marker%/*}" || exit 0
 : >"$marker" || exit 0
 

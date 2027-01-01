@@ -77,6 +77,16 @@ forget() { rm -rf "$REPO/.gaia/local"; }
   asks
 }
 
+@test "a later prompt keeps the session's marker from aging out" {
+  local marker="$REPO/.gaia/local/cache/setup-question.$SESSION"
+  submit "hello"
+  asks
+  touch -t 202001010000 "$marker"
+  submit "and then?"
+  silent
+  [ -n "$(find "$marker" -mmin -5)" ]
+}
+
 @test "an unfinished or unreadable setup state still asks" {
   local state
   for state in '{"completed_at":null,"completed_steps":["install-tools"]}' '{"completed_at":' '' \
