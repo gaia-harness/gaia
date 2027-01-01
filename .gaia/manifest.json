@@ -736,6 +736,7 @@
     "apps/web/test/same-layout.ts": "owned",
     "apps/web/test/setup.browser.ts": "owned",
     "apps/web/test/setup.story-dark.ts": "owned",
+    "apps/web/test/setup.storybook.ts": "owned",
     "apps/web/test/setup.ts": "owned",
     "apps/web/test/story-a11y-opt-out-fixture.test.tsx": "owned",
     "apps/web/test/story-a11y-opt-out.test.tsx": "owned",
