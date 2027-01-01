@@ -25,7 +25,8 @@
 #      generator that drops an entry while still agreeing with itself. The
 #      handler comparison covers PreToolUse only, where every guard lives.
 #
-# Exit 0 clean, 1 drift or a missing entry (the file and entry are named),
+# Exit 0 clean, 1 drift, a missing entry or, with `--staged`, an unstaged
+# generated file (the file and entry are named),
 # 2 when the check cannot run (no jq, no CLI bundle, unreadable registry).
 #
 # Bash 3.2 compatible; BSD and GNU tools.
