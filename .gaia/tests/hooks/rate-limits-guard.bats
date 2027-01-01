@@ -8,8 +8,7 @@
 # trust the plan tier in the account profile. A session's own tools must not
 # write, move, delete or forge a reading or a marker, run the CLI's write verb,
 # or change the tier. The guard refuses the natural spellings and allows
-# reading. Piping a crafted payload into the statusline script is a stated
-# residual the guard does not read.
+# reading.
 
 setup() {
   . "$BATS_TEST_DIRNAME/helpers/run-hook.sh"
@@ -180,9 +179,6 @@ EOF3
   for tool in Write Edit MultiEdit; do
     allow_text "$tool" "$PROFILE" '{"mcpServers":{"example":{"command":"x"}}}' || return 1
   done
-
-  # A payload piped into the statusline is denied by the context writer arm.
-  refuse_command Bash "echo '$WRITE_JSON' | .gaia/statusline/gaia-statusline.sh" || return 1
 
   # With jq absent the guard still allows the read and refuses every payload
   # carrying one of the guarded literals (exit 2).

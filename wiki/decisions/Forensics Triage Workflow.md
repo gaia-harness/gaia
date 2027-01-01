@@ -71,7 +71,7 @@ Deny matches on file names, exact files and directories compare case-insensitive
 | `.github/workflows/`                  | Workflow files; covers self-modification of the triage workflow itself. |
 | `.claude/hooks/`, `.claude/skills/gaia-usage/`, `.gaia/statusline/`, `.githooks/`, `.claude/settings.json`, `.claude/settings.local.json`, `.gaia/cli/gaia`, `.gaia/cli/gaia-maintainer` | Run on their own once a branch is checked out locally (Claude Code hooks and the settings that register them, the usage mod, the statusline, git hooks, and the CLI bundles they call). The workflow pushes a fix branch before anyone reads it, so it never edits them. |
 | `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `.npmrc`, `.pnpmfile.cjs`, `.pnpmfile.mjs` | Matched by file name at any depth, even under an allowlisted directory: pnpm runs lifecycle scripts from every workspace member's manifest and reads hooks and settings from the rest. |
-| `plugin.json`, `hooks.json` | Matched by file name at any depth, even under an allowlisted directory: either one makes a skill folder load code by itself. |
+| `plugin.json`, `hooks.json` | Matched by file name at any depth, even under an allowlisted directory: `plugin.json` makes Claude Code load a skill folder as a plugin, and `hooks.json` names the code that plugin runs, so an edit to either can add code. |
 
 Everything else, including `.github/forensics/` (the triage harness itself) and the rest of `.github/`, is denied by default as `default-deny-unenumerated` and needs no denylist row.
 

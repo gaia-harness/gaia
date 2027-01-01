@@ -9,6 +9,7 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {execFileSync} from 'node:child_process';
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -162,6 +163,47 @@ describe('run with non-web members', () => {
 
     expect(run(['--check', '--repo-root', root])).toBe(0);
     expect(stdoutText()).not.toContain('stub-stale');
+  });
+
+  test('a usage mod copy in a member with no full settings is drift, and sync removes it and keeps the hand-written settings', () => {
+    const copies = ['apps/api', 'tools/tool'].map((memberPath) =>
+      path.join(root, memberPath, '.claude/skills/gaia-usage/hooks/register.js')
+    );
+
+    run(['--repo-root', root]);
+
+    for (const copy of copies) {
+      mkdirSync(path.dirname(copy), {recursive: true});
+      writeFileSync(copy, '// old\n');
+      expect(run(['--check', '--repo-root', root])).toBe(1);
+      expect(run(['--repo-root', root])).toBe(0);
+      expect(existsSync(copy)).toBe(false);
+      expect(run(['--check', '--repo-root', root])).toBe(0);
+    }
+
+    expect(readFileSync(file('tools/tool'), 'utf8')).toBe(HAND_WRITTEN);
+  });
+
+  test('sync names the full settings a member kept after it stopped taking them, and leaves the file', () => {
+    const command = '"$(git rev-parse --show-toplevel)/.claude/hooks/a.sh"';
+
+    writeFileSync(
+      path.join(root, '.claude/settings.json'),
+      JSON.stringify({
+        hooks: {PreToolUse: [{hooks: [{command, type: 'command'}]}]},
+      })
+    );
+    run(['--repo-root', root]);
+    expect(process.stderr.write).not.toHaveBeenCalled();
+    const before = readFileSync(file('libs/optin'), 'utf8');
+
+    writeMember(root, 'optin', 'libs/optin', {});
+
+    expect(run(['--repo-root', root])).toBe(0);
+    expect(process.stderr.write).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('libs/optin/.claude/settings.json looks like')
+    );
+    expect(readFileSync(file('libs/optin'), 'utf8')).toBe(before);
   });
 
   test('a stale full file on an opted-in member is drift', () => {

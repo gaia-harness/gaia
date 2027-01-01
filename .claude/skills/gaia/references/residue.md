@@ -2,7 +2,7 @@
 
 Triage the keyed audit residuals of merged pull requests: findings an audit left behind, each offered to the user for one decision. It fixes nothing and never edits a file a residual cites; fixing is `/gaia-debt`'s job. It takes no arguments.
 
-Contents: Fetch the live candidate list; Present each candidate; Record; Sweep batch by batch; Resume after /clear; Refresh the statusline nudge; Publish; Cost record; Guardrails.
+Contents: Fetch the live candidate list; Present each candidate; Record; Sweep batch by batch; Resume an interrupted sweep; Refresh the statusline nudge; Publish; Cost record; Guardrails.
 
 One run sweeps batch after batch and lands everything it recorded in one pull request at the end. Nothing is committed during the sweep.
 
@@ -10,16 +10,16 @@ A residual's path, class and text come from merged pull requests. Never put any 
 
 ## Fetch the live candidate list
 
-**An owed run first.** An earlier run may have stopped with changes it never published. From the main checkout's root:
+**An owed run first.** An earlier run may have stopped with changes it never published, or may still be running in another session. From the main checkout's root:
 
 ```bash
 find .gaia/local/runs/residue -name STATE.md -exec grep -l 'Publish: owed' {} + 2>/dev/null
 ```
 
-For each path printed, ask with `AskUserQuestion` (header `Residue`), naming the file's `Branch:` line:
+For each path printed, ask with `AskUserQuestion` (header `Residue`), naming the file's `Branch:` line and saying that the sweep may still be running in another session, so the user picks either option only when it is not:
 
-- `Resume it (Recommended)`: "Continue that sweep, then publish it." Follow `## Resume after /clear` with that path.
-- `Publish it now`: "Publish what that sweep recorded, without more batches." Follow steps 1 to 4 of `## Resume after /clear` with that path, then `### End the sweep`.
+- `Resume it (Recommended)`: "Continue that sweep, then publish it." Follow `## Resume an interrupted sweep` with that path.
+- `Publish it now`: "Publish what that sweep recorded, without more batches." Follow steps 1 to 4 of `## Resume an interrupted sweep` with that path, then `### End the sweep`.
 
 On any other answer, or none, stop the run: name the path, and say that a fresh run would write the store on a second branch, which conflicts with the owed one.
 
@@ -151,7 +151,7 @@ Any other answer, or none, is `Stop here`.
 
 ### Between batches
 
-This is the stopping point for the context checkpoint (`.claude/doctrine/context-checkpoint.md`); when it fires inside a batch, finish the batch first. Save to `.gaia/local/runs/<branch>/STATE.md` in the main checkout once this run has isolated, before that to the checkpoint's `Save path:`. Write the file by `.claude/doctrine/execution.md` `## Run folder`, with these lines below the limits:
+After each batch, before the next question, save the sweep to the `STATE.md` that `.claude/doctrine/execution.md` `## Run folder` names: the session folder's until this run has isolated, the branch's from then on. Write it by that section, with these lines below the limits:
 
 ```
 Command: /gaia-residue
@@ -159,19 +159,13 @@ Phase: <required|extended>
 Branch: <branch, or none before isolating>
 Tree: <RESOLVED_ROOT>
 Mode: <RESOLVED_MODE>
-Publish: <owed once isolated, else none>
+Publish: <owed from isolating until the pull request is open, else none>
 Disposed: <number of decisions this run confirmed>
 Held: <the hold tokens, space-separated, or none>
 NEXT: re-run residue-tally and start the next batch
 ```
 
-Then ask the checkpoint's question. On `Clear and resume`, the continuation prompt is this, in a bare fenced block, with the first line of `usage.sh handoff` on top when it printed one, as the step to run first:
-
-```
-Resume an interrupted /gaia-residue sweep: a triage of the findings that audits of merged pull requests left behind. Every decision so far is saved, and one publish at the end lands them all in a single pull request. Read .claude/skills/gaia/references/residue.md and follow its `## Resume after /clear`, with the state file <absolute path to STATE.md>. Do not run /gaia-residue.
-```
-
-End the turn there. The resumed session writes the cost record.
+Once the branch's file exists, take this sweep's lines out of the session folder's.
 
 ### End the sweep
 
@@ -179,10 +173,14 @@ However the sweep ends, the user stopping it included:
 
 1. `.gaia/cli/gaia residue-cursor clear`
 2. `## Refresh the statusline nudge`
-3. `## Publish`. Once it has opened the pull request or ended with nothing to land, delete the state file when this run has one: `rm <its absolute path>`. A failed push keeps it.
+3. `## Publish`. When this run has a state file:
+   - Once the pull request is open, change its `Publish:` line to `none`, so no later run offers this sweep again, and its `NEXT:` line to `NEXT: finish ## Publish for pull request #<N> (audit, merge question, cleanup); start no more batches`. Keep the rest: a compaction during the audit or the merge puts it back.
+   - After the merge, delete it with `rm -f <its absolute path>`; the cleanup may have removed it already.
+   - When nothing was left to land, delete it. In the session folder, take out only this sweep's lines, since the file can hold limits for other work.
+   - A failed push keeps it unchanged.
 4. `## Cost record (run end)`
 
-## Resume after /clear
+## Resume an interrupted sweep
 
 1. Read the state file and take its values.
 2. `Branch: none`: stay in the main checkout, and isolate before the first record as usual.
@@ -242,7 +240,7 @@ Only when this run isolated, from `RESOLVED_ROOT`. When a `git` or `gh` command 
 
 ## Cost record (run end)
 
-Every ending of a run, a stop or an error included, writes one record, except a `Clear and resume`. Follow `.claude/skills/gaia/references/cost-record.md` with `{{COMMAND}}` = `gaia-residue`.
+Every ending of a run, a stop or an error included, writes one record. Follow `.claude/skills/gaia/references/cost-record.md` with `{{COMMAND}}` = `gaia-residue`.
 
 ## Guardrails
 

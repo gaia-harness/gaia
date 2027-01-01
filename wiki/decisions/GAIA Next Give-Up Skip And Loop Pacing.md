@@ -2,7 +2,7 @@
 type: decision
 status: active
 created: 2026-12-01
-updated: 2026-12-30
+updated: 2027-01-01
 promoted_at: 2026-12-01T09:05:51Z
 promoted_hash: sha256:7b22bac053d1a41d936965d7461d1af34cdb6eeccc3543a83b81177904a6ee3c
 pr_number: 3960
@@ -23,4 +23,4 @@ A `/loop` running `/gaia-next` skips a pull request this session already gave up
 - **A checks-running ending is a wait, not a give-up.** A required check that never started (queued with no runner, or Expected with no run while no other GitHub Actions job runs on the head), or one that came back `STALE_CHECK` after its job was restarted, is not running, so it takes the no-progress ending and is skipped like any other stuck pull request. A person's `Stop here` answer to the audit's question is the exception: in a pull request job or a debt job, it records a give-up even while a required check runs. Otherwise a running check records nothing and wakes a self-paced loop 300 seconds out so the next wake finds the checks finished; every other continuing ending wakes 60 seconds out, because `ScheduleWakeup`'s own idle default of 20 to 30 minutes would stall a loop with work queued, and the command cannot know the next job without picking.
 - **Failures stop a self-paced loop.** A failed pick or worktree, or a step 1 ending, calls `ScheduleWakeup` with `stop: true`, so the loop does not wake into the same failure; a step 1 ending for a missing hook script calls nothing. A fixed-interval loop keeps its cron interval throughout.
 - **`/goal` stays out of the queue driver.** A goal ends on a model's reading of the transcript, which would replace the picker's deterministic stop outputs, so a human may set one for a single job but GAIA never runs `/gaia-next` under it.
-- **A backgrounded loop keeps its readings.** A probe on Claude Code 2.1.333 showed an unattached `claude --bg` session's statusline kept rendering fresh context and usage figures, so the red-band handoff and the usage pause keep working there; no change was needed.
+- **The usage pause in a backgrounded loop depends on the usage mod.** The pause acts only on the reading that mod stores ([[Per-session Rate-limit Reading And Dispatch Checkpoint]]), whatever the status bar does. The mod has not been tested in an unattended `claude --bg` session; where it does not run, such a loop never pauses for usage.

@@ -229,7 +229,6 @@ describe('accepts', () => {
     '.gaia/scripts/audit-triage-lib.sh',
     '.gaia/scripts/branch-authorship-lib.sh',
     '.gaia/scripts/branch-name-lib.sh',
-    '.gaia/scripts/context-checkpoint-lib.sh',
     '.gaia/scripts/exclusive-lock-lib.sh',
     '.gaia/scripts/main-root-lib.sh',
     '.gaia/scripts/session-id-lib.sh',

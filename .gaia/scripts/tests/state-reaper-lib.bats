@@ -16,7 +16,7 @@ bats_require_minimum_version 1.5.0
 
 FIXTURE_REGISTRY='{
   "entries": [
-    {"id": "context", "path": "cache/shared/context/", "match": "prefix", "kind": "dir",
+    {"id": "effort", "path": "cache/shared/effort/", "match": "prefix", "kind": "dir",
      "retention": {"class": "age", "days": 7, "types": ["file"], "names": ["*.json", "*.json.tmp.*"]}},
     {"id": "shared", "path": "cache/shared/", "match": "prefix", "kind": "dir", "retention": {"class": "age", "days": 7}},
     {"id": "settings", "path": "settings.json", "match": "exact", "kind": "file", "retention": {"class": "keep"}},
@@ -349,7 +349,7 @@ EOF
 @test "a candidate is reaped only by the row its path classifies to" {
   make_main
   snap
-  put cache/shared/context/x.json 8
+  put cache/shared/effort/x.json 8
   put cache/shared/dead.txt 8
   put cache/shared/old.bin 8
   age cache/shared 8
@@ -360,7 +360,7 @@ EOF
   put cache/file/renders.json 8
   age cache/directory 8
   reap shared
-  present cache/shared/context/x.json
+  present cache/shared/effort/x.json
   present cache/shared/dead.txt
   absent cache/shared/old.bin
   reap scratch
@@ -372,24 +372,24 @@ EOF
   [ "$(gaia_reaper_classify cache/directory/renders.json dir)" = unknown ]
   [ "$(gaia_reaper_classify cache/shared/dead.txt file)" = residue ]
   [ "$(gaia_reaper_classify scratch/old-root dir)" = report-only ]
-  [ "$(gaia_reaper_classify cache/shared/context/x.json file)" = context ]
+  [ "$(gaia_reaper_classify cache/shared/effort/x.json file)" = effort ]
 }
 
 @test "an age row's types and names filters leave other shapes alone" {
   make_main
   snap
-  put cache/shared/context/x.json
-  put cache/shared/context/x.json.tmp.123
-  put cache/shared/context/x.txt
-  put cache/shared/context/subdirectory/inner.json
-  ln -s x.txt "$LOCAL/cache/shared/context/link.json"
-  age cache/shared/context 8
-  reap context
-  absent cache/shared/context/x.json
-  absent cache/shared/context/x.json.tmp.123
-  present cache/shared/context/x.txt
-  present cache/shared/context/subdirectory/inner.json
-  present cache/shared/context/link.json
+  put cache/shared/effort/x.json
+  put cache/shared/effort/x.json.tmp.123
+  put cache/shared/effort/x.txt
+  put cache/shared/effort/subdirectory/inner.json
+  ln -s x.txt "$LOCAL/cache/shared/effort/link.json"
+  age cache/shared/effort 8
+  reap effort
+  absent cache/shared/effort/x.json
+  absent cache/shared/effort/x.json.tmp.123
+  present cache/shared/effort/x.txt
+  present cache/shared/effort/subdirectory/inner.json
+  present cache/shared/effort/link.json
 }
 
 # bats test_tags=protected

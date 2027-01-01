@@ -21,9 +21,8 @@
 # the path gaia_next_give_up_file prints:
 #   {"schema":1,"session_id","branch","pr","head","updated_at","recorded_at"}
 #
-# Sourcing defines functions and a variable and runs no external command. It
-# deliberately does not source the context libraries: the protected-folder guard
-# lists every library that loads the context writer. Bash 3.2 compatible.
+# Sourcing defines functions and a variable and runs no external command.
+# Bash 3.2 compatible.
 
 _gaia_next_give_up_directory="${BASH_SOURCE[0]%/*}"
 [ "$_gaia_next_give_up_directory" = "${BASH_SOURCE[0]}" ] && _gaia_next_give_up_directory="."

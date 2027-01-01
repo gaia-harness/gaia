@@ -274,6 +274,53 @@ regenerate() {
   [ "$status" -eq 0 ]
 }
 
+@test "the hook refuses an unstaged overlay, root mod or removed mod copy, naming the file" {
+  local overlay=apps/web/.claude/settings.overlay.json mod=.claude/skills/gaia-usage/hooks/register.js
+  build_tree
+  mkdir -p "$TREE/.claude/skills"
+  cp -R "$REPO_ROOT/.claude/skills/gaia-usage" "$TREE/.claude/skills/"
+  printf '{}\n' >"$TREE/$overlay"
+  regenerate
+  git -C "$TREE" add -A
+  git -C "$TREE" commit --quiet -m "mod"
+
+  printf '{"permissions":{"allow":["Bash(ls)"]}}\n' >"$TREE/$overlay"
+  regenerate
+  git -C "$TREE" add apps/web/.claude/settings.json
+  run_hook
+  [ "$status" -ne 0 ]
+  grep -qF -- "$overlay differs from the index" <<<"$output"
+  git -C "$TREE" add "$overlay"
+  run_hook
+  [ "$status" -eq 0 ]
+
+  printf '// changed\n' >>"$TREE/$mod"
+  regenerate
+  git -C "$TREE" add apps/web/.claude/skills
+  run_hook
+  [ "$status" -ne 0 ]
+  grep -qF -- "drift: $mod differs from the index" <<<"$output"
+  git -C "$TREE" add "$mod"
+  run_hook
+  [ "$status" -eq 0 ]
+  git -C "$TREE" commit --quiet -m "changed mod"
+
+  jq 'del(.stack)' "$TREE/apps/web/gaia.package.json" >"$TREE/changed.json"
+  mv "$TREE/changed.json" "$TREE/apps/web/gaia.package.json"
+  git -C "$TREE" add apps/web/gaia.package.json
+  run_hook
+  [ "$status" -ne 0 ]
+  grep -qF -- "packages sync-settings" <<<"$output"
+  regenerate
+  [ ! -e "$TREE/apps/web/$mod" ]
+  run_hook
+  [ "$status" -ne 0 ]
+  grep -qF -- "apps/web/$mod is current on disk" <<<"$output"
+  git -C "$TREE" add apps/web/.claude/skills
+  run_hook
+  [ "$status" -eq 0 ]
+}
+
 @test "the hook refuses an unstaged registry edit that drops the last package owing generated files" {
   build_tree
   jq '.permissions.deny += ["Edit(extra/**)"]' "$TREE/.claude/settings.json" >"$TREE/changed.json"

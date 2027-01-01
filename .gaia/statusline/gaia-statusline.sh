@@ -4,8 +4,8 @@
 # Reads JSON from stdin (Claude Code convention), prints a single line: the
 # left side, then the GAIA nudges right-aligned beside it. Each side lives in
 # its own sourced sibling, gaia-statusline-left.sh and gaia-statusline-right.sh;
-# this script resolves the session's state, writes the context reading, picks
-# the left side, and composes the two.
+# this script resolves the session's state, picks the left side, and composes
+# the two.
 #
 # Left-side resolution (first match wins):
 #   1. User has `statusLine.command` in `~/.claude/settings.json` → run that
@@ -16,10 +16,9 @@
 #      windows).
 #   3. Last resort, when that cannot render → bare "Claude Code" label.
 #
-# Whatever the left side is, the right side always renders, and every render
-# also writes the session's context reading for the context checkpoint hook (see
-# context-reading.sh). The usage windows are only drawn, never written (see
-# rate-limits-reading.sh).
+# Whatever the left side is, the right side always renders. The context
+# percentage and the usage windows are only drawn, never written (see
+# rate-limits-reading.sh for the windows).
 #
 # The hot path stays no-network: no network calls, no `pnpm` calls. It is no
 # longer under 50ms, and that target is retired rather than quietly missed:
@@ -59,21 +58,15 @@ input=$(cat)
 # linked worktrees either, so the install path is the only checkout there --
 # which keeps a scaffolded-but-not-yet-`git init` project rendering.
 # One jq call extracts every stdin field this script uses (session directory,
-# project directory, transcript path, the context reading, model and effort, the usage
-# windows); fields are joined by a control character no value contains. The percentage is rounded to
-# six decimals so the writer's validation accepts it; a field that is absent or
+# the context percentage, model and effort, the usage windows); fields are
+# joined by a control character no value contains, and a field that is absent or
 # the wrong type comes out empty. Silent on jq failure: every field then reads
-# empty, nothing is written, and the render continues. Indexing a non-object
+# empty and the render continues. Indexing a non-object
 # throws and would fail the whole call, so `context_window`, `rate_limits` and
 # its windows are narrowed before they are read.
 session_id=""
 session_directory=""
-project_directory=""
-transcript_path=""
-model_id=""
 context_percentage=""
-context_window_size=""
-context_used_tokens=""
 model_name=""
 effort_level=""
 five_hour_percentage=""
@@ -82,33 +75,24 @@ seven_day_percentage=""
 seven_day_resets_at=""
 fields=$(printf '%s' "$input" | jq -r '
   def printable_string: if type == "string" then gsub("[\u0000-\u001f]"; "") else "" end;
-  def usage_percentage: if type == "number" and . >= 0 and . <= 999 then (round | tostring) else "" end;
+  def whole_percentage: if type == "number" and . >= 0 and . <= 999 then (round | tostring) else "" end;
   def epoch_seconds: if type == "number" and . >= 1 and . <= 999999999999 then (floor | tostring) else "" end;
   (.rate_limits | if type == "object" then . else {} end) as $rate_limits
   | ($rate_limits.five_hour | if type == "object" then . else {} end) as $five_hour
   | ($rate_limits.seven_day | if type == "object" then . else {} end) as $seven_day
   | (.context_window | if type == "object" then . else {} end) as $context
-  | (if ($context.used_percentage | type) == "number" and $context.used_percentage >= 0 and $context.used_percentage <= 999
-     then ($context.used_percentage * 1000000 | round) / 1000000 else null end) as $percentage
-  | (if ($context.context_window_size | type) == "number" and $context.context_window_size >= 1 and $context.context_window_size <= 999999999999
-     then ($context.context_window_size | floor) else null end) as $window_size
   | [ (.session_id | printable_string),
       ((.workspace.current_dir // .cwd) | printable_string),
-      ((.workspace.project_dir // .workspace.current_dir // .cwd) | printable_string),
-      (.transcript_path | printable_string),
-      (if $percentage != null and $window_size != null then ($percentage | if . < 0.001 then "0" else tostring end) else "" end),
-      (if $percentage != null and $window_size != null then ($window_size | tostring) else "" end),
+      ($context.used_percentage | whole_percentage),
       (.model.display_name | printable_string),
-      (.model.id | printable_string),
       (.effort.level | printable_string),
-      ($five_hour.used_percentage | usage_percentage),
+      ($five_hour.used_percentage | whole_percentage),
       ($five_hour.resets_at | epoch_seconds),
-      ($seven_day.used_percentage | usage_percentage),
+      ($seven_day.used_percentage | whole_percentage),
       ($seven_day.resets_at | epoch_seconds) ]
   | join("\u001f")' 2>/dev/null) || fields=""
-IFS=$'\037' read -r session_id session_directory project_directory transcript_path context_percentage context_window_size model_name model_id effort_level five_hour_percentage five_hour_resets_at seven_day_percentage seven_day_resets_at <<<"$fields"
+IFS=$'\037' read -r session_id session_directory context_percentage model_name effort_level five_hour_percentage five_hour_resets_at seven_day_percentage seven_day_resets_at <<<"$fields"
 [ -n "$session_directory" ] || session_directory="$PROJECT_ROOT"
-[ -n "$project_directory" ] || project_directory="$session_directory"
 
 if [ -f "$GAIA_DIRECTORY/scripts/main-root-lib.sh" ]; then
   # shellcheck source=/dev/null
@@ -129,84 +113,6 @@ if command -v gaia_is_linked_worktree >/dev/null 2>&1; then
   if gaia_is_linked_worktree "$session_directory"; then
     IS_WORKTREE="true"
   fi
-fi
-
-# ---------- Context reading (written on every render) ----------
-# The context checkpoint hook reads the main session's context from a file only
-# this script can produce, so the write comes first: before the left side,
-# before any early exit, and regardless of IS_WORKTREE, GAIA_STATUSLINE_NESTED
-# or the right side's setup-gaia gating. A sibling that is absent (an older checkout)
-# or a write that fails never prints and never stops the render. The lib is
-# sourced as "$GAIA_DIRECTORY/scripts/...", not from SCRIPT_DIRECTORY: a maintainer wrapper
-# execs a patched copy that sits in a different directory.
-# The compaction point is resolved here (why: context-checkpoint-lib.sh
-# header), with project settings read from the payload's project directory,
-# never this process's working directory.
-if [ -f "$GAIA_DIRECTORY/scripts/context-checkpoint-lib.sh" ]; then
-  # shellcheck source=/dev/null
-  . "$GAIA_DIRECTORY/scripts/context-checkpoint-lib.sh" 2>/dev/null || true
-fi
-if [ -f "$GAIA_DIRECTORY/statusline/context-reading.sh" ]; then
-  # shellcheck source=/dev/null
-  . "$GAIA_DIRECTORY/statusline/context-reading.sh" 2>/dev/null || true
-fi
-# used_tokens is the input side of the session's latest main-thread request
-# (input plus cache read plus cache creation), the count Claude Code's own
-# meter shows, read from the last assistant usage in the transcript's tail;
-# only the tail is read, since the file grows to megabytes. Never the
-# payload's total_input_tokens, which is cumulative. When the transcript gives
-# no count (including right after a compaction, before the next reply), the
-# fallback is used_percentage times the auto-compact setting capped at the
-# window: Claude Code's percentage is a share of that setting (its meter
-# reads "204.3K of 400K" on a 1M window), so multiplying by the window would
-# overstate it 2.5x. With no setting (an older lib) the window stands in.
-# Lines from the end: a turn's tool results and progress entries sit after
-# its last assistant entry, and 64 lines reach past a parallel batch of them.
-GAIA_STATUSLINE_TRANSCRIPT_TAIL_LINES=64
-context_compaction_setting_tokens=""
-context_compaction_tokens=""
-context_used_tokens=""
-context_used_tokens_source=""
-if [ -n "$context_window_size" ] && command -v gaia_context_compaction_setting >/dev/null 2>&1; then
-  context_compaction_setting_tokens=$(gaia_context_compaction_setting "$context_window_size" "$model_id" "$project_directory" 2>/dev/null) || context_compaction_setting_tokens=""
-  [ -z "$context_compaction_setting_tokens" ] ||
-    context_compaction_tokens=$(gaia_context_compaction_from_setting "$context_compaction_setting_tokens" "$context_window_size" 2>/dev/null) || context_compaction_tokens=""
-fi
-if [ -n "$context_percentage" ] && [ -n "$context_window_size" ]; then
-  if [ -n "$transcript_path" ] && [ -f "$transcript_path" ]; then
-    # fromjson? skips a line still being written; a sidechain entry or a
-    # synthetic message with zero usage is not the main thread's request, and a
-    # compact_boundary entry discards every usage before it (the figure is the
-    # pre-compaction context until the next reply lands).
-    context_used_tokens=$(tail -n "$GAIA_STATUSLINE_TRANSCRIPT_TAIL_LINES" "$transcript_path" 2>/dev/null | jq -nR '
-      def count: if type == "number" and . >= 0 then . else 0 end;
-      reduce (inputs | fromjson? | objects) as $entry (null;
-        if $entry.type == "system" and $entry.subtype == "compact_boundary" then null
-        elif $entry.type == "assistant" and $entry.isSidechain != true then
-          ((($entry.message.usage | objects
-            | ((.input_tokens | count) + (.cache_read_input_tokens | count) + (.cache_creation_input_tokens | count))
-            | select(. > 0 and . <= 999999999999) | floor)) // .)
-        else . end)
-      // empty' 2>/dev/null) || context_used_tokens=""
-    # The transcript is a file Claude's own tools can append to, so its figure
-    # is accepted only when it is not more than one percentage point below
-    # the payload's own percentage of the denominator, so a forged low usage
-    # can lower the guarded reading by at most one point.
-    if [ -n "$context_used_tokens" ]; then
-      if awk -v used="$context_used_tokens" -v percentage="$context_percentage" -v denominator="${context_compaction_setting_tokens:-$context_window_size}" 'BEGIN { exit !(used + 0 >= (percentage - 1) / 100 * denominator) }' 2>/dev/null; then
-        context_used_tokens_source=transcript
-      else
-        context_used_tokens=""
-      fi
-    fi
-  fi
-  if [ -z "$context_used_tokens" ]; then
-    context_used_tokens=$(awk -v percentage="$context_percentage" -v denominator="${context_compaction_setting_tokens:-$context_window_size}" 'BEGIN { printf "%d\n", percentage / 100 * denominator + 0.5 }' 2>/dev/null) || context_used_tokens=""
-    [ -z "$context_used_tokens" ] || context_used_tokens_source=percentage
-  fi
-fi
-if command -v gaia_statusline_write_context >/dev/null 2>&1; then
-  gaia_statusline_write_context "$STATE_ROOT" "$session_id" "$context_percentage" "$context_window_size" "$context_used_tokens" "$context_compaction_tokens" "$context_compaction_setting_tokens" "$context_used_tokens_source" >/dev/null 2>&1 || true
 fi
 
 # ---------- Usage windows ----------
@@ -264,7 +170,7 @@ if [ -z "$left" ] && [ -f "$GAIA_DIRECTORY/statusline/gaia-statusline-left.sh" ]
   # shellcheck source=/dev/null
   . "$GAIA_DIRECTORY/statusline/gaia-statusline-left.sh" 2>/dev/null || true
   if command -v gaia_statusline_left >/dev/null 2>&1; then
-    if gaia_statusline_left "$STATE_ROOT" "$session_directory" "$IS_WORKTREE" "$model_name" "$effort_level" "$context_percentage" "$context_window_size" "$context_used_tokens" "$_GAIA_RATE_LIMITS_FIVE_HOUR_PERCENTAGE" "$_GAIA_RATE_LIMITS_FIVE_HOUR_RESETS_AT" "$_GAIA_RATE_LIMITS_SEVEN_DAY_PERCENTAGE" "$_GAIA_RATE_LIMITS_SEVEN_DAY_RESETS_AT" "$rate_limits_now" "$context_compaction_tokens" 2>/dev/null; then
+    if gaia_statusline_left "$STATE_ROOT" "$session_directory" "$IS_WORKTREE" "$model_name" "$effort_level" "$context_percentage" "$_GAIA_RATE_LIMITS_FIVE_HOUR_PERCENTAGE" "$_GAIA_RATE_LIMITS_FIVE_HOUR_RESETS_AT" "$_GAIA_RATE_LIMITS_SEVEN_DAY_PERCENTAGE" "$_GAIA_RATE_LIMITS_SEVEN_DAY_RESETS_AT" "$rate_limits_now" 2>/dev/null; then
       left="$_GAIA_STATUSLINE_LEFT"
     fi
   fi

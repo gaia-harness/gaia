@@ -21,9 +21,15 @@ Never offer a smaller model: nothing verifies that a smaller model draws less fr
 Never ask.
 
 - At the warning band, chunk the work at the next phase boundary.
-- At the critical band, commit and push work that is at a clean point, bring STATE.md up to date by `.claude/doctrine/execution.md` `## Run folder` (write one when there is none), then stop with a continuation prompt naming the reset time. Under a self-pacing loop, schedule the wakeup after the reset.
+- At the critical band, commit and push work that is at a clean point, bring STATE.md up to date by `.claude/doctrine/execution.md` `## Run folder` (write one when there is none), then stop with a continuation prompt naming the reset time (`## The continuation prompt`). Under a self-pacing loop, schedule the wakeup after the reset.
 
 Outside such a loop nothing resumes the work after the reset; the continuation prompt is the only way back.
+
+## The continuation prompt
+
+1. Run `bash .gaia/scripts/usage.sh handoff`. When it prints lines, write them into STATE.md.
+2. Print one line: start a new session after the reset, with its time, and paste the prompt below.
+3. Print the prompt in a bare fenced block: the first line `handoff` printed, verbatim, as the step to run first, then the absolute path of the state file, the goal and the next step. The second line it printed is used only when the run's own record step never runs.
 
 ## Coordinated lane
 

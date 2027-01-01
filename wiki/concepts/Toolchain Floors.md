@@ -30,4 +30,4 @@ A machine below the git floor is not supported. Light audit review needs `git me
 
 ## Claude Code
 
-GAIA needs Claude Code 2.1.334 or later (`claude --version`; upgrade with `claude update`, then relaunch the session). The context bands sit below the point where Claude Code auto-compacts a session, and they assume the auto setting that 2.1.334 brings to most 1M-context models, compaction near 400K tokens; on an older client the checkpoint hands a session off long before it would compact. Nothing checks it: it is a documented minimum, not a row in `.gaia/toolchain-floors.tsv`.
+GAIA needs Claude Code 2.1.358 or later (`claude --version`; upgrade with `claude update`, then relaunch the session). The usage readings were proven on that version, and Claude Code's changelog does not say when it began to hand them to mods, so an older one may give no usage warnings. Claude Desktop brings its own Claude Code: an older app has to be updated. Nothing checks it: it is a documented minimum, not a row in `.gaia/toolchain-floors.tsv`.

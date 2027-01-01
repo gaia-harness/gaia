@@ -1,8 +1,7 @@
 # shellcheck shell=bash
 #
-# The picker's usage pause. Before any queue tier, and after the context band
-# handoff, a session whose own 5-hour or 7-day usage reading is at or past its
-# human-set line takes no new job: the picker prints a `pause` object instead.
+# The picker's usage pause. Before any queue tier, a session whose own 5-hour or
+# 7-day usage reading is at or past its human-set line takes no new job: the picker prints a `pause` object instead.
 # The lines come from the autonomy switch file (autonomy_usage_line in
 # autonomy-lib.sh, 90 by default) and apply whatever the switch says; the
 # session's own windows come from `rate-limits.sh windows`, which never falls

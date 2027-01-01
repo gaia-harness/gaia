@@ -45,15 +45,13 @@ Both triggers also drop stash entries. The stack is shared by every worktree, so
 
 State that only GAIA's own hooks, scripts and audit driver, or a human, may write lives in `.gaia/local/protected/`, and placing a file there protects it from Claude's tools by every spelling the guard covers. `.gaia/state-registry.json` lists the occupants, and a new one still needs its own row there to carry a scope.
 
-`block-audit-loop-write.sh` guards the folder as a whole by prefix, so a file added later is protected by where it sits, with no edit to the guard. The hook's header owns the covered and not-covered spellings. `mkdir` stays allowed, so creating the folder or a directory inside it is not a write. The hook-launched reaper prunes spent entries, and a human edits it from a terminal outside Claude Code. Claude never writes or deletes there, and the same guard denies it executing the reaper.
+`block-audit-loop-write.sh` guards the folder as a whole by prefix, so a file added later is protected by where it sits, with no edit to the guard. The hook's header owns the covered and not-covered spellings. `mkdir` stays allowed, so creating the folder or a directory inside it is not a write. The hook-launched reaper prunes spent entries, and a human edits it from a terminal outside Claude Code. Claude never writes or deletes there, except as `## Deciding by hand` says, and the same guard denies it executing the reaper.
+
+The effort readings under `cache/shared/effort/`, which [[Usage Ledger]] explains, and the usage readings ([[Per-session Rate-limit Reading And Dispatch Checkpoint]]) are guarded cache outside the protected folder: the same guard denies Claude tool writes to them and running their writers from Bash or Monitor.
 
 ## Machine-local settings
 
-`.gaia/local/protected/checkpoint-override.json` is a machine-local override of the context checkpoint line, hand-edited by a human. It is not a `.gaia/project.json` key because teammates can run different models with different context windows, so the line is a per-machine choice (see [[Project Config]]). A value outside the accepted range is clamped and an invalid one reads as the shipped default, each with a warning at session start and on the statusline; `0` turns the checkpoint off. The file's fields, the range and the default live in `.gaia/scripts/context-checkpoint-lib.sh`.
-
-The context readings under `cache/shared/context/` are guarded cache outside the protected folder: the statusline writes one per session, and the backstop reaper sweeps them by age; the context checkpoint reads them, so a session that could forge one would silence its own checkpoint. The same guard denies Claude tool writes to that directory, and to the effort readings under `cache/shared/effort/`, which [[Usage Ledger]] explains. It is a text guard over commands that name those paths; separate arms deny running the statusline, `gaia_context_write` or an effort writer from Bash or Monitor, and the hook's header lists the spellings it does not cover.
-
-`.gaia/local/settings.json` is the other machine-local settings file, and the writable one: GAIA's per-machine opt-ins, `{"version":1,"statusline":{"left":"gaia"|"user"}}`. `/setup-gaia` writes it and the statusline reads it (see [[Claude Integration]]); no guard covers it, since nothing in it widens a bound.
+`.gaia/local/settings.json` holds GAIA's per-machine opt-ins, `{"version":1,"statusline":{"left":"gaia"|"user"}}`. `/setup-gaia` writes it and the statusline reads it (see [[Claude Integration]]); no guard covers it, since nothing in it widens a bound.
 
 ## The session-start janitor
 
@@ -65,7 +63,7 @@ The hook is fail-safe throughout. Every gate is cheap and local, `--ff-only` aga
 
 ## Deciding by hand
 
-The cleanup verb and the backstop reaper prune spent state, so routine reaping is not a human task. When deciding by hand, three things are load-bearing: the worthiness ledger (`worthiness-ledger/<tree_key>/...`), which is kept while its tree is listed and pruned once git no longer lists it; the telemetry ledgers; and the identity files (`.install-id`, `setup-state.json`, which also holds the machine's setup decisions, so deleting it re-opens them on the next `/setup-gaia`). `.gaia/local/protected/` is a further exception: Claude never deletes anything in it; the hook-launched reaper prunes spent entries there, and a human removes anything else from a terminal outside Claude Code.
+The cleanup verb and the backstop reaper prune spent state, so routine reaping is not a human task. When deciding by hand, three things are load-bearing: the worthiness ledger (`worthiness-ledger/<tree_key>/...`), which is kept while its tree is listed and pruned once git no longer lists it; the telemetry ledgers; and the identity files (`.install-id`, `setup-state.json`, which also holds the machine's setup decisions, so deleting it re-opens them on the next `/setup-gaia`). `.gaia/local/protected/` is a further exception: Claude never deletes anything in it, except through the residue sweep that `/update-gaia` runs once the user agrees, which removes the retired files there that a `residue` row of `.gaia/state-registry.json` names; the hook-launched reaper prunes spent entries there, and a human removes anything else from a terminal outside Claude Code.
 
 Research lives in the notebook, and a write there binds the session's spend to it (see [[Usage Ledger]]). The notebook's catalog is a do-not-delete file (see [[Notebook]]). The old `.gaia/local/research` folder is report-only residue: the residue sweep lists it and `--apply` never deletes anything under it. The state registry stays the source of truth for how each path is classified.
 

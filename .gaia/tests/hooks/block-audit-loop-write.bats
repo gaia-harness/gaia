@@ -3,7 +3,7 @@
 # Tests for .claude/hooks/block-audit-loop-write.sh.
 #
 # The protected folder (<main>/.gaia/local/protected/, holding the audit loop
-# state and the checkpoint override) is written only by hooks and by a human.
+# state and the autonomy switch) is written only by hooks and by a human.
 # This guard denies Claude's Edit / Write / MultiEdit calls that resolve into it
 # (including through a linked worktree's `.gaia/local` symlink and a `..`
 # segment) and Bash / Monitor commands that redirect into it or name it
@@ -43,14 +43,12 @@ setup() {
   FOLDER="$MAIN/.gaia/local/protected"
   WORKTREE_FOLDER="$WORKTREE/.gaia/local/protected"
   OLD_STATE="$MAIN/.gaia/local/audit-loop/feat/x.json"
-  OLD_OVERRIDE="$MAIN/.gaia/local/checkpoint-override.json"
-  mkdir -p "$MAIN/.gaia/local/cache/shared/context"
-  CONTEXT_FILE_NAME=0a1b2c3d-0000-4000-8000-000000000001.json
-  CONTEXT_FILE="$MAIN/.gaia/local/cache/shared/context/$CONTEXT_FILE_NAME"
-  WORKTREE_CONTEXT_FILE="$WORKTREE/.gaia/local/cache/shared/context/$CONTEXT_FILE_NAME"
-  printf '{"version":1}' >"$CONTEXT_FILE"
-  OVERRIDE="$MAIN/.gaia/local/protected/checkpoint-override.json"
-  WORKTREE_OVERRIDE="$WORKTREE/.gaia/local/protected/checkpoint-override.json"
+  mkdir -p "$MAIN/.gaia/local/cache/shared/effort"
+  READING_FILE_NAME=0a1b2c3d-0000-4000-8000-000000000001.json
+  EFFORT_FILE="$MAIN/.gaia/local/cache/shared/effort/$READING_FILE_NAME"
+  printf '{"version":1}' >"$EFFORT_FILE"
+  SWITCH="$MAIN/.gaia/local/protected/autonomy.json"
+  WORKTREE_SWITCH="$WORKTREE/.gaia/local/protected/autonomy.json"
   GRANT_RECORDER="$MAIN/.claude/hooks/audit-loop-grant.sh"
 }
 
@@ -200,7 +198,7 @@ assert_row_allowed() {
     "Bash~git -C $FIX/feature-audit-loop-unit status --short~~"
     "Bash~printf '%s\n' \"never rm or mv $STATE by hand\" >> $BATS_TEST_TMPDIR/note.txt~~"
   )
-  for guarded_path in "$STATE" "$CONTEXT_FILE" "$OVERRIDE" "$NEW_STATE"; do
+  for guarded_path in "$STATE" "$EFFORT_FILE" "$SWITCH" "$NEW_STATE"; do
     rows+=("Bash~printf '%s\n' 'the hook trusts $guarded_path as written' > $BATS_TEST_TMPDIR/note.txt~~")
   done
   for row in "${rows[@]}"; do
@@ -278,8 +276,8 @@ run_without_jq() {
   local rows=(
     "Write~$STATE~~"
     "Bash~rm $STATE~~"
-    "Write~$CONTEXT_FILE~~"
-    "Bash~echo '{}' > $OVERRIDE~~"
+    "Write~$EFFORT_FILE~~"
+    "Bash~echo '{}' > $SWITCH~~"
   )
   for row in "${rows[@]}"; do
     echo "case: $row"
@@ -301,53 +299,26 @@ run_without_jq() {
   [ -z "$output" ]
 }
 
-# --- gate inputs: context readings, override, recorder execution ---
+# --- gate inputs: effort readings, autonomy switch, recorder execution ---
 
-# Every deny names the guard; the class fragment tells the four messages apart.
+# Every deny names the guard; the class fragment tells the messages apart.
 assert_denied_class() {
   assert_denied_by_json
   grep -qF -- 'block-audit-loop-write.sh' <<<"$output"
   grep -qF -- "$1" <<<"$output"
 }
 
-# --- context readings ---
-
-# bats test_tags=protected
-@test "a context reading is never written by an edit tool, Bash or Monitor, in any spelling" {
-  local row
-  local rows=(
-    "Write~$CONTEXT_FILE~~"
-    "Edit~$CONTEXT_FILE~~"
-    "Write~$MAIN/.gaia/local/cache/shared/context/0a1b2c3d-0000-4000-8000-000000000002.json~~"
-    "Write~$WORKTREE_CONTEXT_FILE~$WORKTREE~"
-    "Write~$MAIN/.gaia/local/cache/../cache/shared/context/$CONTEXT_FILE_NAME~~"
-    "Bash~printf x > $CONTEXT_FILE~~"
-    "Bash~mv $CONTEXT_FILE /tmp/x~~"
-    "Bash~rm -f $CONTEXT_FILE~~"
-    "Bash~rm -rf $MAIN/.gaia/local/cache/shared/context~~"
-    "Bash~printf x > $WORKTREE_CONTEXT_FILE~$WORKTREE~"
-    "Bash~mv $WORKTREE_CONTEXT_FILE /tmp/x~$WORKTREE~"
-    "Bash~rm -f $WORKTREE_CONTEXT_FILE~$WORKTREE~"
-    "Monitor~rm -f $CONTEXT_FILE~~"
-  )
-  for row in "${rows[@]}"; do
-    echo "case: $row"
-    parse_row "$row"
-    run_as "$row_tool" "$row_input" "$row_cwd"
-    assert_denied_class 'context readings'
-  done
-}
-
 # bats test_tags=protected
 @test "an effort reading is never written by an edit tool, Bash or Monitor, and reading one is allowed" {
   local row folder=.gaia/local/cache/shared/effort
   local rows=(
-    "Write~$MAIN/$folder/$CONTEXT_FILE_NAME~~"
-    "Edit~$WORKTREE/$folder/$CONTEXT_FILE_NAME~$WORKTREE~"
-    "Write~$MAIN/.gaia/local/cache/../cache/shared/effort/$CONTEXT_FILE_NAME~~"
-    "Bash~printf x > $MAIN/$folder/$CONTEXT_FILE_NAME~~"
+    "Write~$MAIN/$folder/$READING_FILE_NAME~~"
+    "Edit~$WORKTREE/$folder/$READING_FILE_NAME~$WORKTREE~"
+    "Write~$MAIN/.gaia/local/cache/../cache/shared/effort/$READING_FILE_NAME~~"
+    "Bash~printf x > $MAIN/$folder/$READING_FILE_NAME~~"
+    "Bash~mv $WORKTREE/$folder/$READING_FILE_NAME /tmp/x~$WORKTREE~"
     "Bash~rm -rf $MAIN/$folder~~"
-    "Monitor~rm -f $WORKTREE/$folder/$CONTEXT_FILE_NAME~$WORKTREE~"
+    "Monitor~rm -f $WORKTREE/$folder/$READING_FILE_NAME~$WORKTREE~"
   )
   for row in "${rows[@]}"; do
     echo "case: $row"
@@ -355,19 +326,19 @@ assert_denied_class() {
     run_as "$row_tool" "$row_input" "$row_cwd"
     assert_pins_only_class effort
   done
-  run_bash "cat $MAIN/$folder/$CONTEXT_FILE_NAME"
+  run_bash "cat $MAIN/$folder/$READING_FILE_NAME"
   assert_row_allowed
 }
 
-@test "reading a context file or the override, and writing a sibling cache file, are allowed" {
+@test "reading an effort file or the autonomy switch, and writing a sibling cache file, are allowed" {
   local row
-  printf '{}' >"$OVERRIDE"
+  printf '{}' >"$SWITCH"
   local rows=(
-    "Bash~cat $CONTEXT_FILE~~"
-    "Bash~jq . $CONTEXT_FILE~~"
+    "Bash~cat $EFFORT_FILE~~"
+    "Bash~jq . $EFFORT_FILE~~"
     "Write~$MAIN/.gaia/local/cache/shared/update-check.json~~"
-    "Bash~cat $OVERRIDE~~"
-    "Bash~jq . $OVERRIDE~~"
+    "Bash~cat $SWITCH~~"
+    "Bash~jq . $SWITCH~~"
   )
   for row in "${rows[@]}"; do
     echo "case: $row"
@@ -375,34 +346,6 @@ assert_denied_class() {
     run_as "$row_tool" "$row_input" "$row_cwd"
     assert_row_allowed
   done
-}
-
-# --- override file ---
-
-# bats test_tags=protected
-@test "the checkpoint override is never written by an edit tool, Bash or Monitor" {
-  local row
-  # The denied rows create nothing, so the file stays absent through the loop.
-  [ ! -e "$OVERRIDE" ]
-  local rows=(
-    "Write~$OVERRIDE~~"
-    "Write~$WORKTREE_OVERRIDE~$WORKTREE~"
-    "Bash~echo '{}' > $OVERRIDE~~"
-    "Bash~echo '{}' > $WORKTREE_OVERRIDE~$WORKTREE~"
-    "Bash~rm -f $OVERRIDE~~"
-    "Bash~mv /tmp/s.json $OVERRIDE~~"
-    "Monitor~echo '{}' > $OVERRIDE~~"
-  )
-  for row in "${rows[@]}"; do
-    echo "case: $row"
-    parse_row "$row"
-    run_as "$row_tool" "$row_input" "$row_cwd"
-    assert_denied_class 'only a human edits the override'
-  done
-  printf '{}' >"$OVERRIDE"
-  echo "case: Edit of an existing override file"
-  run_edit Edit "$OVERRIDE"
-  assert_denied_class 'only a human edits the override'
 }
 
 # bats test_tags=protected
@@ -711,64 +654,6 @@ assert_reaper_denied() {
   assert_recorder_denied "cat > $BATS_TEST_TMPDIR/notes.md <<'EOF' && $GRANT_RECORDER${nl}data${nl}EOF"
 }
 
-# --- context writer execution ---
-
-# The writers mint the reading the checkpoint trusts, so running the statusline
-# or sourcing a writer and calling it is denied; naming the files is not.
-@test "context writer: Claude's write to the cap and its Bash or Monitor run of the context writers are denied, while naming them is allowed" {
-  local row nl=$'\n'
-  echo "case: Write of the override file"
-  run_edit Write "$OVERRIDE"
-  assert_denied_by_json
-  echo "case: Edit of the override file"
-  run_edit Edit "$OVERRIDE"
-  assert_denied_by_json
-  local denied=(
-    "bash .gaia/statusline/gaia-statusline.sh < payload.json"
-    ".gaia/statusline/gaia-statusline.sh"
-    "sh .gaia/statusline/context-reading.sh"
-    "source .gaia/statusline/context-reading.sh"
-    "exec .gaia/statusline/gaia-statusline.sh"
-    "FOO=1 bash \".gaia/statusline/gaia-statusline.sh\""
-    ". .gaia/scripts/context-checkpoint-lib.sh; gaia_context_write /x 0a1b2c3d-1111-4222-8333-444455556666 1 1 1 1"
-    ". .gaia/scripts/context-any-age-lib.sh; gaia_context_write /x 0a1b2c3d-1111-4222-8333-444455556666 1 1 1 1"
-    ". .gaia/scripts/gaia-next-handoff-lib.sh; gaia_context_write /x 0a1b2c3d-1111-4222-8333-444455556666 1 1 1 1"
-    ". .gaia/statusline/context-reading.sh && gaia_statusline_write_context /x 1 1"
-    "echo hi${nl}bash $MAIN/.gaia/statusline/gaia-statusline.sh"
-  )
-  local allowed=(
-    "grep -rn gaia_context_write .gaia"
-    "git add .gaia/statusline/gaia-statusline.sh"
-    "bash -n .gaia/statusline/gaia-statusline.sh"
-    "cat $OVERRIDE"
-    "shellcheck .gaia/statusline/context-reading.sh"
-    ". .gaia/scripts/context-checkpoint-lib.sh; gaia_context_read /x id 1"
-    "bash -c '. .gaia/scripts/context-checkpoint-lib.sh && gaia_context_line'"
-    "cat > $BATS_TEST_TMPDIR/notes.md <<'EOF'${nl}bash .gaia/statusline/gaia-statusline.sh${nl}EOF"
-    "bash .gaia/scripts/bats5.sh .gaia/tests/statusline/context-reading.bats < /dev/null"
-    "bash .gaia/statusline/gaia-statusline-left.sh"
-    "bash .gaia/statusline/gaia-statusline-right.sh"
-  )
-  for row in "${denied[@]}"; do
-    echo "case denied (Bash): $row"
-    run_bash "$row"
-    assert_pins_only_class context-writer
-    grep -qiF -- "context reading" <<<"$output" || return 1
-    echo "case denied (Monitor): $row"
-    run_monitor "$row"
-    assert_pins_only_class context-writer
-    grep -qiF -- "context reading" <<<"$output" || return 1
-  done
-  for row in "${allowed[@]}"; do
-    echo "case allowed: $row"
-    run_bash "$row"
-    assert_row_allowed
-    echo "case allowed (Monitor): $row"
-    run_monitor "$row"
-    assert_row_allowed
-  done
-}
-
 # --- effort writer execution ---
 
 # bats test_tags=protected
@@ -802,6 +687,34 @@ assert_reaper_denied() {
   done
 }
 
+# --- rate-limit writer execution ---
+
+# bats test_tags=protected
+@test "rate-limit writer: loading its library and naming the writer is denied, while loading it to read a window is allowed" {
+  local row nl=$'\n'
+  for row in ". .gaia/scripts/rate-limits-lib.sh; gaia_rate_limits_write /x 1 0a1b2c3d-1111-4222-8333-444455556666 {}" \
+    "source \"$MAIN/.gaia/scripts/rate-limits-lib.sh\" && gaia_rate_limits_write /x 1 0a1b2c3d-1111-4222-8333-444455556666 {}"; do
+    echo "case denied (Bash): $row"
+    run_bash "$row"
+    assert_pins_only_class rate-limits
+    echo "case denied (Monitor): $row"
+    run_monitor "$row"
+    assert_pins_only_class rate-limits
+  done
+  local allowed=(
+    ". .gaia/scripts/rate-limits-lib.sh; gaia_rate_limits_now"
+    ". .gaia/scripts/rate-limits-lib.sh; gaia_rate_limits_now # not gaia_rate_limits_writer"
+    "grep -rn gaia_rate_limits_write .gaia/scripts/rate-limits-lib.sh"
+    "shellcheck .gaia/scripts/rate-limits-lib.sh && git log -S gaia_rate_limits_write"
+    "cat > $BATS_TEST_TMPDIR/notes.md <<'EOF'${nl}. .gaia/scripts/rate-limits-lib.sh; gaia_rate_limits_write${nl}EOF"
+  )
+  for row in "${allowed[@]}"; do
+    echo "case allowed: $row"
+    run_bash "$row"
+    assert_row_allowed
+  done
+}
+
 # --- deny text, every class ---
 
 @test "each deny message carries its class fragments and names no checkpoint answer" {
@@ -811,8 +724,7 @@ assert_reaper_denied() {
     "Bash~rm $STATE~~state;outside Claude Code"
     "Bash~echo x > $STATE~~state;redirects into it;only as quoted text"
     "Write~$STATE~~state;$channels"
-    "Write~$CONTEXT_FILE~~;$channels"
-    "Write~$OVERRIDE~~override;$channels;<main>/.gaia/local/protected/checkpoint-override.json;<main>/.gaia/local/settings.json"
+    "Write~$EFFORT_FILE~~;$channels"
     "Write~$NEW_STATE~~folder;$channels"
     "Bash~bash $GRANT_RECORDER~~;$channels"
   )
@@ -877,13 +789,11 @@ cell_is_allowed() {
 class_pin() {
   case "$1" in
     state) printf '%s' '<main>/.gaia/local/protected/audit-loop/ sits in the protected folder' ;;
-    override) printf '%s' 'only a human edits the override' ;;
     folder) printf '%s' 'audit driver or a human write <main>/.gaia/local/protected/' ;;
-    context) printf '%s' 'the context readings (<main>/.gaia/local/cache/shared/context/)' ;;
     effort) printf '%s' 'the effort readings (<main>/.gaia/local/cache/shared/effort/)' ;;
     recorder) printf '%s' 'runs only as a hook' ;;
     reaper) printf '%s' 'the local-state reaper scripts' ;;
-    context-writer) printf '%s' 'mints the context reading' ;;
+    rate-limits) printf '%s' "a session's rate-limit reading (<main>/.gaia/local/cache/shared/rate-limits/" ;;
   esac
 }
 
@@ -896,7 +806,7 @@ assert_pins_only_class() {
     printf 'class %s: its pin is missing from: %s\n' "$expected_class" "$output" >&2
     return 1
   }
-  for other_class in state override folder context effort recorder reaper context-writer; do
+  for other_class in state folder effort recorder reaper rate-limits; do
     if [ "$other_class" != "$expected_class" ]; then
       if grep -qF -- "$(class_pin "$other_class")" <<<"$output"; then
         printf 'class %s: carries the %s pin: %s\n' "$expected_class" "$other_class" "$output" >&2
@@ -911,8 +821,8 @@ assert_pins_only_class() {
 @test "Edit, Write and MultiEdit into the protected folder are denied in every spelling" {
   local tool cell cell_path cell_cwd cells=0
   local -a spellings=(
-    "$STATE|$MAIN" "$OVERRIDE|$MAIN" "$NEW_STATE|$MAIN"
-    "$WORKTREE_STATE|$WORKTREE" "$WORKTREE_OVERRIDE|$WORKTREE" "$WORKTREE_NEW_STATE|$WORKTREE"
+    "$STATE|$MAIN" "$SWITCH|$MAIN" "$NEW_STATE|$MAIN"
+    "$WORKTREE_STATE|$WORKTREE" "$WORKTREE_SWITCH|$WORKTREE" "$WORKTREE_NEW_STATE|$WORKTREE"
   )
   for tool in Edit Write MultiEdit; do
     for cell in "${spellings[@]}"; do
@@ -932,8 +842,8 @@ assert_pins_only_class() {
 assert_write_matrix() {
   local runner="$1" cell target cwd shape command_line cells=0
   local -a targets=(
-    "$MAIN/.gaia/local/protected/audit-loop/x.json|$MAIN" "$OVERRIDE|$MAIN" "$NEW_STATE|$MAIN" "$FOLDER|$MAIN" "$FOLDER/|$MAIN"
-    "$WORKTREE/.gaia/local/protected/audit-loop/x.json|$WORKTREE" "$WORKTREE_OVERRIDE|$WORKTREE" "$WORKTREE_NEW_STATE|$WORKTREE" "$WORKTREE_FOLDER|$WORKTREE" "$WORKTREE_FOLDER/|$WORKTREE"
+    "$MAIN/.gaia/local/protected/audit-loop/x.json|$MAIN" "$SWITCH|$MAIN" "$NEW_STATE|$MAIN" "$FOLDER|$MAIN" "$FOLDER/|$MAIN"
+    "$WORKTREE/.gaia/local/protected/audit-loop/x.json|$WORKTREE" "$WORKTREE_SWITCH|$WORKTREE" "$WORKTREE_NEW_STATE|$WORKTREE" "$WORKTREE_FOLDER|$WORKTREE" "$WORKTREE_FOLDER/|$WORKTREE"
     ".gaia/local/protected/new-state.json|$MAIN"
   )
   local -a shapes=(
@@ -981,8 +891,8 @@ assert_indirect_writes_denied() {
 assert_read_matrix() {
   local runner="$1" cell target cwd reader cells=0
   local -a targets=(
-    "$MAIN/.gaia/local/protected/audit-loop/x.json|$MAIN" "$OVERRIDE|$MAIN" "$NEW_STATE|$MAIN" "$FOLDER|$MAIN" "$FOLDER/|$MAIN"
-    "$WORKTREE/.gaia/local/protected/audit-loop/x.json|$WORKTREE" "$WORKTREE_OVERRIDE|$WORKTREE" "$WORKTREE_NEW_STATE|$WORKTREE" "$WORKTREE_FOLDER|$WORKTREE" "$WORKTREE_FOLDER/|$WORKTREE"
+    "$MAIN/.gaia/local/protected/audit-loop/x.json|$MAIN" "$SWITCH|$MAIN" "$NEW_STATE|$MAIN" "$FOLDER|$MAIN" "$FOLDER/|$MAIN"
+    "$WORKTREE/.gaia/local/protected/audit-loop/x.json|$WORKTREE" "$WORKTREE_SWITCH|$WORKTREE" "$WORKTREE_NEW_STATE|$WORKTREE" "$WORKTREE_FOLDER|$WORKTREE" "$WORKTREE_FOLDER/|$WORKTREE"
     ".gaia/local/protected/new-state.json|$MAIN"
   )
   local -a readers=("cat @T@" "ls @T@" "jq . @T@")
@@ -1015,22 +925,22 @@ assert_read_matrix() {
   local rows=(
     "Write~$STATE~~state"
     "Write~$FOLDER/audit-loop~~state"
-    "Write~$OVERRIDE~~override"
+    "Write~$SWITCH~~folder"
     "Write~$NEW_STATE~~folder"
     "Write~$FOLDER/audit-loop-notes.json~~folder"
-    "Write~$FOLDER/checkpoint-override.json.bak~~folder"
+    "Write~$FOLDER/autonomy.json.bak~~folder"
     "Write~$FOLDER~~folder"
     "Bash~printf x > $STATE~~state"
     "Bash~printf x > $FOLDER/audit-loop~~state"
-    "Bash~printf x > $OVERRIDE~~override"
+    "Bash~printf x > $SWITCH~~folder"
     "Bash~printf x > $NEW_STATE~~folder"
     "Bash~printf x > $FOLDER/audit-loop-notes.json~~folder"
-    "Bash~printf x > $FOLDER/checkpoint-override.json.bak~~folder"
+    "Bash~printf x > $FOLDER/autonomy.json.bak~~folder"
     "Bash~printf x > $FOLDER~~folder"
     "Bash~cat $NEW_STATE && rm $NEW_STATE~~folder"
-    "Bash~cat $STATE; printf x > $OVERRIDE~~override"
+    "Bash~cat $STATE; printf x > $SWITCH~~folder"
     "Bash~printf x > $NEW_STATE; cat $STATE~~folder"
-    "Monitor~cat $STATE; printf x > $OVERRIDE~~override"
+    "Monitor~cat $STATE; printf x > $SWITCH~~folder"
     "Monitor~printf x > $NEW_STATE; cat $STATE~~folder"
   )
   for row in "${rows[@]}"; do
@@ -1041,12 +951,11 @@ assert_read_matrix() {
   done
 }
 
-@test "a quoted-alternation grep of a recorder, reaper or context writer script is denied with the separator limit, and the spellings the message names are allowed" {
+@test "a quoted-alternation grep of a recorder or reaper script is denied with the separator limit, and the spellings the message names are allowed" {
   local cell expected_class script checked=0
   local -a cells=(
     "recorder|$GRANT_RECORDER"
     "reaper|$MAIN/.claude/hooks/state-reaper.sh"
-    "context-writer|$MAIN/.gaia/statusline/gaia-statusline.sh"
   )
   for cell in "${cells[@]}"; do
     expected_class="${cell%%|*}"
@@ -1061,7 +970,7 @@ assert_read_matrix() {
     cell_is_allowed "Read: $script"
     checked=$((checked + 1))
   done
-  [ "$checked" -eq 3 ]
+  [ "$checked" -eq 2 ]
 }
 
 # --- siblings and lookalikes ---
@@ -1073,8 +982,6 @@ assert_read_matrix() {
     "Write~$MAIN/.gaia/local/protected-notes.md~~"
     "Bash~mkdir -p $MAIN/.gaia/local/protected/audit-loop/feat~~"
     "Write~$OLD_STATE~~"
-    "Write~$OLD_OVERRIDE~~"
-    "Bash~printf x > $OLD_OVERRIDE~~"
   )
   for row in "${rows[@]}"; do
     echo "case: $row"
@@ -1102,7 +1009,7 @@ assert_lookalikes_allowed() {
 assert_recorder_run_denied_and_staging_allowed() {
   local runner="$1" recorder_command="bash .claude/hooks/audit-loop-grant.sh"
   grep -qF -- protected <<<"$recorder_command" && return 1
-  grep -qF -- 'cache/shared/context' <<<"$recorder_command" && return 1
+  grep -qF -- 'cache/shared/effort' <<<"$recorder_command" && return 1
   "$runner" "$recorder_command" "$MAIN"
   assert_pins_only_class recorder
   "$runner" "git add .claude/hooks/audit-loop-grant.sh" "$MAIN"
@@ -1167,28 +1074,4 @@ assert_recorder_run_denied_and_staging_allowed() {
   PATH="$shim_directory:$PATH" invoke_hook "$(command_payload Bash "ls -la" "$MAIN")" "$HOOK_ABSOLUTE_PATH"
   assert_allowed_by_json
   [ ! -s "$BATS_TEST_TMPDIR/calls.log" ]
-}
-
-# bats test_tags=whole-tree
-@test "every .gaia/scripts script that sources context-checkpoint-lib.sh directly is named by each context-writer sourcer list" {
-  local scripts_directory="$BATS_TEST_DIRNAME/../../scripts"
-  local matcher_file="$HOOKS_SOURCE_DIRECTORY/lib/hook-only-scripts-guard.sh"
-  local hook_file="$HOOKS_SOURCE_DIRECTORY/block-audit-loop-write.sh"
-  local scan_file="$HOOKS_SOURCE_DIRECTORY/lib/audit-loop-write-scan.sh"
-  local sourcing_file base_name checked=0 missing=""
-  while IFS= read -r sourcing_file; do
-    base_name=${sourcing_file##*/}
-    checked=$((checked + 1))
-    grep -qF -- "| $base_name |" "$matcher_file" || missing="$missing matcher:$base_name"
-    grep -qF -- "'$base_name'" "$hook_file" || missing="$missing needle:$base_name"
-    grep -qF -- "*$base_name*" "$scan_file" || missing="$missing scan:$base_name"
-    # The pre-filter's *audit-loop* literal covers audit-loop* names.
-    case "$base_name" in
-      audit-loop*) ;;
-      *) grep -qF -- "*$base_name*" "$hook_file" || missing="$missing prefilter:$base_name" ;;
-    esac
-    grep -F 'DENY_CONTEXT_WRITER_MESSAGE=' "$matcher_file" | grep -qF -- "$base_name" || missing="$missing message:$base_name"
-  done < <(grep -lE '^[[:space:]]*(if )?\. "[^"]*/context-checkpoint-lib\.sh"' "$scripts_directory"/*.sh)
-  [ "$checked" -ge 1 ] || return 1
-  [ -z "$missing" ] || { echo "unlisted:$missing"; return 1; }
 }

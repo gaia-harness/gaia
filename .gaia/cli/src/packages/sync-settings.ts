@@ -5,7 +5,8 @@
  * path is not `.`: the full file, generated from the root `.claude/settings.json`
  * plus the optional `<package>/.claude/settings.overlay.json`, for a web-stack
  * or opted-in member, and a one-hook warning stub for every other. A member
- * with the full file also gets a copy of the usage mod. Exit 0 when written or
+ * with the full file also gets a copy of the usage mod, and a copy any other
+ * member holds is removed; its old full file is only warned about. Exit 0 when written or
  * up to date, 1 when `--check` finds drift, 2 on a generation or usage error. A
  * generation error writes nothing for any package.
  */
@@ -25,7 +26,11 @@ import {
   STUB_MARKER,
 } from './settings-transform.js';
 import type {JsonObject} from './settings-transform.js';
-import {planUsageCopy, USAGE_MOD_FOLDER} from './usage-copy.js';
+import {
+  planUsageCopy,
+  planUsageCopyRemoval,
+  USAGE_MOD_FOLDER,
+} from './usage-copy.js';
 
 const HELP_TEXT = `Usage: gaia packages sync-settings [--check] [--repo-root <path>]
 
@@ -37,11 +42,11 @@ const HELP_TEXT = `Usage: gaia packages sync-settings [--check] [--repo-root <pa
 
   Claude Code loads a mod only from the folder a session starts in, so a member
   with the full file also gets a copy of ${USAGE_MOD_FOLDER}/. Edit the
-  root folder, never the copy.
+  root folder, never the copy. A copy in any other member is removed.
 
   --check   Write nothing. Exit 0 when every full file and copy is current, 1
-            naming each one that is missing, out of date, or not in the root
-            folder, 2 on an error. A missing or edited stub prints a stub-stale
+            naming each one that is missing, out of date, or must not be
+            there, 2 on an error. A missing or edited stub prints a stub-stale
             line on stdout and never fails.
 `;
 
@@ -53,7 +58,7 @@ type GeneratedFile = {
   /** `undefined` for a file that must not exist. */
   content: string | undefined;
   file: string;
-  /** `stub` for a member without full generated settings. */
+  /** `stub` is the warning stub of a member without full generated settings. */
   kind: 'full' | 'stub';
   member: string;
 };
@@ -131,12 +136,21 @@ const generateAll = (
           throw error;
         }
       } else {
-        files.push({
-          content: serializeSettings(generateStubSettings()),
-          file: `${entry.path}/.claude/settings.json`,
-          kind: 'stub',
-          member: entry.name,
-        });
+        files.push(
+          {
+            content: serializeSettings(generateStubSettings()),
+            file: `${entry.path}/.claude/settings.json`,
+            kind: 'stub',
+            member: entry.name,
+          },
+          // Left from when the member had full settings. Claude Code would still
+          // load it, so unlike the stub it fails `--check`.
+          ...planUsageCopyRemoval(repoRoot, entry.path).map((copy) => ({
+            ...copy,
+            kind: 'full' as const,
+            member: entry.name,
+          }))
+        );
       }
     }
 
@@ -168,6 +182,23 @@ const isStale = (repoRoot: string, generated: GeneratedFile): boolean => {
   return (
     current === undefined ||
     (current.includes(STUB_MARKER) && current !== generated.content)
+  );
+};
+
+/**
+ * Whether a member that owes only the stub holds what looks like the full file
+ * from when it took one: GAIA's hooks, and the repository root among its
+ * folders. Generated files carry no marker, so a close copy by hand matches too.
+ */
+const isLeftoverFullFile = (repoRoot: string, {file}: GeneratedFile) => {
+  const current = currentContent(path.join(repoRoot, file)) ?? '';
+  const packagePath = path.posix.dirname(path.posix.dirname(file));
+  const parent = path.posix.relative(packagePath, '.');
+
+  return (
+    !current.includes(STUB_MARKER) &&
+    current.includes('/.claude/hooks/') &&
+    current.includes(JSON.stringify(parent))
   );
 };
 
@@ -275,6 +306,15 @@ export const run = (args: readonly string[]): number => {
       atomicWriteFileSync(absolute, content);
       process.stdout.write(`wrote ${file}\n`);
     }
+  }
+
+  for (const {file} of generated.files.filter(
+    (candidate) =>
+      candidate.kind === 'stub' && isLeftoverFullFile(repoRoot, candidate)
+  )) {
+    process.stderr.write(
+      `warning: ${file} looks like the full settings GAIA generated before this package stopped taking them. Nothing updates it, so it can name hooks that no longer exist. Next step: delete it and run ${SYNC_COMMAND} again, or keep it if you wrote it yourself.\n`
+    );
   }
 
   if (stale.length === 0) {

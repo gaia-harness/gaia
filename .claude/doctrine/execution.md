@@ -15,7 +15,7 @@ Do small work, tight edit-run-fix work and anything that needs the user yourself
 
 ## Run folder
 
-`.gaia/local/runs/<branch>/`, slashes nesting: `feat/<n>-<slug>` uses `.gaia/local/runs/feat/<n>-<slug>/`. The default branch and a detached HEAD use the session folder, `.gaia/local/runs/session-<session id>/`. It holds:
+`.gaia/local/runs/<branch>/`, slashes nesting: `feat/<n>-<slug>` uses `.gaia/local/runs/feat/<n>-<slug>/`. The default branch and a detached HEAD use the session folder, `.gaia/local/runs/session-<session id>/`, with the id from `$CLAUDE_CODE_SESSION_ID`. It holds:
 
 - `STATE.md`: see `### STATE.md`.
 - `<role>-<round>-<slug>.json`: one for each dispatch.
@@ -34,7 +34,7 @@ After every compaction a hook puts this file, as it is on disk, back in your con
 5. Where the files and outputs are, and each command, path or file layout the work uses more than once.
 6. A status checklist, with the item count expected from each dispatch.
 
-Once the work has a STATE.md, write each fact when it arises: a limit when a person sets it, a result when you find it. Bring the file up to date before a long wait. A rewrite keeps every limit and decision still in force, and keeps a `## Parked` section unchanged.
+Create STATE.md at the first limit, decision or result that no other file holds. From then on, write each fact when it arises: a limit when a person sets it, a result when you find it. Bring the file up to date before a long wait. A rewrite keeps every limit and decision still in force, and keeps a `## Parked` section unchanged.
 
 The hook reads only the STATE.md of the branch's run folder, or without one the session folder's. When the work keeps its state in another file, such as one in a research folder, name that file in this STATE.md, or in a short one in the session folder when there is none. When work moves from the session folder to a branch, copy the limits and decisions still in force into the branch's STATE.md.
 

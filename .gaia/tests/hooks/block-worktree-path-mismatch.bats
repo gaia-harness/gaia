@@ -390,7 +390,7 @@ use_real_registry() {
   echo state >"$REPO/.gaia/local/runs/feat/9-sample/STATE.md"
   echo state >"$REPO/.gaia/local/runsx/feat/9-sample/STATE.md"
   cd "$WORKTREE"
-  for label in runs-folder runsx-sibling protected-unregistered-file protected-override-file protected-rows-removed; do
+  for label in runs-folder runsx-sibling protected-unregistered-file protected-switch-file protected-rows-removed; do
     case "$label" in
       runs-folder)
         run_hook_edit "Write" "$REPO/.gaia/local/runs/feat/9-sample/STATE.md"
@@ -406,8 +406,8 @@ use_real_registry() {
         run_hook_edit "Write" "$REPO/.gaia/local/protected/new-state.json"
         expect_verdict "$label" allow || return 1
         ;;
-      protected-override-file)
-        run_hook_edit "Write" "$REPO/.gaia/local/protected/checkpoint-override.json"
+      protected-switch-file)
+        run_hook_edit "Write" "$REPO/.gaia/local/protected/autonomy.json"
         expect_verdict "$label" allow || return 1
         ;;
       protected-rows-removed)

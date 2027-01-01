@@ -13,13 +13,9 @@
 # --root names the checkout to read, default the one holding the working
 # directory; run folders are read from its main checkout.
 #
-# pick first checks this session's context band, before every tier and whatever
-# the autonomy switch says (gaia-next-handoff-lib.sh owns the rule); at the red
-# band or past it, it prints
-#   {"job":"handoff","band":<band>,"used_tokens":<n>,"context_window_size":<n>,"save_path":<abs>,...}
-# and takes no job. It then checks the session's own usage windows against
-# their lines (gaia-next-usage-lib.sh owns the rule); a window at or past its
-# line prints
+# pick first checks the session's own usage windows against their lines,
+# before every tier (gaia-next-usage-lib.sh owns the rule); a window at or past
+# its line prints
 #   {"job":"pause","window":<name>,"used_percentage":<n>,"line":<n>,"resets_at":<epoch>,"resets_label":<s>,"resume_minute":<n>,...}
 # and takes no job. --skip-usage (pick only) skips that check in an attended
 # run; an unattended run checks whatever it is passed. Otherwise it walks these tiers in order and prints
@@ -93,8 +89,6 @@ next_usage() {
 . "$NEXT_SCRIPT_DIRECTORY/branch-name-lib.sh" || next_fail "cannot load branch-name-lib.sh" 2
 # shellcheck source=/dev/null
 . "$NEXT_SCRIPT_DIRECTORY/branch-worktree-lib.sh" || next_fail "cannot load branch-worktree-lib.sh" 2
-# shellcheck source=/dev/null
-. "$NEXT_SCRIPT_DIRECTORY/gaia-next-handoff-lib.sh" || next_fail "cannot load gaia-next-handoff-lib.sh" 2
 # shellcheck source=/dev/null
 . "$NEXT_SCRIPT_DIRECTORY/gaia-next-give-up-lib.sh" || next_fail "cannot load gaia-next-give-up-lib.sh" 2
 # shellcheck source=/dev/null
@@ -277,10 +271,9 @@ foreign_session_pid() {
 }
 
 pick() {
-  local branch park_branch reason hit default_marker prs number head updated_at item holder stuck issue_body_file band_job
-  band_job="$(gaia_next_band_handoff "$main_root")" && answer "$band_job"
+  local branch park_branch reason hit default_marker prs number head updated_at item holder stuck issue_body_file pause_job
   if [ "$skip_usage" = 0 ] || [ "$autonomous" = 1 ]; then
-    band_job="$(gaia_next_usage_pause "$tree_root")" && answer "$band_job"
+    pause_job="$(gaia_next_usage_pause "$tree_root")" && answer "$pause_job"
   fi
   read_park_marker_name
   # The default branch moves under every merge, so its marker's head never

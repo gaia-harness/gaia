@@ -46,8 +46,8 @@
 #
 #   Parsing a `.git` FILE for its `gitdir:` line (a linked worktree's `.git`
 #   is a one-line file naming the real git dir, not a directory). The tracked
-#   parsers of it (.claude/hooks/context-checkpoint-inject.sh,
-#   .gaia/scripts/rate-limit-main-root-probe-lib.sh and apps/web/dev-ports.ts)
+#   parsers of it (.gaia/scripts/rate-limit-main-root-probe-lib.sh and
+#   apps/web/dev-ports.ts)
 #   are too few cases to design a detector against, and the literal string
 #   `gitdir:` already collides with unrelated prose in this repo (a bats helper
 #   is named `make_separate_gitdir`, matched by a naive substring scan) -- a

@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 #
-# State-registry classification of specific .gaia/local paths: the context
-# readings, local settings, the checkpoint override and the audit-loop state.
+# State-registry classification of specific .gaia/local paths: the effort
+# readings, local settings, the autonomy switch and the removed context
+# checkpoint's leftovers.
 #
 # Run via: bash .gaia/scripts/bats5.sh .gaia/scripts/tests/state-registry-classification.bats < /dev/null
 #
@@ -32,17 +33,19 @@ classify() {
   run bash -c 'cd "$1" && bash .gaia/scripts/state-registry-lib.sh classify "$2"' _ "$REGISTRY_REPO" "$1"
 }
 
-@test "classify maps registry paths exactly: context readings and the update cache, and settings.json and checkpoint-override but not their .bak siblings" {
+@test "classify maps registry paths exactly: effort readings and the update cache, settings.json and the autonomy switch but not their .bak siblings, and the context checkpoint leftovers as residue" {
   make_registry_repo
-  run jq -r '.entries[] | select(.path == "protected/checkpoint-override.json") | .id' "$REAL_REGISTRY"
-  [ "$output" = "checkpoint-override" ]
   local row path expected
   for row in \
-    "cache/shared/context/abc.json|shared" \
+    "cache/shared/effort/abc.json|shared" \
     "cache/shared/update-check.json|shared" \
     "settings.json|shared" \
     "settings.json.bak|unknown" \
-    "protected/checkpoint-override.json|shared" \
+    "protected/autonomy.json|shared" \
+    "protected/autonomy.json.bak|unknown" \
+    "cache/shared/context/abc.json|residue" \
+    "cache/context-checkpoint/abc|residue" \
+    "protected/checkpoint-override.json|residue" \
     "protected/checkpoint-override.json.bak|unknown"; do
     path="${row%%|*}"
     expected="${row#*|}"
@@ -51,11 +54,11 @@ classify() {
     [ "$output" = "$expected" ] || { echo "row $row: got '$output'"; return 1; }
   done
 
-  # Give the context row a scope the cache-shared row lacks, so reaching it,
+  # Give the effort row a scope the cache-shared row lacks, so reaching it,
   # rather than the cache-shared row, is observable.
-  jq '(.entries[] | select(.id == "context-readings") | .scope) = "per-tree"' "$REGISTRY_FILE" >"$REGISTRY_FILE.new"
+  jq '(.entries[] | select(.id == "effort-readings") | .scope) = "per-tree"' "$REGISTRY_FILE" >"$REGISTRY_FILE.new"
   mv "$REGISTRY_FILE.new" "$REGISTRY_FILE"
-  classify "cache/shared/context/abc.json"
+  classify "cache/shared/effort/abc.json"
   [ "$status" -eq 0 ]
   [ "$output" = "per-tree" ]
   classify "cache/shared/update-check.json"

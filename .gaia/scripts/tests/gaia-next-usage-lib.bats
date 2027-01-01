@@ -196,20 +196,6 @@ assert_no_pause() {
   assert_no_pause || return 1
 }
 
-@test "the context band handoff answers before the usage pause, with or without the usage skip" {
-  local used=320000 percent=32
-  # shellcheck source=/dev/null
-  . "$REPO_ROOT/.gaia/scripts/context-checkpoint-lib.sh"
-  gaia_context_write "$WORK" "$SESSION" "$percent" "$used" 1000000 "$(date +%s)"
-  reading "$SESSION" 95 "$((NOW + 7200))" - -
-  own_pick
-  [ "$status" -eq 0 ] || return 1
-  [ "$(jq -r '.job' <<<"$output")" = handoff ] || { echo "$output"; return 1; }
-  own_pick --skip-usage
-  [ "$status" -eq 0 ] || return 1
-  [ "$(jq -r '.job' <<<"$output")" = handoff ] || { echo "$output"; return 1; }
-}
-
 @test "the usage lines come from the autonomy file fields and read 90 when absent or invalid" {
   local reset=$((NOW + 7200)) value
   # No file: both lines 90.

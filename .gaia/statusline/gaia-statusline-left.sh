@@ -12,14 +12,15 @@
 # (see rate-limits-reading.sh), so no plan logic lives here;
 # a window absent from both is not drawn.
 #
-# The bar is colored from the shared threshold lib's bands (green below yellow,
-# yellow from yellow, red from red, fire and skull markers above), the same
-# bands the audit-loop checkpoint reads, so the bar and the checkpoint cannot
-# disagree. Those bands are token counts for a context window, so they do not
-# apply to the usage windows, whose percentage bands come from the rate-limit
-# library (scripts/rate-limits-lib.sh). Hot path:
-# bash arithmetic and builtins only, plus the one git call for the branch, and, when a checkpoint
-# override file exists, one jq call.
+# The context percentage is Claude Code's own, a share of the session's
+# auto-compact setting. Its colors only show that a compaction is near: nothing
+# acts on them, and compaction runs a little before 100%. The usage windows take
+# their bands from the rate-limit library (scripts/rate-limits-lib.sh), which the
+# dispatch checkpoint shares. Hot path: bash arithmetic and builtins only, plus
+# the one git call for the branch.
+
+GAIA_CONTEXT_BAR_YELLOW_PERCENTAGE=70
+GAIA_CONTEXT_BAR_RED_PERCENTAGE=80
 
 # gaia_statusline_usage_segment <icon> <percentage|reset> <resets_at_epoch_seconds> <countdown_from_percentage> <now>
 # Sets _GAIA_STATUSLINE_USAGE_SEGMENT rather than printing, so the hot path forks
@@ -66,18 +67,16 @@ gaia_statusline_usage_segment() {
   _GAIA_STATUSLINE_USAGE_SEGMENT="${icon} ${color}${percentage}%${reset}${countdown}"
 }
 
-# gaia_statusline_left <state-root> <session-directory> <is-worktree> <model> <effort> <used_percentage> <window_size> <used_tokens> <five_hour_percentage> <five_hour_resets_at> <seven_day_percentage> <seven_day_resets_at> <now> [<compaction_tokens>]
-# The compaction point caps the line and places fire and skull; empty means the window's auto point.
+# gaia_statusline_left <state-root> <session-directory> <is-worktree> <model> <effort> <context_percentage> <five_hour_percentage> <five_hour_resets_at> <seven_day_percentage> <seven_day_resets_at> <now>
 # Sets _GAIA_STATUSLINE_LEFT to the rendered string (ANSI escapes included); returns 1
-# and leaves it empty when there is nothing to show. The usage percentages arrive
-# as whole numbers or `reset`.
+# and leaves it empty when there is nothing to show. The context percentage
+# arrives as a whole number, the usage percentages as whole numbers or `reset`.
 gaia_statusline_left() {
   local root="${1:-}" session_directory="${2:-}" is_worktree="${3:-}" model="${4:-}" effort="${5:-}"
-  local used_percentage="${6:-}" window="${7:-}" tokens="${8:-}"
-  local five_hour_percentage="${9:-}" five_hour_resets_at="${10:-}" seven_day_percentage="${11:-}" seven_day_resets_at="${12:-}" now="${13:-}" compaction="${14:-}"
+  local context_percentage="${6:-}"
+  local five_hour_percentage="${7:-}" five_hour_resets_at="${8:-}" seven_day_percentage="${9:-}" seven_day_resets_at="${10:-}" now="${11:-}"
   local escape_character=$'\033' reset=$'\033[00m' rendered="" separator=" │ " project branch effort_capitalized
-  local integer_part fraction_part used_percentage_rounded filled i bar="" color marker="" override_marker="" override_status ask_tokens line bands
-  local yellow red fire skull
+  local filled i bar="" color
   _GAIA_STATUSLINE_LEFT=""
 
   project="${root##*/}"
@@ -105,16 +104,8 @@ gaia_statusline_left() {
   fi
   [ -n "$model" ] && rendered="${rendered:+$rendered$separator}${escape_character}[01;36m${model}${reset}"
 
-  # The bar needs the percentage for fill and the used-token count plus the
-  # window for color; without all three there is no honest bar.
-  if [ -n "$used_percentage" ] && [ -n "$window" ] && [ -n "$tokens" ] && command -v gaia_context_bands >/dev/null 2>&1; then
-    integer_part="${used_percentage%%.*}"
-    fraction_part=""
-    case "$used_percentage" in *.*) fraction_part="${used_percentage#*.}" ;; esac
-    used_percentage_rounded=$((10#${integer_part:-0}))
-    case "$fraction_part" in [5-9]*) used_percentage_rounded=$((used_percentage_rounded + 1)) ;; esac
-    # round(used_percentage / 10) from the integer part alone: exact, no float math.
-    filled=$(((10#${integer_part:-0} + 5) / 10))
+  if [ -n "$context_percentage" ]; then
+    filled=$(((context_percentage + 5) / 10))
     [ "$filled" -gt 10 ] && filled=10
     i=0
     while [ "$i" -lt 10 ]; do
@@ -122,31 +113,12 @@ gaia_statusline_left() {
       i=$((i + 1))
     done
     color="${escape_character}[01;32m"
-    # One parse serves both the line and the marker; a zero line (checkpoint
-    # off) has no bands, so the bar stays green.
-    override_status="" ask_tokens=""
-    if command -v gaia_context_override_state >/dev/null 2>&1; then
-      read -r override_status ask_tokens _ <<<"$(gaia_context_override_state "$root" "$compaction")"
+    if [ "$context_percentage" -ge "$GAIA_CONTEXT_BAR_RED_PERCENTAGE" ]; then
+      color="${escape_character}[01;31m"
+    elif [ "$context_percentage" -ge "$GAIA_CONTEXT_BAR_YELLOW_PERCENTAGE" ]; then
+      color="${escape_character}[01;33m"
     fi
-    case "$override_status" in
-      clamped-low | clamped-high | invalid) override_marker=" ${escape_character}[01;33m⚠ override${reset}" ;;
-    esac
-    if [ -n "$ask_tokens" ] &&
-      line=$(gaia_context_line "$window" "$ask_tokens" "$GAIA_CONTEXT_ASK_WINDOW_PERCENT_DEFAULT" "$compaction") &&
-      bands=$(gaia_context_bands "$window" "$line" "$compaction") && read -r yellow red fire skull <<<"$bands"; then
-      if [ "$tokens" -ge "$skull" ]; then
-        color="${escape_character}[01;31m"
-        marker=" 💀"
-      elif [ "$tokens" -ge "$fire" ]; then
-        color="${escape_character}[01;31m"
-        marker=" 🔥"
-      elif [ "$tokens" -ge "$red" ]; then
-        color="${escape_character}[01;31m"
-      elif [ "$tokens" -ge "$yellow" ]; then
-        color="${escape_character}[01;33m"
-      fi
-    fi
-    rendered="${rendered:+$rendered$separator}${color}${bar}${reset} ${used_percentage_rounded}%${marker}${override_marker}"
+    rendered="${rendered:+$rendered$separator}${color}${bar}${reset} ${context_percentage}%"
   fi
 
   gaia_statusline_usage_segment "🕔" "$five_hour_percentage" "$five_hour_resets_at" "${GAIA_RATE_LIMIT_WARNING_PERCENTAGE:-}" "$now"

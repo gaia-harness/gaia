@@ -44,7 +44,7 @@ denylist='- `apps/web/app/`, `wiki/`, `studio/`, `website/`
 - `.github/workflows/`, `.github/forensics/`, `.github/`
 - `.claude/hooks/`, `.claude/skills/gaia-usage/`, `.gaia/statusline/`, `.githooks/`, `.claude/settings.json`, `.claude/settings.local.json` (they run on their own in a local session)
 - any `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `.npmrc`, `.pnpmfile.cjs` or `.pnpmfile.mjs`, at any depth
-- any `plugin.json` or `hooks.json`, at any depth (either one makes a skill folder load code by itself)'
+- any `plugin.json` or `hooks.json`, at any depth (`plugin.json` makes Claude Code load a skill folder as a plugin, and `hooks.json` names the code it runs)'
 
 rendered_file="${RUNNER_TEMP}/forensics/classifier-prompt.md"
 

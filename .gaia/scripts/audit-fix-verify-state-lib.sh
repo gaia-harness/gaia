@@ -23,8 +23,8 @@ ENFORCEMENT_PATHS=(
   '.claude/hooks/block-scheduled-audit-line.sh' # denies the park-accept line in a prompt Claude schedules or sends
   '.claude/hooks/block-audit-loop-write.sh'   # keeps Claude off the branch state files
   '.claude/hooks/lib/audit-loop-write-scan.sh'   # that hook's path and command scan
-  '.claude/hooks/lib/gate-input-paths-guard.sh'  # that hook's protected-folder and context classes
-  '.claude/hooks/lib/hook-only-scripts-guard.sh' # that hook's recorder, reaper, context writer and effort writer classes
+  '.claude/hooks/lib/gate-input-paths-guard.sh'  # that hook's protected-folder and effort reading classes
+  '.claude/hooks/lib/hook-only-scripts-guard.sh' # that hook's recorder, reaper, effort writer and rate-limit writer classes
   '.claude/hooks/lib/rate-limits-guard.sh'    # that hook's per-session rate-limit reading arm
   '.claude/skills/gaia-usage/hooks/register.js' # the usage mod: writes the usage reading the checkpoint and the pause trust
   '.claude/skills/gaia-usage/hooks/hooks.json'  # names that mod's module
@@ -46,9 +46,11 @@ ENFORCEMENT_PATHS=(
   '.claude/hooks/autonomy-sweep.sh'           # restores an unexplained protected change and holds the run until it parks
   '.claude/hooks/lib/payload-agent.sh'        # which agent made the call: whether the sweep refuses a park, and what a refusal tells its caller
   '.claude/hooks/lib/simple-commands.sh'      # the reading of a command by which the sweep refuses a sub-agent's park
-  '.gaia/scripts/context-checkpoint-lib.sh'  # shared context threshold and bands
   '.gaia/scripts/session-id-lib.sh'           # the session id check the per-session readings share
   '.gaia/scripts/effort-lib.sh'               # the effort reading the usage records trust
+  '.gaia/scripts/rate-limits.sh'              # stores and reads the usage reading the checkpoint and the pause trust
+  '.gaia/scripts/rate-limits-lib.sh'          # that reading's shape, bands and plan tiers
+  '.gaia/scripts/rate-limits-programs-lib.sh' # the jq programs that decide what is stored
   '.gaia/scripts/branch-authorship-lib.sh'    # the authorship predicate the audit and filer share
   '.gaia/scripts/pr-body-sections-lib.sh'     # the PR-body headings the audit writers and the review bundle share
   '.gaia/scripts/pr-review-record.sh'         # writes the PR review record
@@ -56,11 +58,6 @@ ENFORCEMENT_PATHS=(
   '.gaia/scripts/pr-review-gate.sh'           # whether a reviewed PR may merge or a wiki chain finish queues auto-merge, through the driver's record
   '.gaia/scripts/autonomy-lib.sh'             # whether the switch is live
   '.gaia/scripts/audit-triage-lib.sh'         # the requirement-quote check this verifier's check subcommand runs
-  '.gaia/statusline/gaia-statusline.sh'       # writes the context reading the gate trusts
-  '.gaia/statusline/context-reading.sh'       # the context reading writer
-  '.gaia/statusline/gaia-statusline-left.sh'  # statusline left side, same writer chain
-  '.gaia/statusline/gaia-statusline-right.sh' # statusline right side, same writer chain
-  '.gaia/statusline/setup-owed.sh'            # sourced by the right side, same writer chain
   '.gaia/scripts/audit-fix-verify-state-lib.sh' # this list, and this verifier's snapshot, delta and pin helpers
   '.gaia/scripts/audit-fix-verify-check-lib.sh' # this verifier's check subcommand
   '.gaia/scripts/audit-fix-verify-tests-lib.sh' # this verifier's lost-test check
