@@ -4,9 +4,12 @@ import path from 'node:path';
 import {execGaiaGitRaw} from '../util/git-env.js';
 import {gitZArgs, splitZStream} from '../util/git-z.js';
 import type {CannotRun} from './policy.js';
+import type {StagedFiles} from './staged.js';
 import type {SetLanguage} from './types.js';
 
 export type ScopeFile = {language: SetLanguage; path: string; text: string};
+
+type ScopeEntry = CannotRun | ScopeFile;
 
 const EXCLUDED_DIRECTORIES: ReadonlySet<string> = new Set([
   '.git',
@@ -90,7 +93,7 @@ const isShellShebang = (line: string): boolean => {
 
 const languageOf = (
   relative: string,
-  absolute: string
+  firstLine: () => string
 ): SetLanguage | undefined => {
   const extension = path.extname(relative);
 
@@ -100,7 +103,7 @@ const languageOf = (
 
   if (extension !== '') return undefined;
 
-  return isShellShebang(readFirstLine(absolute)) ? 'shell' : undefined;
+  return isShellShebang(firstLine()) ? 'shell' : undefined;
 };
 
 const isRegularFile = (absolute: string): boolean => {
@@ -117,26 +120,11 @@ const byPath = (a: string, b: string): number => {
   return a > b ? 1 : 0;
 };
 
-const readEntry = (
-  root: string,
-  relative: string
-): CannotRun | ScopeFile | undefined => {
-  const absolute = path.join(root, relative);
-
-  if (!isRegularFile(absolute)) return undefined;
-
-  let language: SetLanguage | undefined;
-  let bytes: Buffer;
-
-  try {
-    language = languageOf(relative, absolute);
-    bytes = language === undefined ? Buffer.alloc(0) : readFileSync(absolute);
-  } catch {
-    return {ok: false, reason: `cannot read ${relative}`};
-  }
-
-  if (language === undefined) return undefined;
-
+const decodeEntry = (
+  relative: string,
+  language: SetLanguage,
+  bytes: Buffer
+): ScopeEntry => {
   try {
     return {
       language,
@@ -148,29 +136,52 @@ const readEntry = (
   }
 };
 
-/**
- * Every tracked, staged or untracked-but-not-ignored regular TypeScript or
- * shell file under `root`, read from the working tree, sorted by path.
- */
-export const collectScope = (options: {
-  exclude: readonly string[];
-  root: string;
-}): CannotRun | {files: readonly ScopeFile[]; ok: true} => {
-  const {exclude, root} = options;
-  let listed: string;
+const readEntry = (root: string, relative: string): ScopeEntry | undefined => {
+  const absolute = path.join(root, relative);
+
+  if (!isRegularFile(absolute)) return undefined;
+
+  let language: SetLanguage | undefined;
+  let bytes: Buffer;
 
   try {
-    listed = execGaiaGitRaw(
-      gitZArgs('ls-files', ['--cached', '--others', '--exclude-standard']),
-      root
-    );
+    language = languageOf(relative, () => readFirstLine(absolute));
+    bytes = language === undefined ? Buffer.alloc(0) : readFileSync(absolute);
   } catch {
-    return {ok: false, reason: 'cannot list files'};
+    return {ok: false, reason: `cannot read ${relative}`};
   }
 
+  return language === undefined ? undefined : (
+      decodeEntry(relative, language, bytes)
+    );
+};
+
+const readStagedEntry = (
+  relative: string,
+  bytes: Buffer
+): ScopeEntry | undefined => {
+  const language = languageOf(
+    relative,
+    () =>
+      bytes
+        .subarray(0, FIRST_LINE_LIMIT_BYTES)
+        .toString('latin1')
+        .split('\n', 1)[0] ?? ''
+  );
+
+  return language === undefined ? undefined : (
+      decodeEntry(relative, language, bytes)
+    );
+};
+
+const inScope = (
+  listed: readonly string[],
+  exclude: readonly string[]
+): string[] => {
   const isExcludedByConfig =
     exclude.length > 0 ? picomatch([...exclude], {dot: true}) : () => false;
-  const paths = [...new Set(splitZStream(listed))]
+
+  return [...new Set(listed)]
     .filter(
       (relative) =>
         !relative
@@ -180,11 +191,68 @@ export const collectScope = (options: {
     )
     .filter((relative) => !isExcludedByConfig(relative))
     .toSorted(byPath);
+};
+
+const readStagedScope = (
+  staged: StagedFiles,
+  exclude: readonly string[]
+): (ScopeEntry | undefined)[] => {
+  const contents = staged.read(
+    inScope(staged.paths, exclude).filter(
+      (relative) =>
+        path.extname(relative) === '' ||
+        languageOf(relative, () => '') !== undefined
+    )
+  );
+
+  return [...contents].map(([relative, bytes]) =>
+    readStagedEntry(relative, bytes)
+  );
+};
+
+/**
+ * Every tracked, staged or untracked-but-not-ignored regular TypeScript or
+ * shell file under `root`, read from the working tree, sorted by path. With
+ * `staged`, only the files of the index, each as the index holds it.
+ */
+export const collectScope = (options: {
+  exclude: readonly string[];
+  root: string;
+  staged?: StagedFiles;
+}): CannotRun | {files: readonly ScopeFile[]; ok: true} => {
+  const {exclude, root, staged} = options;
+  let entries: Iterable<ScopeEntry | undefined>;
+
+  try {
+    entries =
+      staged === undefined ?
+        inScope(
+          splitZStream(
+            execGaiaGitRaw(
+              gitZArgs('ls-files', [
+                '--cached',
+                '--others',
+                '--exclude-standard',
+              ]),
+              root
+            )
+          ),
+          exclude
+        ).map((relative) => readEntry(root, relative))
+      : readStagedScope(staged, exclude);
+  } catch {
+    return {
+      ok: false,
+      reason:
+        staged === undefined ? 'cannot list files' : (
+          'cannot read the staged files'
+        ),
+    };
+  }
+
   const files: ScopeFile[] = [];
 
-  for (const relative of paths) {
-    const entry = readEntry(root, relative);
-
+  for (const entry of entries) {
     if (entry !== undefined && 'ok' in entry) return entry;
 
     if (entry !== undefined) files.push(entry);

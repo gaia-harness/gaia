@@ -134,17 +134,13 @@ import { execFileSync } from "node:child_process";
 var MAX_GIT_BUFFER_BYTES = 64 * 1024 * 1024;
 
 // src/util/git-env.ts
-var execGaiaGitRaw = (args, cwd, {
-  input: input2,
-  timeoutInMilliseconds
-} = {}) => {
+var callOptions = (cwd, { input: input2, timeoutInMilliseconds }) => {
   const env = { ...process.env };
   delete env.GIT_DIR;
   delete env.GIT_WORK_TREE;
   delete env.GIT_COMMON_DIR;
-  return execFileSync("git", args, {
+  return {
     cwd,
-    encoding: "utf8",
     env,
     input: input2,
     // Node's 1 MiB default throws ENOBUFS on a large-output git command
@@ -155,8 +151,9 @@ var execGaiaGitRaw = (args, cwd, {
     maxBuffer: MAX_GIT_BUFFER_BYTES,
     stdio: [input2 === void 0 ? "ignore" : "pipe", "pipe", "pipe"],
     timeout: timeoutInMilliseconds
-  });
+  };
 };
+var execGaiaGitRaw = (args, cwd, options = {}) => execFileSync("git", args, { ...callOptions(cwd, options), encoding: "utf8" });
 var execGaiaGit = (args, cwd) => execGaiaGitRaw(args, cwd).trim();
 
 // src/util/repo-root.ts

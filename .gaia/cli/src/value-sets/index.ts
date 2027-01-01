@@ -9,6 +9,8 @@ import {readTypescriptFile} from './read-typescript.js';
 import {CANNOT_RUN_PREFIX, CLEAN_LINE, formatCandidates} from './report.js';
 import {collectScope} from './scope.js';
 import type {ScopeFile} from './scope.js';
+import {listStagedFiles} from './staged.js';
+import type {StagedFiles} from './staged.js';
 import type {FileReading} from './types.js';
 
 const EXIT_CLEAN = 0;
@@ -17,7 +19,7 @@ const EXIT_CANNOT_RUN = 2;
 
 const HELP_TOKENS = new Set(['--help', '-h', 'help']);
 
-const HELP_TEXT = `Usage: gaia value-sets [--candidates] [--config <path> | --policy-from <dir>]
+const HELP_TEXT = `Usage: gaia value-sets [--candidates] [--config <path> | --policy-from <dir> | --staged]
 
   Fail when two value sets in this project's TypeScript or shell hold the same
   three or more values, or one hand-narrows another, unless a marker declares it.
@@ -28,6 +30,8 @@ const HELP_TEXT = `Usage: gaia value-sets [--candidates] [--config <path> | --po
                        .gaia/value-sets.json.
   --policy-from <dir>  Read .gaia/value-sets.json, .gaia/manifest.json and the
                        maintainer marker file only from <dir>.
+  --staged             Read every file, those included, from the git index, as
+                       the commit hook does, and no unstaged or untracked file.
 
   Exit 0 clean, 1 findings, 2 cannot run.
 `;
@@ -43,12 +47,18 @@ type ParsedArguments =
   | {
       candidates: boolean;
       configPath?: string;
+      isStaged: boolean;
       ok: true;
       policyFrom?: string;
     }
   | {message: string; ok: false};
 
 const VALUE_FLAGS = new Set(['--config', '--policy-from']);
+
+// Each names where the exclusions come from, so a run takes one.
+const POLICY_SOURCES = [...VALUE_FLAGS, '--staged'];
+
+const SWITCHES = new Set(['--candidates', '--staged']);
 
 const parseArguments = (argv: readonly string[]): ParsedArguments => {
   const seen = new Map<string, string>();
@@ -57,7 +67,7 @@ const parseArguments = (argv: readonly string[]): ParsedArguments => {
     const token = argv[index] ?? '';
     const isValueFlag = VALUE_FLAGS.has(token);
 
-    if (token !== '--candidates' && !isValueFlag)
+    if (!SWITCHES.has(token) && !isValueFlag)
       return {message: `unknown argument ${token}`, ok: false};
     if (seen.has(token))
       return {message: `${token} given more than once`, ok: false};
@@ -76,9 +86,11 @@ const parseArguments = (argv: readonly string[]): ParsedArguments => {
   const configPath = seen.get('--config');
   const policyFrom = seen.get('--policy-from');
 
-  if (configPath !== undefined && policyFrom !== undefined) {
+  const sources = POLICY_SOURCES.filter((flag) => seen.has(flag));
+
+  if (sources.length > 1) {
     return {
-      message: '--config and --policy-from cannot be used together',
+      message: `${sources.join(' and ')} cannot be used together`,
       ok: false,
     };
   }
@@ -86,6 +98,7 @@ const parseArguments = (argv: readonly string[]): ParsedArguments => {
   return {
     candidates: seen.has('--candidates'),
     configPath,
+    isStaged: seen.has('--staged'),
     ok: true,
     policyFrom,
   };
@@ -94,6 +107,14 @@ const parseArguments = (argv: readonly string[]): ParsedArguments => {
 const resolveRoot = (cwd: string): string | undefined => {
   try {
     return resolveRepoRoot(cwd) || undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+const readIndex = (root: string): StagedFiles | undefined => {
+  try {
+    return listStagedFiles(root);
   } catch {
     return undefined;
   }
@@ -167,17 +188,23 @@ export const runValueSets = (
 
   if (root === undefined) return cannotRun('not inside a git work tree');
 
+  const staged = parsed.isStaged ? readIndex(root) : undefined;
+
+  if (parsed.isStaged && staged === undefined)
+    return cannotRun('cannot list the staged files');
+
   const policyResult = loadPolicy({
     configPath: parsed.configPath,
     cwd,
     policyFrom: parsed.policyFrom,
     root,
+    staged,
   });
 
   if (!policyResult.ok) return cannotRun(policyResult.reason);
 
   const {policy} = policyResult;
-  const scope = collectScope({exclude: policy.exclude, root});
+  const scope = collectScope({exclude: policy.exclude, root, staged});
 
   if (!scope.ok) return cannotRun(scope.reason);
 
@@ -206,7 +233,7 @@ export const runValueSets = (
   return EXIT_FINDINGS;
 };
 
-/** `gaia value-sets [--candidates] [--config <path> | --policy-from <dir>]` */
+/** `gaia value-sets [--candidates] [--config <path> | --policy-from <dir> | --staged]` */
 export const run = (argv: string[]): number =>
   runValueSets(argv, {
     cwd: process.cwd(),

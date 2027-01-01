@@ -1,4 +1,4 @@
-import {afterEach, describe, expect, test} from 'vitest';
+import {afterEach, describe, expect, test, vi} from 'vitest';
 import {execFileSync} from 'node:child_process';
 import {
   mkdirSync,
@@ -66,6 +66,8 @@ const execute = (root: string, argv: string[] = []) => {
 };
 
 afterEach(() => {
+  vi.unstubAllEnvs();
+
   for (const root of temporaryRoots.splice(0)) {
     rmSync(root, {force: true, recursive: true});
   }
@@ -345,5 +347,59 @@ esac
 
     expect(noTypescript.code).toBe(2);
     expect(noTypescript.stdout).toBe('');
+  });
+
+  test('a staged run reads what the commit will hold: the files, the exclusions and the manifest, from the index git names', () => {
+    const first = "export const MODES = ['light', 'dark', 'system'];\n";
+    const copy = '#!/usr/bin/env bash\nmodes=(light dark system)\n';
+    const root = buildTree({'a.ts': first, 'bin/copy': copy});
+
+    const write = (relative: string, text: string): void => {
+      mkdirSync(path.dirname(path.join(root, relative)), {recursive: true});
+      writeFileSync(path.join(root, relative), text);
+    };
+
+    const stage = (...paths: string[]): void => {
+      execFileSync('git', ['add', '--', ...paths], {cwd: root});
+    };
+    const codes = (): {staged: number; workingTree: number} => ({
+      staged: execute(root, ['--staged']).code,
+      workingTree: execute(root).code,
+    });
+
+    // An untracked copy is not in the commit.
+    stage('a.ts');
+    expect(codes()).toEqual({staged: 0, workingTree: 1});
+
+    // A staged copy is, though the working tree no longer holds it.
+    stage('bin/copy');
+    write('bin/copy', '#!/usr/bin/env bash\necho fixed\n');
+    expect(codes()).toEqual({staged: 1, workingTree: 0});
+    expect(execute(root, ['--staged']).stdout).toContain('modes (bin/copy:2)');
+
+    // An exclusion or a manifest counts once it is staged.
+    write('bin/copy', copy);
+    write(
+      '.gaia/value-sets.json',
+      '{"version":1,"exclude":[{"path":"bin/**","reason":"frozen"}]}'
+    );
+    expect(codes()).toEqual({staged: 1, workingTree: 0});
+    stage('.gaia/value-sets.json');
+    expect(codes()).toEqual({staged: 0, workingTree: 0});
+    write('.gaia/value-sets.json', '{"version":1}');
+    write('.gaia/manifest.json', '{"files":{"a.ts":{},"bin/copy":{}}}');
+    stage('.gaia/value-sets.json');
+    expect(codes()).toEqual({staged: 1, workingTree: 0});
+    stage('.gaia/manifest.json');
+    expect(codes()).toEqual({staged: 0, workingTree: 0});
+
+    // `git commit <path>` gives the hook an index of its own.
+    vi.stubEnv('GIT_INDEX_FILE', path.join(root, '.git/other-index'));
+    stage('a.ts', 'bin/copy');
+    expect(codes().staged).toBe(1);
+
+    expect(execute(root, ['--staged', '--config', 'x.json']).stderr).toBe(
+      'value-sets: cannot run: --config and --staged cannot be used together\n'
+    );
   });
 });
