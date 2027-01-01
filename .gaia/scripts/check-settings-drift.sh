@@ -3,7 +3,11 @@
 # reads that member's `.claude/settings.json` and never the root file, so a hook or deny the root gains and the generated
 # file lacks is a guard that silently does not run there.
 #
-# Usage: check-settings-drift.sh [repo_root]
+# Usage: check-settings-drift.sh [--staged] [repo_root]
+#
+# The checks read the files on disk. `--staged`, which the pre-commit hook
+# passes, also fails on a generated file whose staged version differs from the
+# one on disk, or that is untracked: the commit would keep the stale one.
 #
 # A member that is not web-stack and has not opted in carries a warning stub
 # instead of the generated file. A missing or edited stub prints one warning naming the member and
@@ -27,6 +31,11 @@
 # Bash 3.2 compatible; BSD and GNU tools.
 set -u
 
+check_staged=0
+if [ "${1:-}" = --staged ]; then
+  check_staged=1
+  shift
+fi
 script_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="${1:-$(cd "$script_directory/../.." && pwd)}"
 
@@ -55,7 +64,8 @@ status=0
 
 generator_status=0
 generator_errors_file="$(mktemp "${TMPDIR:-/tmp}/settings-drift.XXXXXX")" || fail_unrunnable 'cannot create a temporary file.'
-trap 'rm -f "$generator_errors_file"' EXIT
+unstaged_files="$generator_errors_file.unstaged"
+trap 'rm -f "$generator_errors_file" "$unstaged_files"' EXIT
 generator_stdout="$("$cli" packages sync-settings --check --repo-root "$root" 2>"$generator_errors_file")" || generator_status=$?
 generator_output="$(cat "$generator_errors_file")"
 
@@ -95,6 +105,20 @@ report_missing() {
   status=1
 }
 
+# report_unstaged <package-path>: names each generated file of the package that
+# the commit would not hold as it is on disk. A deleted file counts.
+report_unstaged() {
+  local file
+  {
+    git -C "$root" diff --name-only -z -- "$1/.claude/settings.json" "$1/.claude/skills/gaia-usage" &&
+      git -C "$root" ls-files --others --exclude-standard -z -- "$1/.claude/settings.json" "$1/.claude/skills/gaia-usage"
+  } >"$unstaged_files" || fail_unrunnable 'git cannot list the unstaged files.'
+  while IFS= read -r -d '' file; do
+    printf 'check-settings-drift: %s is current on disk, but the commit does not hold that version. Next step: stage it with git add.\n' "$file" >&2
+    status=1
+  done <"$unstaged_files"
+}
+
 # Each query below reads a JSON-lines stream through a here-document, so the
 # loop body runs in this shell and can set `status`.
 while IFS="$(printf '\t')" read -r package_name package_path; do
@@ -102,6 +126,9 @@ while IFS="$(printf '\t')" read -r package_name package_path; do
   [ "$package_path" = . ] && continue
   # Only a member with full generated settings owes the file and its entries.
   gaia_package_wants_settings "$package_name" || continue
+  if [ "$check_staged" -eq 1 ] && [ "$generator_status" -eq 0 ]; then
+    report_unstaged "$package_path"
+  fi
   generated_relative="$package_path/.claude/settings.json"
   generated="$root/$generated_relative"
   if [ ! -f "$generated" ]; then

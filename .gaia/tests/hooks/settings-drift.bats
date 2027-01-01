@@ -216,6 +216,37 @@ regenerate() {
   done
 }
 
+# bats test_tags=protected
+@test "the hook refuses generated files regenerated but not staged, naming each, and the check run by hand passes" {
+  local copy=apps/web/.claude/skills/gaia-usage/hooks file
+  build_tree
+  mkdir -p "$TREE/.claude/skills"
+  cp -R "$REPO_ROOT/.claude/skills/gaia-usage" "$TREE/.claude/skills/"
+  printf '// removed later\n' >"$TREE/.claude/skills/gaia-usage/hooks/old.js"
+  regenerate
+  git -C "$TREE" add -A
+  git -C "$TREE" commit --quiet -m "mod"
+
+  jq '.hooks.PreToolUse[0].hooks[0].command = "other.sh"' "$TREE/.claude/settings.json" >"$TREE/changed.json"
+  mv "$TREE/changed.json" "$TREE/.claude/settings.json"
+  printf '// changed\n' >>"$TREE/.claude/skills/gaia-usage/hooks/register.js"
+  printf '// new\n' >"$TREE/.claude/skills/gaia-usage/hooks/new.js"
+  rm "$TREE/.claude/skills/gaia-usage/hooks/old.js"
+  regenerate
+  git -C "$TREE" add .claude
+  run_drift
+  [ "$status" -eq 0 ]
+  for file in apps/web/.claude/settings.json "$copy/register.js" "$copy/new.js" "$copy/old.js"; do
+    echo "file: $file"
+    run_hook
+    [ "$status" -ne 0 ]
+    grep -qF -- "$file is current on disk" <<<"$output"
+    git -C "$TREE" add "$file"
+  done
+  run_hook
+  [ "$status" -eq 0 ]
+}
+
 @test "a descriptor change that opts a package in to full settings is drift until regenerated" {
   local descriptor=apps/web/gaia.package.json
   build_tree
