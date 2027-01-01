@@ -33,8 +33,9 @@ const HELP_TEXT = `Usage: gaia value-sets [--candidates] [--config <path> | --po
                        subsets, same-file subsets) as a JSON array and exit 0.
   --config <path>      Read exclusions from this file instead of
                        .gaia/value-sets.json.
-  --policy-from <dir>  Read .gaia/value-sets.json, .gaia/manifest.json and the
-                       maintainer marker file only from <dir>.
+  --policy-from <dir>  Apply .gaia/value-sets.json, .gaia/manifest.json and the
+                       maintainer marker file only from <dir>. The project's
+                       own .gaia/value-sets.json, if any, must still be valid.
   --staged             Read every file, those included, from the git index, as
                        the commit hook does, and no unstaged or untracked file.
                        When the check cannot run and the commit changes no file

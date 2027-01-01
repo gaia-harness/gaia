@@ -236,9 +236,10 @@ export const hasChangeInScope = (
 };
 
 /**
- * Every tracked, staged or untracked-but-not-ignored regular TypeScript or
- * shell file under `root`, read from the working tree, sorted by path. With
- * `staged`, only the files of the index, each as the index holds it.
+ * The tracked, staged or untracked-but-not-ignored regular TypeScript and
+ * shell files under `root`, except those in an `EXCLUDED_DIRECTORIES` directory
+ * or matching an `exclude` glob, read from the working tree, sorted by path.
+ * With `staged`, only such files of the index, each as the index holds it.
  */
 export const collectScope = (options: {
   exclude: readonly string[];
