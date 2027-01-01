@@ -3,7 +3,7 @@
 # Sourced by workflow-doctrine-inject.sh, only when the Bash command it just saw
 # armed `git worktree add`; the hook's header owns what the backstop is for.
 # compute_backstop reads $worktree_add_view, $cwd, $scripts and $run, and sets
-# $backstop and $backstop_pending, which the hook prints.
+# $lead_text and $lead_text_pending, which the hook prints.
 
 # split_words <- the words of the first command in $1: quotes stripped, stopping
 # at the first unquoted separator or redirection. Returns 1 for text it cannot
@@ -42,9 +42,9 @@ resolve_physical() {
 }
 
 # Decides whether the Bash command just run added a linked worktree under a
-# .claude/worktrees/ directory and, if so, builds $backstop. Advisory only: a
+# .claude/worktrees/ directory and, if so, builds $lead_text. Advisory only: a
 # command it cannot parse, a path git does not list, or a tree elsewhere leaves
-# $backstop empty. The repository and the relative-path base come from the -C
+# $lead_text empty. The repository and the relative-path base come from the -C
 # directory or the payload cwd, never this process's own.
 compute_backstop() {
   local invocation_regex tail_text base_directory repo_directory word target_word target
@@ -136,7 +136,7 @@ compute_backstop() {
   else
     tree_text="A git worktree exists at $target on a branch whose name is not shown here."
   fi
-  backstop="$tree_text If this session has not entered it, nothing has provisioned it: call EnterWorktree({path: \"$target\"}) before working there, because entering provisions the tree and keeps audit markers and tools off the main checkout. The full lifecycle is in .claude/skills/gaia/references/work-lifecycle.md."
+  lead_text="$tree_text If this session has not entered it, nothing has provisioned it: call EnterWorktree({path: \"$target\"}) before working there, because entering provisions the tree and keeps audit markers and tools off the main checkout. The full lifecycle is in .claude/skills/gaia/references/work-lifecycle.md."
   if [ "$needs_rename" = 1 ]; then
     if [ "$detached" = 1 ] || [ -z "$branch" ]; then
       rename_text="Before the first push, mint a name with: $run .gaia/scripts/branch-name-lib.sh name adhoc --type <type> --slug \"<slug>\" and give the tree a branch: git -C \"$target\" switch -c <minted name>"
@@ -144,7 +144,7 @@ compute_backstop() {
       if [ "$branch_known" = 1 ]; then rename_text="$branch"; else rename_text="<current branch>"; fi
       rename_text="This branch is not a minted name; before the first push, mint one with: $run .gaia/scripts/branch-name-lib.sh name adhoc --type <type> --slug \"<slug>\" and rename it: git -C \"$target\" branch -m $rename_text <minted name>"
     fi
-    backstop="$backstop"$'\n'"$rename_text"
+    lead_text="$lead_text"$'\n'"$rename_text"
   fi
-  backstop_pending=1
+  lead_text_pending=1
 }
