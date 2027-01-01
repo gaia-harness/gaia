@@ -1,5 +1,4 @@
 # shellcheck shell=bash
-# shellcheck disable=SC2034,SC2154 # the suites read these variables; bats sets its own
 # The fixture project of the fitness-judge suites, and the build step they share.
 
 fitness_judge_setup() {
