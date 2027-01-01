@@ -36,7 +36,7 @@ After every compaction a hook puts this file, as it is on disk, back in your con
 
 Once the work has a STATE.md, write each fact when it arises: a limit when a person sets it, a result when you find it. Bring the file up to date before a long wait. A rewrite keeps every limit and decision still in force, and keeps a `## Parked` section unchanged.
 
-The hook reads only the STATE.md of the branch's run folder, or without one the session folder's. When the work keeps its state in another file, such as one in a research folder, name that file in this STATE.md, or in a short one in the session folder when there is none.
+The hook reads only the STATE.md of the branch's run folder, or without one the session folder's. When the work keeps its state in another file, such as one in a research folder, name that file in this STATE.md, or in a short one in the session folder when there is none. When work moves from the session folder to a branch, copy the limits and decisions still in force into the branch's STATE.md.
 
 ## Resume
 
