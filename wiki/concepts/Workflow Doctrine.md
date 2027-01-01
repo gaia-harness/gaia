@@ -71,7 +71,7 @@ Three places end differently on purpose:
 
 Each hook's header owns the details.
 
-- `.claude/hooks/workflow-doctrine-inject.sh` injects `execution.md` at session start, after EnterWorktree, and after a Bash call that checks out a branch, and the run's `STATE.md` after a compaction. It looks at the session's own tree, so `git -C <path>` into another tree, or `git worktree add` followed by `cd`, does not inject it.
+- `.claude/hooks/workflow-doctrine-inject.sh` injects `execution.md` into a session on a working branch or in a linked worktree: at session start, after EnterWorktree, after a Bash call that checks out a branch, and after a compaction. A compaction also adds, in every session, a short note in front and the run's `STATE.md` behind, as it is on disk at that moment. The hook looks at the session's own tree, so `git -C <path>` into another tree, or `git worktree add` followed by `cd`, does not inject it.
 - `.claude/hooks/context-checkpoint-inject.sh` injects `.claude/doctrine/context-checkpoint.md` once per context band, from red upward.
 - `.claude/hooks/rate-limit-checkpoint-inject.sh` points at `.claude/doctrine/rate-limit-checkpoint.md` once per usage band and window, before a dispatch. It never blocks the dispatch.
 

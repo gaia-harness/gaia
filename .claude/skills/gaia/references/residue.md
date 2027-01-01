@@ -151,7 +151,7 @@ Any other answer, or none, is `Stop here`.
 
 ### Between batches
 
-This is the stopping point for the context checkpoint (`.claude/doctrine/context-checkpoint.md`); when it fires inside a batch, finish the batch first. Save to `.gaia/local/runs/<branch>/STATE.md` in the main checkout once this run has isolated, before that to the checkpoint's `Save path:`. From a worktree, write the file in the session scratchpad and copy it there with one plain `cp`. It holds:
+This is the stopping point for the context checkpoint (`.claude/doctrine/context-checkpoint.md`); when it fires inside a batch, finish the batch first. Save to `.gaia/local/runs/<branch>/STATE.md` in the main checkout once this run has isolated, before that to the checkpoint's `Save path:`. Write the file by `.claude/doctrine/execution.md` `## Run folder`, with these lines below the limits:
 
 ```
 Command: /gaia-residue

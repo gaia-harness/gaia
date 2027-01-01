@@ -21,7 +21,7 @@ Never offer a smaller model: nothing verifies that a smaller model draws less fr
 Never ask.
 
 - At the warning band, chunk the work at the next phase boundary.
-- At the critical band, save state as `.claude/doctrine/context-checkpoint.md` does (`## Save first, then ask`, steps 1 to 3), then stop with a continuation prompt naming the reset time. Under a self-pacing loop, schedule the wakeup after the reset.
+- At the critical band, commit and push work that is at a clean point, bring STATE.md up to date by `.claude/doctrine/execution.md` `## Run folder` (write one when there is none), then stop with a continuation prompt naming the reset time. Under a self-pacing loop, schedule the wakeup after the reset.
 
 Outside such a loop nothing resumes the work after the reset; the continuation prompt is the only way back.
 

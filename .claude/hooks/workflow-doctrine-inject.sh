@@ -4,7 +4,8 @@
 # hookSpecificOutput.additionalContext, exactly when the session works on a
 # branch. It injects when the session's tree is a linked worktree, or the main
 # checkout on a branch other than the default; a session that stays on the
-# default branch in the main checkout never receives it.
+# default branch in the main checkout never receives it. After a compaction it
+# also gives every session a short note and the run's STATE.md.
 #
 # Triggers: SessionStart (startup, resume, clear, compact), PostToolUse
 # EnterWorktree, and PostToolUse Bash when the command arms the
@@ -49,7 +50,7 @@
 # hashed off-grammar branch. On EnterWorktree onto the harness's worktree
 # spelling, a line naming the rename to the canonical branch precedes the key
 # line. Nothing is written to stderr and every path exits
-# 0: any failure means no injection.
+# 0: a failure means no doctrine, and a pending lead text is still printed.
 #
 # Dedupe: a per-session marker under <main root>/.gaia/local/cache holds the
 # last injected key. startup and PostToolUse skip when it matches; clear,
@@ -60,14 +61,16 @@
 # the session entered.
 #
 # A doctrine file that is missing or over the byte cap is skipped silently,
-# never truncated; a compact then gets its STATE.md alone.
+# never truncated; a compact then gets its note and its STATE.md alone.
 #
-# On SessionStart source `compact`, the run's STATE.md follows the doctrine,
-# cut to what fits under Claude Code's 10,000-character additionalContext cap
-# (.claude/hooks/lib/run-state-inject.sh says which file and how it is cut). A
-# default-branch session in the main checkout gets only its `session-<id>`
-# STATE.md, alone. It needs jq and a well-formed session id; without them no
-# STATE.md is injected.
+# On SessionStart source `compact`, every output starts with the compaction
+# note, and the run's STATE.md follows the doctrine, cut to what fits under
+# Claude Code's 10,000-character additionalContext cap
+# (.claude/hooks/lib/run-state-inject.sh says which file and how it is cut).
+# STATE.md is read from disk at each compaction. A
+# default-branch session in the main checkout gets the note and its
+# `session-<id>` STATE.md, without the doctrine. STATE.md needs jq and a
+# well-formed session id; without them the note comes without it.
 #
 # Without jq only SessionStart injects: the event and session id are read from
 # the flat payload with sed, the tree is the process cwd, the JSON is built with
@@ -84,17 +87,19 @@ trap 'exit 0' ERR
 # Byte-wise string lengths, and no locale cost in the hot path. Not exported.
 LC_ALL=C
 
-# The worktree backstop text, built before the doctrine path runs. It is pending
-# until some output carries it: the doctrine path prepends it to the key line
-# and clears the flag, and every other exit prints it alone from the EXIT trap,
-# so a default-branch session and the doctrine dedupe cannot swallow it.
-backstop=""
-backstop_pending=0
+# The text that leads the output: the worktree backstop or the compaction note,
+# never both, because they belong to different events. It is built before the
+# doctrine path runs and is pending until some output carries it: the doctrine
+# path prepends it to the key line and clears the flag, and every other exit
+# prints it alone from the EXIT trap, so a default-branch session and the
+# doctrine dedupe cannot swallow it.
+lead_text=""
+lead_text_pending=0
 # shellcheck disable=SC2329 # runs from the EXIT trap below
-print_backstop_alone() {
-  [ "$backstop_pending" = 1 ] && [ -n "$backstop" ] || return 0
-  backstop_pending=0
-  local text=$backstop alone_output
+print_lead_text_alone() {
+  [ "$lead_text_pending" = 1 ] && [ -n "$lead_text" ] || return 0
+  lead_text_pending=0
+  local text=$lead_text alone_output
   text=${text//\\/\\\\}
   text=${text//\"/\\\"}
   text=${text//$'\n'/\\n}
@@ -102,8 +107,8 @@ print_backstop_alone() {
   text=${text//$'\r'/\\r}
   case "$text" in
     *[![:print:]]*)
-      alone_output=$(jq -n --arg event_name "$event" --arg backstop_text "$backstop" \
-        '{hookSpecificOutput:{hookEventName:$event_name, additionalContext:$backstop_text}}') || return 0
+      alone_output=$(jq -n --arg event_name "$event" --arg lead_text "$lead_text" \
+        '{hookSpecificOutput:{hookEventName:$event_name, additionalContext:$lead_text}}') || return 0
       ;;
     *)
       alone_output='{
@@ -116,7 +121,7 @@ print_backstop_alone() {
   esac
   [ -z "$alone_output" ] || printf '%s\n' "$alone_output"
 }
-trap print_backstop_alone EXIT
+trap print_lead_text_alone EXIT
 
 # A GitHub Actions claude-code-action run (the forensics triage workflow) loads
 # project SessionStart hooks and must not receive the interactive execution
@@ -140,13 +145,22 @@ if command -v jq >/dev/null 2>&1; then
     def s(f): (try (f | strings) catch null) // "";
     [ s(.hook_event_name), s(.session_id), s(.source), s(.tool_name),
       s(.tool_response.worktreePath), s(.cwd), s(.tool_input.command) ]
-    | join("\u001f")' <<<"$payload") || exit 0
+    | join("\u001f")' <<<"$payload" 2>/dev/null) || exit 0
   IFS=$'\037' read -r -d '' event session_id source tool worktree_path cwd tool_command <<<"$fields" || true
 else
   event=$(printf '%s\n' "$payload" | sed -n 's/.*"hook_event_name"[[:space:]]*:[[:space:]]*"\([A-Za-z]*\)".*/\1/p' | sed -n 1p)
   [ "$event" = SessionStart ] || exit 0
   session_id=$(printf '%s\n' "$payload" | sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([A-Za-z0-9_-]*\)".*/\1/p' | sed -n 1p)
   source=$(printf '%s\n' "$payload" | sed -n 's/.*"source"[[:space:]]*:[[:space:]]*"\([A-Za-z]*\)".*/\1/p' | sed -n 1p)
+fi
+
+# The compaction note. The state line joins it only when the output also carries
+# the run's STATE.md.
+compaction_state_line=""
+if [ "$event" = SessionStart ] && [ "$source" = compact ]; then
+  lead_text="This session was just compacted: what you know from before is a summary. Any figure you have for how full the context is predates the compaction and is out of date. Never quote a file from the summary: read the file again first."
+  compaction_state_line=" Check limits and decisions in the run's STATE.md below before you act on them."
+  lead_text_pending=1
 fi
 
 # The command word is a variable so the backstop and key lines read as text,
@@ -246,20 +260,25 @@ run_state_after_compact() {
   run_state_block "$main_root" "$1" "$session_id" $((context_cap - $2))
 }
 
-# print_state_alone <branch folder or empty>: the STATE.md block as the whole
-# output, for a compact that injects no doctrine.
-print_state_alone() {
-  local state_block
-  state_block=$(run_state_after_compact "$1" 0)
-  [ -n "$state_block" ] || return 0
-  jq -n --arg event_name "$event" --arg state_text "$state_block" \
-    '{hookSpecificOutput:{hookEventName:$event_name, additionalContext:$state_text}}' 2>/dev/null || true
+# add_run_state <branch folder or empty> <bytes already used>: sets $state_block
+# and, when there is one, completes the compaction note with its state line.
+state_block=""
+add_run_state() {
+  state_block=$(run_state_after_compact "$1" $(($2 + ${#lead_text} + ${#compaction_state_line} + 1)))
+  [ -z "$state_block" ] || lead_text="$lead_text$compaction_state_line"
+}
+
+# add_run_state_alone <branch folder or empty>: for a compact that injects no
+# doctrine. The EXIT trap prints the note and the STATE.md as the whole output.
+add_run_state_alone() {
+  add_run_state "$1" 0
+  [ -z "$state_block" ] || lead_text="$lead_text"$'\n'"$state_block"
 }
 
 if [ "$inject" = 0 ]; then
   if [ "$refresh" = 1 ] && [ "$use_marker" = 1 ] && resolve_marker; then
     rm -f "$marker" 2>/dev/null
-    print_state_alone ""
+    add_run_state_alone ""
   fi
   exit 0
 fi
@@ -280,7 +299,7 @@ doctrine_derive_key "$session_id" || exit 0
 if [ "$doctrine_usable" = 0 ]; then
   if [ "$use_marker" = 1 ] && resolve_marker; then
     rm -f "$marker" 2>/dev/null
-    print_state_alone "$state_folder"
+    add_run_state_alone "$state_folder"
   fi
   exit 0
 fi
@@ -321,13 +340,13 @@ fi
 if [ -n "$rename_line" ]; then
   if [ -n "$keyline" ]; then keyline="$rename_line"$'\n'"$keyline"; else keyline="$rename_line"; fi
 fi
-if [ "$backstop_pending" = 1 ]; then
-  if [ -n "$keyline" ]; then keyline="$backstop"$'\n'"$keyline"; else keyline="$backstop"; fi
-  backstop_pending=0
-fi
 
-state_block=$(run_state_after_compact "$state_folder" $((${#keyline} + 1 + ${#content} + 1)))
+add_run_state "$state_folder" $((${#keyline} + 1 + ${#content} + 1))
 [ -z "$state_block" ] || content="$content"$'\n'"$state_block"
+if [ "$lead_text_pending" = 1 ]; then
+  if [ -n "$keyline" ]; then keyline="$lead_text"$'\n'"$keyline"; else keyline="$lead_text"; fi
+  lead_text_pending=0
+fi
 
 if [ "$have_jq" = 1 ]; then
   # The doctrine already sits in $content. Plain printable ASCII is encoded in

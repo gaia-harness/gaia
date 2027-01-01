@@ -14,8 +14,7 @@
 # `## Run folder`), or `session-<session id>` for a session key, a hashed
 # off-grammar branch, or a session on the default branch in the main checkout.
 # A branch whose own folder has no STATE.md falls back to the session folder,
-# where .claude/doctrine/context-checkpoint.md saves a checkpoint taken with
-# no run folder.
+# which the same section also gives to work that keeps its state elsewhere.
 #
 # Bound: the caller passes the bytes left under Claude Code's 10,000-character
 # additionalContext cap. A file that does not fit is cut, and the cut ends with
