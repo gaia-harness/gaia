@@ -122,7 +122,7 @@
       "kind": "file",
       "scope": "shared",
       "keyed_by": "singleton per machine",
-      "why": "The human-written autonomy switch. Lives in the protected folder and is hand-authored by a human; Claude tool writes to it are denied by block-audit-loop-write.sh.",
+      "why": "The human-written autonomy switch. Lives in the protected folder and is hand-authored by a human, except its usage percentages, which GAIA's mod also writes when a person types /gaia-limits; Claude tool writes to it are denied by block-audit-loop-write.sh.",
       "writer": "hand-authored",
       "retention": {
         "class": "keep"

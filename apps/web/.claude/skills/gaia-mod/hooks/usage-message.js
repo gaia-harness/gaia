@@ -471,8 +471,8 @@ async function runLimitsCommand($, typed) {
     : `${describeLevels()}\n${LIMITS_HELP}`;
 }
 
-// Claude Code takes one hook per event from a mod, so register.js calls this and
-// the two below from the hooks it has for its own work. None of them throws.
+// Claude Code takes one hook without a matcher per event from a mod, so
+// register.js calls this and the two below from its own. None of them throws.
 export async function readUsage($, {changed, rateLimits}) {
   try {
     reportedWindows = rateLimits;

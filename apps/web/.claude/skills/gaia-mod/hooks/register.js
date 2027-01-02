@@ -174,7 +174,7 @@ const startCommand = async ($, command) => {
   }
 };
 
-// The area above the prompt, one part below the other, the usage message last.
+// The area above the prompt, or undefined without a usage message.
 const drawArea = ($, event) => {
   const message = drawUsageMessage($, event);
 

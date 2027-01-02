@@ -1,10 +1,9 @@
 #!/usr/bin/env bats
 # shellcheck disable=SC2016 # the gh stub source is literal text, not an expansion
-# Flow test: a human sets a usage line in the protected autonomy file with the
-# Autonomy Switch wiki page's line-setting command, and the picker pauses at it.
-# Before the line the picker at 85% takes the queued job; after it, the pick is
-# a pause. The line field's value, invalid values and the guard's refusal of
-# Claude's writes stay on their own suites.
+# Flow test: the command behind /gaia-limits sets a red percentage, and the
+# picker pauses at it. Before that the picker at 85% takes the queued job; after
+# it, the pick is a pause. Invalid values and the guard's refusal of Claude's
+# writes stay on their own suites.
 #
 # Run: .gaia/scripts/bats5.sh .gaia/tests/lib/autonomy-usage-lines.bats < /dev/null
 # Assertion style: bash-3.2-safe per .claude/rules/bats-assertions.md.
@@ -16,7 +15,6 @@ setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   command -v jq >/dev/null 2>&1 || skip "jq missing"
   unset CLAUDE_CODE_ENTRYPOINT
-  PAGE="$REPO_ROOT/wiki/concepts/Autonomy Switch.md"
   NEXT="$REPO_ROOT/.gaia/scripts/gaia-next.sh"
   SESSION=0a1b2c3d-1111-4222-8333-444455556666
   NOW=1790000000
@@ -51,26 +49,12 @@ setup() {
     >"$directory/$SESSION.json"
 }
 
-# page_command <n>: the nth fenced command of the page's "Turning it on and
-# off" section, 1-based, printed whole.
-page_command() {
-  awk -v want="$1" '
-    /^## / { inside = ($0 == "## Turning it on and off"); next }
-    inside && /^```/ { if (open) { open = 0 } else { open = 1; count++ } next }
-    inside && open && count == want { print }
-  ' "$PAGE"
-}
-
-@test "a usage line the human sets in the autonomy file turns the picker's 85% pick from a job into a pause" {
-  local set_line
-  set_line=$(page_command 3)
-  [ -n "$set_line" ] || return 1
-
+@test "a red percentage the person sets turns the picker's 85% pick from a job into a pause" {
   run --separate-stderr env CLAUDE_CODE_SESSION_ID="$SESSION" bash "$NEXT" pick --root "$WORK"
   [ "$status" -eq 0 ] || { echo "status $status: $output"; return 1; }
   [ "$(jq -r '.job' <<<"$output")" = pr ] || { echo "$output"; return 1; }
 
-  (cd "$WORK" && sh -c "$set_line")
+  (cd "$WORK" && bash "$REPO_ROOT/.gaia/scripts/rate-limits.sh" write-levels five_hour 75 80)
 
   run --separate-stderr env CLAUDE_CODE_SESSION_ID="$SESSION" bash "$NEXT" pick --root "$WORK"
   [ "$status" -eq 0 ] || { echo "status $status: $output"; return 1; }

@@ -1,9 +1,9 @@
 #!/usr/bin/env bats
 #
-# Suite for the usage line fields of the autonomy switch file: the commands the
-# Autonomy Switch wiki page documents keep the fields they do not set, a line
-# reads only from a placed object file with no unknown key whatever the switch
-# says, and line fields never change how the switch itself reads.
+# Suite for the usage percentages in the autonomy switch file: the on and off
+# commands the Autonomy Switch wiki page documents keep them, they read only from
+# a placed object file with no unknown key whatever the switch says, and they
+# never change how the switch itself reads.
 #
 # Run: .gaia/scripts/bats5.sh .gaia/scripts/tests/autonomy-lib-usage-line.bats < /dev/null
 # Assertion style: bash-3.2-safe per .claude/rules/bats-assertions.md.
@@ -30,24 +30,21 @@ run_in() {
   (cd "$WORK" && "$1" -c "$2")
 }
 
-@test "the documented on, off and line-setting commands keep the fields they do not set" {
-  local on off set_line shell_name
+@test "the documented on and off commands keep the usage percentages" {
+  local on off shell_name
   on=$(page_command 1)
   off=$(page_command 2)
-  set_line=$(page_command 3)
-  [ -n "$on" ] && [ -n "$off" ] && [ -n "$set_line" ] || return 1
-  [ -z "$(page_command 4)" ] || return 1
+  [ -n "$on" ] && [ -n "$off" ] || return 1
+  [ -z "$(page_command 3)" ] || return 1
 
   for shell_name in sh zsh; do
     echo "case: $shell_name"
     command -v "$shell_name" >/dev/null 2>&1 || return 1
     rm -rf "$WORK/.gaia"
 
-    echo "case: $shell_name, line-setting command with no file"
-    run_in "$shell_name" "$set_line"
-    [ "$(jq -S -c . "$WORK/$SWITCH_RELATIVE")" = '{"usage_line_five_hour":80}' ] || return 1
-
-    echo "case: $shell_name, on command keeps the line field"
+    echo "case: $shell_name, on command keeps a percentage"
+    mkdir -p "$WORK/${SWITCH_RELATIVE%/*}"
+    printf '{"usage_line_five_hour":80}' >"$WORK/$SWITCH_RELATIVE"
     run_in "$shell_name" "$on"
     [ "$(jq -r .usage_line_five_hour "$WORK/$SWITCH_RELATIVE")" = 80 ] || return 1
     [ "$(jq -r .enabled "$WORK/$SWITCH_RELATIVE")" = true ] || return 1

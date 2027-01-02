@@ -4,7 +4,8 @@
 # The authoritative reader of the autonomy switch, <main>/.gaia/local/protected/autonomy.json.
 # The autonomy hooks also check the file themselves, to exit early while the
 # switch is off and to tell whether it is live when a library will not load.
-# Only a human writes the file, from their own terminal; block-audit-loop-write.sh
+# A human writes the switch from their own terminal, and GAIA's mod writes the
+# usage percentages when a person types /gaia-limits; block-audit-loop-write.sh
 # denies Claude's writes to the protected folder. The file's fields and the
 # writer command: wiki/concepts/Autonomy Switch.md.
 #
@@ -14,7 +15,8 @@
 # checkout that cannot be resolved, and a missing jq all read as not
 # autonomous, never as an error. The four usage percentages are the exception
 # to "exactly": they are known keys that never make the file malformed, a missing
-# or invalid one reads as its default, and they read whatever the switch says. Expiry is read against the clock on every call; nothing is cached.
+# or invalid one reads as its default, and they read whatever the switch says.
+# Expiry is read against the clock on every call; nothing is cached.
 #
 # autonomy_file [directory]
 #   Prints the switch's path for the checkout holding `directory` (default:

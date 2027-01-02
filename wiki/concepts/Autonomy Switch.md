@@ -10,7 +10,7 @@ tags: [concepts, autonomy]
 
 A run is unattended when no person can answer it: the switch below is live, or the run is headless (`claude -p`, or a scheduled task that starts its own session). A `/loop` in an interactive session with the switch off is attended, at a fixed interval too.
 
-Only a person writes the switch file, from their own terminal. Claude never sets or changes it, and never runs the commands below, whoever asks. GAIA ships without the file, so autonomy is off by default.
+Only a person turns the switch on or off, from their own terminal. The same file holds their usage percentages, which `/gaia-limits` also sets. Claude never sets or changes the file, and never runs the commands below, whoever asks. GAIA ships without the file, so autonomy is off by default.
 
 ## The file
 
