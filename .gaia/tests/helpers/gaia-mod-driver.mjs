@@ -144,7 +144,18 @@ const engine = {
         });
       }
 
-      sentPrompts.push(text);
+      // Claude Code runs the mod's hook on the mod's own prompts too.
+      const {context} = await hooks.get('prompt.submit')(
+        engine,
+        Object.freeze({
+          origin: {kind: 'plugin', name: engine.plugin.name},
+          text,
+          wait: false,
+        }),
+        async (event) => event
+      );
+
+      sentPrompts.push([text, ...(context ?? [])].join('\nnote: '));
 
       return {text};
     },

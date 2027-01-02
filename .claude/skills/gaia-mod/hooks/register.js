@@ -3,6 +3,7 @@ import {
   endUsageSession,
   endUsageTurn,
   isPaused,
+  noteButtonPress,
   readUsage,
 } from './usage-pause.js';
 import {findCheckout, runRateLimits} from './usage-windows.js';
@@ -148,6 +149,7 @@ const endRunningCommands = ($) => {
 const startCommand = async ($, command) => {
   if (pressedCommands.has(command)) return;
 
+  noteButtonPress();
   markCommand($, command, 'waiting for Claude');
 
   try {

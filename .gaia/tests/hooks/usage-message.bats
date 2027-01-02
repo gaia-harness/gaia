@@ -198,7 +198,7 @@ The 5-hour usage limit has reset. Go on with the work you paused, from the state
   expect "case: the last agent has ended" -
 }
 
-# The person's own words end the automatic start. Nothing else does, and nothing
+# Once Claude has paused, only the person ends the automatic start, and nothing
 # else is a reason to work on before the reset.
 @test "only the person ends the automatic start" {
   local origin paused
@@ -355,13 +355,23 @@ engine
 }
 
 @test "a command whose button was pressed earlier does not start during a pause or after a stop" {
-  local pressed='{"prompt":"plugin","name":"gaia-mod"}'
+  local pressed='{"prompt":"plugin","name":"gaia-mod","input":{"command":{"name":"gaia-debt"}}}'
   play "$TURN_START" "$(five_hour 99)" "$TOOL" "$TURN_END" "$pressed" "$PAST_RESET" "$SENT" "$pressed"
   expect_line "case: paused" 2 'You are still paused until 15:51, and the person pressed this button before the pause. Do not act on it now.*' || return 1
   expect_line "case: the start" 3 'The 5-hour usage limit has reset.*' || return 1
   expect_line "case: after the pause" 4 - || return 1
   play "$TURN_START" "$(five_hour 91)" "$TOOL" '{"answer":"save_and_stop"}' "$TURN_END" "$pressed"
   expect_line "case: stopped" 3 'The person chose to save and stop, and pressed this button before that, so do not act on it now.*'
+}
+
+@test "a button pressed after a stop is the person going on" {
+  mkdir -p "$MAIN/.gaia/local/debt"
+  printf '{"completed_at":"2026-01-01T00:00:00Z"}' >"$MAIN/.gaia/local/setup-state.json"
+  printf '{"openCount":5}' >"$MAIN/.gaia/local/debt/count.json"
+  play "$TURN_START" "$(five_hour 91)" "$TOOL" '{"answer":"save_and_stop"}' "$TURN_END" "$DRAW" '{"press":"gaia-debt"}' \
+    '{"prompt":"plugin","name":"gaia-mod","input":{"command":{"name":"gaia-debt"}}}'
+  [ "$(tail -2 <<<"$output")" = "gaia-debt
+-" ] || { echo "$output"; return 1; }
 }
 
 @test "a pressed stop that is still being sent ignores presses and holds the pause back" {

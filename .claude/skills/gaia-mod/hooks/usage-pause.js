@@ -279,6 +279,11 @@ export async function recordSaveAndStop($) {
   await chooseForShownWindows($, {isHidden: true});
 }
 
+// A nudge pressed after a stop is the person going on.
+export const noteButtonPress = () => {
+  isStopAsked = false;
+};
+
 // While Claude is paused, nothing else belongs above the prompt: a nudge's
 // command would start work.
 export const isPaused = () => pause !== undefined;
@@ -350,9 +355,13 @@ export async function notePrompt($, event) {
   if (isPersonWriting) isStopAsked = false;
   if (pause === undefined && !isStopAsked) return [];
 
-  // Claude Code holds a pressed nudge's command until the turn ends, which is
-  // also when a pause or a stop begins.
-  const isPressedCommand = event.origin.name === $.plugin.name;
+  // Claude Code holds a pressed nudge's command until the turn ends, so one
+  // pressed before a pause or a stop can enter after it. The mod's other prompts
+  // are the messages that ask for the pause or the stop.
+  const isFromHere = event.origin.name === $.plugin.name;
+  const isPressedCommand = isFromHere && event.command !== undefined;
+
+  if (isFromHere && !isPressedCommand) return [];
 
   if (isStopAsked) {
     return [
