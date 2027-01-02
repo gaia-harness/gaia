@@ -284,8 +284,8 @@ CASES
   assert_allowed
 }
 
-# gh carries no timeout, so each extra read widens the window in which a hung
-# hook lets the merge through.
+# Each extra gh read spends more of the gate's time limit, and running out of it
+# refuses the merge.
 @test "the record check reuses the head the pull-request record already read for the same number" {
   in_scope_pr
   mgf_audit_record 12 clean >/dev/null

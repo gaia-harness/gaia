@@ -39,7 +39,8 @@
 #      while still resolving against the current directory: in `./.claude/...`
 #      and `x/../.claude/...` the `.claude` IS preceded by `/`, so rule 1 alone
 #      passes a command that is relative anyway.
-#   3. the command's executed token, after an optional bare interpreter word,
+#   3. the command's executed token, after an optional bare interpreter word or
+#      the prefix that saves the hook's input for a fallback,
 #      is anchored: it begins with `/`, an unquoted `~`, or a `$`-expansion
 #      or command substitution (a leading double quote is allowed before `/`
 #      or `$`). Rules 1 and 2 only ever look at `.claude/` and `.gaia/`
@@ -95,9 +96,12 @@ gaia_hook_command_rooting_commands() {
 #   Returns 0 when the command's executed token is anchored, or names no path
 #   at all; 1 when it is a relative path. A leading BARE interpreter word (one
 #   carrying no `/`, `$`, `"` and not itself ending in `.sh`) is dropped first,
-#   so `bash <path>` is judged on <path>.
+#   so `bash <path>` is judged on <path>. So is the prefix that saves the hook's
+#   input for a fallback, as the pr-merge-audit-check.sh registration does.
 _gaia_hookrooting_head_is_anchored() {
   local hook_command="$1" first rest
+  # shellcheck disable=SC2016 # the literal text of a registration, not expanded
+  hook_command="${hook_command#'i=$(cat); printf %s "$i" | '}"
   first="${hook_command%%[[:space:]]*}"
   case "$first" in
     *'"'*|*'$'*|*/*|*.sh) rest="$hook_command" ;;

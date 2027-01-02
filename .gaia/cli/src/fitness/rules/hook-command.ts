@@ -44,6 +44,13 @@ const RECOGNIZED_ROOT_PREFIXES: readonly string[] = [
   '$CLAUDE_PROJECT_DIR/',
 ];
 
+/**
+ * What a registration starts with when its fallback reads the hook's input: it
+ * saves the input, then pipes it to the script. `check-hook-command-rooting.sh`
+ * skips the same text.
+ */
+const SAVED_INPUT_PREFIX = 'i=$(cat); printf %s "$i" | ';
+
 const ASSIGNMENT = /^[A-Z_]\w*=/i;
 
 const COMMAND_TERMINATORS: ReadonlySet<string> = new Set(['\n', '&', ';', '|']);
@@ -175,7 +182,11 @@ const classifyToken = (
 
 /** Finds the script token of a hook command and says how it is anchored. */
 export const readScriptReference = (command: string): ScriptReference => {
-  const words = splitCommandWords(command);
+  const words = splitCommandWords(
+    command.startsWith(SAVED_INPUT_PREFIX) ?
+      command.slice(SAVED_INPUT_PREFIX.length)
+    : command
+  );
   let index = 0;
 
   while (ASSIGNMENT.test(words[index] ?? '')) index += 1;

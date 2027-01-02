@@ -18,6 +18,10 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 - **A repeat truth check skips judging when little is new (maintainer repo only):** a `gaia-maintainer truth check --base <commit>` from a commit that a finished check of the branch read counts the new statements first and judges them only when there are 20 or more. It says when it skipped, and small changes add up until they are judged. Each place where the check finds the sentence right and the code wrong is now listed in the pull request with what was done about it (#4794).
 
+### Fixed
+
+- **A merge check that gives no answer now refuses the merge:** when the check behind `gh pr merge` ran out of time, crashed, was killed or was missing, Claude Code could run the merge anyway, and nothing said that the audit had not been checked. The merge is now refused and Claude sees why. While the check is missing or crashes, a shell command is refused only when its text and description, read together, hold `gh`, `pr` and `merge` in that order, so a few that are not merges are refused too (#4739).
+
 ## [2.5.1] - 2027-01-01
 
 ### Changed

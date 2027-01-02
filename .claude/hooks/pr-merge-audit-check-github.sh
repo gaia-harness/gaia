@@ -13,9 +13,9 @@
 # Once this is loaded, every gh call of the gate, the sourced libraries'
 # included, runs through this function; none reaches the shared runner's direct
 # entry points. The script gate_require_ci_where_unenforced starts is out of its
-# reach, so that whole script runs under one bound of its own. The harness lets a
-# hook that times out pass its merge, so a hung call would fail this gate open. Both bounds are wall-clock ($SECONDS, from
-# process start), not the shared runner's `sleep 0.1` tick count, which
+# reach, so that whole script runs under one bound of its own. A hook that times
+# out refuses the merge with no reason of its own, so a hung call has to end
+# before that. Both bounds are wall-clock ($SECONDS, from process start), not the shared runner's `sleep 0.1` tick count, which
 # oversleeps under load. A call is cut just past _audit_github_deadline_seconds
 # (at most 15 s), and no call starts after gate_gh_budget_seconds, so gh calls
 # end by about 216 s, leaving the rest of the 240 s registered timeout for local
