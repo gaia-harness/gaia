@@ -246,7 +246,7 @@ assert_no_pause() {
 }
 
 # bats test_tags=whole-tree
-@test "only the picker reads the usage lines or runs the pause check, so a job under way runs to its end" {
+@test "only the picker reads the usage lines or runs the pause check, so a line never stops a job under way" {
   local files
   files="$(cd "$REPO_ROOT" && grep -rl --exclude-dir=tests --exclude='*.bats' \
     'gaia_next_usage_pause\|autonomy_usage_line\|gaia-next-usage-lib' .gaia/scripts .claude/hooks | LC_ALL=C sort)"

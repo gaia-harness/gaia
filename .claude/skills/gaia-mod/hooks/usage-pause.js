@@ -35,7 +35,8 @@ const DISPATCH_TOOLS = new Set(['Agent', 'Task', 'Workflow']);
 let shownWindow;
 // {window, until}: Claude was told to pause, and starts again at `until`.
 let pause;
-// The person chose to save and stop, and has written nothing since.
+// The person chose to save and stop, and has neither written nor pressed a nudge
+// since.
 let isStopAsked = false;
 // A pressed stop is on its way to Claude, and is recorded only once it is taken.
 let isStopSending = false;
@@ -357,7 +358,7 @@ export async function notePrompt($, event) {
 
   // Claude Code holds a pressed nudge's command until the turn ends, so one
   // pressed before a pause or a stop can enter after it. The mod's other prompts
-  // are the messages that ask for the pause or the stop.
+  // that get this far ask for the pause or the stop.
   const isFromHere = event.origin.name === $.plugin.name;
   const isPressedCommand = isFromHere && event.command !== undefined;
 
@@ -381,7 +382,7 @@ export async function notePrompt($, event) {
   // Claude can tell whether they are about the pause.
   if (event.turnId !== undefined) {
     return [
-      `The person wrote while you save your work. You still pause now, and GAIA still starts you again after the reset at ${reset}. Record what they want with the ${ANSWER_TOOL} tool: keep_going for the words "keep going", which only take the message away, do_not_pause only when they ask you to work on without a pause, save_and_stop when they want you to stop and wait for them. For anything else, record nothing, add what they ask to the saved state, and say in one short line that you do it after the reset.`,
+      `The person wrote into this turn while the usage pause stands. You still pause, and GAIA still starts you again after the reset at ${reset}. Record what they want with the ${ANSWER_TOOL} tool: keep_going for the words "keep going", which only take the message away, do_not_pause only when they ask you to work on without a pause, save_and_stop when they want you to stop and wait for them. For anything else, record nothing, add what they ask to the saved state, and say in one short line that you do it after the reset.`,
     ];
   }
 

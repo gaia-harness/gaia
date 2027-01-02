@@ -332,7 +332,7 @@ engine
   local saving words='{"prompt":"composer","input":{"turnId":"t1"}}' both
   saving="$TURN_START,$(five_hour 91),$TOOL,$(five_hour 99),$TOOL,$words"
   play "$saving" '{"answer":"keep_going"}' "$TURN_END" "$PAST_RESET" "$SENT"
-  expect_line "case: the note" 3 'The person wrote while you save your work. You still pause now, and GAIA still starts you again after the reset at 15:51.*keep_going for the words "keep going"*do_not_pause*save_and_stop*' || return 1
+  expect_line "case: the note" 3 'The person wrote into this turn while the usage pause stands. You still pause, and GAIA still starts you again after the reset at 15:51.*keep_going for the words "keep going"*do_not_pause*save_and_stop*' || return 1
   expect_line "case: keep going" 4 'Recorded: the message is gone. You still pause now, as you were told.' || return 1
   expect_line "case: keep going, the start" 5 'The 5-hour usage limit has reset.*' || return 1
 

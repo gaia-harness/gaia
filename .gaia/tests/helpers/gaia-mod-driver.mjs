@@ -23,7 +23,8 @@
 // - {"limits": "<arguments>", "origin": "<origin>"}: the /gaia-limits command, by
 //   the person in a terminal when no origin is given. Its text.
 // - {"sent": true}: what the mod sent since the last such step, or `-`. A row
-//   the person does not see starts with `hidden:`.
+//   the person does not see starts with `hidden:`, and what the mod adds to its
+//   own prompt with `note:`.
 // - {"event": "<name>", "input": {...}, "surfaces": [...]}: the number of
 //   commands the mod started. Left out, the surfaces stay as they were.
 // - {"draw": {"surface": "<name>", "hasSurvey": <bool>}}: `engine` when the mod
