@@ -195,12 +195,8 @@ if [ -f "$GAIA_DIRECTORY/statusline/gaia-statusline-right.sh" ]; then
 fi
 
 # Fire the background refreshers; never block. Both are run from the MAIN
-# checkout's copy, so both write the one shared cache this script has just
-# read. Firing a worktree's own copy would refresh a cache nobody reads: each
-# refresher derives its paths from its own install path, so the worktree's
-# copy writes the worktree's `.gaia/local` -- and a segment fed by a cache that
-# never refreshes is the silent death this script's shape exists to end, one
-# hop further along.
+# checkout's copy, because check-updates.sh measures the files of the checkout
+# it sits in.
 #
 # Gated on IS_WORKTREE independently of the right side's own gating, which
 # has already returned: a linked worktree cannot act on

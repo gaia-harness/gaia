@@ -3,12 +3,8 @@
 # The statusline's right side is a task queue that fits itself to COLUMNS - 4,
 # the row Claude Code draws the statusline in, so every width pinned below is 4
 # more than the line it renders.
-# Each nudge sizes independently through Large, Medium, Small, icon, then a
-# trailing `+N`: the lowest-priority nudge still at its current size shrinks
-# first, so a higher-priority nudge is never at a later size step than a
-# lower-priority one (a nudge with no Medium form, such as /gaia-cleanse,
-# shows its Small text at that step). This suite pins the exact boundaries
-# and the priority order
+# How the nudges shrink: the header of gaia-statusline-right.sh. This suite pins
+# the exact boundaries and the priority order
 # (update-gaia, update-deps, cleanse, fitness, codify, debt, residue, wiki)
 # against exact widths, so a regression in the arithmetic reds here rather
 # than silently shifting a boundary.
@@ -32,6 +28,8 @@ setup() {
   mkdir -p "$MAIN/.gaia/statusline" "$MAIN/.gaia/local/cache/shared"
   cp "$STATUSLINE_SOURCE/gaia-statusline.sh" "$MAIN/.gaia/statusline/gaia-statusline.sh"
   cp "$STATUSLINE_SOURCE/gaia-statusline-right.sh" "$MAIN/.gaia/statusline/gaia-statusline-right.sh"
+  cp "$STATUSLINE_SOURCE/nudges.sh" "$MAIN/.gaia/statusline/nudges.sh"
+  cp "$STATUSLINE_SOURCE/nudges-setup.sh" "$MAIN/.gaia/statusline/nudges-setup.sh"
   echo "x" > "$MAIN/README.md"
   git -C "$MAIN" add -A
   git -C "$MAIN" commit --quiet -m "init"

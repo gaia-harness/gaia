@@ -3,7 +3,7 @@ type: concept
 title: Customizing GAIA
 status: active
 created: 2026-10-23
-updated: 2026-12-31
+updated: 2027-01-02
 tags: [concept, claude, configuration, customization]
 ---
 
@@ -47,7 +47,7 @@ jq -r --arg path '<repo-relative path>' '.files[$path] // "adopter-owned"' .gaia
 
 Files with no adopter extension point, where the only change is an edit to an `owned` file: `.githooks/pre-commit` (a package changes what it runs through its own `package.json` scripts, which [[Pre-commit Hooks]] names), `.githooks/pre-push`, `.gaia/conventional-commits.json` ([[Naming Conventions]]), and the generator templates under `.gaia/cli/templates/` ([[CLI Scaffolding]]).
 
-Replacing `statusLine` in any settings file with a command that does not run `.gaia/statusline/gaia-statusline.sh` stops the GAIA nudges; `statusline-left.md` (`## The routing warning`) says how to keep both.
+Replacing `statusLine` in any settings file with a command that does not run `.gaia/statusline/gaia-statusline.sh` stops the GAIA nudges in a terminal; `statusline-left.md` (`## The routing warning`) says how to keep both.
 
 ## Structure tolerance
 

@@ -22,6 +22,8 @@ setup() {
   mkdir -p "$FIXTURE/.gaia/statusline" "$FIXTURE/.gaia/local/cache/shared"
   cp "$REPO_ROOT/.gaia/statusline/gaia-statusline.sh" "$FIXTURE/.gaia/statusline/gaia-statusline.sh"
   cp "$REPO_ROOT/.gaia/statusline/gaia-statusline-right.sh" "$FIXTURE/.gaia/statusline/gaia-statusline-right.sh"
+  cp "$REPO_ROOT/.gaia/statusline/nudges.sh" "$FIXTURE/.gaia/statusline/nudges.sh"
+  cp "$REPO_ROOT/.gaia/statusline/nudges-setup.sh" "$FIXTURE/.gaia/statusline/nudges-setup.sh"
   echo "x" > "$FIXTURE/README.md"
   git -C "$FIXTURE" add -A
   git -C "$FIXTURE" commit --quiet -m "init"

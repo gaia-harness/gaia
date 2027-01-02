@@ -2,13 +2,12 @@
 # GAIA tech-debt count refresher.
 #
 # Recomputes the number of open `tech-debt` GitHub issues into a pinned cache
-# (.gaia/local/debt/count.json) consumed by the statusline `🐛 /gaia-debt`
-# segment.
+# (.gaia/local/debt/count.json) consumed by the `🐛 /gaia-debt` nudge.
 #
 # This refresh is INDEPENDENT of the 6h aggregate update-check refresher
 # (check-updates.sh). Debt-count-mutating events (see
 # .claude/hooks/debt-sentinel-touch.sh for the set) drop a staleness sentinel
-# (.gaia/local/debt/refresh-requested); this script honors it on the next tick
+# (.gaia/local/debt/refresh-requested); this script honors it on the next run
 # so the count refreshes promptly instead of waiting up to the aggregate TTL.
 #
 # Recompute trigger (any one):
@@ -16,8 +15,8 @@
 #     bypass the SPEC requires); OR
 #   - the cache is missing; OR
 #   - the cache is older than this script's own TTL.
-# Otherwise exit immediately (the no-network statusline hot path stays fast;
-# this runs detached in the background).
+# Otherwise exit immediately. The statusline starts this detached, so its
+# no-network hot path stays fast; nudges-json.sh --refresh waits for it.
 #
 # Partial failures are tolerated: with jq present, a gh failure leaves the previous
 # cached count untouched; without jq the prior cache is unreadable and is
@@ -122,7 +121,7 @@ if command -v gh >/dev/null 2>&1; then
 fi
 
 # Backend absent / unauthenticated / network failure with a prior cache jq can read: leave
-# the cache untouched and keep the sentinel so the next tick retries. Only when
+# the cache untouched and keep the sentinel so the next run retries. Only when
 # there is NO prior cache do we seed a definite openCount 0, so the statusline
 # reads 0 and renders nothing rather than inventing a count.
 if [ "$recompute_ok" != "true" ] && [ "$have_previous_cache" = "true" ]; then
@@ -155,7 +154,7 @@ else
 fi
 
 # Clear the sentinel after a genuine recompute (not the zero-seed fallback: a
-# backend-absent zero-seed keeps the sentinel so the next tick retries once gh
+# backend-absent zero-seed keeps the sentinel so the next run retries once gh
 # is back).
 if [ "$recompute_ok" = "true" ]; then
   rm -f "$SENTINEL" 2>/dev/null
