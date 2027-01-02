@@ -36,7 +36,7 @@ Claude also says it once in the chat, because Remote Control shows no row. The p
 Each window has two, from 1 to 100:
 
 - **Yellow** (75 by default) only colors the window in the status bar.
-- **Red** (90 by default) colors it red and shows the message. `/gaia-next` takes no job from there on ([[GAIA Next Usage Pause]]), and Claude asks before it starts an audit. At the 5-hour red a headless run starts no audit, and is told to stop when it starts an agent.
+- **Red** (90 by default) colors it red and shows the message. From there on `/gaia-next` takes no job ([[GAIA Next Usage Pause]]), and an audit does not start without a check (`.claude/doctrine/rate-limit-checkpoint.md`, `## Before an audit`).
 
 The person types `/gaia-limits` to see them, and for example `/gaia-limits 5-hour 75 90` to set yellow and red. Claude cannot run it. They are four optional fields of the autonomy file, which [[Autonomy Switch]] describes. When yellow is not below red, red wins. With red at 99 or 100 the message and the pause come together at 99%.
 
