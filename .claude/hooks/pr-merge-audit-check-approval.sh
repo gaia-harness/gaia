@@ -102,8 +102,10 @@ gate_merges_without_approval() {
 # than the author approves it, or has somebody approved it? GitHub gives no review
 # decision where neither a branch rule nor a ruleset requires a review. Requested
 # changes do not count: GitHub reports them where nothing holds the merge too.
+# Sets gate_review_decision.
 gate_review_holds_the_merge() {
-  case "$(gh pr view ${GAIA_GH_MERGE_REFERENCE:+"$GAIA_GH_MERGE_REFERENCE"} --json reviewDecision --jq .reviewDecision 2>/dev/null)" in
+  gate_review_decision="$(gh pr view ${GAIA_GH_MERGE_REFERENCE:+"$GAIA_GH_MERGE_REFERENCE"} --json reviewDecision --jq .reviewDecision 2>/dev/null)"
+  case "$gate_review_decision" in
     REVIEW_REQUIRED | APPROVED) return 0 ;;
   esac
   return 1
@@ -115,25 +117,28 @@ gate_review_holds_the_merge() {
 # prompt can stay open for hours, and this gate does not run again when the
 # person answers it, so GitHub has to refuse the merge if a push moved the branch
 # in the meantime. Otherwise it sets gate_approval to `none`, or to why the person
-# is asked: `solo`, `admin`, `unheld` or `unreadable`.
+# is asked: `solo`, `admin`, `unheld`, `unreadable`, or `headless` for --admin in
+# a headless session, which no setting turns off.
 # A bypass calls it before it posts its status and marks a draft ready, so a
 # command refused or ended here does neither. gate_allow_merge calls it too, for
 # every merge that posts nothing.
 #
-# While the autonomy switch is live nobody can answer, so it denies what only a
-# person can decide: any merge with --admin, and, where the setting is `team` or
-# cannot be read, a merge that GitHub neither holds for a review nor shows as
-# approved. Every other merge goes on, because may_merge true let it come this far.
+# While the autonomy switch is live nobody can answer, so where the setting is
+# `team` or cannot be read it denies a merge that GitHub neither holds for a
+# review nor shows as approved. Every other merge goes on, because may_merge true
+# let it come this far; one with --admin never does
+# (pr-merge-audit-check-unattended.sh).
 gate_approval=''
 gate_settle_approval() {
-  local setting live=0 pull_request
+  local setting=headless live=0 pull_request
   [ -z "$gate_approval" ] || return 0
   ! gate_only_cancels_auto_merge || exit 0
   gate_approval=none
   ! autonomy_active "$_gate_payload_cwd" || live=1
-  [ "$live$GAIA_GH_MERGE_ADMIN" != 11 ] || gate_emit_deny "Unattended run: --admin merges past the rules GitHub has for this branch, and only a person can decide that. Merge without --admin: GitHub then merges once its rules allow it."
-  setting="$(gate_approval_setting)"
+  # shellcheck disable=SC2154  # set in pr-merge-audit-check-unattended.sh
+  [ "$_gate_headless_admin" -eq 1 ] || setting="$(gate_approval_setting)"
   case "$setting" in
+    headless) ;;
     off) return 0 ;;
     solo) [ "$live" -eq 0 ] || return 0 ;;
     team)
@@ -146,6 +151,8 @@ gate_settle_approval() {
       ;;
     *) [ "$live" -eq 0 ] || ! gate_review_holds_the_merge || return 0 ;;
   esac
+  # Only a new commit releases a park, and here an approval has to do it too.
+  [ "$live" -eq 0 ] || [ "$gate_review_decision" != CHANGES_REQUESTED ] || gate_emit_deny "Unattended run: a reviewer asked for changes on this pull request and nobody has approved it since, so only a person can decide this merge. Do not park this run for it: report that the pull request waits for a new review, and stop."
   [ "$live" -eq 0 ] || gate_emit_deny "Unattended run: this project can want a teammate's approval before a merge. GitHub shows none on this pull request and does not say that it holds the merge for one, so only a person can decide this merge. $(_gate_park_or_report "Park this run, with <n> the pull request this merge names: bash $_gate_tree/.gaia/scripts/autonomy-park.sh --reason merge-ready --pr <n> --root $_gate_tree, then stop.")"
 
   resolve_pr_record
@@ -183,15 +190,9 @@ gate_allow_merge() {
     solo) question="$question This project asks for your approval before each merge." ;;
     admin) question="$question This project wants a teammate's approval before a merge, and --admin merges without waiting for it." ;;
     unheld) question="$question This project wants a teammate's approval before a merge. GitHub shows none on this pull request and does not say that it holds the merge for one." ;;
+    headless) question="$question --admin merges past the rules GitHub has for the branch." ;;
     *) question="$question GAIA could not read .gaia/project.json, so it cannot tell whether this project wants your approval before each merge." ;;
   esac
   question="$question${approval_url:+ Review it: $approval_url.} Without your approval it stays open."
-  jq -n --arg reason "$question" '{
-    hookSpecificOutput: {
-      hookEventName: "PreToolUse",
-      permissionDecision: "ask",
-      permissionDecisionReason: $reason
-    }
-  }' || gate_emit_deny "PR merge gate: this merge needs a person's approval, and the gate could not print the question, so it denies. Retry the merge."
-  exit 0
+  gate_emit_ask "$question"
 }

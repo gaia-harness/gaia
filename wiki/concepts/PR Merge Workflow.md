@@ -247,7 +247,7 @@ bash .gaia/scripts/pr-wait-merge.sh --pr <N>
 ```
 
 - `<HEAD>` is the full sha `git rev-parse HEAD` prints after the last push, pasted literally.
-- On "base branch policy prohibits the merge", add `--auto`, unless GitHub already refused it: then only wait. Wait with `--attempts 20`. Never use `--admin` without explicit permission.
+- On "base branch policy prohibits the merge", add `--auto`, unless GitHub already refused it: then only wait. Wait with `--attempts 20`. Never use `--admin` without explicit permission; who the merge hook then asks or refuses: [[Autonomy Switch#The merge]].
 - On "Auto merge is not allowed", run `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --until-green --attempts 20`, and on `GREEN` merge without `--auto` and wait again.
 
 **Act on the verdict.** Clean up nothing before `MERGED`. On every other verdict, print the pull request URL, keep the branch and its worktree, and name the worktree's path.

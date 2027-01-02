@@ -50,6 +50,30 @@ CASES
 }
 
 # bats test_tags=protected
+@test "a headless session is asked about every merge with --admin and about no other, whatever the setting (case table)" {
+  local entrypoint expected flags project
+  edit_record '.headRefName = "wiki/2027-01-03-0100"'
+  while IFS='|' read -r entrypoint expected flags project; do
+    echo "case: $entrypoint, $project, $flags -> $expected"
+    origin_holds main "$project"
+    CLAUDE_CODE_ENTRYPOINT="$entrypoint" run_step "12 --squash --match-head-commit HEAD $flags"
+    assert_decision "$expected" || return 1
+  done <<'CASES'
+sdk-cli|ask|--admin|{"project_mode":"team","merge_approval":true}
+sdk-cli|ask|--admin|{"project_mode":"solo","merge_approval":true}
+sdk-cli|ask|--admin|{
+sdk-cli|ask|--admin|{}
+claude-desktop|ask|--admin|{}
+sdk-cli|allow||{}
+sdk-cli|allow||{"project_mode":"team","merge_approval":true}
+sdk-cli|allow|--admin=false|{}
+cli|allow|--admin|{}
+CASES
+  CLAUDE_CODE_ENTRYPOINT=sdk-cli run_step '12 --squash --admin --match-head-commit HEAD'
+  [ "$(reason)" = "Merge pull request #12, \"feat: x\"? --admin merges past the rules GitHub has for the branch. Review it: $PULL_REQUEST_URL. Without your approval it stays open." ]
+}
+
+# bats test_tags=protected
 @test "a merge with --admin names its head, and a project without required approval is not asked about it (case table)" {
   local expected project flags
   while IFS='|' read -r expected flags project; do
@@ -123,4 +147,13 @@ deny|--admin|APPROVED|{
 deny|--admin||{"project_mode":"solo","merge_approval":true}
 deny|--admin||{}
 CASES
+
+  origin_holds main "$TEAM"
+  edit_record '.reviewDecision = "CHANGES_REQUESTED"'
+  run_step '12 --squash --match-head-commit HEAD'
+  reason | grep -qF -- 'report that the pull request waits for a new review, and stop' || return 1
+  reason | grep -qF -- 'autonomy-park.sh' && return 1
+  edit_record '.reviewDecision = ""'
+  run_step '12 --squash --match-head-commit HEAD'
+  reason | grep -qF -- 'autonomy-park.sh --reason merge-ready --pr <n> --root'
 }

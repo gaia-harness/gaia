@@ -68,7 +68,8 @@
 # Where a check allows the merge, a project can still have the person asked
 # before it runs: about each merge when it works alone, and, when it works as a
 # team, about one with --admin or one that GitHub neither holds for a review nor
-# shows as approved (pr-merge-audit-check-approval.sh).
+# shows as approved (pr-merge-audit-check-approval.sh). A headless session is
+# asked about each merge with --admin in every project.
 #
 # The merge must name its pull request in a form this gate reads exactly: a
 # bare number, or no positional for the current branch's pull request, as the
@@ -145,6 +146,19 @@ gate_emit_deny() {
   exit 0
 }
 
+# gate_emit_ask <question>: put the merge to the person and exit. Without jq to
+# print the question it denies.
+gate_emit_ask() {
+  jq -n --arg reason "$1" '{
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "ask",
+      permissionDecisionReason: $reason
+    }
+  }' || gate_emit_deny "PR merge gate: this merge needs a person's approval, and the gate could not print the question, so it denies. Retry the merge."
+  exit 0
+}
+
 # Arm the gate when this tool call carries a `gh pr merge`, through the shared
 # arming decision (.claude/hooks/lib/verb-arming.sh): the same raw start/sep
 # match this gate always paid, re-tested against a same-length view that masks
@@ -202,8 +216,8 @@ if [ "$GAIA_VERB_ARM_KIND" = sep ]; then
 This gate armed on a \`gh pr merge\` that follows a separator or a substitution opener inside the command, not on the command's own first word, and it cannot tell a merge the shell runs from one only cited in text the command carries (a pull-request or issue body, a commit message). If this call runs no merge, pass that text from a file instead (\`--body-file\`, \`git commit -F\`), which the gate does not read; if it does run one, the steps above apply."
 fi
 
-# Unattended merge: the autonomy switch's may_merge, in its own sibling with
-# its own header. It must load and define its trap function, or the gate denies:
+# Unattended merge: the autonomy switch's may_merge, and --admin, in their own
+# sibling with its own header. It must load and define its trap function, or the gate denies:
 # without it an unattended run could merge with no human and no log.
 _gate_unattended_file="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)/pr-merge-audit-check-unattended.sh"
 _gate_unattended_failure=''
@@ -221,7 +235,8 @@ fi
 # Repo-scope: this gate enforces the home repo's audit contract only. A
 # `gh pr merge` aimed at a different repo (e.g. a sibling project merged via
 # `cd ../other && gh pr merge` or `gh pr merge -R owner/other`) has no bearing
-# on this repo's audit records, allow it. Rooted at this hook's own on-disk
+# on this repo's audit records, allow it, or ask about it when a headless session
+# adds --admin. Rooted at this hook's own on-disk
 # location, reusing the value resolved for the arming load above, for exactly
 # the reason the library load below states: a cwd-relative source misses the
 # lib from any directory that has no `.claude/`, and the `type` check that
@@ -229,6 +244,8 @@ fi
 [ -n "$_hook_library_directory" ] && [ -f "$_hook_library_directory/repo-scope.sh" ] && . "$_hook_library_directory/repo-scope.sh"
 if type command_targets_foreign_repo >/dev/null 2>&1 \
    && command_targets_foreign_repo "$command_line"; then
+  # shellcheck disable=SC2154  # set in pr-merge-audit-check-unattended.sh
+  [ "$_gate_headless_admin" -eq 0 ] || gate_emit_ask "Merge a pull request in another repository with --admin? It merges past the rules GitHub has for the branch. Without your approval it stays open."
   exit 0
 fi
 

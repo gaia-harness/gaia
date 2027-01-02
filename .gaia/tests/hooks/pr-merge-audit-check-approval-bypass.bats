@@ -3,7 +3,8 @@
 # Tests for the order of the merge gate's approval step and a bypass's own
 # writes: a pull request that takes no audit gets its GAIA-Audit status, and its
 # draft is marked ready, only by a merge command that goes ahead or is asked about.
-# Every case starts the whole gate.
+# Also for --admin on a pull request in another repository, which never reaches
+# that step. Every case starts the whole gate.
 #
 # Run: .gaia/scripts/bats5.sh .gaia/tests/hooks/pr-merge-audit-check-approval-bypass.bats < /dev/null
 # Assertion style: .claude/rules/bats-assertions.md.
@@ -55,4 +56,40 @@ CASES
   # A merge the last of them allows does post.
   run_gate '12 --squash'
   [ "$(mgf_post_count)" -eq 1 ]
+}
+
+# bats test_tags=protected
+@test "--admin on a pull request in another repository is refused while the switch is live, and a headless session is asked (case table)" {
+  local who expected arguments
+  merge_gate_cases_setup
+  unset CLAUDE_CODE_ENTRYPOINT
+  mkdir -p "$REPO/.gaia/local/protected"
+  git init --quiet "$BATS_TEST_TMPDIR/other"
+  git -C "$BATS_TEST_TMPDIR/other" remote add origin https://github.com/someone/elsewhere.git
+  while IFS='|' read -r who expected arguments; do
+    echo "case: $who, $arguments -> $expected"
+    rm -f "$REPO/.gaia/local/protected/autonomy.json"
+    unset CLAUDE_CODE_ENTRYPOINT
+    case "$who" in
+      switch) echo '{"enabled":true,"expires_at":"2999-01-01T00:00:00Z","may_merge":true}' > "$REPO/.gaia/local/protected/autonomy.json" ;;
+      headless) export CLAUDE_CODE_ENTRYPOINT=sdk-cli ;;
+    esac
+    mgf_run_merge "${arguments//OTHER/$BATS_TEST_TMPDIR/other}"
+    assert_decision "$expected" || return 1
+  done <<'CASES'
+switch|deny|gh pr merge 7 -R someone/elsewhere --squash --admin
+switch|deny|cd OTHER && gh pr merge 7 --squash --admin
+switch|allow|gh pr merge 7 -R someone/elsewhere --squash
+switch|allow|cd OTHER && gh pr merge 7 --squash
+headless|ask|gh pr merge 7 -R someone/elsewhere --squash --admin
+headless|ask|cd OTHER && gh pr merge 7 --squash --admin
+headless|allow|gh pr merge 7 -R someone/elsewhere --squash
+person|allow|gh pr merge 7 -R someone/elsewhere --squash --admin
+CASES
+
+  # The question never stands in for the audit.
+  export CLAUDE_CODE_ENTRYPOINT=sdk-cli
+  in_scope_pr
+  mgf_run_merge "gh pr merge 12 --squash --admin --match-head-commit $(git -C "$REPO" rev-parse HEAD)"
+  assert_decision deny
 }

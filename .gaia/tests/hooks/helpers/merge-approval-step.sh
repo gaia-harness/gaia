@@ -9,6 +9,7 @@
 # step_setup: REPO, a repository with one commit whose origin has an empty main
 # that origin/HEAD names, and pull request 12 as gh describes it.
 step_setup() {
+  unset CLAUDE_CODE_ENTRYPOINT
   . "$BATS_TEST_DIRNAME/helpers/merge-gate-fixture.sh"
   MGF_REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)"
   REPO="$BATS_TEST_TMPDIR/repo"
@@ -50,20 +51,22 @@ own_copy() {
 }
 
 # run_step <merge arguments>: gate_allow_merge for `gh pr merge <arguments>`,
-# as the gate reaches it once every check has allowed the merge. HEAD in the
-# arguments stands for the pull request's head.
+# as the gate reaches it once its unattended part has run and every check has
+# allowed the merge. HEAD in the arguments stands for the pull request's head.
 run_step() {
   # shellcheck disable=SC2016 # the inner bash expands its own variables
   run --separate-stderr bash -c '
     set -uo pipefail
-    command_line="$1" tree_root="$2" _gate_payload_cwd="$2" _repository_root_directory="$3"
-    gate_scope_note="" gate_arm_note="" _gate_tree="$2"
-    _gate_park_or_report() { printf "%s" "$1"; }
-    hooks="$3/.claude/hooks"
+    command_line="$1" tree_root="$2" _repository_root_directory="$3"
+    gate_scope_note="" gate_arm_note="" input="{}"
+    GAIA_HOOK_CWD="$2" GAIA_HOOK_SESSION_ID=s1
+    hooks="$3/.claude/hooks" _jq_library_directory="$3/.claude/hooks/lib"
     cd "$2" || exit 9
-    . "$3/.gaia/scripts/autonomy-lib.sh"
     . "$hooks/lib/repo-scope.sh"
-    eval "$(sed -n "/^gate_emit_deny() {/,/^}/p" "$hooks/pr-merge-audit-check.sh")"
+    for function_name in gate_emit_deny gate_emit_ask _gate_refuse_broken_exit; do
+      eval "$(sed -n "/^$function_name() {/,/^}/p" "$hooks/pr-merge-audit-check.sh")"
+    done
+    . "$hooks/pr-merge-audit-check-unattended.sh"
     . "$hooks/pr-merge-audit-check-binding.sh"
     . "$hooks/pr-merge-audit-check-bypass.sh"
     . "$hooks/pr-merge-audit-check-approval.sh"
