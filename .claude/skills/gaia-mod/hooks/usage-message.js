@@ -314,6 +314,10 @@ async function stopHeadlessRun($, tool) {
 }
 
 async function collectNotes($, tool) {
+  // The answer that made this tool call brought new figures, and Claude Code
+  // reports them in an event only later.
+  reportedWindows = (await $.session.usage()).rateLimits;
+  levelsReading ??= readLevels($);
   await levelsReading;
 
   if (await isHeadless($)) return [await stopHeadlessRun($, tool)];

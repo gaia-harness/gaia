@@ -36,7 +36,7 @@ Each choice holds for this session, and until that window resets. When both wind
 Each window has two, from 1 to 100:
 
 - **Yellow** (75 by default) only colors the window in the status bar.
-- **Red** (90 by default) colors it red and shows the message. `/gaia-next` takes no job from there on ([[GAIA Next Usage Pause]]), a headless run stops before it starts an agent, and Claude asks before it starts an audit.
+- **Red** (90 by default) colors it red and shows the message. `/gaia-next` takes no job from there on ([[GAIA Next Usage Pause]]), a headless run that starts an agent is told to stop, and Claude asks before it starts an audit.
 
 The person types `/gaia-limits` to see them, and for example `/gaia-limits 5-hour 75 90` to set yellow and red. Claude cannot run it. They are four optional fields of the autonomy file, which [[Autonomy Switch]] describes. When yellow is not below red, red wins. With red at 99 or 100 the message and the pause come together at 99%.
 
@@ -47,7 +47,7 @@ The person types `/gaia-limits` to see them, and for example `/gaia-limits 5-hou
 - **What ends the automatic start.** Only the person: something they write, Stop, `/clear`, `/resume`, or closing Claude Code. Claude then says so. A message from another session, a finished agent or a hook's text neither ends it nor is a reason to work before the reset.
 - **Once per window.** After the person goes on by hand, Claude does not pause again until that window has reset.
 - **An autonomous session** ([[Autonomy Switch]]) that stays open pauses and goes on in the same way.
-- **A headless run** ends with its turn, so nothing could start it again. When it is about to start an agent or a workflow and the 5-hour window is at red, it is told to save and stop. Nothing else stops it.
+- **A headless run** ends with its turn, so nothing could start it again. When it starts an agent or a workflow while the 5-hour window is at red, it is told to save and stop. Nothing else stops it.
 
 What Claude does on each of these: `.claude/doctrine/rate-limit-checkpoint.md`.
 

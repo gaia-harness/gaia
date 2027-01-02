@@ -257,7 +257,7 @@ engine
   expect_line "the person writes at 99%, and the pause is back" 4 '*Pause now*'
 }
 
-@test "a headless run is told to save and stop before an agent starts at the 5-hour red, and only there" {
+@test "a headless run is told to save and stop when an agent starts at the 5-hour red, and only there" {
   local headless='{"event":"turn.start","surfaces":[]}' tool
   for tool in Agent Task Workflow; do
     play "$headless" "$(five_hour 90)" "$TOOL" '{"tool":"'"$tool"'"}' '{"tool":"'"$tool"'"}' "$DRAW"
@@ -266,6 +266,8 @@ engine
     expect_line "case: $tool, once" 3 - || return 1
     expect_line "case: $tool, no message" 4 engine || return 1
   done
+  play "$headless" '{"reported":['"$(window five_hour 90 "$RESET")"']}' '{"tool":"Agent"}'
+  expect_line "case: the first answer starts it" 1 'The 5-hour usage limit is at 90%*' || return 1
   play "$headless" "$(five_hour 89)" '{"tool":"Agent"}' "$(measure "$(window seven_day 100 "$TUESDAY")")" '{"tool":"Agent"}' '{"prompt":"sdk"}' "$PAST_RESET" "$SENT"
   expect "case: under red, and the 7-day window alone" "-
 -

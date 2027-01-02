@@ -7,8 +7,10 @@
 // Commands the mod starts run for real. The steps, and what each prints:
 // - {"measure": [<rate limit>...], "session": "<id>"}: the number of write
 //   commands it started, then what the hook returned.
-// - {"command": ["argv", ...]}: runs between two other steps. Nothing.
 //   `changed` names what Claude Code says moved, the cost when left out.
+// - {"reported": [<rate limit>...]}: an answer brought these figures, and their
+//   measurement has not come yet. Nothing.
+// - {"command": ["argv", ...]}: runs between two other steps. Nothing.
 // - {"now": "<ISO time>"}: stops the mod's clock at that time. Nothing.
 // - {"elapse": <milliseconds>}: moves the mod's clock forward, and then runs each
 //   of its timers once, as after a computer's sleep. Nothing.
@@ -49,6 +51,7 @@ const {register} = await import(
 );
 
 let sessionId = '';
+let rateLimits = [];
 let writeCount = 0;
 let processCount = 0;
 let surfaces = [];
@@ -145,6 +148,7 @@ const engine = {
     },
     root: async () => path.resolve(folder, '../../..'),
     surfaces: async () => surfaces,
+    usage: async () => ({rateLimits}),
   },
   tool: {
     register: async ({name}) => registeredTools.add(name),
@@ -213,6 +217,8 @@ for (const step of JSON.parse(stepsText)) {
     const child = spawnSync(step.command[0], step.command.slice(1));
 
     if (child.status !== 0) throw new Error(`step failed: ${step.command}`);
+  } else if (step.reported) {
+    rateLimits = step.reported;
   } else if (step.hold) {
     heldArgument = step.hold;
   } else if (step.release) {
@@ -297,10 +303,11 @@ for (const step of JSON.parse(stepsText)) {
     process.stdout.write(`${toasts.join(' ')}\n`);
   } else {
     sessionId = step.session;
+    rateLimits = step.measure;
     writeCount = 0;
     const event = Object.freeze({
       changed: step.changed ?? ['cost'],
-      rateLimits: step.measure,
+      rateLimits,
     });
     const result = await hooks.get('session.measure')(
       engine,
