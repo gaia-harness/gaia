@@ -12,7 +12,10 @@
 #
 # A pull request that only waits for a person's review on GitHub is different: no
 # session has anything to do on it until that changes, so its record, written
-# with --every-session, makes every session skip it until the same two things move.
+# with --every-session, makes every session skip it until the same two things
+# move. A merge conflict is work a session can do, and a merge to the base branch
+# moves neither, so that record does not apply to a pull request GitHub reports
+# CONFLICTING. While GitHub has not computed the answer (UNKNOWN), it applies.
 #
 # Reads only, except gaia_next_give_up_write. Every unknown (an absent, corrupt,
 # unreadable or incomplete record, an unkeyable branch, an empty PR value, and no
@@ -36,7 +39,7 @@ unset _gaia_next_give_up_directory
 
 # The reasons gaia_next_give_up_skip prints.
 GAIA_NEXT_GIVE_UP_REASON='this session gave up on it; a new commit or new activity on the pull request offers it again'
-GAIA_NEXT_REVIEW_WAIT_REASON='it waits for a review on GitHub; a new commit or new activity on the pull request offers it again'
+GAIA_NEXT_REVIEW_WAIT_REASON='it waits for a review on GitHub; a new commit, new activity or a merge conflict on the pull request offers it again'
 
 # gaia_next_give_up_file <main-root> <branch>: the record's path, the one
 # definition the writer and the skip share; rc 1 and nothing printed when the
@@ -48,19 +51,19 @@ gaia_next_give_up_file() {
   printf '%s/gaia-next-give-up.json\n' "$(gaia_loop_run_directory "${1-}" "$branch_key")"
 }
 
-# gaia_next_give_up_skip <main-root> <branch> <pr-head> <pr-updated-at>: rc 0,
-# with the reason for the skip line on stdout, when the branch's record is this
-# session's or every session's and holds exactly that head and updated time, else
-# rc 1.
+# gaia_next_give_up_skip <main-root> <branch> <pr-head> <pr-updated-at>
+# [<pr-mergeable>]: rc 0, with the reason for the skip line on stdout, when the
+# branch's record is this session's, or is every session's and the pull request
+# is not CONFLICTING, and holds exactly that head and updated time, else rc 1.
 gaia_next_give_up_skip() {
   local record_file every_session
   [ -n "${3-}" ] && [ -n "${4-}" ] || return 1
   record_file="$(gaia_next_give_up_file "${1-}" "${2-}")" || return 1
   [ -f "$record_file" ] || return 1
   # The arguments are non-empty, so equality alone refuses an absent, empty or non-string field.
-  every_session="$(jq -r --arg session "${CLAUDE_CODE_SESSION_ID:-}" --arg head "$3" --arg updated "$4" \
+  every_session="$(jq -r --arg session "${CLAUDE_CODE_SESSION_ID:-}" --arg head "$3" --arg updated "$4" --arg mergeable "${5-}" \
     'if .head != $head or .updated_at != $updated then empty
-     elif .every_session == true then "true"
+     elif .every_session == true then (if $mergeable == "CONFLICTING" then empty else "true" end)
      elif $session != "" and .session_id == $session then "false"
      else empty end' "$record_file" 2>/dev/null)" || return 1
   case "$every_session" in

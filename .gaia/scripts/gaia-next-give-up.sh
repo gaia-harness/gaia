@@ -10,9 +10,10 @@
 # The /gaia-next command runs it as the last action on the PR after an ending its
 # step 3 names, and before a merge that is put to the person. --every-session is
 # for a pull request that only waits for a review on GitHub: then no session is
-# offered it. --clear removes the branch's record, once the person approved such a
-# merge: a queued merge does not move the last-updated time, and a check that fails
-# later has to bring the pull request back. It runs from inside the job's
+# offered it while it has no merge conflict. --clear removes the branch's record,
+# once the person approved such a merge, or when the merge hook denied it: a queued
+# merge does not move the last-updated time, and a check that fails later has to
+# bring the pull request back. It runs from inside the job's
 # worktree: once that is left, a hook the branch added can refuse the call. When
 # the run also parks the pull request, it comes after the park, so the recorded
 # last-updated time already includes the park's own PR comment. It reads the PR's

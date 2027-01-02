@@ -32,8 +32,11 @@ setup() {
   cp "$REPO_ROOT/apps/web/gaia.package.json" "$WORK/apps/web/gaia.package.json"
   printf '.notebook\n.gaia/local\n' >"$WORK/.gitignore"
   printf '{"version":1,"items":[]}\n' >"$WORK/.notebook/catalog.json"
-  export GH_PRS="" GH_PR_VIEW="" GH_PR_VIEW_FAIL=""
+  export GH_PRS="" GH_PRS_JSON="" GH_PR_VIEW="" GH_PR_VIEW_FAIL=""
+  # With $GH_PRS_JSON set, `pr list` runs the caller's --jq over it, keeping only
+  # the --json fields the caller asked for, as gh does.
   printf '%s\n' '#!/usr/bin/env bash' \
+    'if [ "$1 $2" = "pr list" ] && [ -n "$GH_PRS_JSON" ]; then while [ $# -gt 0 ]; do case "$1" in --json) fields="$2" ;; --jq) program="$2" ;; esac; shift; done; printf "%s" "$GH_PRS_JSON" | jq -c --arg fields "$fields" "map(with_entries(select(.key as \$key | \$fields | split(\",\") | index(\$key))))" | jq -r "$program"; exit; fi' \
     'if [ "$1 $2" = "pr list" ]; then case "$*" in *--jq*) printf "%b" "$GH_PRS" ;; *) printf "[]" ;; esac; exit 0; fi' \
     'if [ "$1 $2" = "pr view" ]; then [ -z "$GH_PR_VIEW_FAIL" ] || exit 1; printf "%s" "$GH_PR_VIEW"; exit 0; fi' \
     'if [ "$1 $2" = "issue list" ]; then printf "[]"; exit 0; fi' \
@@ -155,6 +158,34 @@ record_as() {
     serve_prs "41:feat/x:$moved"
     offered_as "$SESSION_THREE" || return 1
   done
+}
+
+@test "a merge conflict releases the every-session record and not this session's own give-up" {
+  # serve_mergeable <mergeable>: pull request 41 as gh reports it.
+  serve_mergeable() {
+    GH_PRS_JSON="$(jq -cn --arg head "$HEAD_ONE" --arg updated "$UPDATED_ONE" --arg mergeable "$1" \
+      '[{number: 41, headRefName: "feat/x", headRefOid: $head, updatedAt: $updated, mergeable: $mergeable}]')"
+    export GH_PRS_JSON
+  }
+  run --separate-stderr env CLAUDE_CODE_SESSION_ID="$SESSION_ONE" bash "$WRITER" --pr 41 --branch feat/x --every-session --root "$WORK"
+  [ "$status" -eq 0 ] || { echo "writer status $status: $stderr"; return 1; }
+
+  local mergeable session
+  for mergeable in MERGEABLE UNKNOWN; do
+    serve_mergeable "$mergeable"
+    pick_as "$SESSION_THREE"
+    [ "$(jq -r '.job' <<<"$output")" = backlog ] || { echo "$mergeable: $output"; return 1; }
+    grep -qxF "gaia-next: skipped pr #41: $GAIA_NEXT_REVIEW_WAIT_REASON" <<<"$stderr" || { echo "$stderr"; return 1; }
+  done
+
+  serve_mergeable CONFLICTING
+  for session in "$SESSION_ONE" "$SESSION_THREE"; do
+    offered_as "$session" || return 1
+  done
+
+  record_as "$SESSION_ONE"
+  pick_as "$SESSION_ONE"
+  grep -qxF "gaia-next: skipped pr #41: $REASON" <<<"$stderr" || { echo "$output $stderr"; return 1; }
 }
 
 @test "a cleared record offers the pull request again, and clearing needs no record" {
