@@ -315,6 +315,13 @@ engine
   expect_line "the answer" 3 'Recorded: the message is gone. You still pause now, as you were told.'
 }
 
+@test "Keep going written while Claude is still saving keeps the pause and its start" {
+  play "$TURN_START" "$(five_hour 91)" "$TOOL" "$(five_hour 99)" "$TOOL" '{"prompt":"composer","input":{"turnId":"t1"}}' \
+    '{"answer":"keep_going"}' "$TURN_END" "$PAST_RESET" "$SENT"
+  expect_line "the answer" 4 'Recorded: the message is gone. You still pause now, as you were told. GAIA does start you again after the reset at 15:51:*' || return 1
+  expect_line "the start" 5 'The 5-hour usage limit has reset.*'
+}
+
 @test "a pressed stop that is still being sent ignores presses and holds the pause back" {
   play "$TURN_START" "$(five_hour 91)" "$TOOL" "$DRAW" '{"hold":"submit"}' '{"press":"pause"}' '{"press":"pause"}' \
     "$(five_hour 99)" "$TOOL" '{"release":true}' "$SENT"

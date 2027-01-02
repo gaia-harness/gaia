@@ -33,6 +33,8 @@ const DISPATCH_TOOLS = new Set(['Agent', 'Task', 'Workflow']);
 let shownWindow;
 // {window, until}: Claude was told to pause, and starts again at `until`.
 let pause;
+// A pause the person's words took from the turn that was still saving.
+let takenPause;
 // The person chose to save and stop, and has written nothing since.
 let isStopAsked = false;
 // A pressed stop is on its way to Claude, and is recorded only once it is taken.
@@ -273,7 +275,7 @@ export const endStopSend = () => {
 
 export async function recordSaveAndStop($) {
   isStopAsked = true;
-  setPause($, undefined);
+  cancelPause($);
   await chooseForShownWindows($, {isHidden: true});
 }
 
@@ -284,7 +286,26 @@ export const isPaused = () => pause !== undefined;
 export const getShownWindow = () => shownWindow;
 
 export function cancelPause($) {
+  takenPause = undefined;
   setPause($, undefined);
+}
+
+// "Keep going" takes only the message away, so the pause comes back. Returns
+// when it ends, or undefined when none was taken.
+export async function restorePause($) {
+  const taken = takenPause;
+
+  takenPause = undefined;
+  const now = await $.clock.now();
+
+  if (taken === undefined || now >= taken.until) return undefined;
+
+  if (pause === undefined) {
+    setPause($, taken);
+    watchReset($);
+  }
+
+  return describeReset(taken.window.resetsAt, now);
 }
 
 export const startUsageTurn = ({agentId}) => {
@@ -319,6 +340,7 @@ export async function endUsageTurn($, {agentId}) {
   }
 
   isMainTurnRunning = false;
+  takenPause = undefined;
 
   try {
     await updateMessage($);
@@ -331,6 +353,7 @@ export const endUsageSession = () => {
   forgetWindows();
   shownWindow = undefined;
   pause = undefined;
+  takenPause = undefined;
   isStopAsked = false;
   isStopSending = false;
   isMainTurnRunning = false;
@@ -351,6 +374,9 @@ export async function notePrompt($, event) {
     if (pause !== undefined) {
       const now = await $.clock.now();
       const reset = describeReset(pause.window.resetsAt, now);
+
+      // With a `turnId`, the words enter a turn that is still running.
+      if (event.turnId !== undefined) takenPause = pause;
 
       setPause($, undefined);
       notes.push(

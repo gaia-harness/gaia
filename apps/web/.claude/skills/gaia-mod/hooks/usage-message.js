@@ -21,6 +21,7 @@ import {
   notePrompt,
   PERSON_ORIGINS,
   recordSaveAndStop,
+  restorePause,
   sendToClaude,
   startStopSend,
   startUsageTurn,
@@ -281,13 +282,19 @@ export const registerUsageMessage = (on) => {
         };
       }
 
+      const restoredReset = await restorePause($);
       const kept = await chooseForShownWindows($, {isHidden: true});
 
       // Claude has been told to pause, and this answer does not take that back.
       if (isPaused()) {
+        // The note beside the person's words said nothing starts Claude again.
+        const startsAgain =
+          restoredReset === undefined ? '' : (
+            ` GAIA does start you again after the reset at ${restoredReset}: say that in one short line.`
+          );
+
         return {
-          result:
-            'Recorded: the message is gone. You still pause now, as you were told.',
+          result: `Recorded: the message is gone. You still pause now, as you were told.${startsAgain}`,
         };
       }
 
