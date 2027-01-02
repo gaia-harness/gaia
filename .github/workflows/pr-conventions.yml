@@ -1,10 +1,10 @@
-name: PR Conventions
+name: 'GAIA: PR Conventions'
 
-# Checks the two names a pull request carries that no local hook sees: its head
-# branch and its title. The commit-msg hook lints every commit a developer
-# makes, but the PR title is what lands on main when the repository squash-merges
-# with the title as the commit subject, and a branch name is validated nowhere
-# else.
+# Checks the two names a pull request carries: its head branch and its title.
+# The title is what lands on main when the repository squash-merges with it as
+# the commit subject. The commit-msg hook never sees that commit, and
+# `.claude/hooks/block-invalid-pr-title.sh` checks only the titles Claude sets.
+# No local hook refuses a bad branch name.
 #
 #   1. Branch: `.gaia/scripts/branch-name-lib.sh validate` on the head branch.
 #      It runs before any Node setup, so a bad name fails in seconds.

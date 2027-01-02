@@ -21,9 +21,9 @@ const leakCheckBaseShape = {
 // match set at scan time instead, from `.gaia/release-exclude`, so it cannot
 // drift away from the manifest the way a hand-maintained alternation does:
 //   - `excluded-slugs`: the release-excluded wiki-slug set (wikilink-to-excluded).
-//   - `excluded-workflows`: release-excluded `.github/workflows/*.yml` that never
-//     reach an adopter, a directory no path
-//     alternation can blanket because some workflows ship and some do not.
+//   - `excluded-workflows`: release-excluded `.github/workflows/*.yml`. No path
+//     alternation can blanket that directory, because some workflows ship and
+//     some do not.
 //   - `excluded-titles`: the release-excluded wiki page-title set, matched as
 //     bare Title-Case prose (the leak the checks above each miss).
 //   - `excluded-refs`: excluded paths, slash commands and agent names, plus code

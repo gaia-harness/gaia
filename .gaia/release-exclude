@@ -379,6 +379,10 @@ apps/web/.playwright/fetcher-app/vite.config.ts
 .github/forensics
 # Maintainer-only PR gate over the shipped surface; an adopter clone never runs it.
 .github/workflows/shipped-surface-leak-check.yml
+# Lints the pull request title and the branch name in GAIA's own repository
+# only: GitHub bills a private project a full minute per run, for an advisory
+# check.
+.github/workflows/pr-conventions.yml
 
 # --- 10. Maintainer-only distribution-boundary taxonomy ---
 # `.gaia/cli/health/` holds the distribution-boundary taxonomy the release

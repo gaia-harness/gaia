@@ -41,7 +41,7 @@ If you do want to contribute code:
 Read **Contributing code** above first; unassigned and unsolicited PRs are closed unreviewed, no matter how good the diff.
 
 1. Fork. Branch from `main`. Name the branch `<type>/[<issue>-]<slug>` with a Conventional Commits type, lowercase kebab.
-2. Commit subjects and the PR title follow Conventional Commits: `fix(scope): what`, `feat(scope): what`. A `commit-msg` hook enforces the subject locally (run `pnpm install` once so it can find commitlint), and the `PR Conventions` check enforces the PR title and branch name. The format is documented in [wiki/decisions/Naming Conventions.md](wiki/decisions/Naming%20Conventions.md).
+2. Commit subjects and the PR title follow Conventional Commits: `fix(scope): what`, `feat(scope): what`. A `commit-msg` hook enforces the subject locally (run `pnpm install` once so it can find commitlint), and the `GAIA: PR Conventions` workflow checks the PR title and branch name. The format is documented in [wiki/decisions/Naming Conventions.md](wiki/decisions/Naming%20Conventions.md).
 3. Follow the quality gate (`wiki/decisions/Quality Gate.md`) before each commit. Zero warnings allowed. This is the project's distinguishing stance, not a starting position to negotiate.
 4. `gaia audit run` reviews your PR (see `wiki/concepts/PR Merge Workflow.md`). The merge stays blocked until its verdict is clean.
 5. No `@ts-ignore`. An `eslint-disable` or `eslint-disable-next-line` is a last resort, acceptable only when fixing the code would be worse than disabling the rule, and its `--` reason names why. If a rule is wrong for the case, open a separate PR to refine the rule. If the rule is right, fix the source.

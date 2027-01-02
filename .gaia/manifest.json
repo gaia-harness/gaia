@@ -491,7 +491,6 @@
     ".github/actions/gaia-setup-node/bounded-install.sh": "owned",
     ".github/audit/resolve-check-base.sh": "owned",
     ".github/workflows/chromatic.yml": "shared",
-    ".github/workflows/pr-conventions.yml": "shared",
     ".github/workflows/tests.yml": "shared",
     ".gitignore": "owned",
     ".node-version": "owned",
@@ -905,7 +904,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2027-01-02T14:25:52.623Z",
+  "generated": "2027-01-02T15:14:17.087Z",
   "regions": [],
   "version": "2.5.2"
 }

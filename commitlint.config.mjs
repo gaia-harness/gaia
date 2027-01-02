@@ -1,6 +1,7 @@
-// Commit-message lint, run by .githooks/commit-msg on every commit and by CI on PR
-// titles. Enforces Conventional Commits 1.0.0 (`type(scope)!: summary`) with a
-// header of at most 100 characters.
+// Commit-message lint, run by .githooks/commit-msg on every commit and by
+// .claude/hooks/block-invalid-pr-title.sh on the PR titles Claude sets. Enforces
+// Conventional Commits 1.0.0 (`type(scope)!: summary`) with a header of at most
+// 100 characters.
 //
 // The permitted types live in .gaia/conventional-commits.json (`types`), read
 // here at load time; the branch-name validator reads the same file, and a test
