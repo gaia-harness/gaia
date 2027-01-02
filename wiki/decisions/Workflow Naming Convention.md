@@ -29,11 +29,11 @@ Making a job required renames its context (the ` (advisory)` tag comes off), so 
 <!-- gaia:maintainer-only:start -->
 ## Maintainer-only workflows
 
-6. A maintainer-only workflow (release-excluded, never installed on an adopter clone) prefixes its `name:` with `GAIA: `, after rule 2's Title Case. Example: `cli-tests.yml` writes `name: 'GAIA: CLI Tests'`.
+6. A maintainer-only workflow (release-excluded) prefixes its `name:` with `GAIA: `, after rule 2's Title Case. Example: `cli-tests.yml` writes `name: 'GAIA: CLI Tests'`.
 
 ### Why `GAIA: `
 
-The maintainer-only workflows exist because this repository is the GAIA project itself (its release, its CLI test suite, its bats shards, its forensics triage, its shell lint); an adopter clone never has them. The workflows that ship carry no prefix because they exist for any project this template produces.
+The maintainer-only workflows exist because this repository is the GAIA project itself (its release, its CLI test suite, its bats shards, its forensics triage, its shell lint); no release ships them. The workflows that ship carry no prefix because they exist for any project this template produces.
 
 ### Quoting
 

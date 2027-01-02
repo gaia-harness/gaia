@@ -133,15 +133,15 @@ export const runDerivedWikilinkCheck = ({
 // Derived excluded-workflow check
 
 /**
- * Build the set of release-excluded `.github/workflows/*.yml` paths that never
- * reach an adopter machine, derived from `.gaia/release-exclude` resolved
+ * Build the set of release-excluded `.github/workflows/*.yml` paths, which no
+ * release ships, derived from `.gaia/release-exclude` resolved
  * against `cwd` (the source repo).
  *
  * Some files in `.github/workflows/` ship and some do not, so a curated path
  * alternation cannot blanket the directory and cannot enumerate every excluded
- * one without drifting. This set is derived instead: no adopter installs a
- * workflow from a template, so every excluded workflow is never present on an
- * adopter and a shipped-surface reference to it is a dangling pointer.
+ * one without drifting. This set is derived instead: no release ships an
+ * excluded workflow, so a shipped-surface reference to one is a dangling
+ * pointer in a new project.
  *
  * Reading the exclude list from `cwd` mirrors `buildExcludedSlugSet`: the file
  * excludes itself, so it never reaches the staging tree the other checks scan.

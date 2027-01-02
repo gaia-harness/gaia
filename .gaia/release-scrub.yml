@@ -401,19 +401,19 @@ transforms:
         scope:
           - "**/*.md"
 
-      # ---- Never-present-on-adopter workflows referenced in shipped surfaces ----
+      # ---- Release-excluded workflows referenced in shipped surfaces ----
       # Some files in `.github/workflows/` ship (tests.yml, chromatic.yml) and
       # some do not, so a path alternation cannot blanket it, and enumerating
       # each excluded workflow by hand drifts. This derived check reads
       # `.gaia/release-exclude` at scan time and flags references to any excluded
-      # `.github/workflows/*.yml`: no excluded workflow is ever present on an
-      # adopter, so a shipped reference to one points at nothing. A newly
+      # `.github/workflows/*.yml`: no release ships an excluded workflow, so a
+      # shipped reference to one points at nothing in a new project. A newly
       # excluded maintainer workflow is covered with no edit here; the set
       # cannot drift from the exclude list. Mirrors `wikilink-to-excluded`.
       # Prior occurrence: a shipped workflow-template comment cross-referenced
       # `forensics-triage.yml`.
       - id: excluded-workflow-ref
-        description: "References to release-excluded, never-present workflows in shipped surfaces"
+        description: "References to release-excluded workflows in shipped surfaces"
         derive: excluded-workflows
         scope:
           - "**"

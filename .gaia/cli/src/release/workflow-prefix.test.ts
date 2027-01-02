@@ -1,17 +1,15 @@
 /**
  * `GAIA: ` prefix invariant over `.github/workflows/*.yml`.
  *
- * Every maintainer-only workflow (one an adopter clone never receives)
- * carries a `GAIA: ` prefix on its workflow `name:`, so the prefix reads as
- * "this workflow does not exist on an adopter's machine" at a glance.
+ * Every maintainer-only workflow (one no release ships) carries a `GAIA: `
+ * prefix on its workflow `name:`, so the prefix reads as "this workflow is
+ * GAIA's own" at a glance.
  * Without a check that is decoration: a new maintainer-only workflow can land
  * unprefixed, or a shipped workflow can gain the prefix by copy-paste, and
  * nothing notices.
  *
- * The authoritative set of "release-excluded workflows an adopter never has"
- * already exists: `buildNeverPresentWorkflowSet` reads `.gaia/release-exclude`.
- * No excluded workflow is installed on an adopter from a template, so every
- * excluded workflow is in that set.
+ * The authoritative set of release-excluded workflows already exists:
+ * `buildNeverPresentWorkflowSet` reads `.gaia/release-exclude`.
  *
  * The invariant: the set of workflows whose `name:` starts with `GAIA: `
  * equals `buildNeverPresentWorkflowSet(root)`. This test calls the real
