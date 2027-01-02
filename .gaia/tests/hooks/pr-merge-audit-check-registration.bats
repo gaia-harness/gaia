@@ -2,9 +2,8 @@
 #
 # The registration of the merge check, .claude/hooks/pr-merge-audit-check.sh, as
 # the settings files hold it: when the check gives no answer, a call is refused
-# only when its tool input holds `gh`, `pr` and `merge` in that order, anywhere
-# and inside other words. That takes in a `gh pr merge` and a few commands that
-# are not merges. What the check decides when it does answer:
+# only when its command or description holds the words `gh pr merge`, with or
+# without flags between them. What the check decides when it does answer:
 # pr-merge-audit-check.bats.
 #
 # A check that outlasts its time limit is Claude Code's own decision, which no
@@ -32,7 +31,7 @@ registration() {
 # fields in the order captured from a session. The folders name gh, pr and merge,
 # and only the tool input may count.
 payload() {
-  jq -nc --arg command "$1" '{
+  jq -nc --arg command "$1" --arg description "${2:-x}" '{
     session_id: "1d8848ab-4afc-4bd0-8d43-3f6bb3e87937",
     transcript_path: "/home/dev/.claude/projects/-home-dev-gh-pr-merge/1d8848ab-4afc-4bd0-8d43-3f6bb3e87937.jsonl",
     cwd: "/home/dev/gh-pr-merge",
@@ -43,7 +42,7 @@ payload() {
     context_window: {context_window_size: 1000000},
     hook_event_name: "PreToolUse",
     tool_name: "Bash",
-    tool_input: {command: $command, description: "x"},
+    tool_input: {command: $command, description: $description},
     tool_use_id: "toolu_01"
   }'
 }
@@ -75,15 +74,48 @@ run_registered() {
     [ -n "$command" ] || return 1
     for state in missing not-executable crashed killed killed-unread; do
       plant "$state"
-      for call in 'gh pr merge 12' 'gh pr merge' 'cd app && gh pr merge 12 --squash' $'gh \\\n  pr merge 12'; do
+      # shellcheck disable=SC2016 # the command text holds the expansions
+      for call in 'gh pr merge 12' \
+        'gh pr merge' \
+        'cd app && gh pr merge 12 --squash' \
+        $'gh \\\n  pr merge 12' \
+        $'ls\ngh pr merge 12' \
+        $'gh\tpr\tmerge 12' \
+        '"gh" "pr" "merge" 12' \
+        '/opt/homebrew/bin/gh pr merge 12' \
+        '(gh pr merge 12)' \
+        $'gh pr \\\nmerge 12' \
+        'x=$(gh pr merge 12)' \
+        $'gh pr merge\nls' \
+        'gh -R o/r pr merge 5' \
+        'gh --repo o/r pr merge 5' \
+        'gh pr -R o/r merge 5' \
+        'gh --repo=o/r pr merge 5' \
+        'gh -R "o/r" pr merge 5' \
+        $'gh pr --repo o/r \\\n  merge 5' \
+        'gh -R o/r pr --repo o/r merge 5' \
+        'GH_TOKEN=x gh pr merge 5'; do
         run_registered "$command" "$(payload "$call")"
         [ "$STATUS" -eq 2 ] || { echo "FAIL $file, $state [$call]: exit $STATUS: $OUT"; return 1; }
         grep -qF 'BLOCKED: the merge check' <<<"$OUT" || { echo "FAIL $file, $state [$call]: no reason: $OUT"; return 1; }
         grep -qF 'Run the same merge once more' <<<"$OUT" || { echo "FAIL $file, $state [$call]: no next step: $OUT"; return 1; }
       done
       # shellcheck disable=SC2016 # the command text holds the expansions
-      for call in 'ls' 'echo $(date) $HOME `pwd`' 'git merge main' 'gh pr view 12'; do
-        run_registered "$command" "$(payload "$call")"
+      for call in 'x@ls' \
+        'x@gh pr view 12 --json mergeable' \
+        'Push through the branch to prepare the merge@git push' \
+        'Show commits through the previous merge@git log --oneline -5' \
+        'x@git commit -m "fix: high priority merge bug"' \
+        'x@git merge main' \
+        'x@gh pr checks 12 && git merge main' \
+        'x@bash .gaia/scripts/pr-wait-merge.sh --pr 12' \
+        'x@gh pr list --search merge' \
+        'x@gh pr view 12 --json state,mergeCommit' \
+        'x@gh pr list -R o/r --search merge' \
+        'x@ls /home/dev/gh-pr-merge' \
+        'x@gh pr diff 12 | grep merge' \
+        'x@echo $(date) $HOME `pwd`'; do
+        run_registered "$command" "$(payload "${call#*@}" "${call%%@*}")"
         [ "$STATUS" -eq 0 ] || { echo "FAIL $file, $state [$call]: exit $STATUS: $OUT"; return 1; }
       done
     done

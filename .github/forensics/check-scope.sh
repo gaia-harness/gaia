@@ -42,7 +42,7 @@ set -uo pipefail
 #
 # Two deny groups guard the maintainer's machine rather than the product:
 #   - Paths that run on their own once a branch is checked out locally:
-#     Claude Code hooks and the settings that register them, the usage mod,
+#     Claude Code hooks and the settings that register them, the GAIA mod,
 #     the statusline scripts, the git hooks, and the CLI bundles those call. A
 #     fix branch is pushed before anyone reads it, so it must never carry an
 #     edit to them.
@@ -56,7 +56,7 @@ dir|allow|.claude/skills/
 dir|allow|.claude/agents/
 file|allow|.gaia/manifest.json
 dir|deny|.claude/hooks/
-dir|deny|.claude/skills/gaia-usage/
+dir|deny|.claude/skills/gaia-mod/
 dir|deny|.gaia/statusline/
 dir|deny|.githooks/
 file|deny|.claude/settings.json

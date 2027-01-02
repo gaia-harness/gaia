@@ -2,7 +2,7 @@
 
 # The nudges as buttons above the prompt: .gaia/statusline/nudges-json.sh, which
 # prints the list the statusline also shows, and the part of
-# .claude/skills/gaia-usage that draws it. A driver stands in for Claude Code's
+# .claude/skills/gaia-mod that draws it. A driver stands in for Claude Code's
 # side of the mod API, and every script behind it is the real one. That Claude
 # Code draws the row and runs the command is not tested here.
 #
@@ -19,7 +19,7 @@ setup() {
   mkdir -p "$MAIN/.gaia/scripts" "$MAIN/.gaia/local/cache/shared" "$MAIN/.gaia/local/debt" "$MAIN/.claude/skills"
   cp -R "$REPO_ROOT/.gaia/statusline" "$MAIN/.gaia/"
   cp "$REPO_ROOT/.gaia/scripts/main-root-lib.sh" "$MAIN/.gaia/scripts/"
-  cp -R "$REPO_ROOT/.claude/skills/gaia-usage" "$MAIN/.claude/skills/"
+  cp -R "$REPO_ROOT/.claude/skills/gaia-mod" "$MAIN/.claude/skills/"
   git init -q -b main "$MAIN"
   git -C "$MAIN" -c user.email=t@example.com -c user.name=T -c commit.gpgsign=false commit -q --allow-empty -m init
   printf '{"completed_at":"2026-01-01T00:00:00Z"}' >"$MAIN/.gaia/local/setup-state.json"
@@ -35,12 +35,13 @@ list() {
 
 # drive <steps JSON>
 drive() {
-  run --separate-stderr node "$REPO_ROOT/.gaia/tests/helpers/usage-mod-driver.mjs" "$MAIN/.claude/skills/gaia-usage" "$1"
+  run --separate-stderr node "$REPO_ROOT/.gaia/tests/helpers/gaia-mod-driver.mjs" "$MAIN/.claude/skills/gaia-mod" "$1"
   [ "$status" -eq 0 ] || { echo "driver: $output $stderr"; return 1; }
 }
 
+# statusline_text [<folder the session was opened in>]
 statusline_text() {
-  jq -n --arg folder "$MAIN" '{workspace: {current_dir: $folder}}' \
+  jq -n --arg folder "$MAIN" --arg opened "${1:-$MAIN}" '{workspace: {current_dir: $folder, project_dir: $opened}}' \
     | env HOME="$TEMPORARY_DIRECTORY/home" COLUMNS=400 bash "$MAIN/.gaia/statusline/gaia-statusline.sh" \
     | sed $'s/\x1b\\[[0-9;]*m//g'
 }
@@ -87,14 +88,17 @@ wrap | [🚀 /update-gaia (9.9.9)] | [📦 /update-deps (3)] | [🔎 /gaia-clean
 }
 
 # Claude Desktop holds a command until the first message and shows nothing of it.
-@test "the buttons wait for the session's first answer, and after /clear for the next one" {
+@test "the buttons wait for the session's first answer, and after /clear or /resume for the next one" {
   local draw='{"draw":{"surface":"desktop"}}'
   printf '{"outdatedCount":3}' >"$CACHE"
   rm "$MAIN/.gaia/local/debt/count.json"
   drive '[{"event":"session.state","input":{"status":"idle"},"surfaces":["desktop"]},'"$draw"',{"event":"turn.complete"},'"$draw"',
-    {"event":"session.end","input":{"reason":"other"}},'"$draw"',{"event":"session.end","input":{"reason":"clear"}},'"$draw"',{"event":"turn.complete"},'"$draw"']'
+    {"event":"session.end","input":{"reason":"other"}},'"$draw"',{"event":"session.end","input":{"reason":"clear"}},'"$draw"',{"event":"turn.complete"},'"$draw"',
+    {"event":"session.end","input":{"reason":"resume"}},'"$draw"',{"event":"turn.complete"},'"$draw"']'
   [ "$(grep -v '^[0-9]*$' <<<"$output")" = "engine
 wrap | [📦 /update-deps (3)]
+wrap | [📦 /update-deps (3)]
+engine
 wrap | [📦 /update-deps (3)]
 engine
 wrap | [📦 /update-deps (3)]" ] || { echo "$output"; return 1; }
@@ -125,6 +129,9 @@ gaia-debt" ] || { echo "$output"; return 1; }
     drive "[$begin,$end,$draw]"
     [ "$(tail -1 <<<"$output")" = "wrap | [🐛 /gaia-debt (103)]" ] || { echo "$end: $output"; return 1; }
   done
+  echo "case: it started, and whether it is over cannot be read"
+  drive "[$begin,"'{"fail":"info"},{"start":"busy"},'"$draw]"
+  [ "$(tail -1 <<<"$output")" = "wrap | [🐛 /gaia-debt (103)]" ] || { echo "$output"; return 1; }
   echo "case: /clear while it runs"
   drive "[$begin,"'{"start":"busy"},{"event":"session.end","input":{"reason":"clear"}},'"$turn_end,$draw]"
   [ "$(tail -1 <<<"$output")" = "wrap | [🐛 /gaia-debt (103)]" ] || { echo "$output"; return 1; }
@@ -148,6 +155,32 @@ wrap | [🐛 /gaia-debt (103)]" ] || { echo "$output"; return 1; }
   echo "case: a turn ends in Desktop"
   drive '[{"event":"turn.complete","surfaces":["desktop"]},{"draw":{"surface":"desktop"}}]'
   [ "$(tail -1 <<<"$output")" = "wrap | [📦 /update-deps (7)] | [🐛 /gaia-debt (8)]" ] || { echo "$output"; return 1; }
+}
+
+@test "a turn that ends while the refreshers run gets one more run of them after" {
+  local draw='{"draw":{"surface":"desktop"}}' turn_end='{"event":"turn.complete","surfaces":["desktop"]}'
+  printf '#!/bin/bash\nprintf x >>"%s"\nprintf "{\\"openCount\\":%%s}" "$(wc -c <"%s" | tr -d " ")" >"%s"\n' \
+    "$TEMPORARY_DIRECTORY/runs" "$TEMPORARY_DIRECTORY/runs" "$MAIN/.gaia/local/debt/count.json" >"$MAIN/.gaia/scripts/debt-count-refresh.sh"
+  chmod +x "$MAIN/.gaia/scripts/debt-count-refresh.sh"
+  rm "$CACHE"
+  drive '[{"hold":"--refresh"},'"$turn_end,$turn_end,$turn_end"',{"release":true},{"release":true},{"release":true},'"$draw"']'
+  [ "$(cat "$TEMPORARY_DIRECTORY/runs")" = xx ] || { cat "$TEMPORARY_DIRECTORY/runs"; return 1; }
+  [ "$(tail -1 <<<"$output")" = "wrap | [🐛 /gaia-debt (2)]" ] || { echo "$output"; return 1; }
+}
+
+# Every nudge's command runs GAIA's scripts by a path that starts at the checkout.
+@test "a session opened in an app's folder is offered no nudge, in the row or the statusline" {
+  local folder
+  mkdir -p "$MAIN/apps/web/.claude/skills"
+  cp -R "$MAIN/.claude/skills/gaia-mod" "$MAIN/apps/web/.claude/skills/"
+  for folder in "$MAIN" "$MAIN/apps/web"; do
+    run --separate-stderr node "$REPO_ROOT/.gaia/tests/helpers/gaia-mod-driver.mjs" "$folder/.claude/skills/gaia-mod" \
+      '[{"event":"turn.complete","surfaces":["desktop"]},{"draw":{"surface":"desktop"}}]'
+    [ "$status" -eq 0 ] || { echo "$output $stderr"; return 1; }
+    printf '%s: %s; %s\n' "${folder#"$MAIN"}" "$(tail -1 <<<"$output" | grep -c '/gaia-debt')" "$(statusline_text "$folder" | grep -c '/gaia-debt')"
+  done >"$TEMPORARY_DIRECTORY/offered"
+  [ "$(cat "$TEMPORARY_DIRECTORY/offered")" = ": 1; 1
+/apps/web: 0; 0" ] || { cat "$TEMPORARY_DIRECTORY/offered"; return 1; }
 }
 
 @test "with nothing due, during a survey or with a list it cannot read, the mod leaves the row to Claude Code" {

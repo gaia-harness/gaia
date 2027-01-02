@@ -1,0 +1,5 @@
+{
+  "name": "gaia-mod",
+  "version": "1.0.0",
+  "description": "Shows GAIA's nudges as buttons above the prompt, shows a message when the 5-hour or 7-day usage limit is near, and pauses Claude before it is reached"
+}

@@ -196,16 +196,10 @@ write_case_file() {
   done
 }
 
-@test "fixture: the fast lib is exempt, and the same line in a sibling scripts file fails" {
+@test "fixture: a hand-rolled derivation in a scripts file fails" {
   local repo
-  repo="$(make_fixture_repo companion-exemption)"
+  repo="$(make_fixture_repo scripts-file)"
   mkdir -p "$repo/.gaia/scripts"
-  printf 'raw="$(git rev-parse --git-common-dir)"\n' >"$repo/.gaia/scripts/rate-limit-main-root-probe-lib.sh"
-  commit_fixture "$repo"
-  run gaia_check_main_root_derivation "$repo"
-  [ "$status" -eq 0 ]
-  grep -qF "hand-rolled --git-common-dir uses outside the resolver: 0" <<<"$output" || return 1
-
   printf 'raw="$(git rev-parse --git-common-dir)"\n' >"$repo/.gaia/scripts/tree-root-helper.sh"
   commit_fixture "$repo"
   run gaia_check_main_root_derivation "$repo"

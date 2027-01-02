@@ -7,7 +7,6 @@
 #     protected/audit/                                  the audit driver's verdict records
 #   <main>/.gaia/local/cache/shared/effort/             per-session effort readings
 #   <main>/.gaia/local/cache/shared/rate-limits/        per-session rate-limit readings
-#   <main>/.gaia/local/cache/rate-limit-checkpoint/     per-session checkpoint markers
 #   (and the legacy cache/shared/rate-limits.json)
 # The protected folder is guarded as a whole, so a file added to it later is
 # protected by its placement, with no edit to this guard.
@@ -25,12 +24,11 @@
 # calls, so it stops those writes and no more: any process Claude
 # launches, such as a script Claude wrote and then ran, can still write the
 # record.
-# The dispatch checkpoint trusts each session's rate-limit reading (the usage
-# mod in .claude/skills/gaia-usage writes it through rate-limits.sh) and its marker, and the 7-day
-# bands trust the plan tier in the account profile, so Claude writing a reading
-# or a marker, running the CLI's write verb, or changing the tier would forge
-# the figure the checkpoint acts on. That arm lives in lib/rate-limits-guard.sh,
-# sourced below.
+# The /gaia-next pause and the check before an audit trust each session's
+# rate-limit reading and the person's usage percentages, and only GAIA's mod in
+# .claude/skills/gaia-mod writes them, through rate-limits.sh. Claude writing a
+# reading, or running one of that script's write verbs, would forge the figures
+# they act on. That arm lives in lib/rate-limits-guard.sh, sourced below.
 # The recorder reads a hook payload on stdin, so a forged payload piped to it
 # from Bash would mint an accept: this guard denies executing it. The writer
 # hooks run as their own processes, so they are not subject to this guard.
@@ -48,8 +46,7 @@
 #     checkout resolves to the real directory. Denied when the result is
 #     <main>/.gaia/local/protected or lies inside it, or lies inside
 #     <main>/.gaia/local/cache/shared/effort/, or is
-#     <main>/.gaia/local/cache/shared/rate-limits or
-#     <main>/.gaia/local/cache/rate-limit-checkpoint, or lies inside either
+#     <main>/.gaia/local/cache/shared/rate-limits, or lies inside it
 #     (<main> from
 #     gaia_resolve_main_root of the payload cwd), or when the literal path
 #     contains or ends in one of those spellings (catches a worktree spelling
@@ -63,8 +60,7 @@
 #     the payload contains one of the literals in the raw pre-filter below.
 #     `cache/shared/rate-limits` is slashless there, so it also arms the legacy
 #     file and the folder spelled with no trailing slash; `rate-limits.sh` arms
-#     only with `write` after it or `CLAUDE_CONFIG_DIR` before it, so a plain
-#     `rate-limits.sh read` arms nothing. For the protected folder the command
+#     only with `write` after it, so a plain `rate-limits.sh read` arms nothing. For the protected folder the command
 #     must name `.gaia/local/protected` followed by a slash, a delimiter or the end of
 #     the command: a path segment that merely starts with `protected` (a
 #     sibling such as `.gaia/local/protected-notes.md`) does not arm it. The
@@ -112,13 +108,13 @@
 #     state-reaper-session-start.sh. Naming them stays allowed, and so does
 #     running a bats suite whose path merely contains `state-reaper`, since the
 #     suite path is not one of those four file names.
-#   Rate-limit readings and markers: the same quote-aware reading and
-#     unsound-reading fallback denies a command that redirects into a reading,
-#     a marker, either folder or the legacy file, or runs a write, move or
-#     delete verb over one (`>`, `rm`, `mv`, `cp`, `tee`, `ln`, `sed -i`
-#     and the like, including `rm -rf` of either folder with or without a
-#     trailing slash), and a command that EXECUTES `rate-limits.sh` with `write`
-#     as its first argument (command word, or the script argument of bash, sh,
+#   Rate-limit readings: the same quote-aware reading and unsound-reading
+#     fallback denies a command that redirects into a reading, the folder or
+#     the legacy file, or runs a write, move or delete verb over one (`>`,
+#     `rm`, `mv`, `cp`, `tee`, `ln`, `sed -i` and the like, including `rm -rf`
+#     of the folder with or without a trailing slash), and a command that
+#     EXECUTES `rate-limits.sh` with `write` or `write-levels` as its first
+#     argument (command word, or the script argument of bash, sh,
 #     zsh, dash, ksh, `source`, `.` or `exec`; quoted or not). `rate-limits.sh
 #     read`, `cat` and `jq .` of a reading, and `git add`, `git diff`,
 #     `shellcheck` or `bash -n` naming either script stay allowed. A command
@@ -130,13 +126,6 @@
 #     it, and names gaia_effort_write or gaia_effort_remove as a whole word
 #     anywhere, is denied. Running usage.sh, and sourcing either to call
 #     gaia_effort_read, stay allowed.
-#   Plan tier: an Edit, Write or MultiEdit of a `.claude.json` whose new text
-#     (`content`, `new_string`, any `edits[].new_string`) names
-#     `organizationRateLimitTier`, and a command that writes a `.claude.json`
-#     and names it, are denied; a command that sets CLAUDE_CONFIG_DIR (prefix,
-#     `export`, `env`) and names `rate-limits.sh` is denied, since the CLI would
-#     read another folder's profile. A read-only jq of the tier, and an edit of
-#     `.claude.json` that does not name it, stay allowed.
 #
 # WHAT IS NOT COVERED (exotic spellings, outside the guarantee): a `cd` into a
 # guarded directory followed by relative names; `eval`, `bash -c`, `env`,
@@ -169,7 +158,7 @@
 # a rate-limit reading written through a path in a variable or a `cd` followed
 # by a relative name. A name match is bypassable, so the residual stays,
 # bounded: an effort reading stands until the end-of-turn hook next writes, a
-# rate-limit reading until the usage mod next stores one.
+# rate-limit reading until GAIA's mod next stores one.
 # With jq absent, a quoted `'write'` or a doubled space before it passes the
 # jq-absent refusal, which matches the unquoted single-space literal only.
 #
@@ -203,7 +192,7 @@ fi
 # a payload without any is outside the remit with no
 # jq read at all. This is the path every ordinary Bash call takes.
 case "$payload" in
-  *audit-loop* | *state-reaper* | *gaia_rate_limits_write* | *gaia_effort_write* | *gaia_effort_remove* | *local/protected* | *cache/shared/effort* | *cache/shared/rate-limits* | *cache/rate-limit-checkpoint* | *organizationRateLimitTier* | *CLAUDE_CONFIG_DIR*rate-limits.sh* | *rate-limits.sh*write*) ;;
+  *audit-loop* | *state-reaper* | *gaia_rate_limits_write* | *gaia_effort_write* | *gaia_effort_remove* | *local/protected* | *cache/shared/effort* | *cache/shared/rate-limits* | *rate-limits.sh*write*) ;;
   *) exit 0 ;;
 esac
 
@@ -216,7 +205,7 @@ if ! type gaia_require_jq >/dev/null 2>&1; then
   printf 'BLOCKED: block-audit-loop-write.sh cannot load lib/jq-availability.sh, so this call cannot be checked. Fail-loud, not fail-open -- restore the library.\n' >&2
   exit 2
 fi
-gaia_require_jq 'the audit loop state guard' "$payload" tool_input 'audit-loop' 'state-reaper' 'gaia_rate_limits_write' 'gaia_effort_write' 'gaia_effort_remove' 'local/protected' 'cache/shared/effort' 'cache/shared/rate-limits' 'cache/rate-limit-checkpoint' 'organizationRateLimitTier' 'CLAUDE_CONFIG_DIR' 'rate-limits.sh write'
+gaia_require_jq 'the audit loop state guard' "$payload" tool_input 'audit-loop' 'state-reaper' 'gaia_rate_limits_write' 'gaia_effort_write' 'gaia_effort_remove' 'local/protected' 'cache/shared/effort' 'cache/shared/rate-limits' 'rate-limits.sh write'
 
 set +e
 # shellcheck source=lib/hook-payload.sh
@@ -268,7 +257,7 @@ fi
 
 DENY_BASH_TRIGGER="Trigger: the command names that path and either redirects into it or carries a write, move or delete verb (rm, mv, cp, tee, ln, touch, sed -i, an interpreter given -c or -e, and the like) outside quotes; in a command holding a heredoc, an unclosed quote, a command substitution inside double quotes, or a redirect target built from a variable or a glob, any redirect or such verb anywhere counts. To read the path, run the read alone in its own call. A command that names the path only as quoted text and redirects elsewhere is allowed, so stage a note that mentions it with printf and a quoted string, no heredoc, or leave the literal path out of the command."
 
-# deny <state|folder|effort|recorder|reaper|rate-limits|rate-limits-tier> [bash]
+# deny <state|folder|effort|recorder|reaper|rate-limits> [bash]
 deny() {
   local message
   case "$1" in
@@ -277,7 +266,6 @@ deny() {
     recorder) message="$DENY_RECORDER_MESSAGE" ;;
     reaper) message="$DENY_REAPER_MESSAGE" ;;
     rate-limits) message="$DENY_RATE_LIMITS_MESSAGE" ;;
-    rate-limits-tier) message="$DENY_RATE_LIMITS_TIER_MESSAGE" ;;
     *) message="$DENY_STATE_MESSAGE" ;;
   esac
   [ "${2-}" != bash ] || message="$message $DENY_BASH_TRIGGER"
@@ -334,7 +322,6 @@ case "$tool_name" in
     class=$(guarded_class "$resolved")
     [ -z "$class" ] || deny "$class"
     ! gaia_rate_limits_guard_path "$file_path" "$resolved" || deny rate-limits
-    ! gaia_rate_limits_guard_edits_tier "$file_path" "$resolved" "$payload" || deny rate-limits-tier
     exit 0
     ;;
 
@@ -375,9 +362,6 @@ case "$tool_name" in
     fi
     if gaia_rate_limits_guard_runs_write "$command_line" || gaia_rate_limits_guard_writes_file "$command_line"; then
       deny rate-limits bash
-    fi
-    if gaia_rate_limits_guard_sets_config_dir "$command_line" || gaia_rate_limits_guard_writes_tier "$command_line"; then
-      deny rate-limits-tier bash
     fi
     exit 0
     ;;

@@ -42,7 +42,7 @@ allowlist='- `.gaia/cli/` (except the `gaia` and `gaia-maintainer` bundles)
 denylist='- `apps/web/app/`, `wiki/`, `studio/`, `website/`
 - `.notebook/`
 - `.github/workflows/`, `.github/forensics/`, `.github/`
-- `.claude/hooks/`, `.claude/skills/gaia-usage/`, `.gaia/statusline/`, `.githooks/`, `.claude/settings.json`, `.claude/settings.local.json` (they run on their own in a local session)
+- `.claude/hooks/`, `.claude/skills/gaia-mod/`, `.gaia/statusline/`, `.githooks/`, `.claude/settings.json`, `.claude/settings.local.json` (they run on their own in a local session)
 - any `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `.npmrc`, `.pnpmfile.cjs` or `.pnpmfile.mjs`, at any depth
 - any `plugin.json` or `hooks.json`, at any depth (`plugin.json` makes Claude Code load a skill folder as a plugin, and `hooks.json` names the code it runs)'
 

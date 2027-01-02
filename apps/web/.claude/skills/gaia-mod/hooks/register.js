@@ -1,5 +1,15 @@
-// GAIA's part inside Claude Code. It does two jobs, and an error in one leaves
-// the other working:
+import {drawUsageMessage, registerUsageMessage} from './usage-message.js';
+import {
+  endUsageSession,
+  endUsageTurn,
+  isPaused,
+  noteButtonPress,
+  readUsage,
+} from './usage-pause.js';
+import {findCheckout, runRateLimits} from './usage-windows.js';
+
+// GAIA's part inside Claude Code. It does three jobs, and an error in one leaves
+// the others working:
 // - It stores the account's usage windows for the session, through the write
 //   command of .gaia/scripts/rate-limits.sh. It is the only writer of that
 //   reading: no hook input or transcript carries the figures, and this API has
@@ -7,6 +17,8 @@
 // - It draws GAIA's nudges as buttons above the prompt, from the list
 //   .gaia/statusline/nudges-json.sh prints. Which nudges are due, their order
 //   and their texts are decided there, never here.
+// - It shows the usage message and pauses at the limit (the usage-*.js files).
+//   The nudges show only when that has nothing to say.
 
 const COMMAND_TIMEOUT_MILLISECONDS = 5000;
 // A person can delete a wrong reading, so unmoved figures are stored again after
@@ -33,40 +45,10 @@ const toReading = (rateLimits) =>
     ),
   });
 
-// The checkout comes from the plugin's own folder, since this file also runs
-// from the copy in an app's folder and the session's directory can change.
-const findCheckout = async ($) => {
-  const checkout = await $.process.run(
-    // With `GIT_DIR` set and no work tree named, git prints the `-C` folder
-    // itself, so the inherited variables are dropped.
-    [
-      'env',
-      ...['-u', 'GIT_DIR', '-u', 'GIT_WORK_TREE', '-u', 'GIT_COMMON_DIR'],
-      ...['git', '-C', $.plugin.root, 'rev-parse', '--show-toplevel'],
-    ],
-    {timeoutMs: COMMAND_TIMEOUT_MILLISECONDS}
-  );
-
-  return checkout.exitCode === 0 ? checkout.stdout.trim() : '';
-};
-
 const writeReading = async ($, sessionId, reading) => {
-  const root = await findCheckout($);
+  const result = await runRateLimits($, ['write', sessionId, reading]);
 
-  if (root === '') return false;
-
-  const {exitCode} = await $.process.run(
-    [
-      'bash',
-      `${root}/.gaia/scripts/rate-limits.sh`,
-      'write',
-      sessionId,
-      reading,
-    ],
-    {cwd: root, timeoutMs: COMMAND_TIMEOUT_MILLISECONDS}
-  );
-
-  return exitCode === 0;
+  return result?.exitCode === 0;
 };
 
 const readNudges = async ($, root, flags, timeoutMs) => {
@@ -76,6 +58,7 @@ const readNudges = async ($, root, flags, timeoutMs) => {
       `${root}/.gaia/statusline/nudges-json.sh`,
       ...flags,
       await $.session.cwd(),
+      await $.session.root(),
     ],
     {cwd: root, timeoutMs}
   );
@@ -85,10 +68,12 @@ const readNudges = async ($, root, flags, timeoutMs) => {
   return JSON.parse(stdout);
 };
 
-// Claude Code checks each use of `$`, and only follows it into functions at the
-// top of this file, so what these share is kept here too.
+// Claude Code checks each use of `$`, and in this file follows it only into
+// functions at the top, so what these share is kept here too.
 let currentNudges = [];
 let isRefreshing = false;
+// A turn can change what the running refresh has already read.
+let hasTurnEndedDuringRefresh = false;
 let hasTurnEnded = false;
 // What each pressed command does now, until its turn has ended.
 const pressedCommands = new Map();
@@ -119,15 +104,22 @@ const updateNudges = async ($) => {
 
     showNudges($, await readNudges($, root, [], COMMAND_TIMEOUT_MILLISECONDS));
 
-    if (isRefreshing) return;
+    if (isRefreshing) {
+      hasTurnEndedDuringRefresh = true;
+
+      return;
+    }
 
     isRefreshing = true;
 
     try {
-      showNudges(
-        $,
-        await readNudges($, root, ['--refresh'], REFRESH_TIMEOUT_MILLISECONDS)
-      );
+      do {
+        hasTurnEndedDuringRefresh = false;
+        showNudges(
+          $,
+          await readNudges($, root, ['--refresh'], REFRESH_TIMEOUT_MILLISECONDS)
+        );
+      } while (hasTurnEndedDuringRefresh);
     } catch {
       // The list read above still stands. The next turn's end tries again.
     } finally {
@@ -157,6 +149,7 @@ const endRunningCommands = ($) => {
 const startCommand = async ($, command) => {
   if (pressedCommands.has(command)) return;
 
+  noteButtonPress();
   markCommand($, command, 'waiting for Claude');
 
   try {
@@ -170,14 +163,34 @@ const startCommand = async ($, command) => {
 
   markCommand($, command, 'running');
 
-  // A command that started no turn can be over already.
-  const {state} = await $.session.info();
+  // A command that started no turn can be over already. When that cannot be
+  // read, a button that can be pressed again beats one that stays stuck.
+  try {
+    const {state} = await $.session.info();
 
-  if (state?.status === 'idle') endRunningCommands($);
+    if (state?.status === 'idle') endRunningCommands($);
+  } catch {
+    endRunningCommands($);
+  }
+};
+
+// The area above the prompt, or undefined without a usage message.
+const drawArea = ($, event) => {
+  const message = drawUsageMessage($, event);
+
+  if (message === undefined) return undefined;
+
+  const {Box} = $.ui.resolve(event);
+
+  return h(
+    Box,
+    {flexDirection: 'column', rowGap: event.surface === 'terminal' ? 0 : 1},
+    message
+  );
 };
 
 const drawNudges = ($, event) => {
-  if (currentNudges.length === 0 || !isDrawnOn(event.surface)) {
+  if (currentNudges.length === 0 || isPaused() || !isDrawnOn(event.surface)) {
     return undefined;
   }
 
@@ -208,8 +221,12 @@ export const register = (on) => {
   let lastWritten = '';
   let lastWrittenAt = 0;
 
+  registerUsageMessage(on);
+
   // The turn's end does not wait for the list.
   on('turn.complete', ($, event, next) => {
+    endUsageTurn($, event);
+
     if (event.agentId === undefined) {
       hasTurnEnded = true;
       endRunningCommands($);
@@ -226,9 +243,11 @@ export const register = (on) => {
     return next(event);
   });
 
-  // `/clear` starts a new session in the same module.
+  // `/clear` and `/resume` go on with another session in the same module.
   on('session.end', ($, event, next) => {
-    if (event.reason === 'clear') {
+    endUsageSession();
+
+    if (event.reason === 'clear' || event.reason === 'resume') {
       hasTurnEnded = false;
       $.ui.invalidate('ui.render');
     }
@@ -237,13 +256,15 @@ export const register = (on) => {
   });
 
   on('ui.render', {component: 'AbovePrompt'}, ($, event, next) => {
-    const row = event.props.hasSurvey ? undefined : drawNudges($, event);
+    if (event.props.hasSurvey) return next(event);
 
-    return row ?? next(event);
+    return drawArea($, event) ?? drawNudges($, event) ?? next(event);
   });
 
   on('session.measure', async ($, event, next) => {
     const result = await next(event);
+
+    await readUsage($, event);
 
     try {
       if (event.rateLimits.length > 0) {

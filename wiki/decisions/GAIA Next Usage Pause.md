@@ -15,7 +15,7 @@ Before `/gaia-next` takes a job, `gaia-next.sh pick` compares the session's own 
 
 ## Decisions
 
-- **Pause between jobs, never inside one.** Only `pick` reads the lines or runs the check. A loop that starts a debt fix or an audit near a limit hits the limit mid-job and leaves half-done work; between jobs, every job already resumes from its own saved state, so stopping there loses nothing.
+- **At the lines, pause between jobs, never inside one.** In `/gaia-next`, only `pick` reads the lines or runs the check. What can stop the work inside a job: [[Usage Limits#The pause]]. A loop that starts a debt fix or an audit near a limit hits the limit mid-job and leaves half-done work; between jobs, every job already resumes from its own saved state, so stopping there loses nothing.
 - **The lines are the human's, in the protected autonomy file.** The windows belong to the account, not the project, so other Claude use draws from them and only the human knows how much headroom to keep. The protected folder's write guard keeps Claude from raising its own line. The lines apply whatever the switch says, so a human can bound an attended loop too, and a file holding only lines reads as switch off.
 - **Fail open on the reading, fall back to 90 on the setting.** A missing reading, a missing window or a reset already passed never stops a job, because a pause on a guess would stall a loop for hours. An invalid or unreadable line reads as 90, never as no line, so a typo cannot disable the bound.
 - **The session's own reading only.** The cross-session fallback the statusline reader offers may belong to another account sharing the cache, so a session with no reading of its own never pauses.

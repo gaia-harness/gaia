@@ -793,7 +793,7 @@ class_pin() {
     effort) printf '%s' 'the effort readings (<main>/.gaia/local/cache/shared/effort/)' ;;
     recorder) printf '%s' 'runs only as a hook' ;;
     reaper) printf '%s' 'the local-state reaper scripts' ;;
-    rate-limits) printf '%s' "a session's rate-limit reading (<main>/.gaia/local/cache/shared/rate-limits/" ;;
+    rate-limits) printf '%s' "a session's usage reading (<main>/.gaia/local/cache/shared/rate-limits/" ;;
   esac
 }
 

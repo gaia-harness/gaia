@@ -21196,8 +21196,8 @@ import { execFileSync as execFileSync2 } from "node:child_process";
 import { readFileSync as readFileSync7 } from "node:fs";
 import path8 from "node:path";
 
-// src/packages/usage-copy.ts
-var USAGE_MOD_FOLDER = ".claude/skills/gaia-usage";
+// src/packages/plugin-copy.ts
+var MOD_FOLDER = ".claude/skills/gaia-mod";
 
 // src/util/escape-regexp.ts
 var METACHARACTERS = /[.*+?^${}()|[\]\\]/g;
@@ -21574,12 +21574,12 @@ var renderExcludeRegex = (text) => compileExcludeRegexStrings(text).map((pattern
 `).join("");
 var parseExcludePatterns = (text) => compileExcludeRegexStrings(text).map((source) => new RegExp(source));
 var GENERATED_PACKAGE_SETTINGS = /^.+\/\.claude\/settings\.json$/;
-var isGeneratedUsageCopy = (relativePath) => relativePath.includes(`/${USAGE_MOD_FOLDER}/`);
+var isGeneratedPluginCopy = (relativePath) => relativePath.includes(`/${MOD_FOLDER}/`);
 var classifyPath = (relativePath) => {
   if (ADOPTER_OWNED_SENTINELS2.has(relativePath)) return null;
   if (SCAFFOLD_ONLY_PATHS.has(relativePath)) return null;
   if (GENERATED_PACKAGE_SETTINGS.test(relativePath)) return null;
-  if (isGeneratedUsageCopy(relativePath)) return null;
+  if (isGeneratedPluginCopy(relativePath)) return null;
   if (SHARED.has(relativePath)) return "shared";
   if (SHARED_PREFIXES.some((prefix) => relativePath.startsWith(prefix)))
     return "shared";
@@ -22914,6 +22914,7 @@ var PROSE_PATH_ALLOWLIST = /* @__PURE__ */ new Set([
   ".claude/skills/a11y-fixes",
   ".claude/skills/eslint-fixes",
   ".claude/skills/gaia-react-perf",
+  ".claude/skills/gaia-usage",
   ".claude/skills/new-component",
   ".claude/skills/new-hook",
   ".claude/skills/new-route",

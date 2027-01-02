@@ -1,6 +1,6 @@
 /**
  * How much of the plan's usage windows the run has used. A headless call
- * loads only user settings, so not the usage mod, and writes no reading, so the
+ * loads only user settings, so not the GAIA mod, and writes no reading, so the
  * money spent since this session's reading is converted to points and added.
  */
 import path from 'node:path';

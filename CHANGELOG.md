@@ -12,15 +12,19 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Added
 
-- **GAIA's nudges show in Claude Desktop and VS Code, as buttons:** the reminders for a pending update, open debt or a wiki that fell behind were only in the terminal's status bar. From the next session you start, they sit in a row above the prompt after Claude's first answer, and a press runs the command. In a terminal they stay in the status bar (#3372).
+- **GAIA's nudges show in Claude Desktop, as buttons:** the reminders for a pending update, open debt or a wiki that fell behind were only in the terminal's status bar. From the next session you start, they sit in a row above the prompt after Claude's first answer, and a press runs the command. They are meant to show in VS Code too, but nobody has tried that yet. In a terminal they stay in the status bar (#3372). A session you open in `apps/web` shows none, because the commands run from the project's root.
+- **GAIA shows when you are close to a usage limit, and Claude pauses before you reach it:** at 90% of your 5-hour or 7-day limit, a message above the prompt offers `Save and stop now` and `Keep going`, and Claude says it once in the chat, where you can also answer. At 99% Claude saves its work, pauses, and goes on by itself after the reset while the session stays open; you can ask it not to pause. It works in the terminal and in Claude Desktop. It is meant to work in VS Code too, but nobody has tried that yet (#3376).
+- **You can set when the usage colors change:** type `/gaia-limits` to see where each window turns yellow and red, and for example `/gaia-limits 5-hour 75 90` to change it. Red is also where the new message shows and where `/gaia-next` takes no new job (#3376).
 
 ### Changed
 
+- **The mod that reads your usage is now called `gaia-mod`:** it was `gaia-usage`, and `/update-gaia` replaces the old folder. **Action required:** only if you had turned `gaia-usage` off, turn `gaia-mod` off in `/plugin`, because the new name starts turned on (#3376).
+- **The colors of the 7-day window no longer depend on your plan:** every plan now starts at yellow from 75% and red from 90%, and GAIA no longer reads your plan from your Claude profile. The reminder Claude got before it started an agent near a limit is gone, since the new message and pause replace it (#3376).
 - **A repeat truth check skips judging when little is new (maintainer repo only):** a `gaia-maintainer truth check --base <commit>` from a commit that a finished check of the branch read counts the new statements first and judges them only when there are 20 or more. It says when it skipped, and small changes add up until they are judged. Each place where the check finds the sentence right and the code wrong is now listed in the pull request with what was done about it (#4794).
 
 ### Fixed
 
-- **A merge check that gives no answer now refuses the merge:** when the check behind `gh pr merge` ran out of time, crashed, was killed or was missing, Claude Code could run the merge anyway, and nothing said that the audit had not been checked. The merge is now refused and Claude sees why. While the check is missing or crashes, a shell command is refused only when its text and description, read together, hold `gh`, `pr` and `merge` in that order, so a few that are not merges are refused too (#4739).
+- **A merge check that gives no answer now refuses the merge:** when the check behind `gh pr merge` ran out of time, crashed, was killed or was missing, Claude Code could run the merge anyway, and nothing said that the audit had not been checked. The merge is now refused and Claude sees why. Other commands still run while the check is missing or crashes, unless they mention `gh pr merge` (#4739).
 
 ## [2.5.1] - 2027-01-01
 

@@ -26,12 +26,18 @@ ENFORCEMENT_PATHS=(
   '.claude/hooks/lib/gate-input-paths-guard.sh'  # that hook's protected-folder and effort reading classes
   '.claude/hooks/lib/hook-only-scripts-guard.sh' # that hook's recorder, reaper, effort writer and rate-limit writer classes
   '.claude/hooks/lib/rate-limits-guard.sh'    # that hook's per-session rate-limit reading arm
-  '.claude/skills/gaia-usage/hooks/register.js' # the usage mod: writes the usage reading the checkpoint and the pause trust
-  '.claude/skills/gaia-usage/hooks/hooks.json'  # names that mod's module
-  '.claude/skills/gaia-usage/.claude-plugin/plugin.json' # without it Claude Code does not load the mod
-  'apps/web/.claude/skills/gaia-usage/hooks/register.js' # the web app's generated copy of the mod
-  'apps/web/.claude/skills/gaia-usage/hooks/hooks.json'  # names that copy's module
-  'apps/web/.claude/skills/gaia-usage/.claude-plugin/plugin.json' # that copy's manifest
+  '.claude/skills/gaia-mod/hooks/register.js' # the GAIA mod: writes the usage reading the pauses trust
+  '.claude/skills/gaia-mod/hooks/usage-message.js' # the usage message and its answers
+  '.claude/skills/gaia-mod/hooks/usage-pause.js' # the pause before the limit
+  '.claude/skills/gaia-mod/hooks/usage-windows.js' # the windows and percentages both read
+  '.claude/skills/gaia-mod/hooks/hooks.json'  # names that mod's module
+  '.claude/skills/gaia-mod/.claude-plugin/plugin.json' # without it Claude Code does not load the mod
+  'apps/web/.claude/skills/gaia-mod/hooks/register.js' # the web app's generated copy of the mod
+  'apps/web/.claude/skills/gaia-mod/hooks/usage-message.js' # that copy's usage message
+  'apps/web/.claude/skills/gaia-mod/hooks/usage-pause.js' # that copy's pause
+  'apps/web/.claude/skills/gaia-mod/hooks/usage-windows.js' # that copy's windows
+  'apps/web/.claude/skills/gaia-mod/hooks/hooks.json'  # names that copy's module
+  'apps/web/.claude/skills/gaia-mod/.claude-plugin/plugin.json' # that copy's manifest
   '.claude/hooks/lib/jq-availability.sh'      # every hook's fail-closed jq check
   '.claude/hooks/lib/hook-payload.sh'         # the hooks' one-jq payload reader
   '.gaia/scripts/audit-loop-state-lib.sh'     # locking and line parsing
@@ -48,8 +54,8 @@ ENFORCEMENT_PATHS=(
   '.claude/hooks/lib/simple-commands.sh'      # the reading of a command by which the sweep refuses a sub-agent's park
   '.gaia/scripts/session-id-lib.sh'           # the session id check the per-session readings share
   '.gaia/scripts/effort-lib.sh'               # the effort reading the usage records trust
-  '.gaia/scripts/rate-limits.sh'              # stores and reads the usage reading the checkpoint and the pause trust
-  '.gaia/scripts/rate-limits-lib.sh'          # that reading's shape, bands and plan tiers
+  '.gaia/scripts/rate-limits.sh'              # stores and reads the usage reading the pauses trust, and the percentages
+  '.gaia/scripts/rate-limits-lib.sh'          # that reading's shape and reader
   '.gaia/scripts/rate-limits-programs-lib.sh' # the jq programs that decide what is stored
   '.gaia/scripts/branch-authorship-lib.sh'    # the authorship predicate the audit and filer share
   '.gaia/scripts/pr-body-sections-lib.sh'     # the PR-body headings the audit writers and the review bundle share

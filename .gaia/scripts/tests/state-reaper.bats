@@ -293,7 +293,6 @@ stash_on() {
   local -a pairs=(
     "doctrine-injected-marker|file|cache/doctrine-injected.young|cache/doctrine-injected.old"
     "effort-readings|file|cache/shared/effort/young.json|cache/shared/effort/old.json"
-    "rate-limit-checkpoint-markers|file|cache/rate-limit-checkpoint/young|cache/rate-limit-checkpoint/old"
     "cache-shared-orphan-temps|file|cache/shared/.updates.young1|cache/shared/.updates.old001"
     "telemetry-usage-tmp|file|telemetry/.usage-young.tmp.1|telemetry/.usage-old.tmp.1"
     "audit-security-notes|file|audit/security/young.md|audit/security/old.md"
@@ -304,7 +303,7 @@ stash_on() {
     "tech-debt-filing-scratch|file|cleanse/filing-outcomes-young.jsonl|cleanse/filing-outcomes-old.jsonl"
     "tech-debt-filing-scratch|file|cleanse/filing-retry/young.json|cleanse/filing-retry/old.json"
   )
-  [ "${#pairs[@]}" -eq 12 ]
+  [ "${#pairs[@]}" -eq 11 ]
   for pair in "${pairs[@]}"; do
     IFS='|' read -r row_id kind young old <<<"$pair"
     days="$(window "$row_id")"
@@ -396,30 +395,21 @@ stash_on() {
 # bats test_tags=whole-tree
 @test "sweeps remove old marker files and their temp files and leave directories and symlinks" {
   make_fixture
-  local effort_days checkpoint_days
+  local effort_days
   effort_days=$(($(window effort-readings) + 1))
-  checkpoint_days=$(($(window rate-limit-checkpoint-markers) + 1))
   printf 'sentinel\n' >"$BATS_TEST_TMPDIR/elsewhere"
   plant_file cache/shared/effort/x.json "$effort_days"
   plant_file cache/shared/effort/x.json.tmp.123 "$effort_days"
   plant_file cache/shared/effort/notes.txt "$effort_days"
   plant_dir cache/shared/effort/subdirectory "$effort_days"
   plant_link cache/shared/effort/link.json "$BATS_TEST_TMPDIR/elsewhere" "$effort_days"
-  plant_file cache/rate-limit-checkpoint/session-id "$checkpoint_days"
-  plant_file cache/rate-limit-checkpoint/.session-id.4242 "$checkpoint_days"
-  plant_dir cache/rate-limit-checkpoint/subdirectory "$checkpoint_days"
-  plant_link cache/rate-limit-checkpoint/link "$BATS_TEST_TMPDIR/elsewhere" "$checkpoint_days"
   run_reaper
   [ "$status" -eq 0 ]
   absent cache/shared/effort/x.json
   absent cache/shared/effort/x.json.tmp.123
-  absent cache/rate-limit-checkpoint/session-id
-  absent cache/rate-limit-checkpoint/.session-id.4242
   present cache/shared/effort/notes.txt
   present cache/shared/effort/subdirectory
   present cache/shared/effort/link.json
-  present cache/rate-limit-checkpoint/subdirectory
-  present cache/rate-limit-checkpoint/link
   [ "$(cat "$BATS_TEST_TMPDIR/elsewhere")" = sentinel ]
 }
 
@@ -516,21 +506,4 @@ stash_on() {
   absent "$reading_old.tmp.4242"
   present "$reading_young"
   present "$reading_young.tmp.4243"
-}
-
-@test "rate-limit checkpoint markers age out after 7 days" {
-  make_fixture
-  local marker_days
-  local told_old=cache/rate-limit-checkpoint/0b9c2d4e-1f3a-4b5c-8d7e-9f0a1b2c3d4e.json
-  local told_young=cache/rate-limit-checkpoint/7a6b5c4d-3e2f-4a1b-9c8d-0e1f2a3b4c5d.json
-  marker_days="$(window rate-limit-checkpoint-markers)"
-  [ "$marker_days" -eq 7 ] || return 1
-  plant_file "$told_old" $((marker_days + 1))
-  plant_file "$told_young" $((marker_days - 1))
-  plant_file "$told_young.tmp.99" $((marker_days + 1))
-  run_reaper
-  [ "$status" -eq 0 ] || return 1
-  present "$told_young"
-  absent "$told_old"
-  absent "$told_young.tmp.99"
 }

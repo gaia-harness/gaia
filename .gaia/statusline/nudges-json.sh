@@ -2,7 +2,7 @@
 # Prints the due GAIA nudges as JSON for the GAIA mod, which draws them as
 # buttons above the prompt.
 #
-#   nudges-json.sh [--refresh] <session directory>
+#   nudges-json.sh [--refresh] <session directory> [<folder the session was opened in>]
 #
 # [{"text": "🐛 /gaia-debt (5)", "command": "gaia-debt"}]
 #
@@ -27,6 +27,7 @@ if [ "${1:-}" = "--refresh" ]; then
   shift
 fi
 session_directory="${1:-}"
+opened_folder="${2:-}"
 
 # shellcheck source=/dev/null
 . "$GAIA_DIRECTORY/scripts/main-root-lib.sh" 2>/dev/null
@@ -59,7 +60,7 @@ if [ "$is_refresh" = "true" ] && [ "$is_worktree" != "true" ]; then
 fi
 
 dense_small=() dense_large=() dense_mid=() dense_icon=()
-gaia_nudges_read "$GAIA_DIRECTORY" "$state_root" "$is_worktree" 2>/dev/null
+gaia_nudges_read "$GAIA_DIRECTORY" "$state_root" "$is_worktree" "$opened_folder" 2>/dev/null
 
 # A button shows the statusline's Medium form: a short reason, such as a count.
 # A nudge without one shows its full text.

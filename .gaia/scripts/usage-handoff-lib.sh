@@ -5,12 +5,12 @@
 #   join --workflow <w> --session <origin session id> --start <origin start>
 #
 # A run's start row is keyed by the session that started it, so a run continued
-# after /clear, or in a fresh session the audit loop or the rate-limit checkpoint
-# hands off to, would close in a session with no start and cost only that
-# session. `handoff`, run in the session handing off, prints the `join` line its
-# continuation prompt carries; `join`, run first in the continuing session,
-# writes that session a start bound to the run's origin. `usage.sh record` then
-# closes every session bound to the origin under one ref and sums them.
+# after /clear, or in a fresh session a stop at a usage limit hands off to,
+# would close in a session with no start and cost only that session. `handoff`,
+# run in the session handing off, prints the `join` line its continuation prompt
+# carries; `join`, run first in the continuing session, writes that session a
+# start bound to the run's origin. `usage.sh record` then closes every session
+# bound to the origin under one ref and sums them.
 #
 # The origin is the run's first start, never the previous session's join, so a
 # chain of handoffs binds every session to the one run.
