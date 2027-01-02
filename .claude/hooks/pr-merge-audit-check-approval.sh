@@ -7,9 +7,8 @@
 # a refusal always comes before the question. It uses what the parent and every
 # other sibling but the review one define.
 #
-# The setting is two keys of .gaia/project.json (.gaia/cli/src/schemas/project-config.ts):
-# only project_mode "solo" with merge_approval true turns the question on. A file
-# that does not parse asks too.
+# The setting is two keys of .gaia/project.json: only project_mode "solo" with
+# merge_approval true turns the question on. A file that does not parse asks too.
 #
 # What it does not catch: a merge through `gh api`, which this gate never sees.
 #
