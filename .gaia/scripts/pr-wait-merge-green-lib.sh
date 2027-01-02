@@ -2,7 +2,7 @@
 # shellcheck shell=bash
 #
 # What pr-wait-merge.sh reads beyond the checks `gh pr checks --required` lists:
-# the --until-green verdict, and in every mode the checks GitHub never marked
+# the --until-green verdict, whether only a review is missing, and in every mode the checks GitHub never marked
 # finished and the workflows a ruleset requires, read by
 # pr-wait-merge-workflows-lib.sh, sourced below. required-ci-checks.sh
 # sources it for what a branch requires and whether GitHub offers rules at all,
@@ -12,7 +12,7 @@
 #
 # Bash 3.2 compatible. Never `cd`.
 
-# shellcheck disable=SC2034,SC2154  # the globals cross files: PR, REPO, UNTIL_GREEN, CHECKS_JQ, base_branch and mergeable are the parent's
+# shellcheck disable=SC2034,SC2154  # the globals cross files: PR, REPO, UNTIL_GREEN, CHECKS_JQ, base_branch, mergeable and review_decision are the parent's
 
 # Run over the rows read_pull_request_checks gives, with `$declared` bound to
 # DECLARED_REQUIRED. It names each declared context not yet present and passed,
@@ -148,10 +148,10 @@ unlisted_requirement_failed() {
 
 # 0 when every declared required context is present and passed or skipped. A
 # missing or pending context and an unreadable answer keep the wait going, and
-# an empty declared set makes the parent end it at once: as TIMEOUT, or, under
-# --where-unenforced, as NO_CHECKS or, where GitHub offers rules, NOT_NEEDED. Green has
-# to be proved, never reported when nothing established it. The answer alone
-# decides, not gh's exit status.
+# an empty declared set makes the parent end a wait for green at once: as TIMEOUT,
+# or, under --where-unenforced, as NO_CHECKS or, where GitHub offers rules,
+# NOT_NEEDED. Green has to be proved, never reported when nothing established it.
+# The answer alone decides, not gh's exit status.
 required_checks_green() {
   local answer standard_error_file filter="$DECLARED_REQUIRED as \$declared | $GREEN_JQ"
   standard_error_file=$(mktemp "${TMPDIR:-/tmp}/pr-wait-merge.XXXXXX")
@@ -199,6 +199,27 @@ until_green_reached() {
   [ "$WORKFLOWS_VERDICT" = passed ] && return 0
   GREEN_BLOCKER="$WORKFLOWS_NOTE"
   return 1
+}
+
+# 0 when a required review is missing, or GitHub blocks the merge and a reviewer
+# asked for changes, and nothing the branch requires of CI is missing. A branch can
+# require a review and no check at all.
+only_a_review_is_missing() {
+  case "$review_decision" in
+    REVIEW_REQUIRED | CHANGES_REQUESTED) ;;
+    *) return 1 ;;
+  esac
+  [ "$mergeable" = MERGEABLE ] || return 1
+  until_green_reached && return 0
+  [ "$DECLARED_REQUIRED" = "[]" ] && [ -z "$REQUIRED_WORKFLOWS" ]
+}
+
+# 0 when a required review is missing, or GitHub still blocks the merge of a pull
+# request with requested changes now that CI has passed. It reports BLOCKED for a
+# check that still runs too, so the read before the checks proves nothing.
+review_still_holds() {
+  [ "$review_decision" = REVIEW_REQUIRED ] && return 0
+  [ "$(read_state | cut -f4)" = CHANGES_REQUESTED ]
 }
 
 # Prints `<run id> <job id> <check name>` for each required check GitHub still

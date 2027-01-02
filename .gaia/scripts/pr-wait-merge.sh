@@ -43,6 +43,11 @@
 #                     starts the job again, which this script never runs itself
 #   8   NO_CHECKS     --where-unenforced only: GitHub offers no required checks and
 #                     none of GAIA's CI jobs stands in. It says nothing about CI
+#   9   AWAITING_REVIEW
+#                     a wait for the merge itself: everything the branch requires
+#                     of CI has passed, and GitHub still requires a review, or
+#                     blocks the merge after a reviewer asked for changes. An
+#                     absent GAIA-Audit does not hold it, as it does not hold GREEN
 #   2   a refusal rather than a verdict: a usage error, no gh on PATH, or a gh
 #       that never answered across the whole bound (see $reads_ok below)
 #   130 / 143         a SIGINT or SIGTERM interrupted the wait
@@ -145,7 +150,8 @@ Prints one verdict token on stdout and exits:
   MERGED (0), GREEN (0, --until-green and --where-unenforced only),
   NOT_NEEDED (0, --where-unenforced only), CONFLICTING (3), CHECK_FAILED (4),
   TIMEOUT (5), CLOSED (6), STALE_CHECK (7), NO_CHECKS (8, --where-unenforced
-  only).
+  only), AWAITING_REVIEW (9, never with --until-green or --where-unenforced:
+  nothing the branch requires of CI is missing, only a person's review on GitHub).
 Exit 2 is a refusal rather than a verdict: a usage error, no gh, or a gh that
 never answered.
 EOF
@@ -239,8 +245,11 @@ fi
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# Reads the pull request's state, mergeability and base branch as one
-# tab-separated line, and returns gh's own exit status.
+# Reads the pull request's state, mergeability, base branch and review decision
+# as one tab-separated line, and returns gh's own exit status. A draft gives no
+# review decision: nobody is asked to review it yet. Requested changes count
+# only once GitHub reports the merge BLOCKED: not every branch rule makes them
+# hold it.
 #
 # The `// "UNKNOWN"` is what keeps rule 1 above true when GitHub answers with
 # a null `mergeable` rather than the literal string, which it does on a pull
@@ -265,7 +274,7 @@ trap 'exit 143' TERM
 # filter says, so a repair landing in one branch alone would leave a wait that
 # passes `--repo` reading a different shape than one that does not.
 # shellcheck disable=SC2016
-VIEW_JQ='[.state, (.mergeable // "UNKNOWN"), .baseRefName] | @tsv'
+VIEW_JQ='[.state, (.mergeable // "UNKNOWN"), .baseRefName, (if .isDraft or (.reviewDecision == "CHANGES_REQUESTED" and .mergeStateStatus != "BLOCKED") then "" else .reviewDecision // "" end)] | @tsv'
 # shellcheck disable=SC2016
 CHECKS_JQ='map(select(.bucket == "fail" or .bucket == "cancel")) | length'
 
@@ -276,9 +285,9 @@ self_directory="${BASH_SOURCE[0]%/*}"
 
 read_state() {
   if [ -n "$REPO" ]; then
-    gh pr view "$PR" --repo "$REPO" --json state,mergeable,baseRefName --jq "$VIEW_JQ" 2>/dev/null
+    gh pr view "$PR" --repo "$REPO" --json state,mergeable,baseRefName,isDraft,mergeStateStatus,reviewDecision --jq "$VIEW_JQ" 2>/dev/null
   else
-    gh pr view "$PR" --json state,mergeable,baseRefName --jq "$VIEW_JQ" 2>/dev/null
+    gh pr view "$PR" --json state,mergeable,baseRefName,isDraft,mergeStateStatus,reviewDecision --jq "$VIEW_JQ" 2>/dev/null
   fi
 }
 
@@ -322,7 +331,12 @@ while [ "$attempt" -lt "$ATTEMPTS" ]; do
   rest="${line#*$'\t'}"
   mergeable="${rest%%$'\t'*}"
   base_branch=""
-  [ "$mergeable" != "$rest" ] && base_branch="${rest#*$'\t'}"
+  review_decision=""
+  if [ "$mergeable" != "$rest" ]; then
+    rest="${rest#*$'\t'}"
+    base_branch="${rest%%$'\t'*}"
+    [ "$base_branch" = "$rest" ] || review_decision="${rest#*$'\t'}"
+  fi
   # An unreadable answer leaves `state` equal to the whole line (no tab to split
   # on), the empty string included. Blank every field rather than letting a gh
   # error message flow into the comparisons below as if it were a state.
@@ -330,6 +344,7 @@ while [ "$attempt" -lt "$ATTEMPTS" ]; do
     state=""
     mergeable=""
     base_branch=""
+    review_decision=""
   fi
   [ -n "$state" ] && reads_ok=$((reads_ok + 1))
 
@@ -379,8 +394,16 @@ while [ "$attempt" -lt "$ATTEMPTS" ]; do
     break
   fi
 
-  # Read once and held, so a branch that requires nothing can never turn green.
-  if [ "$DECLARED_REQUIRED" = "[]" ] && [ -z "$REQUIRED_WORKFLOWS" ]; then
+  # Not under --until-green, whose callers act on CI alone: the audit waits for
+  # green before anybody is asked to review.
+  if [ "$UNTIL_GREEN" -eq 0 ] && only_a_review_is_missing && review_still_holds; then
+    verdict="AWAITING_REVIEW"
+    break
+  fi
+
+  # Read once and held, so a branch that requires nothing can never turn green. A
+  # wait for the merge itself goes on: that branch can still merge.
+  if [ "$UNTIL_GREEN" -eq 1 ] && [ "$DECLARED_REQUIRED" = "[]" ] && [ -z "$REQUIRED_WORKFLOWS" ]; then
     if [ "$WHERE_UNENFORCED" -eq 1 ]; then
       # The rules may have been read only after the test at the top of this
       # attempt failed, and rules that are offered leave nothing to stand in for.
@@ -463,6 +486,17 @@ case "$verdict" in
     printf '%s: GitHub offers this repository no required checks, and none of the CI jobs\n' "$PROGRAM_NAME" >&2
     printf 'GAIA waits for runs on PR #%s. This says nothing about CI: read gh pr checks %s.\n' "$PR" "$PR" >&2
     exit 8
+    ;;
+  AWAITING_REVIEW)
+    if [ "$review_decision" = CHANGES_REQUESTED ]; then
+      printf '%s: nothing the branch requires of CI is missing on PR #%s, but GitHub blocks the\n' "$PROGRAM_NAME" "$PR" >&2
+      printf 'merge, and a reviewer asked for changes. Waiting longer changes neither.\n' >&2
+      exit 9
+    fi
+    printf '%s: nothing the branch requires of CI is missing on PR #%s, and GitHub requires\n' "$PROGRAM_NAME" "$PR" >&2
+    printf 'a review, so waiting longer changes nothing until somebody other than the author\n' >&2
+    printf 'approves it.\n' >&2
+    exit 9
     ;;
   *)
     printf '%s: PR #%s was still open after %s attempt(s) %s second(s) apart.\n' \

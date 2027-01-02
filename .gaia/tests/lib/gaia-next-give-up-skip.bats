@@ -2,7 +2,7 @@
 # shellcheck disable=SC2016 # the gh stub source is literal text, not an expansion
 # Flow test: a session that gave up on a pull request records it, and the
 # picker skips that pull request in the same session until its head or its
-# last-updated time moves; any other session is offered it.
+# last-updated time moves.
 #
 # The writer and the picker run through their entry points against a throwaway
 # git checkout. `gh` is a stub on PATH: `pr list` serves $GH_PRS (four tab
@@ -31,8 +31,11 @@ setup() {
   cp "$REPO_ROOT/apps/web/gaia.package.json" "$WORK/apps/web/gaia.package.json"
   printf '.notebook\n.gaia/local\n' >"$WORK/.gitignore"
   printf '{"version":1,"items":[]}\n' >"$WORK/.notebook/catalog.json"
-  export GH_PRS="" GH_PR_VIEW="" GH_PR_VIEW_FAIL=""
+  export GH_PRS="" GH_PRS_JSON="" GH_PR_VIEW="" GH_PR_VIEW_FAIL=""
+  # With $GH_PRS_JSON set, `pr list` runs the caller's --jq over it, keeping only
+  # the --json fields the caller asked for, as gh does.
   printf '%s\n' '#!/usr/bin/env bash' \
+    'if [ "$1 $2" = "pr list" ] && [ -n "$GH_PRS_JSON" ]; then while [ $# -gt 0 ]; do case "$1" in --json) fields="$2" ;; --jq) program="$2" ;; esac; shift; done; printf "%s" "$GH_PRS_JSON" | jq -c --arg fields "$fields" "map(with_entries(select(.key as \$key | \$fields | split(\",\") | index(\$key))))" | jq -r "$program"; exit; fi' \
     'if [ "$1 $2" = "pr list" ]; then case "$*" in *--jq*) printf "%b" "$GH_PRS" ;; *) printf "[]" ;; esac; exit 0; fi' \
     'if [ "$1 $2" = "pr view" ]; then [ -z "$GH_PR_VIEW_FAIL" ] || exit 1; printf "%s" "$GH_PR_VIEW"; exit 0; fi' \
     'if [ "$1 $2" = "issue list" ]; then printf "[]"; exit 0; fi' \
@@ -135,6 +138,113 @@ record_as() {
   serve_prs "41:feat/x:$HEAD_ONE:$UPDATED_ONE"
   pick_as "$SESSION_THREE"
   [ "$(jq -c '{job, pr, branch}' <<<"$output")" = '{"job":"pr","pr":41,"branch":"feat/x"}' ] || { echo "$output"; return 1; }
+}
+
+@test "a pull request recorded as waiting for a review is skipped by every session, until its head or its updated time moves" {
+  serve_prs "41:feat/x:$HEAD_ONE:$UPDATED_ONE"
+  run --separate-stderr env CLAUDE_CODE_SESSION_ID="$SESSION_ONE" bash "$WRITER" --pr 41 --branch feat/x --every-session --root "$WORK"
+  [ "$status" -eq 0 ] || { echo "writer status $status: $stderr"; return 1; }
+  grep -qxF 'gaia-next-give-up: recorded pr #41 on feat/x for every session' <<<"$output" || return 1
+
+  local session moved
+  for session in "$SESSION_ONE" "$SESSION_THREE" ''; do
+    pick_as "$session"
+    [ "$(jq -r '.job' <<<"$output")" = backlog ] || { echo "session '$session': $output"; return 1; }
+    grep -qxF "gaia-next: skipped pr #41: $GAIA_NEXT_REVIEW_WAIT_REASON" <<<"$stderr" || { echo "$stderr"; return 1; }
+  done
+
+  for moved in "def5678:$UPDATED_ONE" "$HEAD_ONE:2026-12-01T09:15:00Z"; do
+    serve_prs "41:feat/x:$moved"
+    offered_as "$SESSION_THREE" || return 1
+  done
+}
+
+@test "a pull request that is already approved is not recorded as waiting for a review" {
+  GH_PR_VIEW="$(jq -c '. + {reviewDecision: "APPROVED"}' <<<"$GH_PR_VIEW")"
+  serve_prs "41:feat/x:$HEAD_ONE:$UPDATED_ONE"
+  run --separate-stderr env CLAUDE_CODE_SESSION_ID="$SESSION_ONE" bash "$WRITER" --pr 41 --branch feat/x --every-session --root "$WORK"
+  [ "$status" -eq 0 ] || { echo "writer status $status: $stderr"; return 1; }
+  offered_as "$SESSION_THREE"
+}
+
+@test "a review wait with withheld comments is skipped by every unattended session and offered to an attended one" {
+  serve_prs "41:feat/x:$HEAD_ONE:$UPDATED_ONE"
+  run --separate-stderr env CLAUDE_CODE_SESSION_ID="$SESSION_ONE" bash "$WRITER" --pr 41 --branch feat/x --every-unattended-session --seen-head "$HEAD_ONE" --seen-updated-at "$UPDATED_ONE" --root "$WORK"
+  [ "$status" -eq 0 ] || { echo "writer status $status: $stderr"; return 1; }
+  grep -qxF 'gaia-next-give-up: recorded pr #41 on feat/x for every unattended session' <<<"$output" || return 1
+
+  offered_as "$SESSION_THREE" || return 1
+  # The session that wrote the record is attended here, so it is offered too.
+  offered_as "$SESSION_ONE" || return 1
+
+  mkdir -p "$WORK/.gaia/local/protected"
+  printf '%s\n' '{"enabled": true, "expires_at": "2099-01-01T00:00:00Z", "may_merge": false}' >"$WORK/.gaia/local/protected/autonomy.json"
+  pick_as "$SESSION_THREE"
+  [ "$(jq -r '.job' <<<"$output")" = backlog ] || { echo "$output $stderr"; return 1; }
+  grep -qxF "gaia-next: skipped pr #41: $GAIA_NEXT_REVIEW_WAIT_REASON" <<<"$stderr" || { echo "$stderr"; return 1; }
+
+  GH_PRS_JSON="$(jq -cn --arg head "$HEAD_ONE" --arg updated "$UPDATED_ONE" \
+    '[{number: 41, headRefName: "feat/x", headRefOid: $head, updatedAt: $updated, mergeable: "CONFLICTING"}]')"
+  export GH_PRS_JSON
+  offered_as "$SESSION_THREE"
+}
+
+@test "an approved pull request is not recorded by a review wait that withheld comments, and a plain give-up still records it" {
+  GH_PR_VIEW="$(jq -c '. + {reviewDecision: "APPROVED"}' <<<"$GH_PR_VIEW")"
+  run --separate-stderr env CLAUDE_CODE_SESSION_ID="$SESSION_ONE" bash "$WRITER" --pr 41 --branch feat/x --seen-head "$HEAD_ONE" --seen-updated-at "$UPDATED_ONE" --root "$WORK"
+  [ "$status" -eq 0 ] || { echo "writer status $status: $stderr"; return 1; }
+  [ ! -e "$RECORD" ] || { cat "$RECORD"; return 1; }
+
+  record_as "$SESSION_ONE"
+  [ -f "$RECORD" ]
+}
+
+@test "activity posted after the run read the pull request releases a record written with the values it saw" {
+  # The writer's own read is already past the review; the run saw the earlier time.
+  set_pr_view "$HEAD_ONE" 2026-12-01T09:15:00Z
+  serve_prs "41:feat/x:$HEAD_ONE:2026-12-01T09:15:00Z"
+  run --separate-stderr env CLAUDE_CODE_SESSION_ID="$SESSION_ONE" bash "$WRITER" --pr 41 --branch feat/x --every-session --seen-head "$HEAD_ONE" --seen-updated-at "$UPDATED_ONE" --root "$WORK"
+  [ "$status" -eq 0 ] || { echo "writer status $status: $stderr"; return 1; }
+  offered_as "$SESSION_THREE"
+}
+
+@test "a merge conflict releases the every-session record and not this session's own give-up" {
+  # serve_mergeable <mergeable>: pull request 41 as gh reports it.
+  serve_mergeable() {
+    GH_PRS_JSON="$(jq -cn --arg head "$HEAD_ONE" --arg updated "$UPDATED_ONE" --arg mergeable "$1" \
+      '[{number: 41, headRefName: "feat/x", headRefOid: $head, updatedAt: $updated, mergeable: $mergeable}]')"
+    export GH_PRS_JSON
+  }
+  run --separate-stderr env CLAUDE_CODE_SESSION_ID="$SESSION_ONE" bash "$WRITER" --pr 41 --branch feat/x --every-session --root "$WORK"
+  [ "$status" -eq 0 ] || { echo "writer status $status: $stderr"; return 1; }
+
+  local mergeable session
+  for mergeable in MERGEABLE UNKNOWN; do
+    serve_mergeable "$mergeable"
+    pick_as "$SESSION_THREE"
+    [ "$(jq -r '.job' <<<"$output")" = backlog ] || { echo "$mergeable: $output"; return 1; }
+    grep -qxF "gaia-next: skipped pr #41: $GAIA_NEXT_REVIEW_WAIT_REASON" <<<"$stderr" || { echo "$stderr"; return 1; }
+  done
+
+  serve_mergeable CONFLICTING
+  for session in "$SESSION_ONE" "$SESSION_THREE"; do
+    offered_as "$session" || return 1
+  done
+
+  record_as "$SESSION_ONE"
+  pick_as "$SESSION_ONE"
+  grep -qxF "gaia-next: skipped pr #41: $REASON" <<<"$stderr" || { echo "$output $stderr"; return 1; }
+}
+
+@test "a cleared record offers the pull request again, and clearing needs no record" {
+  local attempt
+  serve_prs "41:feat/x:$HEAD_ONE:$UPDATED_ONE"
+  record_as "$SESSION_ONE"
+  for attempt in first second; do
+    run --separate-stderr env CLAUDE_CODE_SESSION_ID="$SESSION_ONE" bash "$WRITER" --pr 41 --branch feat/x --clear --root "$WORK"
+    [ "$status" -eq 0 ] || { echo "$attempt: status $status: $stderr"; return 1; }
+    offered_as "$SESSION_ONE" || return 1
+  done
 }
 
 # offered_as <session>: asserts pull request 41 is the job.

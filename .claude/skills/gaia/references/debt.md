@@ -233,7 +233,7 @@ Ask that page's other questions as it says. One of them comes before the merge: 
 
 How a run that does not merge ends:
 
-- **Keep every claim**, and leave the pull request, the branch and the worktree as they are: the merge is held or parked for an answer, the approval before it was refused, the audit parked, was interrupted or waits for a person's word to run again (exit 5), or the merge wait answered `TIMEOUT`, `CHECK_FAILED`, exit 2, or a `STALE_CHECK` that came back for the same check.
+- **Keep every claim**, and leave the pull request, the branch and the worktree as they are: the merge is held or parked for an answer, the approval before it was refused, the audit parked, was interrupted or waits for a person's word to run again (exit 5), or the merge wait answered `TIMEOUT`, `AWAITING_REVIEW`, `CHECK_FAILED`, exit 2, or a `STALE_CHECK` that came back for the same check.
 - **Release every claim**: the Quality Gate or the audit cannot be made to pass, a push is rejected, or the merge wait answered `CLOSED`.
 
 Either way report why, with the pull request's URL, and end the run.

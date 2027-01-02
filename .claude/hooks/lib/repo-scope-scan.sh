@@ -310,10 +310,11 @@ gaia_gh_subcommand_index() {
 # GAIA_GH_MERGE_REPO to its `-R`/`--repo` value (empty when it carries none,
 # which means gh resolves from cwd), GAIA_GH_MERGE_AUTO to 1 when it carries
 # `--auto` in any spelling (`--auto=<anything>` counts, the safe direction for a
-# gate that binds auto-merge), and GAIA_GH_MERGE_MATCH_HEAD to its last
-# `--match-head-commit` value. Both are read only from flag positions, so a
-# lookalike word that is another flag's value (`-t --match-head-commit=<x>`)
-# is never one of them. Returns 0 when it read the merge invocation
+# gate that binds auto-merge), GAIA_GH_MERGE_MATCH_HEAD to its last
+# `--match-head-commit` value, and GAIA_GH_MERGE_ADMIN to 1 when it carries
+# `--admin`, unless the last one given says false. All are read only from flag
+# positions, so a lookalike word that is another flag's value
+# (`-t --match-head-commit=<x>`) is never one of them. Returns 0 when it read the merge invocation
 # completely, each variable at its default when the merge does not carry it,
 # 1 when it abstains: the tool call's first command is not the merge, or the
 # merge carries a flag shape this parser does not model.
@@ -327,6 +328,7 @@ GAIA_GH_MERGE_REFERENCE=""
 GAIA_GH_MERGE_REPO=""
 GAIA_GH_MERGE_AUTO=0
 GAIA_GH_MERGE_MATCH_HEAD=""
+GAIA_GH_MERGE_ADMIN=0
 
 gaia_scan_gh_merge() {
   local command_text="$1"
@@ -336,6 +338,7 @@ gaia_scan_gh_merge() {
   GAIA_GH_MERGE_REPO=""
   GAIA_GH_MERGE_AUTO=0
   GAIA_GH_MERGE_MATCH_HEAD=""
+  GAIA_GH_MERGE_ADMIN=0
 
   gaia_scan_first_command "$command_text" || return 1
   # The first command has to BE the merge; a caller's arming match only proved
@@ -395,6 +398,13 @@ gaia_scan_gh_merge() {
         flag="${token%%=*}"
         case "$flag" in
           --auto) GAIA_GH_MERGE_AUTO=1 ;;
+          --admin)
+            # gh takes the last one given, and these spellings of false.
+            case "${token#*=}" in
+              0 | f | F | false | False | FALSE) GAIA_GH_MERGE_ADMIN=0 ;;
+              *) GAIA_GH_MERGE_ADMIN=1 ;;
+            esac
+            ;;
           --match-head-commit) GAIA_GH_MERGE_MATCH_HEAD="${token#*=}" ;;
         esac
         case "$value_flags" in
@@ -415,6 +425,7 @@ gaia_scan_gh_merge() {
         ;;
       -*)
         [ "$token" = --auto ] && GAIA_GH_MERGE_AUTO=1
+        [ "$token" = --admin ] && GAIA_GH_MERGE_ADMIN=1
         case "$value_flags" in
           *" $token "*)
             skip_next=1

@@ -38,11 +38,15 @@
 # releases the park.
 #
 # Skips apply in an unattended run only (autonomy_active or
-# autonomy_session_headless in autonomy-lib.sh), except a branch another live
-# Claude session holds, and a pull
-# request whose branch holds a give-up record from this session with the PR's
-# head and last-updated time unchanged (gaia-next-give-up-lib.sh owns the rule),
-# which are skipped always; the skip rules are in wiki/concepts/GAIA Next.md (## Skips in an unattended run, ## Skips in every run).
+# autonomy_session_headless in autonomy-lib.sh), except these, which apply in
+# every run: a branch another live Claude session holds, and a pull request
+# whose head and last-updated time still match its branch's give-up record, when
+# that record is this session's own with no wider scope, or holds for every
+# session and the PR has no merge conflict. A record for unattended sessions
+# only skips in an unattended run only, for the session that wrote it too
+# (gaia-next-give-up-lib.sh owns the rule). The skip rules are in
+# wiki/concepts/GAIA Next.md (## Skips in an unattended run,
+# ## Skips in every run).
 #
 # comments prints
 #   {"pr":<n>,"comments":[{kind,author,permission,created_at,url,body}],
@@ -271,7 +275,7 @@ foreign_session_pid() {
 }
 
 pick() {
-  local branch park_branch reason hit default_marker prs number head updated_at item holder stuck issue_body_file pause_job
+  local branch park_branch reason hit default_marker prs number head updated_at mergeable item holder stuck issue_body_file pause_job
   if [ "$skip_usage" = 0 ] || [ "$autonomous" = 1 ]; then
     pause_job="$(gaia_next_usage_pause "$tree_root")" && answer "$pause_job"
   fi
@@ -299,18 +303,18 @@ pick() {
     fi
   done
   command -v gh >/dev/null 2>&1 || next_fail "gh is required and was not found on PATH"
-  prs="$(cd "$tree_root" && gh pr list --author @me --state open --limit 200 --json number,headRefName,headRefOid,updatedAt \
-    --jq 'sort_by(.number) | .[] | "\(.number)\t\(.headRefName)\t\(.headRefOid // "")\t\(.updatedAt // "")"' 2>/dev/null)" ||
+  prs="$(cd "$tree_root" && gh pr list --author @me --state open --limit 200 --json number,headRefName,headRefOid,updatedAt,mergeable \
+    --jq 'sort_by(.number) | .[] | "\(.number)\t\(.headRefName)\t\(.headRefOid // "")\t\(.updatedAt // "")\t\(.mergeable // "UNKNOWN")"' 2>/dev/null)" ||
     next_fail "gh pr list failed"
-  while IFS=$'\t' read -r number branch head updated_at; do
+  while IFS=$'\t' read -r number branch head updated_at mergeable; do
     [ -n "$number" ] || continue
     git -C "$tree_root" show-ref --verify --quiet "refs/heads/$branch" || continue
     if holder="$(foreign_session_pid "$branch")"; then
       skip "pr #$number" "its worktree is locked by a live Claude session (pid $holder)"
       continue
     fi
-    if gaia_next_give_up_skip "$main_root" "$branch" "$head" "$updated_at"; then
-      skip "pr #$number" "$GAIA_NEXT_GIVE_UP_REASON"
+    if reason="$(gaia_next_give_up_skip "$main_root" "$branch" "$head" "$updated_at" "$mergeable" "$autonomous")"; then
+      skip "pr #$number" "$reason"
       continue
     fi
     reason="$(parked_reason "$branch")" || reason=""

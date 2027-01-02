@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pr-merge-audit-check-unattended.sh: the merge gate's unattended-run arm, the autonomy switch's may_merge.
+# pr-merge-audit-check-unattended.sh: the merge gate's unattended-run arm, the autonomy switch's may_merge and --admin.
 #
 # One contiguous span of the merge gate. pr-merge-audit-check.sh sources it
 # from its own directory before the repo-scope check, so it runs over the
@@ -23,6 +23,14 @@
 # from the payload cwd, the checkout the session runs in, as the autonomy gate
 # resolves it. A library that will not load denies: without it the gate cannot
 # tell an unattended run from an attended one.
+#
+# A merge with --admin goes past the rules GitHub has for the branch, and only a
+# person can decide that, in every repository. While the switch is live it is
+# denied here. In a session autonomy_session_headless calls headless it goes to
+# the person instead, because that function also counts Claude Desktop and the
+# IDE extensions, where somebody can answer; with nobody present Claude Code
+# refuses the call. That question replaces an allow and never a check, so it is
+# only noted here: the gate asks it where it would let the merge go.
 
 # _gate_park_or_report <park sentence>: print what a refusal tells its caller to
 # do: the park sentence for the main thread, a report to the agent that started
@@ -36,6 +44,18 @@ _gate_park_or_report() {
   else
     printf '%s' "$1"
   fi
+}
+
+# _gate_merges_with_admin: does the merge carry --admin? Where the scanner cannot
+# read the merge, as in `cd <other checkout> && gh pr merge`, any `--admin` in the
+# command counts, `--admin=false` included.
+_gate_merges_with_admin() {
+  if type gaia_scan_gh_merge >/dev/null 2>&1 && gaia_scan_gh_merge "$command_line"; then
+    [ "$GAIA_GH_MERGE_ADMIN" -eq 1 ]
+    return
+  fi
+  case "$command_line" in *--admin*) return 0 ;; esac
+  return 1
 }
 
 # Every decision after the arm goes to the decision file; this EXIT trap reads
@@ -72,11 +92,13 @@ _gate_autonomy_library="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null 
 if [ ! -f "$_gate_autonomy_library" ] || ! . "$_gate_autonomy_library" 2>/dev/null || ! type autonomy_log_decision >/dev/null 2>&1; then
   gate_emit_deny "PR merge gate: cannot load .gaia/scripts/autonomy-lib.sh, so it cannot tell whether an unattended run is merging, and it denies. Restore the library (it ships with the framework) and retry."
 fi
+_gate_headless_admin=0
 if autonomy_active "$_gate_payload_cwd"; then
   _gate_tree=$(git -C "$_gate_payload_cwd" rev-parse --show-toplevel 2>/dev/null) || _gate_tree=$_gate_payload_cwd
   if [ "$(autonomy_field may_merge "$_gate_payload_cwd" 2>/dev/null)" != true ]; then
     gate_emit_deny "Unattended run (the autonomy switch is live) with may_merge false: only a human merges this PR. $(_gate_park_or_report "Park this run, with <n> the pull request this merge names: bash $_gate_tree/.gaia/scripts/autonomy-park.sh --reason merge-ready --pr <n> --root $_gate_tree, then stop.") Do not retry the merge by another command or spelling."
   fi
+  ! _gate_merges_with_admin || gate_emit_deny "Unattended run: --admin merges past the rules GitHub has for the branch, and only a person can decide that. Merge without --admin: GitHub then merges once its rules allow it."
   _gate_decision_file=$(mktemp "${TMPDIR:-/tmp}/pr-merge-gate.XXXXXX") || {
     gate_emit_deny "PR merge gate: cannot create a temporary file, so it cannot log this unattended merge, and it denies. Check TMPDIR and retry."
   }
@@ -85,4 +107,6 @@ if autonomy_active "$_gate_payload_cwd"; then
   exec 3>&1 4<"$_gate_decision_file" 1>"$_gate_decision_file"
   rm -f "$_gate_decision_file"
   trap '_gate_log_unattended_merge "$?"' EXIT
+elif autonomy_session_headless && _gate_merges_with_admin; then
+  _gate_headless_admin=1
 fi

@@ -149,3 +149,9 @@ check_mode_one_wait() {
 @test "mode 1 waits for provisioning before discovery" {
   check_mode_one_wait
 }
+
+# bats test_tags=whole-tree
+@test "a merge the person did not approve ends the run before the merge wait" {
+  must_precede "$PUBLISH" 'When the person did not approve the merge, skip step 5 and end the run with the PR open' \
+    '5. Run `bash .gaia/scripts/pr-wait-merge.sh' "publish.md waits for a merge the person did not approve"
+}

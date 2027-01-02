@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-11-24
-updated: 2026-12-23
+updated: 2027-01-03
 tags: [concepts, autonomy]
 ---
 
@@ -83,7 +83,13 @@ This holds for a person's edits too: one made in the main checkout during an una
 
 ## The merge
 
-With `may_merge` not `true`, every `gh pr merge` is denied and the main session parks the run as `merge-ready` ([[#Sub-agents]] for a sub-agent's). With `true`, the merge rules are the same as in an attended run ([[PR Merge Workflow#4. Merge]]), except that the merge hook never asks for the approval that page's **Approval before a merge** describes.
+With `may_merge` not `true`, every `gh pr merge` is denied and the main session parks the run as `merge-ready` ([[#Sub-agents]] for a sub-agent's). With `true`, the merge rules are the same as in an attended run ([[PR Merge Workflow#4. Merge]]), except that the merge hook asks nobody. It skips the approval that page's **Approval before a merge** describes. Where `project_mode` is `team` and `merge_approval` is `true`, or the hook cannot read them, it denies a merge that GitHub neither holds for a review nor shows as approved.
+
+`--admin` merges past the rules GitHub has for the branch. The merge hook decides about it by who can answer, for a pull request in another repository too:
+
+- **The switch is live:** it denies the merge, whatever the project's settings.
+- **The switch is off and the session is not the terminal CLI** (`claude -p`, a scheduled task, Claude Desktop, an IDE extension): it asks, whatever the project's settings. With nobody present, Claude Code refuses the merge.
+- **The switch is off, in the terminal CLI:** the project's settings decide ([[PR Merge Workflow#4. Merge]]); they do not cover another repository's pull request.
 
 ## The guard and its accepted residuals
 
