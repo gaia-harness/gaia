@@ -325,6 +325,7 @@ if check_exempt_pr; then
   # shellcheck disable=SC2154  # set in pr-merge-audit-check-bypass.sh
   gate_merge_flags_bind_head "$pr_record_number" "$sha" 'the head this bypass cleared'
   gate_require_ci_where_unenforced "$pr_record_number"
+  gate_settle_approval
   github_status_cleared || gate_post_bypass_stamp 'skipped: comments, docs or class names only'
   gate_allow_merge
 fi
@@ -356,6 +357,7 @@ if [ "$scope_ready" -eq 1 ] && gate_resolve_labels; then
     # shellcheck disable=SC2154  # set in pr-merge-audit-check-bypass.sh
     gate_merge_flags_bind_head "$pr_record_number" "$sha" 'the head this bypass cleared'
     gate_require_ci_where_unenforced "$pr_record_number"
+    gate_settle_approval
     github_status_cleared || gate_post_bypass_stamp 'skipped: out of scope'
     gate_allow_merge
   fi
@@ -365,6 +367,7 @@ if [ "$scope_ready" -eq 1 ] && gate_resolve_labels; then
     resolve_pr_record
     gate_merge_flags_bind_head "$pr_record_number" "$sha" 'the head this bypass cleared'
     gate_require_ci_where_unenforced "$pr_record_number"
+    gate_settle_approval
     gate_post_bypass_stamp 'skipped: chore(deps) manifest-only'
     gate_allow_merge
   fi

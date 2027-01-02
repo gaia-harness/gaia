@@ -2,7 +2,7 @@
 # shellcheck shell=bash
 #
 # What pr-wait-merge.sh reads beyond the checks `gh pr checks --required` lists:
-# the --until-green verdict, and in every mode the checks GitHub never marked
+# the --until-green verdict, whether only a review is missing, and in every mode the checks GitHub never marked
 # finished and the workflows a ruleset requires, read by
 # pr-wait-merge-workflows-lib.sh, sourced below. required-ci-checks.sh
 # sources it for what a branch requires and whether GitHub offers rules at all,
@@ -12,7 +12,7 @@
 #
 # Bash 3.2 compatible. Never `cd`.
 
-# shellcheck disable=SC2034,SC2154  # the globals cross files: PR, REPO, UNTIL_GREEN, CHECKS_JQ, base_branch and mergeable are the parent's
+# shellcheck disable=SC2034,SC2154  # the globals cross files: PR, REPO, UNTIL_GREEN, CHECKS_JQ, base_branch, mergeable and review_decision are the parent's
 
 # Run over the rows read_pull_request_checks gives, with `$declared` bound to
 # DECLARED_REQUIRED. It names each declared context not yet present and passed,
@@ -199,6 +199,15 @@ until_green_reached() {
   [ "$WORKFLOWS_VERDICT" = passed ] && return 0
   GREEN_BLOCKER="$WORKFLOWS_NOTE"
   return 1
+}
+
+# 0 when GitHub requires a review the pull request does not have, and nothing
+# the branch requires of CI is missing. A branch can require a review and no
+# check at all.
+only_a_review_is_missing() {
+  [ "$review_decision" = REVIEW_REQUIRED ] && [ "$mergeable" = MERGEABLE ] || return 1
+  until_green_reached && return 0
+  [ "$DECLARED_REQUIRED" = "[]" ] && [ -z "$REQUIRED_WORKFLOWS" ]
 }
 
 # Prints `<run id> <job id> <check name>` for each required check GitHub still

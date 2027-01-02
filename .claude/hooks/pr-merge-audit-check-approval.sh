@@ -7,8 +7,9 @@
 # a refusal always comes before the question. It uses what the parent and every
 # other sibling but the review one define.
 #
-# The setting is two keys of .gaia/project.json: only project_mode "solo" with
-# merge_approval true turns the question on. A file the gate cannot read asks too.
+# The setting is two keys of .gaia/project.json. With merge_approval true,
+# project_mode "solo" turns the question on for each merge, and "team" only for one
+# with --admin. A file the gate cannot read asks too.
 #
 # What it does not catch: a merge through `gh api`, which this gate never sees,
 # and a default branch renamed on GitHub while this clone's origin/HEAD still
@@ -19,11 +20,11 @@
 
 # shellcheck disable=SC2154  # the gate globals cross files: the parent and the other siblings set them
 
-# gate_approval_setting: print `on`, `off` or `unreadable`. The committed file on
-# the default branch decides, as last fetched, and never the checkout's own, so a
-# pull request cannot turn off its own approval. Git names that branch
-# origin/HEAD; a clone where that is unset, or names a branch that is gone, takes
-# the file from GitHub instead of guessing a branch.
+# gate_approval_setting: print `solo`, `team`, `off` or `unreadable`. The
+# committed file on the default branch decides, as last fetched, and never the
+# checkout's own, so a pull request cannot turn off its own approval. Git names
+# that branch origin/HEAD; a clone where that is unset, or names a branch that is
+# gone, takes the file from GitHub instead of guessing a branch.
 # A value of the wrong type counts as absent, as it does for every other reader.
 gate_approval_setting() {
   local default_reference=refs/remotes/origin/HEAD listing content setting
@@ -35,9 +36,9 @@ gate_approval_setting() {
     content="$(gate_project_config_on_github)" || { printf 'unreadable\n'; return 0; }
     [ -n "$content" ] || { printf 'off\n'; return 0; }
   fi
-  setting="$(jq -r 'if type != "object" then error elif .project_mode == "solo" and .merge_approval == true then "on" else "off" end' <<<"$content" 2>/dev/null)" || setting=''
+  setting="$(jq -r 'if type != "object" then error elif (.project_mode == "solo" or .project_mode == "team") and .merge_approval == true then .project_mode else "off" end' <<<"$content" 2>/dev/null)" || setting=''
   case "$setting" in
-    on | off) printf '%s\n' "$setting" ;;
+    solo | team | off) printf '%s\n' "$setting" ;;
     *) printf 'unreadable\n' ;;
   esac
 }
@@ -95,52 +96,76 @@ gate_merges_without_approval() {
   [ "$(bash "$tree_root/.gaia/scripts/chore-deps-skip.sh" "$pr_record_title" <<<"$pr_record_files" 2>/dev/null)" = true ]
 }
 
+# gate_settle_approval: decide whether this merge goes to the person, and end the
+# gate where that needs no question. It allows a command that only cancels a
+# queued merge. It denies a merge that would be asked about but names no head: a
+# prompt can stay open for hours, and this gate does not run again when the
+# person answers it, so GitHub has to refuse the merge if a push moved the branch
+# in the meantime. Otherwise it sets gate_approval to `none`, or to why the person
+# is asked: `solo`, `admin` or `unreadable`.
+# A bypass calls it before it posts its status and marks a draft ready, so a
+# command refused or ended here does neither. gate_allow_merge calls it too, for
+# every merge that posts nothing.
+#
+# In a project that works as a team GitHub holds the merge for a teammate's
+# review, and only --admin, which gh suggests when GitHub refuses, goes past it.
+gate_approval=''
+gate_settle_approval() {
+  local setting live=0 pull_request
+  [ -z "$gate_approval" ] || return 0
+  ! gate_only_cancels_auto_merge || exit 0
+  gate_approval=none
+  # While the autonomy switch is live a person has already decided: may_merge
+  # true let this merge come this far. It does not stand in for a teammate.
+  ! autonomy_active "$_gate_payload_cwd" || live=1
+  [ "$live" -eq 0 ] || [ "$GAIA_GH_MERGE_ADMIN" -eq 1 ] || return 0
+  setting="$(gate_approval_setting)"
+  case "$setting" in
+    off) return 0 ;;
+    team) [ "$GAIA_GH_MERGE_ADMIN" -eq 1 ] || return 0 ;;
+    solo) [ "$live" -eq 0 ] || return 0 ;;
+  esac
+  # Nobody is there to answer a question.
+  [ "$live" -eq 0 ] || gate_emit_deny "Unattended run: --admin merges without the review this project can require from a teammate on GitHub, and only a person can decide that. Merge without --admin: GitHub then merges once its own rules allow it."
+
+  resolve_pr_record
+  if [ "$setting" = solo ] && gate_merges_without_approval; then
+    return 0
+  fi
+  gate_approval="$setting"
+  [ "$setting" != team ] || gate_approval=admin
+
+  if gate_command_names_the_record_pr; then
+    approval_number="$pr_record_number" approval_title="$pr_record_title" approval_url="$pr_record_url" approval_head="$pr_record_head"
+  else
+    approval_number="${GAIA_GH_MERGE_REFERENCE:-}"
+    pull_request="$(gh pr view ${approval_number:+"$approval_number"} --json number,title,url,headRefOid 2>/dev/null)" || pull_request=''
+    approval_title="$(jq -r '.title // ""' <<<"$pull_request" 2>/dev/null)" || approval_title=''
+    approval_url="$(jq -r '.url // ""' <<<"$pull_request" 2>/dev/null)" || approval_url=''
+    approval_head="$(jq -r '.headRefOid // ""' <<<"$pull_request" 2>/dev/null)" || approval_head=''
+  fi
+  [ -n "$GAIA_GH_MERGE_MATCH_HEAD" ] || gate_emit_deny "PR merge gate: this merge needs a person's approval, and a push while the prompt waits would change what gets merged, so the command must name the head. Run:
+  ${command_line} --match-head-commit ${approval_head:-<the full head sha>}"
+}
+
 # gate_allow_merge: end the gate on a merge it allows, and exit.
 # It prints nothing, or the `ask` that puts the merge to the person. When gh
 # cannot describe the pull request, the question goes out without its title and
-# link. A prompt can stay open for hours, and this gate does not run again when
-# the person answers it, so a merge that would be asked about is denied until it
-# names its head: GitHub then refuses it if a push moved the branch in the
-# meantime.
+# link.
 # In a headless session Claude Code refuses the call and Claude reads the same
 # text, so the text names no button: their labels also differ between the
 # terminal and Claude Desktop.
 gate_allow_merge() {
-  local setting pull_request number title url head question
-  # While the autonomy switch is live a person has already decided: may_merge
-  # true let this merge come this far.
-  ! autonomy_active "$_gate_payload_cwd" || exit 0
-  ! gate_only_cancels_auto_merge || exit 0
-  setting="$(gate_approval_setting)"
-  [ "$setting" != off ] || exit 0
-
-  resolve_pr_record
-  if [ "$setting" = on ] && gate_merges_without_approval; then
-    exit 0
-  fi
-
-  if gate_command_names_the_record_pr; then
-    number="$pr_record_number" title="$pr_record_title" url="$pr_record_url" head="$pr_record_head"
-  else
-    number="${GAIA_GH_MERGE_REFERENCE:-}"
-    pull_request="$(gh pr view ${number:+"$number"} --json number,title,url,headRefOid 2>/dev/null)" || pull_request=''
-    title="$(jq -r '.title // ""' <<<"$pull_request" 2>/dev/null)" || title=''
-    url="$(jq -r '.url // ""' <<<"$pull_request" 2>/dev/null)" || url=''
-    head="$(jq -r '.headRefOid // ""' <<<"$pull_request" 2>/dev/null)" || head=''
-  fi
-
-  if [ -z "$GAIA_GH_MERGE_MATCH_HEAD" ]; then
-    gate_emit_deny "PR merge gate: this merge needs a person's approval, and a push while the prompt waits would change what gets merged, so the command must name the head. Run:
-  ${command_line} --match-head-commit ${head:-<the full head sha>}"
-  fi
-
-  question="Merge pull request${number:+ #$number}${title:+, \"$title\"}?"
-  if [ "$setting" = on ]; then
-    question="$question This project asks for your approval before each merge."
-  else
-    question="$question GAIA could not read .gaia/project.json, so it cannot tell whether this project wants your approval before each merge."
-  fi
-  question="$question${url:+ Review it: $url.} Without your approval it stays open."
+  local question
+  gate_settle_approval
+  question="Merge pull request${approval_number:+ #$approval_number}${approval_title:+, \"$approval_title\"}?"
+  case "$gate_approval" in
+    none) exit 0 ;;
+    solo) question="$question This project asks for your approval before each merge." ;;
+    admin) question="$question This project requires a teammate's approval on GitHub, and --admin merges without waiting for it." ;;
+    *) question="$question GAIA could not read .gaia/project.json, so it cannot tell whether this project wants your approval before each merge." ;;
+  esac
+  question="$question${approval_url:+ Review it: $approval_url.} Without your approval it stays open."
   jq -n --arg reason "$question" '{
     hookSpecificOutput: {
       hookEventName: "PreToolUse",

@@ -57,6 +57,8 @@ When the job carries `parked`, an attended run is taking up a park. First read t
 
 - **`pause`**: a usage window is at or past its line (`window`, `used_percentage`, `line`, `resets_label`, and for the wake `resume_minute`, `resume_hour`, `resume_day`, `resume_month`). Do `### Pause`.
 
+**Before a merge that is put to the person** (`wiki/concepts/PR Merge Workflow.md`, **Approval before a merge**), in any job: first record the give-up, as 2 of the no-progress ending in step 3 says. A refusal ends the turn, so nothing can be recorded after it, and the next run would offer the same pull request again. An approved merge makes the record void.
+
 On `pause` take no job: park nothing, and change no label, branch or worktree.
 
 ### Pause
@@ -73,7 +75,7 @@ A `ScheduleWakeup` below applies inside a self-paced `/loop` only. After a job, 
 
 - **The job finished or stopped partway**, and none of the endings below fits: end this run. In a self-paced `/loop`, call `ScheduleWakeup` with `delaySeconds` 60.
 - **A pr job that ended with its required checks still running**: park nothing and record nothing; the next pick offers it again. In a self-paced `/loop`, call `ScheduleWakeup` with `delaySeconds` 300. A check that never started (queued without a runner, or `Expected` with no run while no other GitHub Actions job runs on the head) is not running, and neither is one that came back `STALE_CHECK` after its job was restarted: take the next ending.
-- **A pr job that ended with no progress**: a required check failing on infrastructure the run cannot fix, a required check that never started or came back `STALE_CHECK` after its job was restarted, or a wait on a human review; no commit pushed, and the PR neither merged nor closed; and no required check still running. In this order:
+- **A pr job that ended with no progress**: a required check failing on infrastructure the run cannot fix, a required check that never started or came back `STALE_CHECK` after its job was restarted, or nothing left that the run can do; no commit pushed, and the PR neither merged nor closed; and no required check still running. In this order:
   1. In an unattended run, park the PR first: `bash .gaia/scripts/autonomy-park.sh --reason question --pr <pr> --detail "<what it waits on>"`.
   2. Then, in every run and as the run's last action on the PR, record the give-up: `bash .gaia/scripts/gaia-next-give-up.sh --pr <pr> --branch <branch>`. On exit 127 the branch is older than the script: run the main checkout's copy instead, by its absolute path. This session then skips the PR until something new happens on it. Never write the record by hand.
   3. Do what a successful park printed, but end the run only after 4, and start no other job this run. In a self-paced `/loop`, call `ScheduleWakeup` with `delaySeconds` 60, scheduling no work on the PR.
@@ -81,6 +83,8 @@ A `ScheduleWakeup` below applies inside a self-paced `/loop` only. After a job, 
 
   A failed park is reported, and the writer still runs. A failed writer's stderr line is reported, and the park stands. A failed `ExitWorktree` is reported. None of them blocks the ending.
 - **A person answered `Stop here`** to the audit's question, after a park or an exit 5, in any job (`pr`, `debt-resume` or `debt`): end the job with steps 2 to 4 of the no-progress ending above for its pull request, whether or not this run pushed a commit or required checks still run.
+- **A pull request that only waits for a review on GitHub**, in any job: the merge wait answered `AWAITING_REVIEW`, or a reviewer asked for changes and nothing is left to change. Park nothing. Report it as **Approval by a teammate** in `wiki/concepts/PR Merge Workflow.md` (`### 4. Merge`) says, then do steps 2 to 4 of the no-progress ending above, with `--every-session` added to the writer's command, whether or not this run pushed a commit. No session is then offered it until something new happens on it. When the writer does not know the option, the branch is older than it: run the main checkout's copy instead.
+- **A merge the person did not approve**, in any job: with nobody present, Claude Code refuses it and gives you the question as the reason. Park the pull request with `bash .gaia/scripts/autonomy-park.sh --reason merge-ready --pr <pr>`, then do steps 2 to 4 of the no-progress ending above, whether or not this run pushed a commit. With a person present, do only steps 2 to 4, when you get a turn.
 - **A park:** `.gaia/scripts/autonomy-park.sh` prints what to do next; do it, and start no other job this run. In a self-paced `/loop`, then call `ScheduleWakeup` with `delaySeconds` 60, scheduling no work on the parked item.
 - **A failed pick or worktree, or a step 1 ending:** `gaia-next.sh pick` exited non-zero, or `gaia-next.sh worktree` exited non-zero in a pr job, or step 1 ended the run (a debt branch, a named branch with an open pull request, a dirty checkout, or a missing hook script). When a missing hook script ended it, call nothing, as step 1 says. Otherwise, in a self-paced `/loop`, call `ScheduleWakeup` with `stop: true`. A fixed-interval `/loop` makes no `CronDelete`, and its cron job keeps its interval.
 - **`none`:** end the loop: `ScheduleWakeup` with `stop: true` in a self-paced one, `CronDelete` of its job in a fixed-interval one. Outside a loop, report `none` in step 2's words.

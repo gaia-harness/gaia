@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # The sandbox and driver that call the merge gate's approval step on its own,
-# for pr-merge-audit-check-approval.bats, which defines the edit_record that
-# step_setup calls. Source it from `setup()`.
+# and the assertions on its answer, for the pr-merge-audit-check-approval*.bats
+# suites. Source it from `setup()`, after merge-gate-cases.sh.
+#
+# `status` and `output` are set by bats' own `run`, which the linter cannot see.
+# shellcheck disable=SC2154
 
 # step_setup: REPO, a repository with one commit whose origin has an empty main
 # that origin/HEAD names, and pull request 12 as gh describes it.
@@ -66,4 +69,45 @@ run_step() {
     gate_allow_merge
     exit 9
   ' _ "gh pr merge ${1//HEAD/$HEAD_SHA}" "$REPO" "$MGF_REPO_ROOT"
+}
+
+# edit_record <jq filter> [<target file>]: change what `gh pr view` answers.
+edit_record() {
+  jq -c "$1" "$MGF_STUB_DIRECTORY/record.json" > "$BATS_TEST_TMPDIR/record.next"
+  mv "$BATS_TEST_TMPDIR/record.next" "$MGF_STUB_DIRECTORY/${2:-record.json}"
+}
+
+# assert_decision <ask|allow|deny>
+assert_decision() {
+  case "$1" in
+    ask)
+      [ "$status" -eq 0 ] || return 1
+      [ "$(jq -r '.hookSpecificOutput.permissionDecision' <<<"$output")" = ask ] \
+        || { printf 'expected an ask, got: %s\n' "${output:-an allow}" >&2; return 1; }
+      ;;
+    allow) assert_allowed ;;
+    deny) assert_denied ;;
+    *) return 1 ;;
+  esac
+}
+
+# set_project <json>: the default branch's .gaia/project.json, fetched, with the
+# sandbox's branch starting from it.
+set_project() {
+  catchup_base_commit .gaia/project.json "$1"
+  git -C "$REPO" merge --quiet --ff-only refs/remotes/origin/main
+}
+
+# manifest_only_pr: pull request 12 changes one dependency manifest.
+manifest_only_pr() {
+  cp "$MGF_REPO_ROOT/.gaia/scripts/chore-deps-skip.sh" "$REPO/.gaia/scripts/"
+  cp "$MGF_LIBRARY_DIRECTORY/gaia-packages.sh" "$MGF_LIBRARY_DIRECTORY/safe-read.sh" "$REPO/.claude/hooks/lib/"
+  mgf_commit package.json '{}'
+  mgf_record 12 false 'chore(deps): bump' package.json
+}
+
+# run_gate <merge arguments>: the whole gate, in the sandbox of
+# merge_gate_cases_setup.
+run_gate() {
+  mgf_run_merge "gh pr merge $1"
 }

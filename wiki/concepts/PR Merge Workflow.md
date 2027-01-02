@@ -189,12 +189,18 @@ Merge once one of these holds on the current head: `gaia audit exempt` proved it
 
 Without such a row, or with nobody present, merge if asked to, or where **Approval before a merge** below says to; otherwise report the pull request as ready, with the lines of **The cost so far** when a person is present, and stop. Do either only once no leftover waits on a person's decision, as above.
 
-**Approval before a merge.** When `project_mode` is `solo` and `merge_approval` is `true` in the default branch's `.gaia/project.json` as last fetched (`git show origin/<default branch>:.gaia/project.json`), whatever this pull request changes in it, the merge hook puts a merge it would allow to the person, in Claude Code's own permission prompt. It lets these through without asking: every merge while the [[Autonomy Switch]] is live, where `may_merge` decides, and `gh pr merge <N> --disable-auto` with no other flag, which only cancels a queued merge. When it can read the setting, it also lets through the pull request of a `/gaia-wiki`, `/gaia-fitness`, `/gaia-cleanse` or `/gaia-residue` run, and a `chore(deps)` one that changes only dependency manifests, but only when the merge runs from that pull request's own branch. When it cannot read the setting, it asks about every merge but those under the switch and the cancel. For every other merge in such a project:
+**Approval before a merge.** When `project_mode` is `solo` and `merge_approval` is `true` in the default branch's `.gaia/project.json` as last fetched (`git show origin/<default branch>:.gaia/project.json`), whatever this pull request changes in it, the merge hook puts a merge it would allow to the person, in Claude Code's own permission prompt. It lets these through without asking: every merge while the [[Autonomy Switch]] is live, where `may_merge` decides, and `gh pr merge <N> --disable-auto` with no other flag, which only cancels a queued merge. It also lets through the pull request of a `/gaia-wiki`, `/gaia-fitness`, `/gaia-cleanse` or `/gaia-residue` run, and a `chore(deps)` one that changes only dependency manifests, but only when the merge runs from that pull request's own branch. When it cannot read the setting, it asks about those too. For every other merge in a project with this setting on:
 
 - **The prompt is the question.** With a person present, go on to the merge without waiting to be asked for it, and ask no merge question of your own. The exceptions come first, as above: a **Fix these first** row, and a leftover that waits on a person's decision.
 - **Report before the merge command**: the pull request URL, what changed, and the lines of **The cost so far**. A refusal ends your turn, so nothing after it gets said.
 - **Make the first merge command the one GitHub accepts**, because each new one asks again. Always give it `--match-head-commit <HEAD>`: the hook refuses a merge without it, because a push while the prompt waits would change what gets merged. When `gh api 'repos/{owner}/{repo}' --jq .allow_auto_merge` prints `true`, add `--auto`. Otherwise run `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --until-green --attempts 20` first, and merge without `--auto` on `GREEN`. A `TIMEOUT` whose reason is `no required check is declared` can never turn `GREEN`: wait with `gh run watch` as step 2 of `#### Run it` describes, then merge without `--auto`, and never say that CI passed.
 - **A refusal is final.** Do not run the merge again, and do not merge another way, until the person asks for it. In a headless session Claude Code refuses it, and you read the prompt's text as the reason: report the pull request as open and waiting for approval, and stop.
+
+**Approval by a teammate.** Where GitHub requires a review before a merge, it holds the pull request until somebody other than the author approves it. `gh pr view <N> --json reviewDecision` then prints `REVIEW_REQUIRED`. Merge as usual: with `--auto`, GitHub merges once the approval is there. Never add `--admin`, which merges without the approval, unless the person asked for it. With `project_mode` `team` and `merge_approval` `true`, the merge hook puts a merge with `--admin` to the person, and needs `--match-head-commit <HEAD>` on it. Whenever you stop on such a pull request with its checks passed, report it in these words:
+
+> Pull request #<N> is ready for review: <url>. The audit is clean and the checks passed. Somebody other than the author has to approve it on GitHub.
+
+On a pull request that took no audit, leave the audit out. Then add `GitHub merges it after that. Ask me to clean up once it is merged.` when `gh pr view <N> --json autoMergeRequest` shows a queued merge, and otherwise `Ask me to merge it after that.`
 
 **CI on a pull request that takes no audit.** An audit waits for CI, and a review does not. On a private repository on GitHub's free plan GitHub holds no merge either, so run this right before each merge of a pull request that takes no audit:
 
@@ -240,7 +246,7 @@ bash .gaia/scripts/pr-wait-merge.sh --pr <N>
 ```
 
 - `<HEAD>` is the full sha `git rev-parse HEAD` prints after the last push, pasted literally.
-- On "base branch policy prohibits the merge", add `--auto`. Then wait with `--attempts 20`. Never use `--admin` without explicit permission.
+- On "base branch policy prohibits the merge", add `--auto`, unless GitHub already refused it: then only wait. Wait with `--attempts 20`. Never use `--admin` without explicit permission.
 - On "Auto merge is not allowed", run `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --until-green --attempts 20`, and on `GREEN` merge without `--auto` and wait again.
 
 **Act on the verdict.** Clean up nothing before `MERGED`. On every other verdict, print the pull request URL, keep the branch and its worktree, and name the worktree's path.
@@ -251,6 +257,7 @@ bash .gaia/scripts/pr-wait-merge.sh --pr <N>
 - `TIMEOUT` (5): the pull request is still open. Say so, and do not switch off the branch.
 - `CLOSED` (6): report that it closed without merging.
 - `STALE_CHECK` (7): GitHub lost track of a finished CI job, so no wait can succeed. Run the command the script prints, for one job of each run, then wait again; GitHub refuses a second job of a run that is going, so it comes back stale after the first finishes. When a check you restarted comes back stale, stop and report it.
+- `AWAITING_REVIEW` (9): CI has passed, and GitHub requires a review. Report it as **Approval by a teammate** (`### 4. Merge`) says, and stop: neither another wait nor another merge command changes it.
 - Exit 2: report what could not be read, and claim nothing about the pull request's state.
 
 ### Conflict found mid-wait

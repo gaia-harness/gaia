@@ -27,12 +27,11 @@ opening() {
   awk '/^## 3\. End the run/{f=1;next} f&&/^- \*\*/{exit} f' "$COMMAND_FILE"
 }
 
-@test "/gaia-next: the no-progress pr bullet covers an infrastructure check failure and a wait on a human review, parks with --reason question only in an unattended run, then runs the give-up writer as its last action on the PR" {
+@test "/gaia-next: the no-progress pr bullet covers an infrastructure check failure, parks with --reason question only in an unattended run, then runs the give-up writer as its last action on the PR" {
   local bullet before_park before_exit before_wake before_writer
   bullet=$(ending 'A pr job that ended with no progress')
   [ -n "$bullet" ]
   [[ "$bullet" == *'a required check failing on infrastructure the run cannot fix'* ]]
-  [[ "$bullet" == *'a wait on a human review'* ]]
   [[ "$bullet" == *'In an unattended run'*'park the PR first'*'autonomy-park.sh --reason question --pr <pr> --detail'* ]]
   [[ "$bullet" == *"in every run and as the run's last action on the PR, record the give-up: \`bash .gaia/scripts/gaia-next-give-up.sh --pr <pr> --branch <branch>\`"* ]]
   [[ "$bullet" == *'Never write the record by hand'* ]]
@@ -50,18 +49,30 @@ opening() {
 @test "/gaia-next: only the no-progress pr bullet holds the give-up writer's command, and that ending excludes a pushed commit, a merge, a close, and a running required check" {
   local bullet lead
   [ "$(grep -c 'gaia-next-give-up.sh' "$COMMAND_FILE")" -eq 1 ]
-  [ "$(grep -c 'autonomy-park.sh --reason' "$COMMAND_FILE")" -eq 1 ]
+  [ "$(grep -c 'autonomy-park.sh --reason question' "$COMMAND_FILE")" -eq 1 ]
   bullet=$(ending 'A pr job that ended with no progress')
   [[ "$bullet" == *'gaia-next-give-up.sh'* ]]
   [[ "$bullet" == *'no commit pushed, and the PR neither merged nor closed'* ]]
   [[ "$bullet" == *'no required check still running'* ]]
-  for lead in 'The job finished' 'A pr job that ended with its required' 'A park:'; do
+  for lead in 'The job finished' 'A pr job that ended with its required' 'A pull request that only waits' 'A merge the person did not approve' 'A park:'; do
     bullet=$(ending "$lead")
     [ -n "$bullet" ] || { echo "no bullet: $lead"; return 1; }
     [[ "$bullet" == *gaia-next-give-up.sh* ]] && { echo "writer in: $lead"; return 1; }
-    [[ "$bullet" == *'autonomy-park.sh --reason'* ]] && { echo "park call in: $lead"; return 1; }
+    [[ "$bullet" == *'autonomy-park.sh --reason question'* ]] && { echo "park call in: $lead"; return 1; }
   done
   true
+}
+
+@test "/gaia-next: a wait for a review parks nothing and is recorded for every session, and a merge the person did not approve is parked as merge-ready with nobody present and recorded before its command runs" {
+  local bullet before_merge
+  bullet=$(ending 'A pull request that only waits for a review on GitHub')
+  [[ "$bullet" == *'`AWAITING_REVIEW`'* ]] || return 1
+  [[ "$bullet" == *'Park nothing'* ]] || return 1
+  [[ "$bullet" == *"steps 2 to 4 of the no-progress ending above, with \`--every-session\` added"* ]] || return 1
+  bullet=$(ending 'A merge the person did not approve')
+  [[ "$bullet" == *'nobody present'*'autonomy-park.sh --reason merge-ready --pr <pr>'*'steps 2 to 4'* ]] || return 1
+  before_merge=$(grep -F '**Before a merge that is put to the person**' "$COMMAND_FILE")
+  [[ "$before_merge" == *'in any job: first record the give-up'* ]]
 }
 
 @test "/gaia-next: each continuing ending's bullet schedules the next wake 60 seconds out in its own text, and the park bullet does what autonomy-park.sh prints and starts no other job before that wake, scheduling no work on the parked item" {

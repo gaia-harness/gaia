@@ -137,6 +137,25 @@ record_as() {
   [ "$(jq -c '{job, pr, branch}' <<<"$output")" = '{"job":"pr","pr":41,"branch":"feat/x"}' ] || { echo "$output"; return 1; }
 }
 
+@test "a pull request recorded as waiting for a review is skipped by every session, until its head or its updated time moves" {
+  serve_prs "41:feat/x:$HEAD_ONE:$UPDATED_ONE"
+  run --separate-stderr env CLAUDE_CODE_SESSION_ID="$SESSION_ONE" bash "$WRITER" --pr 41 --branch feat/x --every-session --root "$WORK"
+  [ "$status" -eq 0 ] || { echo "writer status $status: $stderr"; return 1; }
+  grep -qxF 'gaia-next-give-up: recorded pr #41 on feat/x for every session' <<<"$output" || return 1
+
+  local session moved
+  for session in "$SESSION_ONE" "$SESSION_THREE" ''; do
+    pick_as "$session"
+    [ "$(jq -r '.job' <<<"$output")" = backlog ] || { echo "session '$session': $output"; return 1; }
+    grep -qxF "gaia-next: skipped pr #41: $GAIA_NEXT_REVIEW_WAIT_REASON" <<<"$stderr" || { echo "$stderr"; return 1; }
+  done
+
+  for moved in "def5678:$UPDATED_ONE" "$HEAD_ONE:2026-12-01T09:15:00Z"; do
+    serve_prs "41:feat/x:$moved"
+    offered_as "$SESSION_THREE" || return 1
+  done
+}
+
 # offered_as <session>: asserts pull request 41 is the job.
 offered_as() {
   pick_as "$1"

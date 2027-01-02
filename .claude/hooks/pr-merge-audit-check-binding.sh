@@ -66,7 +66,7 @@ gate_command_names_the_record_pr() {
 # The spelling a merge needs, shared by every deny that blames the command.
 gate_spelling_help="Run the merge as its own command, the first and only one in its tool call,
 naming the pull request by bare number or by nothing (the current branch's):
-  gh pr merge <N> --squash
+  gh pr merge <N> --squash --match-head-commit <the full head sha>
 A separator, a comment, a flag shape the command scanner declines to model, a
 branch name or URL in place of a number, or any byte outside the small set a
 merge invocation needs each deny on their own. A quoted flag value is the
@@ -119,8 +119,8 @@ gate_empty_is_decisive() {
 # whatever head the pull request holds when its checks pass, and a push after
 # this check would merge a head no audit cleared. A plain merge without the
 # flag is bound only by the moment between this check and gh's call, a race
-# this gate accepts, except where a person is asked first: gate_allow_merge then
-# requires the flag. Both flags come from the shared scanner, which knows
+# this gate accepts, except where a person is asked first: gate_settle_approval
+# then requires the flag. Both flags come from the shared scanner, which knows
 # which flags take a value: a `--match-head-commit=<head>` word that is a
 # subject's value binds nothing, and `--auto=true` is still auto. A command the
 # scanner cannot read denies here too, so no caller can reach the binding

@@ -40,8 +40,8 @@
 # Skips apply in an unattended run only (autonomy_active or
 # autonomy_session_headless in autonomy-lib.sh), except a branch another live
 # Claude session holds, and a pull
-# request whose branch holds a give-up record from this session with the PR's
-# head and last-updated time unchanged (gaia-next-give-up-lib.sh owns the rule),
+# request whose branch holds a give-up record from this session, or one that
+# holds for every session, with the PR's head and last-updated time unchanged (gaia-next-give-up-lib.sh owns the rule),
 # which are skipped always; the skip rules are in wiki/concepts/GAIA Next.md (## Skips in an unattended run, ## Skips in every run).
 #
 # comments prints
@@ -309,8 +309,8 @@ pick() {
       skip "pr #$number" "its worktree is locked by a live Claude session (pid $holder)"
       continue
     fi
-    if gaia_next_give_up_skip "$main_root" "$branch" "$head" "$updated_at"; then
-      skip "pr #$number" "$GAIA_NEXT_GIVE_UP_REASON"
+    if reason="$(gaia_next_give_up_skip "$main_root" "$branch" "$head" "$updated_at")"; then
+      skip "pr #$number" "$reason"
       continue
     fi
     reason="$(parked_reason "$branch")" || reason=""

@@ -26,41 +26,6 @@ setup() {
   . "$BATS_TEST_DIRNAME/helpers/merge-approval-step.sh"
 }
 
-# --- the whole gate -----------------------------------------------------------
-
-# set_project <json>: the default branch's .gaia/project.json, fetched, with the
-# sandbox's branch starting from it.
-set_project() {
-  catchup_base_commit .gaia/project.json "$1"
-  git -C "$REPO" merge --quiet --ff-only refs/remotes/origin/main
-}
-
-run_gate() {
-  mgf_run_merge "gh pr merge $1"
-}
-
-# --- shared -------------------------------------------------------------------
-
-# edit_record <jq filter> [<target file>]: change what `gh pr view` answers.
-edit_record() {
-  jq -c "$1" "$MGF_STUB_DIRECTORY/record.json" > "$BATS_TEST_TMPDIR/record.next"
-  mv "$BATS_TEST_TMPDIR/record.next" "$MGF_STUB_DIRECTORY/${2:-record.json}"
-}
-
-# assert_decision <ask|allow|deny>
-assert_decision() {
-  case "$1" in
-    ask)
-      [ "$status" -eq 0 ] || return 1
-      [ "$(jq -r '.hookSpecificOutput.permissionDecision' <<<"$output")" = ask ] \
-        || { printf 'expected an ask, got: %s\n' "${output:-an allow}" >&2; return 1; }
-      ;;
-    allow) assert_allowed ;;
-    deny) assert_denied ;;
-    *) return 1 ;;
-  esac
-}
-
 # bats test_tags=protected
 @test "the gate puts a merge it allows to the person, once the command names the head, and still refuses what it refused" {
   local head
@@ -88,8 +53,9 @@ assert_decision() {
   set_project "$APPROVAL_ON"
   mkdir "$saved"
   cp -Rp "$REPO" "$saved/repo"
-  # The last three share one checkout: each adds to what the one before it left.
-  for way in exempt dependency-update-with-code out-of-scope clean-record-beside-a-bypass another-pull-request; do
+  # From out-of-scope to another-pull-request the cases share one checkout: each
+  # adds to what the one before it left.
+  for way in exempt dependency-update-with-code out-of-scope clean-record-beside-a-bypass another-pull-request manifests-and-unreadable-setting; do
     echo "case: $way"
     case "$way" in
       exempt)
@@ -115,6 +81,11 @@ assert_decision() {
         edit_record ".number = 31 | .title = \"feat: other\" | .headRefOid = \"$OTHER_HEAD\"" numbered-record.json
         mgf_audit_record 31 clean "$OTHER_HEAD" >/dev/null
         ;;
+      manifests-and-unreadable-setting)
+        rm -rf "$REPO" "$MGF_STUB_DIRECTORY/numbered-record.json" && cp -Rp "$saved/repo" "$REPO"
+        set_project '{'
+        manifest_only_pr
+        ;;
     esac
     head="$(git -C "$REPO" rev-parse HEAD)"
     if [ "$way" = another-pull-request ]; then
@@ -125,6 +96,7 @@ assert_decision() {
     fi
     assert_decision ask || return 1
   done
+  reason | grep -qF -- 'GAIA could not read .gaia/project.json'
 }
 
 @test "the gate lets a maintenance run's merge through, and an unattended run's only where may_merge allows it" {

@@ -5,12 +5,13 @@
 # the picker skips it until a new commit or new activity lands (the rule is
 # gaia-next-give-up-lib.sh's).
 #
-#   gaia-next-give-up.sh --pr <n> --branch <b> [--root <path>]
+#   gaia-next-give-up.sh --pr <n> --branch <b> [--every-session] [--root <path>]
 #
-# The /gaia-next command's step 3 runs it as the run's last action on the PR
-# after a no-progress pr ending, or in any job after a person answers `Stop here`
-# to the audit's question, from inside the job's worktree: once that is left, a
-# hook the branch added can refuse the call. In an unattended run it comes after the
+# The /gaia-next command runs it as the last action on the PR after an ending its
+# step 3 names, and before a merge that is put to the person. --every-session is
+# for a pull request that only waits for a review on GitHub: then no session is
+# offered it. It runs from inside the job's worktree: once that is left, a hook
+# the branch added can refuse the call. In an unattended run it comes after the
 # park, so the recorded last-updated time already includes the park's own PR
 # comment. It reads the PR's head and last-updated time itself, so the record
 # is what the picker will compare against. --root names the checkout (default
@@ -33,18 +34,19 @@ give_up_fail() {
 }
 
 give_up_usage() {
-  printf 'gaia-next-give-up: usage: gaia-next-give-up.sh --pr <n> --branch <b> [--root <path>]\n' >&2
+  printf 'gaia-next-give-up: usage: gaia-next-give-up.sh --pr <n> --branch <b> [--every-session] [--root <path>]\n' >&2
   exit 2
 }
 
 # shellcheck source=/dev/null
 . "$GIVE_UP_SCRIPT_DIRECTORY/gaia-next-give-up-lib.sh" || give_up_fail "cannot load gaia-next-give-up-lib.sh" 2
 
-pr="" branch="" root_argument=""
+pr="" branch="" root_argument="" every_session=false
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --pr) [ "$#" -ge 2 ] || give_up_usage; pr="$2"; shift 2 ;;
     --branch) [ "$#" -ge 2 ] || give_up_usage; branch="$2"; shift 2 ;;
+    --every-session) every_session=true; shift ;;
     --root) [ "$#" -ge 2 ] || give_up_usage; root_argument="$2"; shift 2 ;;
     *) give_up_usage ;;
   esac
@@ -66,6 +68,8 @@ head="" updated_at=""
 IFS=$'\t' read -r head updated_at < <(printf '%s' "$pr_json" | jq -r '"\(.headRefOid // "")\t\(.updatedAt // "")"' 2>/dev/null)
 [ -n "$head" ] && [ -n "$updated_at" ] || give_up_fail "pull request #$pr has no head or last-updated time to record"
 
-gaia_next_give_up_write "$main_root" "$branch" "$pr" "$head" "$updated_at" ||
+gaia_next_give_up_write "$main_root" "$branch" "$pr" "$head" "$updated_at" "$every_session" ||
   give_up_fail "cannot write the record for $branch"
-printf 'gaia-next-give-up: recorded pr #%s on %s for this session\n' "$pr" "$branch"
+scope='this session'
+[ "$every_session" = false ] || scope='every session'
+printf 'gaia-next-give-up: recorded pr #%s on %s for %s\n' "$pr" "$branch" "$scope"
