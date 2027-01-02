@@ -14,8 +14,8 @@
 // - {"now": "<ISO time>"}: stops the mod's clock at that time. Nothing.
 // - {"elapse": <milliseconds>}: moves the mod's clock forward, and then runs each
 //   of its timers once, as after a computer's sleep. Nothing.
-// - {"prompt": "<origin>", "input": {...}}: a prompt enters. What the mod adds to
-//   it for Claude, or `-`.
+// - {"prompt": "<origin>", "name": "<plugin>", "input": {...}}: a prompt enters.
+//   What the mod adds to it for Claude, or `-`.
 // - {"tool": "<name>", "input": {...}, "parallel": <count>}: a tool call ends, or
 //   that many end together. What the mod adds to each result for Claude, or `-`.
 // - {"answer": "<answer>", "input": {...}}: Claude calls the mod's answer tool,
@@ -37,7 +37,8 @@
 //   {"release": true}; with `submit`, a sent prompt is taken only then. Nothing.
 // - {"redraws": true}: how often the mod asked for a redraw since the last such
 //   step.
-// - {"fail": "<session call>"}: that call fails from now on. Nothing.
+// - {"fail": "<call>"}: that engine call (`append`, `info`, `invalidate` or
+//   `submit`) fails from now on. Nothing.
 // - {"refuse": true}: the waiting command is refused. What the mod told the
 //   person.
 import {spawnSync} from 'node:child_process';
@@ -263,7 +264,7 @@ for (const step of JSON.parse(stepsText)) {
         text: 'text',
         wait: false,
         ...step.input,
-        origin: {kind: step.prompt},
+        origin: {kind: step.prompt, name: step.name},
       }),
       async (event) => event
     );

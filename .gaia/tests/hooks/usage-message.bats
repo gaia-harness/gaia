@@ -132,6 +132,17 @@ ${MESSAGE/91/85}" ] || { echo "$output"; return 1; }
   cmp "$LEVELS_FILE" "$TEMPORARY_DIRECTORY/before"
 }
 
+# bats test_tags=protected
+@test "/gaia-limits changes no percentage in a session without a screen" {
+  play '{"event":"turn.start","surfaces":[]}' '{"limits":"5-hour 10 20"}' '{"limits":"5-hour 10 20","origin":"sdk"}' '{"limits":""}'
+  expect_line "case: typed" 1 'Nothing changed:*' || return 1
+  expect_line "case: from an app" 2 'Nothing changed:*' || return 1
+  expect_line "case: showing them works" 3 '5-hour: yellow from 75%, red from 90%' || return 1
+  [ ! -e "$LEVELS_FILE" ] || { cat "$LEVELS_FILE"; return 1; }
+  play '{"limits":"5-hour 10 20","origin":"sdk"}'
+  expect_line "case: an app with a screen" 1 '5-hour: yellow from 10%, red from 20%'
+}
+
 @test "Claude says once per window that the message is there, in the agreed words" {
   play "$(five_hour 91)" "$TOOL" "$TOOL" "$(measure "$(window five_hour 92 "$RESET")" "$(window seven_day 91 "$TUESDAY")")" "$TOOL" "$TOOL"
   expect_line "case: the first tool call" 1 "*\"Your 5-hour limit is at 91%. At 99%, I'll save my work and pause until 15:51. To change that, write: save and stop now, or don't pause.\"*" || return 1
@@ -315,11 +326,42 @@ engine
   expect_line "the answer" 3 'Recorded: the message is gone. You still pause now, as you were told.'
 }
 
-@test "Keep going written while Claude is still saving keeps the pause and its start" {
-  play "$TURN_START" "$(five_hour 91)" "$TOOL" "$(five_hour 99)" "$TOOL" '{"prompt":"composer","input":{"turnId":"t1"}}' \
-    '{"answer":"keep_going"}' "$TURN_END" "$PAST_RESET" "$SENT"
-  expect_line "the answer" 4 'Recorded: the message is gone. You still pause now, as you were told. GAIA does start you again after the reset at 15:51:*' || return 1
-  expect_line "the start" 5 'The 5-hour usage limit has reset.*'
+# The words enter the turn that saves, so the pause stands until Claude records
+# what they mean.
+@test "words written while Claude is still saving change the pause only by a recorded answer" {
+  local saving words='{"prompt":"composer","input":{"turnId":"t1"}}' both
+  saving="$TURN_START,$(five_hour 91),$TOOL,$(five_hour 99),$TOOL,$words"
+  play "$saving" '{"answer":"keep_going"}' "$TURN_END" "$PAST_RESET" "$SENT"
+  expect_line "case: the note" 3 'The person wrote while you save your work. You still pause now, and GAIA still starts you again after the reset at 15:51.*keep_going for the words "keep going"*do_not_pause*save_and_stop*' || return 1
+  expect_line "case: keep going" 4 'Recorded: the message is gone. You still pause now, as you were told.' || return 1
+  expect_line "case: keep going, the start" 5 'The 5-hour usage limit has reset.*' || return 1
+
+  play "$saving" '{"answer":"do_not_pause"}' "$words" '{"answer":"keep_going"}' "$TURN_END" "$PAST_RESET" "$SENT"
+  expect_line "case: no pause" 4 'Recorded: no pause*' || return 1
+  expect_line "case: later words" 5 - || return 1
+  expect_line "case: a later keep going brings no pause back" 6 '*Go on with the work.*no further pause*' || return 1
+  expect_line "case: no pause, no start" 7 - || return 1
+
+  play "$saving" '{"answer":"save_and_stop"}' "$TURN_END" "$PAST_RESET" "$SENT"
+  expect_line "case: save and stop, no start" 5 - || return 1
+
+  both="$(measure "$(window five_hour 99 "$RESET")" "$(window seven_day 99 "$TUESDAY")")"
+  play "$saving" "$both" "$TOOL" '{"answer":"keep_going"}' "$TURN_END" "$PAST_RESET" "$SENT"
+  expect_line "case: the 7-day window joins" 4 '*Pause now*until Tuesday 01:00:*' || return 1
+  expect_line "case: no start at the 5-hour reset" 6 - || return 1
+
+  play "$TURN_START" "$(five_hour 99)" "$TOOL" "$words" '{"answer":"do_not_pause"}'
+  expect_line "case: first seen at 99%, and the answer can be recorded" 3 'Recorded: no pause*'
+}
+
+@test "a command whose button was pressed earlier does not start during a pause or after a stop" {
+  local pressed='{"prompt":"plugin","name":"gaia-mod"}'
+  play "$TURN_START" "$(five_hour 99)" "$TOOL" "$TURN_END" "$pressed" "$PAST_RESET" "$SENT" "$pressed"
+  expect_line "case: paused" 2 'You are still paused until 15:51, and the person pressed this button before the pause. Do not act on it now.*' || return 1
+  expect_line "case: the start" 3 'The 5-hour usage limit has reset.*' || return 1
+  expect_line "case: after the pause" 4 - || return 1
+  play "$TURN_START" "$(five_hour 91)" "$TOOL" '{"answer":"save_and_stop"}' "$TURN_END" "$pressed"
+  expect_line "case: stopped" 3 'The person chose to save and stop, and pressed this button before that, so do not act on it now.*'
 }
 
 @test "a pressed stop that is still being sent ignores presses and holds the pause back" {
@@ -379,7 +421,7 @@ redraws: 1" ] || { echo "$end: $output"; return 1; }
   expect_line "the second" 2 -
 }
 
-@test "/gaia-limits says when a field GAIA does not know keeps the percentages from counting" {
+@test "/gaia-limits says when the percentages it saved do not count" {
   mkdir -p "${LEVELS_FILE%/*}"
   printf '{"note":"x"}' >"$LEVELS_FILE"
   play '{"limits":"5-hour 60 80"}'

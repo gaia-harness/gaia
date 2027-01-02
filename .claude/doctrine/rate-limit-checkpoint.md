@@ -12,7 +12,7 @@ GAIA's mod watches the account's 5-hour and 7-day windows and tells you when one
 
 GAIA's note that the limit has reset starts you again. Read `STATE.md`, start again what you stopped, and go on with the next step.
 
-When the person wrote during the pause, or chose to save and stop, nothing starts you again. Go on when they say so.
+When the person wrote after you had paused, or chose to save and stop, nothing starts you again. Go on when they say so.
 
 ## When nothing starts the work again
 

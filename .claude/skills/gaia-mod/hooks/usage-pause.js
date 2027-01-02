@@ -27,14 +27,14 @@ const POLICY_FILE =
 // What the person themselves writes: in a terminal, over Remote Control, in an
 // app that runs Claude Code, or from Slack.
 export const PERSON_ORIGINS = new Set(['bridge', 'composer', 'sdk', 'slack-ping']);
+// The tool Claude records the person's typed answer with.
+export const ANSWER_TOOL = 'usage_answer';
 const DISPATCH_TOOLS = new Set(['Agent', 'Task', 'Workflow']);
 
 // The window the message names now.
 let shownWindow;
 // {window, until}: Claude was told to pause, and starts again at `until`.
 let pause;
-// A pause the person's words took from the turn that was still saving.
-let takenPause;
 // The person chose to save and stop, and has written nothing since.
 let isStopAsked = false;
 // A pressed stop is on its way to Claude, and is recorded only once it is taken.
@@ -286,26 +286,7 @@ export const isPaused = () => pause !== undefined;
 export const getShownWindow = () => shownWindow;
 
 export function cancelPause($) {
-  takenPause = undefined;
   setPause($, undefined);
-}
-
-// "Keep going" takes only the message away, so the pause comes back. Returns
-// when it ends, or undefined when none was taken.
-export async function restorePause($) {
-  const taken = takenPause;
-
-  takenPause = undefined;
-  const now = await $.clock.now();
-
-  if (taken === undefined || now >= taken.until) return undefined;
-
-  if (pause === undefined) {
-    setPause($, taken);
-    watchReset($);
-  }
-
-  return describeReset(taken.window.resetsAt, now);
 }
 
 export const startUsageTurn = ({agentId}) => {
@@ -340,7 +321,6 @@ export async function endUsageTurn($, {agentId}) {
   }
 
   isMainTurnRunning = false;
-  takenPause = undefined;
 
   try {
     await updateMessage($);
@@ -353,7 +333,6 @@ export const endUsageSession = () => {
   forgetWindows();
   shownWindow = undefined;
   pause = undefined;
-  takenPause = undefined;
   isStopAsked = false;
   isStopSending = false;
   isMainTurnRunning = false;
@@ -366,34 +345,40 @@ const isFromPerson = ({isMeta, origin}) =>
 
 // What Claude reads beside a prompt about a pause or a stop that stands.
 export async function notePrompt($, event) {
-  const notes = [];
+  const isPersonWriting = isFromPerson(event);
 
-  if (isFromPerson(event)) {
-    isStopAsked = false;
+  if (isPersonWriting) isStopAsked = false;
+  if (pause === undefined && !isStopAsked) return [];
 
-    if (pause !== undefined) {
-      const now = await $.clock.now();
-      const reset = describeReset(pause.window.resetsAt, now);
+  // Claude Code holds a pressed nudge's command until the turn ends, which is
+  // also when a pause or a stop begins.
+  const isPressedCommand = event.origin.name === $.plugin.name;
 
-      // With a `turnId`, the words enter a turn that is still running.
-      if (event.turnId !== undefined) takenPause = pause;
-
-      setPause($, undefined);
-      notes.push(
-        `The person wrote during the usage pause, so GAIA no longer starts you again after the reset at ${reset}. Say that in one short line, then do what they ask.`
-      );
-    }
-  } else if (isStopAsked && event.origin.name !== $.plugin.name) {
-    notes.push(
-      'The person chose to save and stop, and has not written since. This does not come from them, so do not act on it now. Add it to the saved state if it matters later, and end the turn.'
-    );
-  } else if (pause !== undefined && event.origin.name !== $.plugin.name) {
-    const now = await $.clock.now();
-
-    notes.push(
-      `You are still paused until ${describeReset(pause.window.resetsAt, now)}, and this does not come from the person. Do not act on it now. Add it to the saved state if it matters after the reset, and end the turn.`
-    );
+  if (isStopAsked) {
+    return [
+      `The person chose to save and stop, and ${isPressedCommand ? 'pressed this button before that' : 'has not written since. This does not come from them'}, so do not act on it now. Add it to the saved state if it matters later, and end the turn.`,
+    ];
   }
 
-  return notes;
+  const reset = describeReset(pause.window.resetsAt, await $.clock.now());
+
+  if (!isPersonWriting) {
+    return [
+      `You are still paused until ${reset}, and ${isPressedCommand ? 'the person pressed this button before the pause' : 'this does not come from the person'}. Do not act on it now. Add it to the saved state if it matters after the reset, and end the turn.`,
+    ];
+  }
+
+  // With a `turnId`, the words enter a turn that is still running, and only
+  // Claude can tell whether they are about the pause.
+  if (event.turnId !== undefined) {
+    return [
+      `The person wrote while you save your work. You still pause now, and GAIA still starts you again after the reset at ${reset}. Record what they want with the ${ANSWER_TOOL} tool: keep_going for the words "keep going", which only take the message away, do_not_pause only when they ask you to work on without a pause, save_and_stop when they want you to stop and wait for them. For anything else, record nothing, add what they ask to the saved state, and say in one short line that you do it after the reset.`,
+    ];
+  }
+
+  setPause($, undefined);
+
+  return [
+    `The person wrote during the usage pause, so GAIA no longer starts you again after the reset at ${reset}. Say that in one short line, then do what they ask.`,
+  ];
 }

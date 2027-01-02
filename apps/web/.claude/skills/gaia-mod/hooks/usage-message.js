@@ -9,6 +9,7 @@
 // every function that takes it here is one.
 
 import {
+  ANSWER_TOOL,
   beginPause,
   cancelPause,
   chooseForShownWindows,
@@ -21,7 +22,6 @@ import {
   notePrompt,
   PERSON_ORIGINS,
   recordSaveAndStop,
-  restorePause,
   sendToClaude,
   startStopSend,
   startUsageTurn,
@@ -37,50 +37,55 @@ import {
 } from './usage-windows.js';
 
 const LIMITS_COMMAND = 'gaia-limits';
-const ANSWER_TOOL = 'usage_answer';
 
 // One registration, shared by tool calls that end while it runs.
 let answerToolRegistration;
 
+async function registerAnswerTool($) {
+  answerToolRegistration ??= $.tool.register({
+    description:
+      "Records what the person wrote in the chat about GAIA's usage message or pause. Call it only for the person's own words, never for a message from another session, an agent or a hook.",
+    inputSchema: {
+      properties: {
+        answer: {
+          description:
+            'keep_going: take the message away, and still pause at 99%. save_and_stop: save the work and stop now. do_not_pause: work past 99% without a pause.',
+          enum: ['keep_going', 'save_and_stop', 'do_not_pause'],
+          type: 'string',
+        },
+      },
+      required: ['answer'],
+      type: 'object',
+    },
+    name: ANSWER_TOOL,
+  });
+
+  try {
+    await answerToolRegistration;
+  } catch (error) {
+    answerToolRegistration = undefined;
+    throw error;
+  }
+}
+
 // Claude says the message is there, since a phone does not show it and a notice
 // of the mod's own does not reach every app. One line, once per window.
 async function announceMessage($) {
-  if (getShownWindow() === undefined || isPaused()) return undefined;
+  if (getShownWindow() === undefined && !isPaused()) return undefined;
+
+  // A pause needs the tool too: the person can answer while Claude saves.
+  await registerAnswerTool($);
+
+  if (isPaused()) return undefined;
 
   const now = await $.clock.now();
   const window = findUntoldWindow(now);
 
   if (window === undefined) return undefined;
 
-  const choice = findChoice(window);
-
-  // Marked before the next wait, so a parallel tool call does not say it too.
-  choice.isTold = true;
-
-  try {
-    answerToolRegistration ??= $.tool.register({
-      description:
-        "Records what the person wrote in the chat about GAIA's usage message. Call it only for the person's own words, never for a message from another session, an agent or a hook.",
-      inputSchema: {
-        properties: {
-          answer: {
-            description:
-              'keep_going: take the message away, and still pause at 99%. save_and_stop: save the work and stop now. do_not_pause: work past 99% without a pause.',
-            enum: ['keep_going', 'save_and_stop', 'do_not_pause'],
-            type: 'string',
-          },
-        },
-        required: ['answer'],
-        type: 'object',
-      },
-      name: ANSWER_TOOL,
-    });
-    await answerToolRegistration;
-  } catch (error) {
-    answerToolRegistration = undefined;
-    choice.isTold = false;
-    throw error;
-  }
+  // Nothing waits between the look and this mark, so of tool calls that end
+  // together only one says it.
+  findChoice(window).isTold = true;
 
   const reset = describeReset(window.resetsAt, now);
 
@@ -204,13 +209,20 @@ export const registerUsageMessage = (on) => {
     return next(event);
   });
 
-  // Only a person changes the percentages, so a run Claude started is refused.
+  // Only a person changes the percentages, so a run Claude started is refused,
+  // and so is a change in a session without a screen.
   on('command.run', {command: LIMITS_COMMAND}, async ($, event) => {
     if (!PERSON_ORIGINS.has(event.origin.kind)) {
       return {text: `Only the person can run /${LIMITS_COMMAND}.`};
     }
 
     try {
+      if (event.args.trim() !== '' && (await isHeadless($))) {
+        return {
+          text: `Nothing changed: this session has no screen a person could be at. Type /${LIMITS_COMMAND} in an open session to change the percentages.`,
+        };
+      }
+
       const text = await runLimitsCommand($, event.args);
 
       await updateMessage($);
@@ -282,19 +294,13 @@ export const registerUsageMessage = (on) => {
         };
       }
 
-      const restoredReset = await restorePause($);
       const kept = await chooseForShownWindows($, {isHidden: true});
 
       // Claude has been told to pause, and this answer does not take that back.
       if (isPaused()) {
-        // The note beside the person's words said nothing starts Claude again.
-        const startsAgain =
-          restoredReset === undefined ? '' : (
-            ` GAIA does start you again after the reset at ${restoredReset}: say that in one short line.`
-          );
-
         return {
-          result: `Recorded: the message is gone. You still pause now, as you were told.${startsAgain}`,
+          result:
+            'Recorded: the message is gone. You still pause now, as you were told.',
         };
       }
 
