@@ -12,6 +12,8 @@ const REPOSITORY_POLICY_VERBS = [
   'enable-delete-branch',
   'warn-existing-tools',
   'write-isolation-policy',
+  'write-merge-approval',
+  'write-project-mode',
   'write-sandbox-recommendation',
 ] as const;
 

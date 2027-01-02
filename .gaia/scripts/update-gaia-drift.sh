@@ -8,7 +8,8 @@
 #
 # required-ci-checks is only ever `SETUP`: a new job reaches the default branch
 # when the update merges, and requiring it before that would block every other
-# pull request.
+# pull request. merge-approval is too: with a team's answer GitHub requires a
+# review at once, which would hold the update's own pull request.
 #
 #   bash .gaia/scripts/update-gaia-drift.sh --features <path to the target bundle's .gaia/setup-features.json> [--scope machine]
 #
@@ -71,7 +72,7 @@ read_github_origin() {
   remote_repo="$(printf '%s' "$remote_json" | jq -r 'select(.found == true and .host == "github.com") | .repo // empty' 2>/dev/null)"
 }
 
-drift_json="$(jq -c '(.undecided[] | select(.id == "required-ci-checks") | .action) = "setup"' <<<"$drift_json")"
+drift_json="$(jq -c '(.undecided[] | select(.id | IN("required-ci-checks", "merge-approval")) | .action) = "setup"' <<<"$drift_json")"
 
 checks_failure=''
 if [ "$scope" != machine ] && printf '%s' "$drift_json" | jq -e '.decided["required-ci-checks"] == "applied"' >/dev/null 2>&1; then

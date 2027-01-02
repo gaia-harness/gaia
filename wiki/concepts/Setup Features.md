@@ -49,7 +49,7 @@ A release can add a check to `required-ci-checks`, and a recorded project is not
 
 - **`/gaia-init`** records the shipped defaults for the sandbox recommendation and the isolation policy, asking nothing.
 - **`/setup-gaia`** treats a phase whose id is undecided as owed on every run, even once setup is complete, and probes first: a feature already in place is recorded with no question. The command routes; the phase bodies live in its setup references (`.claude/skills/gaia/references/setup/`), and `.claude/skills/setup-gaia/SKILL.md` is the map. Project-scope records are made only by a run on the default branch, which lands them there: an admin run on a github.com origin, or a run on another host's origin that records only `not-applicable` for the GitHub ids. A standalone feature is run by its own reference.
-- **`/update-gaia`**'s drift step compares the target bundle's list with the records. It applies or asks only standalone features other than `required-ci-checks` (`## A list that grows`), names every other undecided feature as "run /setup-gaia", and never applies or asks a non-admin what needs an admin. See [[Update Workflow]].
+- **`/update-gaia`**'s drift step compares the target bundle's list with the records. It applies or asks only standalone features other than `required-ci-checks` (`## A list that grows`) and `merge-approval`, whose answer for a team makes GitHub hold the update's own pull request. It names every other undecided feature as "run /setup-gaia", and never applies or asks a non-admin what needs an admin. See [[Update Workflow]].
 - **Pull mode** applies the machine-scope features the pulled release lists, with the same `APPLY`, `ASK` and `SETUP` handling as the update's drift step, and leaves project-scope features to the full update. See [[Update Workflow]] (`## Pull mode`).
 - **The statusline** arms a `/setup-gaia` nudge on the main checkout when setup is complete and a machine-scope id has no recorded decision or a project-scope id this machine can act on is owed (`.gaia/statusline/setup-owed.sh` owns which).
 
@@ -57,7 +57,7 @@ A release can add a check to `required-ci-checks`, and a recorded project is not
 
 A feature's own state (the sandbox marker, the user's statusline setting, a `.gaia/project.json` key, a GitHub setting) governs behavior and its phase's own gate. The record only answers whether the id has been decided.
 
-- A `declined` record satisfies the phase's gate on a plain run, so only `--reconfigure` re-asks a declined feature, and nothing re-asks a declined standalone one. The one exception is a `sandbox` record with no sandbox marker: that is the shipped default-off, not an answer, so a later team recommendation still asks the machine.
+- A `declined` record satisfies the phase's gate on a plain run, so only `--reconfigure` re-asks a declined feature. The one exception is a `sandbox` record with no sandbox marker: that is the shipped default-off, not an answer, so a later team recommendation still asks the machine. Of the standalone features, `--reconfigure` re-asks only `merge-approval`.
 - A feature with a shipped default (the isolation policy, the sandbox recommendation, and the sandbox when the team does not recommend it) records the default on a plain run without asking.
 - An `applied` or `not-applicable` record never suppresses a gate that says the feature is owed. The phase asks or applies again and the new answer overwrites the record.
 

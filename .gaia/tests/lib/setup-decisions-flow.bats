@@ -390,6 +390,8 @@ assert_plan_ids() {
   run run_block "$repo" "$(plan_block)" MAY_RECORD_PROJECT=admin
   grep -qx 'PLAN_NEWS=yes' <<<"$output" || { echo "first run: $output"; return 1; }
   assert_plan_ids "$repo" not-applicable
+  # A team's approval needs the same plan, and its own reference records it.
+  in_repo "$repo" .gaia/cli/gaia setup record merge-approval not-applicable >/dev/null
   # Neither a later run on the plan nor an unread answer brings them back.
   for answer in no ''; do
     who_records "$repo" "${ADMIN_ON_MAIN[@]}" CHECKS_OFFERED="$answer" >/dev/null
@@ -403,6 +405,7 @@ assert_plan_ids() {
   assert_plan_ids "$repo" not-applicable
   who_records "$repo" "${ADMIN_ON_MAIN[@]}" CHECKS_OFFERED="$answer" >/dev/null
   assert_plan_ids "$repo" ''
+  [ -z "$(decision "$repo" merge-approval)" ]
   [ "$(decision "$repo" squash-only)" = not-applicable ]
   assert_no_mutation
 }
@@ -586,6 +589,8 @@ land_block() {
   git init -q --bare "$origin"
   git -C "$repo" remote add origin "$origin"
   git -C "$repo" push -q origin main
+  echo unfinished >"${repo}/staged.txt"
+  git -C "$repo" add staged.txt
   in_repo "$repo" .gaia/cli/gaia setup record squash-only declined >/dev/null
   [ "$(run_block "$repo" "$(land_block 1)")" = LAND ]
   run_block "$repo" "$(land_block 2)"
@@ -595,6 +600,9 @@ land_block() {
   run_block "$repo" "$(land_block 4)"
   [ ! -e "${repo}/.gaia/local/setup-in-progress" ]
   [ "$(git --git-dir="$origin" show main:.gaia/project.json | jq -r '.setup_decisions["squash-only"]')" = declined ]
+  # Work the person had staged stays staged, and is not pushed.
+  [ "$(git --git-dir="$origin" show --name-only --format= main)" = .gaia/project.json ]
+  [ "$(git -C "$repo" diff --cached --name-only)" = staged.txt ]
   [ "$(run_block "$repo" "$(land_block 1)")" = NOTHING_TO_LAND ]
 }
 

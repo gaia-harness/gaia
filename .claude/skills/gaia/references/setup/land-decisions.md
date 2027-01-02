@@ -25,7 +25,7 @@ touch .gaia/local/setup-in-progress
 
 ```bash
 git add .gaia/project.json
-if ! git commit -m "chore(gaia): record setup decisions"; then
+if ! git commit -m "chore(gaia): record setup decisions" -- .gaia/project.json; then
   echo "Could not commit the setup decisions; nothing was pushed."
 elif git push origin "$DEFAULT_BRANCH"; then
   echo "LANDED $(git rev-parse --short HEAD)"

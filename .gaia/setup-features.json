@@ -20,6 +20,7 @@
     {"id": "sandbox-recommendation", "scope": "project", "required": false, "admin": true, "standalone": false, "reference": ".claude/skills/setup-gaia/SKILL.md"},
     {"id": "migrate-2-machine", "scope": "machine", "required": true, "admin": false, "standalone": true, "reference": ".claude/skills/gaia/references/setup/migrate-2-machine.md"},
     {"id": "required-ci-checks", "scope": "project", "required": true, "admin": true, "standalone": true, "reference": ".claude/skills/gaia/references/setup/required-ci-checks.md", "checks": ["Vitest and Playwright"]},
-    {"id": "auto-merge", "scope": "project", "required": false, "admin": true, "standalone": true, "reference": ".claude/skills/gaia/references/setup/auto-merge.md"}
+    {"id": "auto-merge", "scope": "project", "required": false, "admin": true, "standalone": true, "reference": ".claude/skills/gaia/references/setup/auto-merge.md"},
+    {"id": "merge-approval", "scope": "project", "required": false, "admin": true, "standalone": true, "reference": ".claude/skills/gaia/references/setup/merge-approval.md"}
   ]
 }

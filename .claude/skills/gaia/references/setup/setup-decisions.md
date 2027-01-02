@@ -55,10 +55,10 @@ if [ "$MAY_RECORD_PROJECT" = admin ] && jq -e '.setup_decisions["github-reposito
     && mv .gaia/project.json.tmp .gaia/project.json
 fi
 # On GitHub, `branch-protection` is recorded `not-applicable` only for a plan
-# without required checks. Once the plan offers them, that record and the two
-# made with it are stale too.
+# without required checks. Once the plan offers them, that record, the two
+# made with it and the one of `merge-approval` are stale too.
 if [ "$MAY_RECORD_PROJECT" = admin ] && [ "$CHECKS_OFFERED" = yes ] && jq -e '.setup_decisions["branch-protection"] == "not-applicable"' .gaia/project.json >/dev/null 2>&1; then
-  jq '.setup_decisions |= with_entries(select(.value != "not-applicable" or (.key | IN("branch-protection", "gaia-audit-check", "required-ci-checks") | not)))' .gaia/project.json >.gaia/project.json.tmp \
+  jq '.setup_decisions |= with_entries(select(.value != "not-applicable" or (.key | IN("branch-protection", "gaia-audit-check", "required-ci-checks", "merge-approval") | not)))' .gaia/project.json >.gaia/project.json.tmp \
     && mv .gaia/project.json.tmp .gaia/project.json
 fi
 printf 'DEFAULT_BRANCH=%s\nMAY_RECORD_PROJECT=%s\n' "$DEFAULT_BRANCH" "$MAY_RECORD_PROJECT"

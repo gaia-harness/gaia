@@ -68,6 +68,18 @@ DRIFT_FIXTURE='{"features":"x","recorded":{"project":1,"machine":1},"decided":{}
   true
 }
 
+@test "merge-approval is only ever sent to setup, for an admin too" {
+  local admin undecided
+  make_drift_fixture
+  undecided="$(jq -c '{decided: {}, undecided: [.features[] | select(.id == "merge-approval") | . + {action: "ask"}]}' "$REPO_ROOT/.gaia/setup-features.json")"
+  for admin in true false; do
+    echo "case: admin $admin"
+    run_drift DRIFT_JSON="$undecided" ADMIN_ANSWER="$admin"
+    [ "$status" -eq 0 ]
+    [ "$output" = 'SETUP merge-approval' ]
+  done
+}
+
 # A stub comparison script: prints $MISSING_CHECKS, or fails when $CHECKS_FAIL
 # is set. $CHECKS_NOTE goes to stderr either way.
 write_checks_stub() {

@@ -10,6 +10,14 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+### Added
+
+- **You can have each merge wait for a person's approval:** it is off until a repository admin turns it on in `/setup-gaia`, with `/setup-gaia --reconfigure`, or by telling Claude "ask me before you merge". If you work alone, Claude Code then asks you before the merge; the merges of `/gaia-wiki`, `/gaia-fitness`, `/gaia-cleanse` and `/gaia-residue`, and of pure dependency bumps, go on without asking. In a team, GitHub requires the approval of somebody other than the author, where your GitHub plan offers that, and Claude reports the pull request as ready for review instead of waiting (#3183).
+
+### Changed
+
+- **Claude can no longer merge past GitHub's rules when nobody is there, in any project:** while the unattended switch is on, `gh pr merge --admin` is refused. With the switch off, a session outside the terminal, such as `claude -p`, Claude Desktop or an IDE, asks you first, and Claude Code refuses the merge when nobody can answer (#3183).
+
 ### Removed
 
 - **The `Name lint (PR title, branch) (advisory)` CI job is gone:** GitHub bills a private repository a full minute for each run, and it ran on every push and every edit of a pull request, for a check that never blocked a merge unless you required it. What you lose: no check on GitHub reports a bad branch name or a bad pull request title any more. A title somebody writes outside Claude, on github.com or in a terminal, can therefore land on your main branch without following Conventional Commits. Claude's own titles are still checked before it opens or renames a pull request, apart from a few forms the check cannot read, such as a title that holds a `$` or a backtick, and the commit hook still checks every commit message. `/update-gaia` deletes `.github/workflows/pr-conventions.yml`, or asks first if you changed it, and the file keeps working if you keep it. **Action required:** only if the file is gone after the update and you had made this check required yourself, because GAIA never did. Until the requirement is gone no pull request can merge, the update's own first, so remove it before you audit that one. For branch protection, a repository admin runs `gh api -X DELETE 'repos/{owner}/{repo}/branches/main/protection/required_status_checks/contexts' -f 'contexts[]=Name lint (PR title, branch) (advisory)'` in the project, with your default branch in place of `main`; for a ruleset, they remove the check under `Settings → Rules → Rulesets` (#4751).

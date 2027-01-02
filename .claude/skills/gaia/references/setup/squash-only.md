@@ -12,7 +12,7 @@ fi
 
 When it prints `Merges are already squash-only.`, it is done. When this run created the repo (`REPO_CHOICE` is `create`) and `RECONFIGURE` is not set, run the PATCH below with no question. Otherwise AskUserQuestion (header `Squash-only`):
 
-> This repository allows merges that bypass the squash path, or squashes under a title other than the PR title. A merge commit, a rebase merge, or a default squash title can land a non-Conventional subject on the default branch. Squash-only turns off merge commits and rebase merges, and has every squash commit take the PR title as its subject and the branch's commit messages as its body.
+> This repository allows merges that bypass the squash path, or its squash commits do not take the PR title as their subject and the branch's commit messages as their body. A merge commit, a rebase merge, or a default squash title can land a non-Conventional subject on the default branch. Squash-only turns off merge commits and rebase merges, and has every squash commit take the PR title as its subject and the branch's commit messages as its body.
 >
 > - **Make merges squash-only** (Recommended)
 > - **Skip** (keep the current merge settings)

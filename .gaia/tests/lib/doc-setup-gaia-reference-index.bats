@@ -12,7 +12,7 @@
 # Each reference basename is named literally in this list: the change selector
 # picks a suite only when it contains a changed file's basename. The
 # reference-index check keeps the list and the directory in step.
-EXPECTED_SETUP_REFERENCES="auto-merge.md per-machine.md sandbox.md github-repo.md isolation-question.md squash-only.md statusline-left.md setup-decisions.md standalone-features.md migrate-2-machine.md required-ci-checks.md land-decisions.md sandbox-recommendation.md"
+EXPECTED_SETUP_REFERENCES="auto-merge.md per-machine.md sandbox.md github-repo.md isolation-question.md squash-only.md statusline-left.md setup-decisions.md standalone-features.md migrate-2-machine.md required-ci-checks.md land-decisions.md sandbox-recommendation.md merge-approval.md"
 
 setup() {
   REPO_ROOT="$(cd "${BATS_TEST_DIRNAME}/../../.." && pwd)"
