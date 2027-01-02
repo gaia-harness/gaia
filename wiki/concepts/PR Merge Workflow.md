@@ -50,7 +50,7 @@ A commit after that review that is neither a recorded review fix nor a catch-up 
 
 #### Before the first audit: verify your own work
 
-The audit's review is the one review of the branch. Run no code review of your own before a first or a later audit: reviewing the same work again was most of what a change cost, and it left no fewer defects.
+The audit's review is the one review of the branch. Run no code review of your own before a first or a later audit: reviewing the same work again was most of what a change cost, and it left no fewer defects. The one exception is the Copilot review in step 2 of [[#Run it]], where the project turned it on.
 
 In this order:
 
@@ -111,6 +111,7 @@ When the person asked for one of the two audits themselves since the last run, a
 
 1. Put wording the user approved word for word under `## Approved wording` in the pull request body, and each deliberate choice a reviewer may question under `## Design choices`, one bullet each. A choice never holds back a Critical, Major or security finding.
 2. Push, and start the audit at once: it reviews while CI runs, and its first fix waits for the required checks and takes the ones that failed ([[Audit Driver#CI]]).
+   - Before the first audit, when `copilot_review` is `true` in `.gaia/project.json`, do not start it at once: first follow `.claude/skills/gaia/references/copilot-review.md` steps 1 to 3.
    - When the pull request conflicts with the default branch, merge that branch in first: GitHub starts no CI on a conflicting one.
    - When `gh pr checks <N>` already shows a red check that is not required, read its job log and fix or rerun it first: the audit reads only the required ones.
    - When the base branch requires no check but `GAIA-Audit`, and no ruleset requires a workflow, the audit has no CI to read. The same holds in a private repository on GitHub's free plan when the base branch has none of the jobs that `required-ci-checks` lists in `.gaia/setup-features.json`, or `.github/workflows/tests.yml` there does not run for pull requests into it. First wait in the background with `gh run watch <run id>` for each workflow run `gh pr checks <N>` lists, and fix a red one. When it lists none, read it again after a minute, and go on without CI only when it still lists none five minutes after the push. When the audit then commits fixes, wait in the same way for the runs on the new head before the merge.
@@ -183,7 +184,7 @@ First, in this order (a commit from either needs a new audit):
    Wait for a `pending` one with `gh pr checks <N> --watch`. Fix any other, or record it in the pull request body under `## Red advisory checks at merge`, one line per check with the reason.
 <!-- gaia:maintainer-only:end -->
 
-Merge once one of these holds on the current head: `gaia audit exempt` proved it exempt, the audit is clean, or the review above is complete on a pull request that takes that review instead of an audit.
+Merge once one of these holds on the current head: `gaia audit exempt` proved it exempt, the audit is clean, or the review above is complete on a pull request that takes that review instead of an audit. When `copilot_review` is `true` in `.gaia/project.json`, first do `## Before the merge` of `.claude/skills/gaia/references/copilot-review.md` on a pull request that had an audit.
 
 **The interactive merge question.** With a person present and a **Fix these first** row in the audit summary, ask before any merge, whether or not a merge was asked for. First show the lines of **The cost so far** (`#### Run it`). One `AskUserQuestion`, header `Merge`, the recommended option first: `Merge it`, `Hold` (report the pull request URL and stop), `Fix these first`. When `Fix these first` is not the recommended one, recommend `Merge it`, or `Hold` while a leftover still waits on a person's decision (one with no usable file or line), and name that leftover. Whichever is recommended, name each leftover that waits, and run `Merge it` only after the person has answered them. A leftover recorded for a follow-up does not wait. `/gaia-debt`, `/update-deps`, `/gaia-cleanse` and `/gaia-fitness` never ask it.
 
