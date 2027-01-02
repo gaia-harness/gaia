@@ -21,10 +21,11 @@
 # against. --root names the checkout (default the working directory); the record
 # lands in the main checkout's run folder from any linked worktree.
 #
-# Exit: 0 recorded, or cleared; 1 a read or the write failed, with one stderr line and any
-# earlier record left as it was; 2 usage, a library that will not load, a --root
-# outside a git working tree, an unresolvable main checkout, no session id, or a
-# branch that cannot name a run folder, all before any gh call.
+# Exit: 0 recorded, cleared, or approved already and not recorded; 1 a read or
+# the write failed, with one stderr line and any earlier record left as it
+# was; 2 usage, a library that will not load, a --root outside a git working
+# tree, an unresolvable main checkout, no session id, or a branch that cannot
+# name a run folder, all before any gh call.
 
 set -u
 
@@ -72,10 +73,16 @@ fi
 
 command -v gh >/dev/null 2>&1 || give_up_fail "gh is required and was not found on PATH"
 command -v jq >/dev/null 2>&1 || give_up_fail "jq is required and was not found on PATH"
-pr_json="$(cd "$tree_root" && gh pr view "$pr" --json headRefOid,updatedAt 2>/dev/null)" ||
+pr_json="$(cd "$tree_root" && gh pr view "$pr" --json headRefOid,updatedAt,reviewDecision 2>/dev/null)" ||
   give_up_fail "gh pr view $pr failed"
 head="" updated_at=""
 IFS=$'\t' read -r head updated_at < <(printf '%s' "$pr_json" | jq -r '"\(.headRefOid // "")\t\(.updatedAt // "")"' 2>/dev/null)
+# An approval that came before this read is inside the updated time it returns, so
+# a record would hide the pull request that approval released.
+if [ "$every_session" = true ] && printf '%s' "$pr_json" | jq -e '.reviewDecision == "APPROVED"' >/dev/null 2>&1; then
+  printf 'gaia-next-give-up: pr #%s is approved, so nothing was recorded\n' "$pr"
+  exit 0
+fi
 [ -n "$head" ] && [ -n "$updated_at" ] || give_up_fail "pull request #$pr has no head or last-updated time to record"
 
 gaia_next_give_up_write "$main_root" "$branch" "$pr" "$head" "$updated_at" "$every_session" ||

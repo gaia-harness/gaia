@@ -29,6 +29,13 @@ open_with_review() { # <mergeable> <review decision>
   [ "$(view_calls)" -eq 1 ]
 }
 
+@test "a review that asked for changes ends the wait too, and the message says so" {
+  stub_required "$(open_with_review MERGEABLE CHANGES_REQUESTED)" "$TWO_DECLARED" '' "$BOTH_PASSED"
+  run --separate-stderr bash "$WAIT" --pr 7 --interval 0
+  [ "$status" -eq 9 ] || { echo "status $status: $output"; return 1; }
+  grep -qF 'a reviewer asked' <<<"$stderr"
+}
+
 @test "a branch that requires a review and no check ends the wait too" {
   stub_required "$(open_with_review MERGEABLE REVIEW_REQUIRED)" '' '' '[]'
   run --separate-stderr bash "$WAIT" --pr 7 --interval 0

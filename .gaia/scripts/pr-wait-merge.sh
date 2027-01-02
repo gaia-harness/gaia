@@ -45,7 +45,8 @@
 #                     none of GAIA's CI jobs stands in. It says nothing about CI
 #   9   AWAITING_REVIEW
 #                     a wait for the merge itself: everything the branch requires
-#                     of CI has passed, and GitHub still requires a review. An
+#                     of CI has passed, and GitHub still requires a review, or
+#                     holds the merge because a reviewer asked for changes. An
 #                     absent GAIA-Audit does not hold it, as it does not hold GREEN
 #   2   a refusal rather than a verdict: a usage error, no gh on PATH, or a gh
 #       that never answered across the whole bound (see $reads_ok below)
@@ -271,7 +272,7 @@ trap 'exit 143' TERM
 # filter says, so a repair landing in one branch alone would leave a wait that
 # passes `--repo` reading a different shape than one that does not.
 # shellcheck disable=SC2016
-VIEW_JQ='[.state, (.mergeable // "UNKNOWN"), .baseRefName, (if .isDraft then "" else .reviewDecision // "" end)] | @tsv'
+VIEW_JQ='[.state, (.mergeable // "UNKNOWN"), .baseRefName, (if .isDraft or (.reviewDecision == "CHANGES_REQUESTED" and .mergeStateStatus != "BLOCKED") then "" else .reviewDecision // "" end)] | @tsv'
 # shellcheck disable=SC2016
 CHECKS_JQ='map(select(.bucket == "fail" or .bucket == "cancel")) | length'
 
@@ -282,9 +283,9 @@ self_directory="${BASH_SOURCE[0]%/*}"
 
 read_state() {
   if [ -n "$REPO" ]; then
-    gh pr view "$PR" --repo "$REPO" --json state,mergeable,baseRefName,isDraft,reviewDecision --jq "$VIEW_JQ" 2>/dev/null
+    gh pr view "$PR" --repo "$REPO" --json state,mergeable,baseRefName,isDraft,mergeStateStatus,reviewDecision --jq "$VIEW_JQ" 2>/dev/null
   else
-    gh pr view "$PR" --json state,mergeable,baseRefName,isDraft,reviewDecision --jq "$VIEW_JQ" 2>/dev/null
+    gh pr view "$PR" --json state,mergeable,baseRefName,isDraft,mergeStateStatus,reviewDecision --jq "$VIEW_JQ" 2>/dev/null
   fi
 }
 
@@ -484,6 +485,12 @@ case "$verdict" in
     exit 8
     ;;
   AWAITING_REVIEW)
+    if [ "$review_decision" = CHANGES_REQUESTED ]; then
+      printf '%s: nothing the branch requires of CI is missing on PR #%s, and a reviewer asked\n' "$PROGRAM_NAME" "$PR" >&2
+      printf 'for changes, so waiting longer changes nothing until they approve it or their\n' >&2
+      printf 'review is dismissed.\n' >&2
+      exit 9
+    fi
     printf '%s: nothing the branch requires of CI is missing on PR #%s, and GitHub requires\n' "$PROGRAM_NAME" "$PR" >&2
     printf 'a review, so waiting longer changes nothing until somebody other than the author\n' >&2
     printf 'approves it.\n' >&2

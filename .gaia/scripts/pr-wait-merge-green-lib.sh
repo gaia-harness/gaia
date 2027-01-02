@@ -202,11 +202,15 @@ until_green_reached() {
   return 1
 }
 
-# 0 when GitHub requires a review the pull request does not have, and nothing
-# the branch requires of CI is missing. A branch can require a review and no
+# 0 when GitHub holds the merge for a review, a missing one or one that asked for
+# changes, and nothing the branch requires of CI is missing. A branch can require a review and no
 # check at all.
 only_a_review_is_missing() {
-  [ "$review_decision" = REVIEW_REQUIRED ] && [ "$mergeable" = MERGEABLE ] || return 1
+  case "$review_decision" in
+    REVIEW_REQUIRED | CHANGES_REQUESTED) ;;
+    *) return 1 ;;
+  esac
+  [ "$mergeable" = MERGEABLE ] || return 1
   until_green_reached && return 0
   [ "$DECLARED_REQUIRED" = "[]" ] && [ -z "$REQUIRED_WORKFLOWS" ]
 }

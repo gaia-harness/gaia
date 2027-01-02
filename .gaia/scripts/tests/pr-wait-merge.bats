@@ -224,7 +224,7 @@ tsv() {
 # These run the filters through real jq against the shapes gh actually
 # returns, so the defect the stub cannot see reds here instead.
 
-@test "VIEW_JQ maps a null mergeable to UNKNOWN, keeps the state and base branch, and gives a draft no review decision" {
+@test "VIEW_JQ maps a null mergeable to UNKNOWN, keeps the state and base branch, and gives no review decision for a draft or for requested changes that hold no merge" {
   local filter jq_output
   filter=$(sed -n "s/^VIEW_JQ='\(.*\)'$/\1/p" "$WAIT")
   [ -n "$filter" ] || return 1
@@ -233,6 +233,10 @@ tsv() {
   jq_output=$(jq -r "$filter" <<<'{"state":"OPEN","mergeable":"CONFLICTING","baseRefName":"main","isDraft":false,"reviewDecision":"REVIEW_REQUIRED"}')
   [ "$jq_output" = "$(printf 'OPEN\tCONFLICTING\tmain\tREVIEW_REQUIRED')" ] || return 1
   jq_output=$(jq -r "$filter" <<<'{"state":"OPEN","mergeable":"MERGEABLE","baseRefName":"main","isDraft":true,"reviewDecision":"REVIEW_REQUIRED"}')
+  [ "$jq_output" = "$(printf 'OPEN\tMERGEABLE\tmain\t')" ] || return 1
+  jq_output=$(jq -r "$filter" <<<'{"state":"OPEN","mergeable":"MERGEABLE","baseRefName":"main","isDraft":false,"mergeStateStatus":"BLOCKED","reviewDecision":"CHANGES_REQUESTED"}')
+  [ "$jq_output" = "$(printf 'OPEN\tMERGEABLE\tmain\tCHANGES_REQUESTED')" ] || return 1
+  jq_output=$(jq -r "$filter" <<<'{"state":"OPEN","mergeable":"MERGEABLE","baseRefName":"main","isDraft":false,"mergeStateStatus":"CLEAN","reviewDecision":"CHANGES_REQUESTED"}')
   [ "$jq_output" = "$(printf 'OPEN\tMERGEABLE\tmain\t')" ]
 }
 
