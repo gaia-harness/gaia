@@ -2,7 +2,7 @@
 type: decision
 status: active
 created: 2026-12-01
-updated: 2027-01-01
+updated: 2027-01-03
 promoted_at: 2026-12-01T09:05:51Z
 promoted_hash: sha256:7b22bac053d1a41d936965d7461d1af34cdb6eeccc3543a83b81177904a6ee3c
 pr_number: 3960

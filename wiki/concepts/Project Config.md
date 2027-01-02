@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-10-01
-updated: 2026-12-31
+updated: 2027-01-03
 tags: [concept, claude, config, workflow]
 ---
 

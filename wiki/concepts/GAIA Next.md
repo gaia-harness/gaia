@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-11-24
-updated: 2027-01-01
+updated: 2027-01-03
 tags: [concepts, autonomy, commands]
 ---
 
