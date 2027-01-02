@@ -1,7 +1,7 @@
 // The audits this session started, read from the small file each one's driver
-// keeps while it runs (.gaia/cli/src/audit/progress-file.ts). The file's name
-// starts with the id of the session that ran the audit command, so a session
-// shows no other session's audit. Drawing them is audit-card.js.
+// keeps while it runs. The file's name starts with the id of the session that
+// ran the audit command, so a session shows no other session's audit. Drawing
+// them is audit-card.js.
 //
 // Claude Code follows `$` across files only into `function` declarations, so
 // every function that takes it here is one.

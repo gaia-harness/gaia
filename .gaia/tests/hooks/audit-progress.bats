@@ -100,8 +100,8 @@ shares() {
 
 @test "every running time of the card and the total change in the same redraw" {
   progress "$SESSION" 123 100.7 0 "Waiting for CI:50.2" "Fix review:49.9"
-  local steps="" part
-  for part in 1 2 3 4 5 6 7 8 9 10; do steps+=",{\"elapse\":100},$DRAW"; done
+  local steps=""
+  for _ in 1 2 3 4 5 6 7 8 9 10; do steps+=",{\"elapse\":100},$DRAW"; done
   play "$(started)" "$DRAW" '{"press":"details-123"}'"$steps"
   # total, CI wait, fix review: ten redraws, a tenth of a second apart.
   [ "$(grep -oE '[0-9]+:[0-9]{2}' <<<"$output" | paste -d' ' - - - | uniq -c | tr -s ' ')" = " 2 1:40 0:50 0:50
