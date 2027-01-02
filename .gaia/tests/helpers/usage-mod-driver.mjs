@@ -10,14 +10,14 @@
 // - {"elapse": <milliseconds>}: moves the mod's clock forward. Nothing.
 // - {"event": "<name>", "input": {...}, "surfaces": [...]}: the number of
 //   commands the mod started. Left out, the surfaces stay as they were.
-// - {"draw": {"surface": "<name>", "bodyColumns": <n>, "hasSurvey": <bool>}}:
-//   `engine` when the mod leaves the row to Claude Code, else the row's
-//   alignment and wrapping, then its texts, buttons in brackets.
-// - {"press": "<button key>"}: presses it twice in the last drawn row, draws the
-//   row again as during a turn, lets the command start, and presses it again.
-//   Prints that second row, then each command the mod ran.
-// - {"refuse": "<button key>"}: presses it, has the command refused, and prints
-//   what the mod told the person.
+// - {"draw": {"surface": "<name>", "hasSurvey": <bool>}}: `engine` when the mod
+//   leaves the row to Claude Code, else its texts, buttons in brackets.
+// - {"press": "<button key>"}: presses the button as it was last drawn, and
+//   prints every command the mod ran so far.
+// - {"start": "<session status>"}: the waiting command starts, with the session
+//   in that status. Nothing.
+// - {"refuse": true}: the waiting command is refused. What the mod told the
+//   person.
 import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
@@ -35,12 +35,12 @@ let sessionId = '';
 let writeCount = 0;
 let processCount = 0;
 let surfaces = [];
-let lastRow;
-let ranCommands = [];
+let status = 'idle';
+const ranCommands = [];
+const pressHandlers = new Map();
 let startCommand = () => {};
 let refuseCommand = () => {};
-let lastDraw;
-let toasts = [];
+const toasts = [];
 let elapsedMilliseconds = 0;
 const realNow = Date.now;
 
@@ -80,6 +80,7 @@ const engine = {
   session: {
     cwd: async () => folder,
     id: async () => sessionId,
+    info: async () => ({state: {status}}),
     surfaces: async () => surfaces,
   },
   ui: {
@@ -100,7 +101,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 const describeRow = ({children, props}) =>
   [
-    `${props.justifyContent} ${props.flexWrap}`,
+    props.flexWrap,
     ...children.map(({children: texts, element, props: {label}}) =>
       element === 'Button' ? `[${label}]` : texts.join('')
     ),
@@ -112,9 +113,6 @@ const draw = ({surface, ...props}) =>
     Object.freeze({props, surface}),
     () => 'engine'
   );
-
-const findButton = (buttonKey) =>
-  lastRow.children.find(({props: {key}}) => key === buttonKey).props;
 
 const hooks = new Map();
 
@@ -139,27 +137,23 @@ for (const step of JSON.parse(stepsText)) {
     await settle();
     process.stdout.write(`${processCount}\n`);
   } else if (step.draw) {
-    lastDraw = step.draw;
-    lastRow = draw(lastDraw);
-    process.stdout.write(
-      `${lastRow === 'engine' ? lastRow : describeRow(lastRow)}\n`
-    );
-  } else if (step.press) {
-    const {onPress} = findButton(step.press);
+    const row = draw(step.draw);
 
-    ranCommands = [];
-    onPress();
-    onPress();
-    process.stdout.write(
-      `${describeRow(draw({...lastDraw, isWorking: true}))}\n`
-    );
+    if (row !== 'engine') {
+      for (const {props} of row.children) {
+        if (props.onPress) pressHandlers.set(props.key, props.onPress);
+      }
+    }
+
+    process.stdout.write(`${row === 'engine' ? row : describeRow(row)}\n`);
+  } else if (step.press) {
+    pressHandlers.get(step.press)();
+    process.stdout.write(`${ranCommands.join(' ')}\n`);
+  } else if (step.start) {
+    status = step.start;
     startCommand();
     await settle();
-    onPress();
-    process.stdout.write(`${ranCommands.join(' ')}\n`);
   } else if (step.refuse) {
-    toasts = [];
-    findButton(step.refuse).onPress();
     refuseCommand(new Error('refused'));
     await settle();
     process.stdout.write(`${toasts.join(' ')}\n`);

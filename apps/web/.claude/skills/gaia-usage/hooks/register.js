@@ -16,9 +16,6 @@ const REWRITE_AFTER_MILLISECONDS = 300000;
 // The refreshers reach the network and can take minutes; this is the longest the
 // engine lets a command run.
 const REFRESH_TIMEOUT_MILLISECONDS = 600000;
-const NO_NUDGES = {nudges: [], place: 'statusline'};
-// The terminal draws a button as `[ label ]`.
-const BUTTON_FRAME_COLUMNS = 4;
 const COLUMN_GAP = 1;
 
 // `resets_at` is NaN for a window with no reset time, which JSON writes as null,
@@ -88,49 +85,26 @@ const readNudges = async ($, root, flags, timeoutMs) => {
   return JSON.parse(stdout);
 };
 
-const columnsOf = ({command, text}) =>
-  text.length + (command === null ? 0 : BUTTON_FRAME_COLUMNS);
-
-// How many nudges fit on one terminal line, in order, with the `+N` that stands
-// for the rest.
-const countFitting = (nudges, availableColumns) => {
-  let usedColumns = 0;
-  let fittingCount = 0;
-
-  for (const [index, nudge] of nudges.entries()) {
-    const hiddenCount = nudges.length - index - 1;
-    const restColumns =
-      hiddenCount === 0 ? 0 : COLUMN_GAP + `+${hiddenCount}`.length;
-
-    usedColumns += columnsOf(nudge) + (index === 0 ? 0 : COLUMN_GAP);
-
-    if (usedColumns + restColumns <= availableColumns) fittingCount = index + 1;
-  }
-
-  return fittingCount;
-};
-
 // Claude Code checks each use of `$`, and only follows it into functions at the
 // top of this file, so what these share is kept here too.
-let current = NO_NUDGES;
+let currentNudges = [];
 let isRefreshing = false;
 let hasTurnEnded = false;
-const startedCommands = new Set();
+// What each pressed command does now, until its turn has ended.
+const pressedCommands = new Map();
 
-// A terminal shows the nudges in its statusline unless this machine chose the
-// buttons, and never in both. No other app runs the statusline.
+// The statusline shows the nudges in a terminal, and no other app runs it.
 //
 // Claude Desktop holds every command until the person's first message and shows
 // none of them, so presses before it would all run after an unrelated message.
 // Where Claude Code does not draw the prompt box itself, a mod always reads it
 // as empty, so filling in the command could overwrite the person's text.
-const isDrawnOn = (surface) =>
-  surface === 'terminal' ? current.place === 'buttons' : hasTurnEnded;
+const isDrawnOn = (surface) => surface !== 'terminal' && hasTurnEnded;
 
-const showNudges = ($, list) => {
-  const isChanged = JSON.stringify(list) !== JSON.stringify(current);
+const showNudges = ($, nudges) => {
+  const isChanged = JSON.stringify(nudges) !== JSON.stringify(currentNudges);
 
-  current = list;
+  currentNudges = nudges;
 
   if (isChanged) $.ui.invalidate('ui.render');
 };
@@ -139,17 +113,13 @@ const updateNudges = async ($) => {
   try {
     const surfaces = await $.session.surfaces();
 
-    // A headless run draws nothing.
-    if (surfaces.length === 0) return;
+    if (!surfaces.some((surface) => isDrawnOn(surface))) return;
 
     const root = await findCheckout($);
 
     showNudges($, await readNudges($, root, [], COMMAND_TIMEOUT_MILLISECONDS));
 
-    // Where the statusline shows the nudges, it starts the refreshers itself.
-    if (isRefreshing || !surfaces.some((surface) => isDrawnOn(surface))) {
-      return;
-    }
+    if (isRefreshing) return;
 
     isRefreshing = true;
 
@@ -164,66 +134,73 @@ const updateNudges = async ($) => {
       isRefreshing = false;
     }
   } catch {
-    showNudges($, NO_NUDGES);
+    showNudges($, []);
+  }
+};
+
+const markCommand = ($, command, mark) => {
+  if (mark === undefined) pressedCommands.delete(command);
+  else pressedCommands.set(command, mark);
+
+  $.ui.invalidate('ui.render');
+};
+
+const endRunningCommands = ($) => {
+  for (const [command, mark] of pressedCommands) {
+    if (mark === 'running') markCommand($, command, undefined);
   }
 };
 
 // Claude Code holds the command until the session is idle and settles the call
-// when it starts. A second press in the meantime would run it twice.
+// when it starts, or rejects it when the person stops the turn it waits for. A
+// second press before the command's own turn has ended would run it twice.
 const startCommand = async ($, command) => {
-  if (startedCommands.has(command)) return;
+  if (pressedCommands.has(command)) return;
 
-  startedCommands.add(command);
-  $.ui.invalidate('ui.render');
+  markCommand($, command, 'waiting for Claude');
 
   try {
     await $.command.run({command});
   } catch {
+    markCommand($, command, undefined);
     $.ui.toast(`/${command} did not start. Type it to run it.`);
-  } finally {
-    startedCommands.delete(command);
-    $.ui.invalidate('ui.render');
+
+    return;
   }
+
+  markCommand($, command, 'running');
+
+  // A command that started no turn can be over already.
+  const {state} = await $.session.info();
+
+  if (state?.status === 'idle') endRunningCommands($);
 };
 
 const drawNudges = ($, event) => {
-  if (current.nudges.length === 0 || !isDrawnOn(event.surface)) {
+  if (currentNudges.length === 0 || !isDrawnOn(event.surface)) {
     return undefined;
   }
 
-  const nudges = current.nudges.map((nudge) =>
-    event.props.isWorking && startedCommands.has(nudge.command) ?
-      {command: null, text: `${nudge.text}: waiting for Claude`}
-    : nudge
-  );
-
   const {Box, Button, Text} = $.ui.resolve(event);
-  const isTerminal = event.surface === 'terminal';
-  const shownCount =
-    isTerminal ? countFitting(nudges, event.props.bodyColumns) : nudges.length;
-  const hiddenCount = nudges.length - shownCount;
 
   return h(
     Box,
-    {
-      columnGap: COLUMN_GAP,
-      flexWrap: isTerminal ? 'nowrap' : 'wrap',
-      // In a terminal they keep the place the statusline gives them.
-      justifyContent: isTerminal ? 'flex-end' : 'flex-start',
-      width: '100%',
-    },
-    ...nudges.slice(0, shownCount).map(({command, text}) =>
-      command === null ?
-        h(Text, {key: text}, text)
-      : h(Button, {
-          key: command,
-          label: text,
-          onPress: () => {
-            startCommand($, command);
-          },
-        })
-    ),
-    hiddenCount === 0 ? null : h(Text, {dimColor: true}, `+${hiddenCount}`)
+    {columnGap: COLUMN_GAP, flexWrap: 'wrap', width: '100%'},
+    ...currentNudges.map(({command, text}) => {
+      const mark = pressedCommands.get(command);
+
+      if (command === null) return h(Text, {key: text}, text);
+
+      return mark === undefined ?
+          h(Button, {
+            key: command,
+            label: text,
+            onPress: () => {
+              startCommand($, command);
+            },
+          })
+        : h(Text, {key: command}, `${text}: ${mark}`);
+    })
   );
 };
 
@@ -231,18 +208,29 @@ export const register = (on) => {
   let lastWritten = '';
   let lastWrittenAt = 0;
 
-  // Neither waits for the list: the session's start and a turn's end would wait
-  // with it.
-  on('session.start', ($, event, next) => {
-    updateNudges($);
+  // The turn's end does not wait for the list.
+  on('turn.complete', ($, event, next) => {
+    if (event.agentId === undefined) {
+      hasTurnEnded = true;
+      endRunningCommands($);
+      updateNudges($);
+    }
 
     return next(event);
   });
 
-  on('turn.complete', ($, event, next) => {
-    if (event.agentId === undefined) {
-      hasTurnEnded = true;
-      updateNudges($);
+  // The end of a command that started no turn.
+  on('session.state', ($, event, next) => {
+    if (event.status === 'idle') endRunningCommands($);
+
+    return next(event);
+  });
+
+  // `/clear` starts a new session in the same module.
+  on('session.end', ($, event, next) => {
+    if (event.reason === 'clear') {
+      hasTurnEnded = false;
+      $.ui.invalidate('ui.render');
     }
 
     return next(event);
@@ -261,7 +249,7 @@ export const register = (on) => {
       if (event.rateLimits.length > 0) {
         const sessionId = await $.session.id();
         const reading = toReading(event.rateLimits);
-        // `/clear` starts a new session in the same module.
+        // The figures belong to one session, and `/clear` starts another.
         const key = `${sessionId} ${reading}`;
 
         const isDue =

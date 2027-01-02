@@ -4,12 +4,10 @@
 #
 #   nudges-json.sh [--refresh] <session directory>
 #
-# {"place": "statusline" | "buttons",
-#  "nudges": [{"text": "🐛 /gaia-debt (5)", "command": "gaia-debt"}]}
+# [{"text": "🐛 /gaia-debt (5)", "command": "gaia-debt"}]
 #
-# The most urgent nudge comes first. `place` says where a terminal shows them;
-# the mod draws them in every other app whatever it says. `command` has no
-# leading slash, and is null for a nudge that only informs.
+# The most urgent nudge comes first. `command` has no leading slash, and is null
+# for a nudge that only informs.
 #
 # --refresh first runs the two background refreshers to their end. They reach
 # the network, and return at once when nothing is due.
@@ -69,8 +67,5 @@ for index in "${!dense_small[@]}"; do
   text="${dense_large[index]}"
   [ -z "${dense_mid[index]}" ] || text="${dense_small[index]} (${dense_mid[index]})"
   printf '%s %s\037%s\n' "${dense_icon[index]}" "$text" "${dense_small[index]}"
-done | jq -Rsc --arg place "$(gaia_nudges_place "$state_root" 2>/dev/null)" '{
-  place: $place,
-  nudges: (split("\n") | map(select(. != "") | split("\u001f")
-    | {text: .[0], command: (if .[1] | startswith("/") then .[1][1:] else null end)}))
-}' 2>/dev/null || exit 1
+done | jq -Rsc 'split("\n") | map(select(. != "") | split("\u001f")
+  | {text: .[0], command: (if .[1] | startswith("/") then .[1][1:] else null end)})' 2>/dev/null || exit 1

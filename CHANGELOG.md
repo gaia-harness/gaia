@@ -12,7 +12,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Added
 
-- **GAIA's nudges show in Claude Desktop and VS Code, as buttons:** the reminders for a pending update, open debt or a wiki that fell behind were only in the terminal's status bar. From the next session you start, they sit in a row above the prompt after Claude's first answer, and a press runs the command. In a terminal they stay in the status bar; to try the buttons there instead, put `{"version": 1, "statusline": {"right": "buttons"}}` in `.gaia/local/settings.json`, or add the `right` key when that file exists (#3372).
+- **GAIA's nudges show in Claude Desktop and VS Code, as buttons:** the reminders for a pending update, open debt or a wiki that fell behind were only in the terminal's status bar. From the next session you start, they sit in a row above the prompt after Claude's first answer, and a press runs the command. In a terminal they stay in the status bar (#3372).
 
 ### Changed
 

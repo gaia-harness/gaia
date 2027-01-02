@@ -14,21 +14,6 @@
 # main checkout refuses out loud when it is invoked, which is where the harder
 # guarantee belongs.
 
-# gaia_nudges_place <state-root>: prints where a terminal session shows the
-# nudges, `statusline` or `buttons`, from `statusline.right` in this machine's
-# .gaia/local/settings.json. Anything but a valid `buttons` is `statusline`, as
-# with no file at all. The content check keeps the common render free of a jq.
-gaia_nudges_place() {
-  local settings_file="$1/.gaia/local/settings.json" settings="" place=""
-  [ -r "$settings_file" ] && settings=$(<"$settings_file")
-  case "$settings" in
-    *'"buttons"'*)
-      place=$(jq -r 'if type == "object" and .version == 1 and (.statusline | type) == "object" and .statusline.right == "buttons" then "buttons" else empty end' <<<"$settings" 2>/dev/null)
-      ;;
-  esac
-  printf '%s\n' "${place:-statusline}"
-}
-
 # gaia_nudges_read <gaia-directory> <state-root> <is-worktree>
 # Sets the dense_* arrays, one entry per due nudge with the most urgent first;
 # all are empty when nothing is due. `dense_small` holds the bare command, and
