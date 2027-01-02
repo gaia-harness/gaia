@@ -14,7 +14,9 @@
 # --refresh first runs the two background refreshers to their end. They reach
 # the network, and return at once when nothing is due.
 #
-# Exits 1 and prints nothing when the list cannot be read.
+# Exits 1 and prints nothing when the list cannot be built: a nudge script is
+# missing or unreadable, or jq fails. An unreadable cache file only leaves its
+# nudges out.
 
 # The mod can be loaded from the main checkout while the session runs in a
 # linked worktree, so the state comes from the session's directory and never
@@ -32,6 +34,9 @@ session_directory="${1:-}"
 . "$GAIA_DIRECTORY/scripts/main-root-lib.sh" 2>/dev/null
 # shellcheck source=/dev/null
 . "$GAIA_DIRECTORY/statusline/nudges.sh" 2>/dev/null || exit 1
+# gaia_nudges_read leaves the list empty without this file, which would print as
+# nothing due.
+[ -r "$GAIA_DIRECTORY/statusline/nudges-setup.sh" ] || exit 1
 
 state_root=""
 if command -v gaia_resolve_main_root >/dev/null 2>&1; then

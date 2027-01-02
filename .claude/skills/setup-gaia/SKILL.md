@@ -315,7 +315,7 @@ fi
 - `missing`: show it with the reason "Claude Code does not see the mod. Either this folder is not trusted yet (start `claude` here and accept the trust question), or Claude Code is older than GAIA needs (run `claude update`), or your organization's policy blocks it".
 - Anything else, an error included: show it with the reason "the check failed", and the error.
 
-> Warning: GAIA's usage warnings will be missing, because <reason>. Without them Claude does not warn you near a usage limit, an unattended run does not save its work and stop before the 5-hour limit, and `/gaia-next` does not pause. Claude Desktop and VS Code do not show GAIA's nudges either. Everything else works.
+> Warning: GAIA's usage warnings will be missing, because <reason>. Without them Claude does not warn you near a usage limit, an unattended run does not save its work and stop before the 5-hour limit, and `/gaia-next` does not pause. Claude Desktop, VS Code and a terminal set to show GAIA's nudges as buttons do not show them either; removing the `statusline.right` key from `.gaia/local/settings.json` brings a terminal's back to the status bar. Everything else works.
 
 It never halts setup.
 
