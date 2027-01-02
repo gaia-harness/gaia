@@ -3,7 +3,7 @@ type: concept
 title: Customizing GAIA
 status: active
 created: 2026-10-23
-updated: 2026-12-31
+updated: 2027-01-02
 tags: [concept, claude, configuration, customization]
 ---
 
@@ -43,11 +43,12 @@ jq -r --arg path '<repo-relative path>' '.files[$path] // "adopter-owned"' .gaia
 | Silence a fitness finding | `.claude/gaia-fitness.json` | adopter-owned | [[#Silencing a fitness finding]] | `.gaia/cli/gaia fitness check --json` lists it as suppressed |
 | Move the base dev and Storybook ports | `apps/web/dev-ports.ts` and two shell libraries | `owned` | [[#Changing the base ports]] | `bash .gaia/scripts/ports.sh` |
 | Statusline left side | `/setup-gaia` records the choice per machine | per-machine | [[Claude Integration]] (statusline paragraph), `.claude/skills/gaia/references/setup/statusline-left.md` | the statusline still shows GAIA's nudges |
+| Nudges as buttons in a terminal | `statusline.right` in `.gaia/local/settings.json` | per-machine | [[Claude Skills#Nudges as buttons]] | the buttons show after the next turn |
 | Turn off the adoption ping | the `GAIA_TELEMETRY_PING_DISABLE` environment variable | per-machine | [[GAIA CLI#Adoption ping]] | none needed |
 
 Files with no adopter extension point, where the only change is an edit to an `owned` file: `.githooks/pre-commit` (a package changes what it runs through its own `package.json` scripts, which [[Pre-commit Hooks]] names), `.githooks/pre-push`, `.gaia/conventional-commits.json` ([[Naming Conventions]]), and the generator templates under `.gaia/cli/templates/` ([[CLI Scaffolding]]).
 
-Replacing `statusLine` in any settings file with a command that does not run `.gaia/statusline/gaia-statusline.sh` stops the GAIA nudges; `statusline-left.md` (`## The routing warning`) says how to keep both.
+Replacing `statusLine` in any settings file with a command that does not run `.gaia/statusline/gaia-statusline.sh` stops the GAIA nudges in a terminal; `statusline-left.md` (`## The routing warning`) says how to keep both.
 
 ## Structure tolerance
 

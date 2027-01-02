@@ -31,6 +31,8 @@ setup() {
   mkdir -p "$MAIN/.gaia/statusline" "$MAIN/.gaia/scripts" "$MAIN/.gaia/local/cache/shared" "$MAIN/.gaia/local/debt"
   cp "$STATUSLINE_SOURCE/gaia-statusline.sh" "$MAIN/.gaia/statusline/gaia-statusline.sh"
   cp "$STATUSLINE_SOURCE/gaia-statusline-right.sh" "$MAIN/.gaia/statusline/gaia-statusline-right.sh"
+  cp "$STATUSLINE_SOURCE/nudges.sh" "$MAIN/.gaia/statusline/nudges.sh"
+  cp "$STATUSLINE_SOURCE/nudges-setup.sh" "$MAIN/.gaia/statusline/nudges-setup.sh"
   cp "$STATUSLINE_SOURCE/setup-owed.sh" "$MAIN/.gaia/statusline/setup-owed.sh"
   cp "$SCRIPTS_SOURCE/main-root-lib.sh" "$MAIN/.gaia/scripts/main-root-lib.sh"
   echo "x" > "$MAIN/README.md"
@@ -395,13 +397,13 @@ reset_setup_choices() {
 # adopter has it. Every case above renders an adopter-shaped fixture, which
 # lacks it.
 
-# Remove every maintainer-only block from MAIN's entrypoint and the right side
-# it sources, in place, and print the entrypoint's path: what an adopter runs.
+# Remove every maintainer-only block from MAIN's entrypoint and the scripts
+# beside it, in place, and print the entrypoint's path: what an adopter runs.
 # This awk is a hand-kept model of the shipped parser (`stripMarkerBlocks` in
 # `.gaia/cli/src/release/marker-strip.ts`), not held to it by a test.
 stripped_copy() {
   local script stripped="$BATS_TEST_TMPDIR/stripped.sh"
-  for script in "$MAIN/.gaia/statusline/gaia-statusline.sh" "$MAIN/.gaia/statusline/gaia-statusline-right.sh"; do
+  for script in "$MAIN"/.gaia/statusline/*.sh; do
     awk -v start_marker='# gaia:maintainer-only:start' -v end_marker='# gaia:maintainer-only:end' '
       {
         has_start_marker = index($0, start_marker) > 0

@@ -10,6 +10,10 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+### Added
+
+- **GAIA's nudges show in Claude Desktop and VS Code, as buttons:** the reminders for a pending update, open debt or a wiki that fell behind were only in the terminal's status bar, so nobody saw them anywhere else. They now sit in a row above the prompt after Claude's first answer in a session, and a press runs the command. In a terminal they stay in the status bar; to try the buttons there instead, put `{"version": 1, "statusline": {"right": "buttons"}}` in `.gaia/local/settings.json`, or add the `right` key when that file exists. Run `/update-gaia` and start a new session to get them (#3372).
+
 ### Changed
 
 - **A repeat truth check skips judging when little is new (maintainer repo only):** a `gaia-maintainer truth check --base <commit>` from a commit that a finished check of the branch read counts the new statements first and judges them only when there are 20 or more. It says when it skipped, and small changes add up until they are judged. Each place where the check finds the sentence right and the code wrong is now listed in the pull request with what was done about it (#4794).

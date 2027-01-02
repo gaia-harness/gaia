@@ -150,7 +150,7 @@
       "kind": "file",
       "scope": "shared",
       "keyed_by": "singleton per machine",
-      "why": "GAIA's per-machine opt-ins (the statusline left-side choice). Written by /setup-gaia and read by the statusline from every tree; not write-guarded, unlike the files under protected/.",
+      "why": "GAIA's per-machine opt-ins: the statusline's left side, written by /setup-gaia, and where a terminal shows the nudges, set by hand. Read by the statusline and the nudge list from every tree; not write-guarded, unlike the files under protected/.",
       "writer": "code",
       "retention": {
         "class": "keep"

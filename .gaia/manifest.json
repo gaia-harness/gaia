@@ -466,6 +466,9 @@
     ".gaia/statusline/gaia-statusline-left.sh": "owned",
     ".gaia/statusline/gaia-statusline-right.sh": "owned",
     ".gaia/statusline/gaia-statusline.sh": "owned",
+    ".gaia/statusline/nudges-json.sh": "owned",
+    ".gaia/statusline/nudges-setup.sh": "owned",
+    ".gaia/statusline/nudges.sh": "owned",
     ".gaia/statusline/rate-limits-reading.sh": "owned",
     ".gaia/statusline/setup-owed.sh": "owned",
     ".gaia/templates/react-doctor/references/explain.md": "owned",
@@ -897,7 +900,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2027-01-01T22:12:53.015Z",
+  "generated": "2027-01-02T04:10:37.213Z",
   "regions": [],
   "version": "2.5.1"
 }

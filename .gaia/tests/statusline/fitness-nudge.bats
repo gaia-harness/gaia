@@ -39,6 +39,8 @@ setup_file() {
   chmod -x "$BASE_FIXTURE/.gaia/scripts/check-updates.sh"
   cp "$repo_root/.gaia/statusline/gaia-statusline.sh" "$BASE_FIXTURE/.gaia/statusline/gaia-statusline.sh"
   cp "$repo_root/.gaia/statusline/gaia-statusline-right.sh" "$BASE_FIXTURE/.gaia/statusline/gaia-statusline-right.sh"
+  cp "$repo_root/.gaia/statusline/nudges.sh" "$BASE_FIXTURE/.gaia/statusline/nudges.sh"
+  cp "$repo_root/.gaia/statusline/nudges-setup.sh" "$BASE_FIXTURE/.gaia/statusline/nudges-setup.sh"
 
   cat > "$BASE_FIXTURE/.gaia/cli/gaia" <<'WRAPPER'
 #!/usr/bin/env bash

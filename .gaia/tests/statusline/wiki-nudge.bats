@@ -116,6 +116,8 @@ make_statusline_fixture() {
   mkdir -p "$STATUSLINE_FIXTURE/.gaia/statusline" "$STATUSLINE_FIXTURE/.gaia/local/cache/shared"
   cp "$STATUSLINE_SOURCE" "$STATUSLINE_FIXTURE/.gaia/statusline/gaia-statusline.sh"
   cp "$STATUSLINE_RIGHT_SOURCE" "$STATUSLINE_FIXTURE/.gaia/statusline/gaia-statusline-right.sh"
+  cp "$REPO_ROOT/.gaia/statusline/nudges.sh" "$STATUSLINE_FIXTURE/.gaia/statusline/nudges.sh"
+  cp "$REPO_ROOT/.gaia/statusline/nudges-setup.sh" "$STATUSLINE_FIXTURE/.gaia/statusline/nudges-setup.sh"
   echo "x" > "$STATUSLINE_FIXTURE/README.md"
   git -C "$STATUSLINE_FIXTURE" add -A
   git -C "$STATUSLINE_FIXTURE" commit --quiet -m "init"
@@ -220,6 +222,8 @@ make_repo() {
   done
   cp "$STATUSLINE_SOURCE" "$REPOSITORY_FIXTURE/.gaia/statusline/gaia-statusline.sh"
   cp "$STATUSLINE_RIGHT_SOURCE" "$REPOSITORY_FIXTURE/.gaia/statusline/gaia-statusline-right.sh"
+  cp "$REPO_ROOT/.gaia/statusline/nudges.sh" "$REPOSITORY_FIXTURE/.gaia/statusline/nudges.sh"
+  cp "$REPO_ROOT/.gaia/statusline/nudges-setup.sh" "$REPOSITORY_FIXTURE/.gaia/statusline/nudges-setup.sh"
   printf '#!/usr/bin/env bash\nexit 0\n' > "$REPOSITORY_FIXTURE/.gaia/scripts/resolve-audit-members.sh"
   # A repository where GitHub offers required checks, so `chain finish` reads no CI.
   printf '#!/usr/bin/env bash\necho NOT_NEEDED\nexit 0\n' > "$REPOSITORY_FIXTURE/.gaia/scripts/pr-wait-merge.sh"

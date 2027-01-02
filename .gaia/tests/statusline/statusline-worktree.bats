@@ -35,6 +35,8 @@ setup() {
   mkdir -p "$MAIN/.gaia/statusline" "$MAIN/.gaia/scripts"
   cp "$STATUSLINE_SOURCE/gaia-statusline.sh" "$MAIN/.gaia/statusline/gaia-statusline.sh"
   cp "$STATUSLINE_SOURCE/gaia-statusline-right.sh" "$MAIN/.gaia/statusline/gaia-statusline-right.sh"
+  cp "$STATUSLINE_SOURCE/nudges.sh" "$MAIN/.gaia/statusline/nudges.sh"
+  cp "$STATUSLINE_SOURCE/nudges-setup.sh" "$MAIN/.gaia/statusline/nudges-setup.sh"
   cp "$SCRIPTS_SOURCE/main-root-lib.sh" "$MAIN/.gaia/scripts/main-root-lib.sh"
   echo "x" > "$MAIN/README.md"
   git -C "$MAIN" add -A
@@ -185,6 +187,8 @@ JSON
            "$NOGIT/.gaia/local/cache/shared"
   cp "$STATUSLINE_SOURCE/gaia-statusline.sh" "$NOGIT/.gaia/statusline/gaia-statusline.sh"
   cp "$STATUSLINE_SOURCE/gaia-statusline-right.sh" "$NOGIT/.gaia/statusline/gaia-statusline-right.sh"
+  cp "$STATUSLINE_SOURCE/nudges.sh" "$NOGIT/.gaia/statusline/nudges.sh"
+  cp "$STATUSLINE_SOURCE/nudges-setup.sh" "$NOGIT/.gaia/statusline/nudges-setup.sh"
   cp "$SCRIPTS_SOURCE/main-root-lib.sh" "$NOGIT/.gaia/scripts/main-root-lib.sh"
   printf '{"outdatedCount":3}' > "$NOGIT/.gaia/local/cache/shared/update-check.json"
   printf '{"completed_at":"2026-01-01T00:00:00Z"}' > "$NOGIT/.gaia/local/setup-state.json"
