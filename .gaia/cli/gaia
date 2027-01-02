@@ -61308,9 +61308,12 @@ var ISOLATION_POLICIES = [
   "prefer-worktree"
 ];
 var isIsolationPolicy = (value) => ISOLATION_POLICIES.includes(value);
+var PROJECT_MODES = ["solo", "team"];
 var ProjectConfigStrictShape = {
   fitness_commit_threshold: external_exports.number().int().positive().optional(),
   isolation_policy: external_exports.literal(ISOLATION_POLICIES).optional(),
+  merge_approval: external_exports.boolean().optional(),
+  project_mode: external_exports.literal(PROJECT_MODES).optional(),
   sandbox_recommended: external_exports.boolean().optional(),
   // Values stay free strings at the write boundary so a decision value a newer
   // GAIA wrote never makes an older writer refuse the whole file.
@@ -61334,6 +61337,11 @@ var ProjectConfigSchema = external_exports.object({
     ProjectConfigStrictShape.isolation_policy,
     void 0
   ),
+  merge_approval: withFallback(
+    ProjectConfigStrictShape.merge_approval,
+    void 0
+  ),
+  project_mode: withFallback(ProjectConfigStrictShape.project_mode, void 0),
   sandbox_recommended: withFallback(
     ProjectConfigStrictShape.sandbox_recommended,
     void 0

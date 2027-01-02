@@ -323,7 +323,7 @@ gate_decide_unbound_bypass() {
     _gate_record_decision_exit=0
     _gate_record_decision="$(gate_require_clean_record && printf cleared)" || _gate_record_decision_exit=$?
     if [ "$_gate_record_decision_exit" -eq 0 ] && [ "$_gate_record_decision" = cleared ]; then
-      exit 0
+      gate_allow_merge
     fi
     case "$_gate_record_decision" in
       *' has no audit record for its head '* \
@@ -359,7 +359,7 @@ gate_deny_unclean_bypass_record() {
   record_verdict="$(jq -r 'if type == "object" and (.verdict | type) == "string" then .verdict else "" end' "$record_file" 2>/dev/null)" || record_verdict=""
   if [ "$record_verdict" = clean ]; then
     gate_require_clean_record
-    exit 0
+    gate_allow_merge
   fi
   gate_emit_deny "PR merge gate: this pull request needs no audit, but an audit of its head ${sha:0:12} ended ${record_verdict:-with a record that does not parse} (${record_file}), and a bypass does not override that verdict. Report it to the user; do not merge. Fix and push the cause, or run the audit again until it ends clean, then retry."
 }

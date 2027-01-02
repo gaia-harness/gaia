@@ -65,6 +65,9 @@
 # (.claude/hooks/lib/audit-bypass-stamp.sh), since no audit run posts one. An
 # audited pull request gets its status from the driver.
 #
+# Where a check allows the merge, a project that works alone can still have the
+# person asked before it runs (pr-merge-audit-check-approval.sh).
+#
 # The merge must name its pull request in a form this gate reads exactly: a
 # bare number, or no positional for the current branch's pull request, as the
 # first and only command in its tool call. Anything else denies
@@ -244,9 +247,11 @@ else
     [ -f "$_library_directory/$_gate_library" ] || { _gate_missing_library=".claude/hooks/lib/$_gate_library"; break; }
   done
 fi
-if [ -z "$_gate_missing_library" ] && [ ! -f "$_repository_root_directory/.gaia/scripts/main-root-lib.sh" ]; then
-  _gate_missing_library='.gaia/scripts/main-root-lib.sh'
-fi
+for _gate_library in main-root-lib.sh main-only-lib.sh; do
+  if [ -z "$_gate_missing_library" ] && [ ! -f "$_repository_root_directory/.gaia/scripts/$_gate_library" ]; then
+    _gate_missing_library=".gaia/scripts/$_gate_library"
+  fi
+done
 if [ -n "$_gate_missing_library" ]; then
   gate_emit_deny "PR merge gate: cannot load ${_gate_missing_library}, so it cannot decide this merge, and it denies. Restore it (it ships with the framework; a missing or corrupted checkout is the usual cause) and retry."
 fi
@@ -256,6 +261,8 @@ for _gate_library in audit-scope.sh audit-base-provenance.sh repo-scope.sh cross
 done
 # shellcheck source=/dev/null
 . "$_repository_root_directory/.gaia/scripts/main-root-lib.sh"
+# shellcheck source=/dev/null
+. "$_repository_root_directory/.gaia/scripts/main-only-lib.sh"
 
 # The rest of the gate lives in more siblings beside this file, loaded in this
 # order:
@@ -263,6 +270,7 @@ done
 #   pr-merge-audit-check-binding.sh  which pull request the merge names, and its audit record
 #   pr-merge-audit-check-bypass.sh   the pull-request record, the bypasses, the bypass stamp
 #   pr-merge-audit-check-review.sh   the PR review an out-of-scope or chore(deps) pull request owes
+#   pr-merge-audit-check-approval.sh the person's approval, asked where every check above allows
 # A gate missing one would decide a merge without what it holds, so each
 # must exist and define its last function once sourced (bash 3.2 can stop part
 # way through a file it cannot parse and carry on), or the gate denies.
@@ -272,6 +280,7 @@ _gate_sibling_spans='
   binding:gate_deny_unclean_bypass_record
   bypass:gate_post_bypass_stamp
   review:gate_require_pr_review
+  approval:gate_allow_merge
 '
 for _gate_sibling_span in $_gate_sibling_spans; do
   _gate_sibling_file="${_gate_sibling_directory}/pr-merge-audit-check-${_gate_sibling_span%%:*}.sh"
@@ -321,7 +330,7 @@ if check_exempt_pr; then
   gate_merge_flags_bind_head "$pr_record_number" "$sha" 'the head this bypass cleared'
   gate_require_ci_where_unenforced "$pr_record_number"
   github_status_cleared || gate_post_bypass_stamp 'skipped: comments, docs or class names only'
-  exit 0
+  gate_allow_merge
 fi
 
 # 3 and 4. These bypasses need a checkout to classify, readable path classes and
@@ -352,7 +361,7 @@ if [ "$scope_ready" -eq 1 ] && gate_resolve_labels; then
     gate_merge_flags_bind_head "$pr_record_number" "$sha" 'the head this bypass cleared'
     gate_require_ci_where_unenforced "$pr_record_number"
     github_status_cleared || gate_post_bypass_stamp 'skipped: out of scope'
-    exit 0
+    gate_allow_merge
   fi
   if { [ -z "$gate_labels" ] || [ "$gate_labels" = app ]; } && check_chore_deps_pr; then
     gate_deny_unclean_bypass_record
@@ -361,7 +370,7 @@ if [ "$scope_ready" -eq 1 ] && gate_resolve_labels; then
     gate_merge_flags_bind_head "$pr_record_number" "$sha" 'the head this bypass cleared'
     gate_require_ci_where_unenforced "$pr_record_number"
     gate_post_bypass_stamp 'skipped: chore(deps) manifest-only'
-    exit 0
+    gate_allow_merge
   fi
 fi
 
@@ -371,4 +380,4 @@ gate_decide_unbound_bypass
 
 # 5. The record check: allows, or prints the deny and exits.
 gate_require_clean_record
-exit 0
+gate_allow_merge

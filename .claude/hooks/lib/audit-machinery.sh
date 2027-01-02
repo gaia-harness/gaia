@@ -30,6 +30,7 @@ AUDIT_MACHINERY_PATHS="$(cat <<'EOF'
 .gaia/scripts/audit-key-lib.sh
 .gaia/scripts/resolve-audit-members.sh
 .claude/hooks/pr-merge-audit-check.sh
+.claude/hooks/pr-merge-audit-check-approval.sh
 .claude/hooks/pr-merge-audit-check-binding.sh
 .claude/hooks/pr-merge-audit-check-bypass.sh
 .claude/hooks/pr-merge-audit-check-github.sh

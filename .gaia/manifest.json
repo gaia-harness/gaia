@@ -110,6 +110,7 @@
     ".claude/hooks/lib/write-programs.sh": "owned",
     ".claude/hooks/local-janitor.sh": "owned",
     ".claude/hooks/ports-session-start.sh": "owned",
+    ".claude/hooks/pr-merge-audit-check-approval.sh": "owned",
     ".claude/hooks/pr-merge-audit-check-binding.sh": "owned",
     ".claude/hooks/pr-merge-audit-check-bypass.sh": "owned",
     ".claude/hooks/pr-merge-audit-check-github.sh": "owned",
