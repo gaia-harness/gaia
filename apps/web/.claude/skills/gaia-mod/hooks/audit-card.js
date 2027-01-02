@@ -72,11 +72,31 @@ const readKinds = ({startedAt, steps}, now) => {
   return {kinds: [...kinds.values()].toSorted(compareKinds), total};
 };
 
+// Each kind's whole percents of the bar. What rounding down leaves over goes to
+// the kinds that lost most by it.
+const readShares = (kinds) => {
+  // Steps overlap, so their times can add up to more than the total.
+  const sum = kinds.reduce((all, {seconds}) => all + seconds, 0) || 1;
+  const shares = kinds.map(({name, seconds}) => {
+    const exact = (seconds / sum) * 100;
+    const percent = Math.floor(exact);
+
+    return {lost: exact - percent, name, percent};
+  });
+  const left = Math.round(shares.reduce((all, {lost}) => all + lost, 0));
+  const topped = new Set(
+    shares.toSorted((first, second) => second.lost - first.lost).slice(0, left)
+  );
+
+  return shares.map((share) => ({
+    name: share.name,
+    percent: share.percent + (topped.has(share) ? 1 : 0),
+  }));
+};
+
 function drawCard($, event, pr, {kinds, total}) {
   const {Box, Text} = $.ui.resolve(event);
   const isTerminal = event.surface === 'terminal';
-  // Steps overlap, so their times can add up to more than the total.
-  const sum = kinds.reduce((all, {seconds}) => all + seconds, 0) || 1;
   const colorOf = (name) => COLORS[name] ?? OTHER_COLOR;
   const styleOf = ({isNow}) =>
     isNow ? {bold: true, color: 'text'} : {dimColor: true};
@@ -108,12 +128,12 @@ function drawCard($, event, pr, {kinds, total}) {
         key: 'bar',
         width: '100%',
       },
-      ...kinds.map(({name, seconds}) =>
+      ...readShares(kinds).map(({name, percent}) =>
         h(Box, {
           backgroundColor: colorOf(name),
           height: '100%',
           key: name,
-          width: `${Math.floor((seconds / sum) * 100)}%`,
+          width: `${percent}%`,
         })
       )
     ),

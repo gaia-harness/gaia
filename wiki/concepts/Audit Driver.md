@@ -139,7 +139,7 @@ Each run posts its findings as one GitHub review. Its body is the run's summary,
 
 ## While it runs
 
-The session that started the audit shows a row above its prompt. It works in the terminal, and is meant to work in Claude Desktop and VS Code too, which nobody has tried yet. Remote Control does not show it.
+The session that started the audit shows a row above its prompt. It works in the terminal and in Claude Desktop, and is meant to work in VS Code too, which nobody has tried yet. Remote Control does not show it.
 
 > Audit of #123: Fix review, 26 min `Details`
 

@@ -48,6 +48,11 @@ drawn() {
   printf ' | %s' "$@"
 }
 
+# expect_text <got> <wanted>
+expect_text() {
+  [ "$1" = "$2" ] || { printf 'wanted: %s\ngot: %s\n' "$2" "$1"; return 1; }
+}
+
 row() {
   printf 'wrap | Audit of #%s | [Details]' "$1"
 }
@@ -58,11 +63,31 @@ row() {
   play "$(started)" "$DRAW" '{"press":"details-123"}' "$DRAW" '{"press":"details-123"}' "$DRAW"
   expect card "$(drawn "${row}[Details]")
 
-$(drawn 'column |  | *Audit of #123* | 26:51 |  | #a78bfa 2% | #60a5fa 14% | #f59e0b 30% | #9ca3af 42% | #2dd4bf 9%' \
+$(drawn 'column |  | *Audit of #123* | 26:51 |  | #a78bfa 3% | #60a5fa 14% | #f59e0b 30% | #9ca3af 43% | #2dd4bf 10%' \
     ' |  | #a78bfa(■) | Brief | 0:52' ' |  | #60a5fa(■) | Review | 4:11' ' |  | #f59e0b(■) | Fixing | 9:02' \
     ' |  | #9ca3af(■) | text(*Waiting for CI*) | text(*12:45*)' ' |  | #2dd4bf(■) | text(*Fix review*) | text(*2:58*)' "${row}[Hide details]")
 
 $(drawn "${row}[Details]")"
+}
+
+# shares <step>...: the widths of the bar for those steps, in its order.
+shares() {
+  progress "$SESSION" 123 5000 0 "$@"
+  play "$(started)" "$DRAW" '{"press":"details-123"}' "$DRAW"
+  grep -oE '#[0-9a-f]{6} [0-9]+%' <<<"$output" | sed 's/.* //; s/%//' | paste -sd' ' -
+}
+
+@test "the parts of the bar add up to exactly 100 percent from the first second on" {
+  local widths
+  widths="$(shares Brief:104:99 Review:99:57 "Waiting for CI:57:52" Checks:52:40 Fixing:32)"
+  expect_text "$widths" "5 44 5 13 33"
+  widths="$(shares Brief:5000:4999 Review:4999:2999 Judge:2999:2998 Fixing:2998:998)"
+  expect_text "$widths" "0 50 0 50"
+  widths="$(shares Brief:30:20 Review:20:10 Fixing:10)"
+  expect_text "$widths" "34 33 33"
+  # No second has passed yet.
+  widths="$(shares Review:0)"
+  expect_text "$widths" "0"
 }
 
 @test "the row names the CI wait only when nothing else runs, and between two steps the one that ended last" {
