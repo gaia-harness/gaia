@@ -4,7 +4,8 @@
 # script is missing from the checkout, and the refusal gives the way out.
 # A session that leaves a worktree keeps that worktree's registrations, so a
 # script only that branch has is then missing. The merge check is the exception:
-# without its script only a merge is refused (pr-merge-audit-check-registration.bats).
+# without its script only a command whose text names `gh pr merge` is refused
+# (pr-merge-audit-check-registration.bats).
 #
 # Assertion style: .claude/rules/bats-assertions.md.
 

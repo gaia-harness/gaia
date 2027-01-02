@@ -97,7 +97,7 @@ gaia_hook_command_rooting_commands() {
 #   at all; 1 when it is a relative path. A leading BARE interpreter word (one
 #   carrying no `/`, `$`, `"` and not itself ending in `.sh`) is dropped first,
 #   so `bash <path>` is judged on <path>. So is the prefix that saves the hook's
-#   input for a fallback (wiki/concepts/Claude Hooks.md, `## Adding hooks`).
+#   input for a fallback, as the pr-merge-audit-check.sh registration does.
 _gaia_hookrooting_head_is_anchored() {
   local hook_command="$1" first rest
   # shellcheck disable=SC2016 # the literal text of a registration, not expanded
