@@ -67,8 +67,8 @@ const readNudges = async ($, root, flags, timeoutMs) => {
   return JSON.parse(stdout);
 };
 
-// Claude Code checks each use of `$`, and only follows it into functions at the
-// top of this file, so what these share is kept here too.
+// Claude Code checks each use of `$`, and in this file follows it only into
+// functions at the top, so what these share is kept here too.
 let currentNudges = [];
 let isRefreshing = false;
 // A turn can change what the running refresh has already read.

@@ -15,7 +15,7 @@ let reportedWindows = [];
 // What `rate-limits.sh levels` prints, or undefined while it cannot be read.
 let levels;
 let levelsReading;
-// One entry per window this session has shown, told or asked something about.
+// What this session has shown, told or been answered about each window.
 let windowChoices = [];
 
 // The checkout comes from the plugin's own folder, since this file also runs
@@ -56,7 +56,6 @@ async function readLevels($) {
   }
 }
 
-// Takes the figures of one of Claude Code's reports.
 export async function keepReport($, {changed, rateLimits}) {
   reportedWindows = rateLimits;
 
