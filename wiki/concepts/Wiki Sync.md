@@ -52,7 +52,7 @@ If the file is missing, the drift count covers the whole history and the first `
 
 ## Cost
 
-The nudge costs no tokens: it is a statusline segment, not an injection.
+The nudge costs no tokens: it is drawn on the screen, not injected.
 
 The sync stage of `/gaia-wiki` is where the real cost lives. Two-pass design keeps it bounded:
 

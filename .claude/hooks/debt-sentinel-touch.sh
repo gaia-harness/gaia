@@ -1,8 +1,8 @@
 #!/bin/bash
 # PostToolUse Bash hook: after a real debt-count-mutating `gh` command for THIS
 # repo, set the debt-count staleness sentinel so the open `tech-debt` count
-# recomputes on the next statusline tick instead of waiting on the refresher's
-# own TTL. Five commands mutate the count: `gh issue create` (a new issue, e.g. a
+# recomputes on the refresher's next run instead of waiting on its own TTL.
+# Five commands mutate the count: `gh issue create` (a new issue, e.g. a
 # tech-debt issue filed by hand in the main session), `gh pr merge` (a
 # `/gaia-debt` fix PR closing its `Closes #N` issue), `gh issue close` (a
 # tech-debt issue closed directly, e.g. decided wontfix or obsolete),

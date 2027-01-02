@@ -4,7 +4,7 @@
 # defines one function and runs nothing at source time.
 
 # gaia_nudges_read_setup <gaia-directory> <state-root>
-# Sets setup_complete, `true` only when this checkout can have nudges, and
+# Sets setup_complete, `true` only when setup finished and none runs now, and
 # setup_pending_count, the setup choices still open, in the caller's scope.
 # shellcheck disable=SC2034 # the caller reads setup_complete
 gaia_nudges_read_setup() {

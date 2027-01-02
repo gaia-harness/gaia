@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-07-01
-updated: 2027-01-01
+updated: 2027-01-02
 tags: [concept, claude, hooks]
 ---
 

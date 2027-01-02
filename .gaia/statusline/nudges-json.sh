@@ -11,9 +11,8 @@
 # the mod draws them in every other app whatever it says. `command` has no
 # leading slash, and is null for a nudge that only informs.
 #
-# --refresh first runs the two background refreshers to their end, as a
-# statusline render starts them. They reach the network, and return at once
-# when nothing is due.
+# --refresh first runs the two background refreshers to their end. They reach
+# the network, and return at once when nothing is due.
 #
 # Exits 1 and prints nothing when the list cannot be read.
 
