@@ -36,7 +36,7 @@ It prints `OPEN <count>` and the comments nobody has answered yet.
 
 Style, preference and hardening against what cannot happen are `kept`.
 
-**A security comment** that is right is `fixed`. When this change cannot fix it, stop for the user, or park with nobody present: `bash .gaia/scripts/autonomy-park.sh --reason question --pr <N> --detail "A Copilot security comment waits for a decision."` Never file it, and write nothing about it in public beyond what step 3 posts.
+**A security comment** that is right is `fixed`. When this change cannot fix it, stop for the user, or park with nobody present: `bash .gaia/scripts/autonomy-park.sh --reason question --pr <N> --detail "A Copilot security comment waits for a decision."` Never file it, and write nothing about it in public beyond what step 3 posts. Resolving its thread does not hide it: Copilot's public overview repeats each comment.
 
 ## 3. Fix, then answer
 
