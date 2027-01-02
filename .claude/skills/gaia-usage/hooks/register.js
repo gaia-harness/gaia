@@ -122,8 +122,8 @@ const startedCommands = new Set();
 //
 // Claude Desktop holds every command until the person's first message and shows
 // none of them, so presses before it would all run after an unrelated message.
-// It starts the session only when the person types, and a mod cannot read its
-// prompt box, so filling in the command there could overwrite their text.
+// A mod reads a prompt box that Claude Code does not draw as empty, so filling
+// in the command there instead could overwrite the person's text.
 const isDrawnOn = (surface) =>
   surface === 'terminal' ? current.place === 'buttons' : hasTurnEnded;
 

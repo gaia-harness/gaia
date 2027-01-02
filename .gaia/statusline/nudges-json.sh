@@ -44,7 +44,8 @@ if command -v gaia_is_linked_worktree >/dev/null 2>&1 && gaia_is_linked_worktree
   is_worktree="true"
 fi
 
-# The main checkout's own copies, because each writes the cache beside itself.
+# The main checkout's own copies, because check-updates.sh measures the files of
+# the checkout it sits in.
 if [ "$is_refresh" = "true" ] && [ "$is_worktree" != "true" ]; then
   for refresher in check-updates.sh debt-count-refresh.sh; do
     if [ -x "$state_root/.gaia/scripts/$refresher" ]; then
