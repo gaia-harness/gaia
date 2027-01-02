@@ -24,7 +24,7 @@ export const instructionsFor = (
  * Skill tool, so it cannot load Claude Code's own skill on mods, and a call
  * whose Bash is limited to git cannot run `curl`.
  */
-export const CLAUDE_CODE_ANSWERS = `Never search Claude Code's installed program to learn how Claude Code behaves: it is hundreds of megabytes, and one search can take minutes. If your Bash can run \`curl\`, download one of these and search that:
+export const CLAUDE_CODE_ANSWERS = `Never search Claude Code's installed program to learn how Claude Code behaves: it is hundreds of megabytes, and one search can take minutes. If your Bash can run \`curl\`, download one of these into \`$TMPDIR\` or the scratch folder your prompt names, never into the checkout, and search that:
 - Hooks, settings and everything else: the pages that https://code.claude.com/docs/llms.txt lists.
 - The mod API and each hook's input: https://raw.githubusercontent.com/anthropics/claude-code/v<version>/mods/types/claude-code.d.ts, with the version that \`claude --version\` prints.
 When you cannot get the answer this way, say in your result what you could not confirm, and go on.
