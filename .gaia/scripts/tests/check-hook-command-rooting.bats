@@ -62,6 +62,7 @@ fixture_with() {
   for commands_json in \
     '["\"$(git rev-parse --show-toplevel 2>/dev/null || printf %s \"${CLAUDE_PROJECT_DIR:-.}\")/.claude/hooks/block-rm-rf.sh\""]' \
     '["/opt/gaia/.claude/hooks/block-rm-rf.sh"]' \
+    '["i=$(cat); printf %s \"$i\" | \"$(git rev-parse --show-toplevel)/.claude/hooks/a.sh\"; exit 0"]' \
     '["echo hi"]'; do
     root="$(fixture_with "$commands_json")"
     run gaia_check_hook_command_rooting "$root"
@@ -73,10 +74,11 @@ fixture_with() {
 @test "a bare repo-relative command is caught" {
   local row commands_json named unnamed root
   for row in \
-    '[".claude/hooks/block-rm-rf.sh"]|block-rm-rf.sh|' \
-    '["bash .gaia/statusline/gaia-statusline.sh"]|gaia-statusline.sh|' \
-    '["\"$(git rev-parse --show-toplevel)/.claude/hooks/a.sh\"", ".claude/hooks/b.sh", "/abs/.claude/hooks/c.sh"]|b.sh|a.sh'; do
-    IFS='|' read -r commands_json named unnamed <<<"$row"
+    '[".claude/hooks/block-rm-rf.sh"]@block-rm-rf.sh@' \
+    '["bash .gaia/statusline/gaia-statusline.sh"]@gaia-statusline.sh@' \
+    '["i=$(cat); printf %s \"$i\" | tools/session-guard.sh; exit 0"]@session-guard.sh@' \
+    '["\"$(git rev-parse --show-toplevel)/.claude/hooks/a.sh\"", ".claude/hooks/b.sh", "/abs/.claude/hooks/c.sh"]@b.sh@a.sh'; do
+    IFS='@' read -r commands_json named unnamed <<<"$row"
     root="$(fixture_with "$commands_json")"
     run gaia_check_hook_command_rooting "$root"
     [ "$status" -ne 0 ] || { echo "row $named: passed"; return 1; }

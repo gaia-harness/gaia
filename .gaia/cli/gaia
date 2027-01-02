@@ -57110,6 +57110,7 @@ var RECOGNIZED_ROOT_PREFIXES = [
   "${CLAUDE_PROJECT_DIR}/",
   "$CLAUDE_PROJECT_DIR/"
 ];
+var SAVED_INPUT_PREFIX = 'i=$(cat); printf %s "$i" | ';
 var ASSIGNMENT = /^[A-Z_]\w*=/i;
 var COMMAND_TERMINATORS = /* @__PURE__ */ new Set(["\n", "&", ";", "|"]);
 var skipPast = (text, start, closer) => {
@@ -57188,7 +57189,9 @@ var classifyToken = (token, viaInterpreter) => {
   return { kind: "relative", token };
 };
 var readScriptReference = (command) => {
-  const words2 = splitCommandWords(command);
+  const words2 = splitCommandWords(
+    command.startsWith(SAVED_INPUT_PREFIX) ? command.slice(SAVED_INPUT_PREFIX.length) : command
+  );
   let index = 0;
   while (ASSIGNMENT.test(words2[index] ?? "")) index += 1;
   const viaInterpreter = INTERPRETERS.has(words2[index] ?? "");
