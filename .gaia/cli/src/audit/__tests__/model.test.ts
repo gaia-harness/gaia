@@ -141,7 +141,7 @@ describe('shapeArguments', () => {
     }
   );
 
-  test('a merge base with no CLAUDE.md and no rules appends no instructions', () => {
+  test('a call given no instructions file appends none', () => {
     expect(
       shapeArguments(spec(), {
         auditFolder: '/audit',

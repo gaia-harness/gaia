@@ -1,7 +1,7 @@
 import {describe, expect, test} from 'vitest';
 import type {Effects} from '../effects.js';
 import {runFix} from '../fix.js';
-import {baseInstructions} from '../instructions.js';
+import {baseInstructions, CLAUDE_CODE_ANSWERS} from '../instructions.js';
 import {fakeEffects, ok} from './fake-effects.js';
 import {
   AUDIT,
@@ -99,6 +99,16 @@ describe('the rules an audit call is given', () => {
     const {root} = included(['apps/web/app/routes/a.tsx', 'scripts/a.sh']);
 
     expect(root).toEqual(new Set([...ROOT_ALWAYS, '.claude/rules/shell.md']));
+  });
+
+  test('say where to look up Claude Code, for every call', () => {
+    const {all, root} = baseInstructions(effects(), {
+      changedFiles: [],
+      machineryRoot: MACHINERY,
+    });
+
+    expect(all).toContain(CLAUDE_CODE_ANSWERS);
+    expect(root).toContain(CLAUDE_CODE_ANSWERS);
   });
 
   test("hold a rule that only an audit fix's commit brings into the range", async () => {
