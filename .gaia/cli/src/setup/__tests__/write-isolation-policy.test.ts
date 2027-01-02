@@ -138,7 +138,7 @@ describe('setup write-isolation-policy', () => {
         args: ['sometimes'],
         existing: `${JSON.stringify({some_future_key: 'x', version: 1}, undefined, 2)}\n`,
         exit: EXIT_CODES.UNKNOWN_SUBCOMMAND,
-        messages: ['unrecognized isolation policy'],
+        messages: ['unrecognized value'],
         name: 'exits non-zero on an unrecognized value and leaves the file byte-identical',
       },
     ].map((row) => [row.name, row] as const)
@@ -160,7 +160,7 @@ describe('setup write-isolation-policy', () => {
     [
       {
         args: ['sometimes'],
-        message: 'unrecognized isolation policy',
+        message: 'unrecognized value',
         name: 'an unrecognized value creates no file when none existed',
       },
       {

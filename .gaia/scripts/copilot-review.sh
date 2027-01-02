@@ -22,7 +22,8 @@
 # and collaborators, and your own. A security comment that was not fixed is marked `checked`, which
 # does not say whether it was right, because anyone can read the mark.
 #
-# The request names no effort level, so the repository's setting on GitHub decides.
+# The request names no effort level, so GitHub picks it: a level in the person's
+# own Copilot settings comes before the repository's.
 #
 # Exit: 0 done (OFF and REVIEWED included), 1 GitHub refused or could not be
 # read, 2 usage, 3 NO_REVIEW.
@@ -259,7 +260,7 @@ show_rate() {
     | def count($outcome): [$answers[] | select(. == $outcome)] | length;
       count("fixed") as $fixed | count("filed") as $filed | count("kept") as $kept | count("wrong") as $wrong
     | ($fixed + $filed + $kept + $wrong) as $judged
-    | "Copilot answered on \($found) pull requests and made \($answers | length) comments.",
+    | "Copilot responded on \($found) pull requests and made \($answers | length) comments.",
       "fixed \($fixed), filed \($filed), kept \($kept), wrong \($wrong)",
       (if $judged == 0 then "No comment has an answer to count."
        else "Right: \(percent($fixed + $filed + $kept; $judged)). Led to a change or an issue: \(percent($fixed + $filed; $judged))." end),

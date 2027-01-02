@@ -11,6 +11,7 @@ const REPOSITORY_POLICY_VERBS = [
   'runs-on-pull-request',
   'enable-delete-branch',
   'warn-existing-tools',
+  'write-copilot-review',
   'write-isolation-policy',
   'write-sandbox-recommendation',
 ] as const;
