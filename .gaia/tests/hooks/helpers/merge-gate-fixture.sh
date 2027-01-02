@@ -14,10 +14,10 @@
 # sandbox's bare origin (the catch-up fixture) unless GH_STUB_BASE_TIP names one,
 # and GH_STUB_FAIL_BRANCHES / GH_STUB_HANG_BRANCHES fail or hang only that
 # endpoint; the rules of a branch answer that it has none, and
-# `gh api graphql`, the read of the default branch's .gaia/project.json, answers
-# from the bare origin's own HEAD unless a case plants graphql-fails;
 # mgf_on_a_free_plan makes them answer as GitHub does where it offers the
-# repository no required checks; any other `gh api` answers from the statuses file through the
+# repository no required checks; `gh api graphql`, the read of the default
+# branch's .gaia/project.json, answers from the bare origin's own HEAD unless a
+# case plants graphql-fails; any other `gh api` answers from the statuses file through the
 # caller's `--jq`, as GitHub's list endpoint would.
 #
 # The directive below: `status` and `output` are set by bats' own `run`, which

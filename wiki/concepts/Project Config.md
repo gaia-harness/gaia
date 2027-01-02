@@ -40,7 +40,7 @@ One write is not a CLI command: `/setup-gaia` removes stale `not-applicable` ent
 
 ## Readers
 
-The statusline refresher reads `fitness_commit_threshold` each time it recomputes the `/gaia-fitness` nudge. `/setup-gaia` reads the sandbox recommendation to decide whether a machine is asked about the sandbox. The isolation policy is also read at the start of work that cuts a branch or worktree. `gaia setup drift` reads `setup_decisions` to report the undecided setup features, and `/setup-gaia` uses that to route owed phases. The merge hook reads `project_mode` and `merge_approval` from the default branch's copy as last fetched, and asks before the merge when that copy does not parse.
+The statusline refresher reads `fitness_commit_threshold` each time it recomputes the `/gaia-fitness` nudge. `/setup-gaia` reads the sandbox recommendation to decide whether a machine is asked about the sandbox. The isolation policy is also read at the start of work that cuts a branch or worktree. `gaia setup drift` reads `setup_decisions` to report the undecided setup features, and `/setup-gaia` uses that to route owed phases. The merge hook reads `project_mode` and `merge_approval` from the default branch's copy, and asks before the merge when it cannot read that copy.
 
 ### Toggles in shipped workflows
 

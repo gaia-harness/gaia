@@ -8,7 +8,7 @@
 # other sibling but the review one define.
 #
 # The setting is two keys of .gaia/project.json: only project_mode "solo" with
-# merge_approval true turns the question on. A file that does not parse asks too.
+# merge_approval true turns the question on. A file the gate cannot read asks too.
 #
 # What it does not catch: a merge through `gh api`, which this gate never sees,
 # and a default branch renamed on GitHub while this clone's origin/HEAD still
@@ -95,12 +95,13 @@ gate_merges_without_approval() {
   [ "$(bash "$tree_root/.gaia/scripts/chore-deps-skip.sh" "$pr_record_title" <<<"$pr_record_files" 2>/dev/null)" = true ]
 }
 
-# gate_allow_merge: end the gate on a merge it allows, and exit. It prints
-# nothing, or the `ask` that puts the merge to the person. When gh cannot
-# describe the pull request, the question goes out without its title and link.
-# A prompt can stay open for hours, and this gate does not run again when the
-# person answers it, so a merge that would be asked about must name its head:
-# GitHub then refuses it if a push moved the branch in the meantime.
+# gate_allow_merge: end the gate on a merge it allows, and exit.
+# It prints nothing, or the `ask` that puts the merge to the person. When gh
+# cannot describe the pull request, the question goes out without its title and
+# link. A prompt can stay open for hours, and this gate does not run again when
+# the person answers it, so a merge that would be asked about is denied until it
+# names its head: GitHub then refuses it if a push moved the branch in the
+# meantime.
 # In a headless session Claude Code refuses the call and Claude reads the same
 # text, so the text names no button: their labels also differ between the
 # terminal and Claude Desktop.
