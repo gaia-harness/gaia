@@ -175,6 +175,7 @@
     ".claude/skills/gaia/references/cleanse/research.md": "owned",
     ".claude/skills/gaia/references/cleanse/verification-round.md": "owned",
     ".claude/skills/gaia/references/codify.md": "owned",
+    ".claude/skills/gaia/references/copilot-review.md": "owned",
     ".claude/skills/gaia/references/cost-record.md": "owned",
     ".claude/skills/gaia/references/debt.md": "owned",
     ".claude/skills/gaia/references/debt/design-pass.md": "owned",
@@ -344,6 +345,7 @@
     ".gaia/scripts/classifier/ky-client.mjs": "owned",
     ".gaia/scripts/cleanse/cross-file-blocks.mjs": "owned",
     ".gaia/scripts/cleanse/cross-file-candidates.mjs": "owned",
+    ".gaia/scripts/copilot-review.sh": "owned",
     ".gaia/scripts/debt-backlog-lib.sh": "owned",
     ".gaia/scripts/debt-backlog.sh": "owned",
     ".gaia/scripts/debt-batch-budget-offer-lib.sh": "owned",
@@ -904,7 +906,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2027-01-02T15:14:17.087Z",
+  "generated": "2027-01-02T18:29:15.299Z",
   "regions": [],
   "version": "2.5.2"
 }
