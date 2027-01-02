@@ -215,6 +215,14 @@ only_a_review_is_missing() {
   [ "$DECLARED_REQUIRED" = "[]" ] && [ -z "$REQUIRED_WORKFLOWS" ]
 }
 
+# 0 when the review holds the merge after CI has passed. GitHub reports BLOCKED
+# for a check that still runs too, so a BLOCKED read before the checks were does
+# not prove that requested changes hold anything: read the pull request again.
+review_still_holds() {
+  [ "$review_decision" = REVIEW_REQUIRED ] && return 0
+  [ "$(read_state | cut -f4)" = CHANGES_REQUESTED ]
+}
+
 # Prints `<run id> <job id> <check name>` for each required check GitHub still
 # lists as unfinished although the Actions run behind it has ended. GitHub can
 # finish a job and never mark its check completed, and then no wait sees it

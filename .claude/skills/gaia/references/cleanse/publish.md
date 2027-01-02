@@ -35,4 +35,4 @@ Otherwise:
    gh pr merge <N> --squash --delete-branch --auto --match-head-commit <full head sha>
    ```
 
-5. Run `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --attempts 20` and do what that page's `## Post-merge verification before cleanup` says for its verdict. Every verdict but `CONFLICTING`, `STALE_CHECK` and an `AWAITING_REVIEW` with requested changes not yet made ends the run.
+5. Run `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --attempts 20` and do what that page's `## Post-merge verification before cleanup` says for its verdict. Every verdict but `CONFLICTING` and `STALE_CHECK` ends the run.

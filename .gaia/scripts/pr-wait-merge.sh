@@ -396,7 +396,7 @@ while [ "$attempt" -lt "$ATTEMPTS" ]; do
 
   # Not under --until-green, whose callers act on CI alone: the audit waits for
   # green before anybody is asked to review.
-  if [ "$UNTIL_GREEN" -eq 0 ] && only_a_review_is_missing; then
+  if [ "$UNTIL_GREEN" -eq 0 ] && only_a_review_is_missing && review_still_holds; then
     verdict="AWAITING_REVIEW"
     break
   fi

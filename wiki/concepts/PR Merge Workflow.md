@@ -258,7 +258,7 @@ bash .gaia/scripts/pr-wait-merge.sh --pr <N>
 - `TIMEOUT` (5): the pull request is still open. Say so, and do not switch off the branch.
 - `CLOSED` (6): report that it closed without merging.
 - `STALE_CHECK` (7): GitHub lost track of a finished CI job, so no wait can succeed. Run the command the script prints, for one job of each run, then wait again; GitHub refuses a second job of a run that is going, so it comes back stale after the first finishes. When a check you restarted comes back stale, stop and report it.
-- `AWAITING_REVIEW` (9): nothing the branch requires of CI is missing, and GitHub requires a review. When the script says that a reviewer asked for changes and some are not made yet, first cancel a queued merge with `gh pr merge <N> --disable-auto`, so GitHub cannot merge a head the audit has not seen. Then make the changes, push, and go through steps 2 and 3 of [[#Conflict found mid-wait]]. Otherwise report it as **Approval by a teammate** (`### 4. Merge`) says, and stop: neither another wait nor another merge command changes it.
+- `AWAITING_REVIEW` (9): nothing the branch requires of CI is missing, and GitHub requires a review. Report it as **Approval by a teammate** (`### 4. Merge`) says, and stop: neither another wait nor another merge command changes it. When the script says that a reviewer asked for changes, report instead who asked for what, and offer to make what is not done yet.
 - Exit 2: report what could not be read, and claim nothing about the pull request's state.
 
 ### Conflict found mid-wait

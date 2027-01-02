@@ -68,7 +68,7 @@ opening() {
   bullet=$(ending 'A pull request that only waits for a review on GitHub')
   [[ "$bullet" == *'`AWAITING_REVIEW`'* ]] || return 1
   [[ "$bullet" == *'Park nothing'* ]] || return 1
-  [[ "$bullet" == *"steps 2 to 4 of the no-progress ending above, with \`--every-session\` added"* ]] || return 1
+  [[ "$bullet" == *'read the comments again'*'steps 2 to 4 of the no-progress ending above'*'`--every-session`'*'`withheld`'* ]] || return 1
   bullet=$(ending 'A merge the person did not approve')
   [[ "$bullet" == *'nobody present'*'autonomy-park.sh --reason merge-ready --pr <pr>'*'steps 2 to 4'* ]] || return 1
   before_merge=$(grep -F '**Before a merge that is put to the person**' "$COMMAND_FILE")

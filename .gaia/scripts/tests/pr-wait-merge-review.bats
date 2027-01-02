@@ -20,6 +20,57 @@ open_with_review() { # <mergeable> <review decision>
   printf 'OPEN\t%s\tmain\t%s' "$1" "$2"
 }
 
+# stub_view_records <json> ...: the n-th `gh pr view` answers the n-th record, and
+# the last one from then on. Like gh, it runs the caller's --jq over only the
+# fields the caller's --json names. Call it after stub_required, which answers the rest.
+stub_view_records() {
+  printf '%s\n' "$@" >"$TEMPORARY_DIRECTORY/records.jsonl"
+  rm -f "$TEMPORARY_DIRECTORY/argv.log"
+  mv "$TEMPORARY_DIRECTORY/bin/gh" "$TEMPORARY_DIRECTORY/gh-other"
+  cat >"$TEMPORARY_DIRECTORY/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+[ "$1 $2" = "pr view" ] || exec bash "$STUB_DIRECTORY/gh-other" "$@"
+printf '%s\n' "$*" >>"$STUB_DIRECTORY/argv.log"
+record=$(sed -n "$(grep -c 'pr view' "$STUB_DIRECTORY/argv.log")p" "$STUB_DIRECTORY/records.jsonl")
+[ -n "$record" ] || record=$(tail -n 1 "$STUB_DIRECTORY/records.jsonl")
+while [ "$#" -gt 0 ]; do
+  case "$1" in --json) fields="$2" ;; --jq) filter="$2" ;; esac
+  shift
+done
+jq -c --arg fields "$fields" '($fields | split(",")) as $names | with_entries(select(.key as $key | $names | index($key)))' <<<"$record" | jq -r "$filter"
+EOF
+  chmod +x "$TEMPORARY_DIRECTORY/bin/gh"
+}
+
+# The record of an open pull request into main.
+view_record() { # <merge state> <review decision> <draft>
+  jq -cn --arg merge_state "$1" --arg review "$2" --argjson draft "$3" \
+    '{state: "OPEN", mergeable: "MERGEABLE", baseRefName: "main", isDraft: $draft, mergeStateStatus: $merge_state, reviewDecision: $review}'
+}
+
+@test "the wait asks GitHub for every field the review verdict reads, with and without --repo" {
+  local arguments
+  for arguments in '' '--repo owner/name'; do
+    stub_required '' "$TWO_DECLARED" '' "$BOTH_PASSED"
+    stub_view_records "$(view_record BLOCKED CHANGES_REQUESTED false)"
+    # shellcheck disable=SC2086 # no argument or two
+    run --separate-stderr bash "$WAIT" --pr 7 --interval 0 $arguments
+    [ "$output" = AWAITING_REVIEW ] || { echo "'$arguments': $output $stderr"; return 1; }
+    stub_required '' "$TWO_DECLARED" '' "$BOTH_PASSED"
+    stub_view_records "$(view_record BLOCKED REVIEW_REQUIRED true)"
+    # shellcheck disable=SC2086
+    run --separate-stderr bash "$WAIT" --pr 7 --interval 0 --attempts 2 $arguments
+    [ "$output" = TIMEOUT ] || { echo "draft, '$arguments': $output"; return 1; }
+  done
+}
+
+@test "requested changes that no longer block once CI has passed do not end the wait" {
+  stub_required '' "$TWO_DECLARED" '' "$BOTH_PASSED"
+  stub_view_records "$(view_record BLOCKED CHANGES_REQUESTED false)" "$(view_record CLEAN CHANGES_REQUESTED false)"
+  run --separate-stderr bash "$WAIT" --pr 7 --interval 0 --attempts 2
+  [ "$output" = TIMEOUT ] || { echo "$output"; return 1; }
+}
+
 @test "once CI has passed and only a review is missing, the wait ends at the first read with exit 9" {
   stub_required "$(open_with_review MERGEABLE REVIEW_REQUIRED)" "$TWO_DECLARED" '' "$BOTH_PASSED"
   run --separate-stderr bash "$WAIT" --pr 7 --interval 0
