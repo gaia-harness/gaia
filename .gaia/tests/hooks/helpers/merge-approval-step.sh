@@ -57,7 +57,8 @@ run_step() {
   run --separate-stderr bash -c '
     set -uo pipefail
     command_line="$1" tree_root="$2" _gate_payload_cwd="$2" _repository_root_directory="$3"
-    gate_scope_note="" gate_arm_note=""
+    gate_scope_note="" gate_arm_note="" _gate_tree="$2"
+    _gate_park_or_report() { printf "%s" "$1"; }
     hooks="$3/.claude/hooks"
     cd "$2" || exit 9
     . "$3/.gaia/scripts/autonomy-lib.sh"

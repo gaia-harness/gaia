@@ -2,8 +2,7 @@
 # shellcheck disable=SC2016 # the gh stub source is literal text, not an expansion
 # Flow test: a session that gave up on a pull request records it, and the
 # picker skips that pull request in the same session until its head or its
-# last-updated time moves; any other session is offered it, unless the record was
-# written for every session.
+# last-updated time moves.
 #
 # The writer and the picker run through their entry points against a throwaway
 # git checkout. `gh` is a stub on PATH: `pr list` serves $GH_PRS (four tab

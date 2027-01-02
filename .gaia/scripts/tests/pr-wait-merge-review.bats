@@ -71,6 +71,14 @@ view_record() { # <merge state> <review decision> <draft>
   [ "$output" = TIMEOUT ] || { echo "$output"; return 1; }
 }
 
+@test "on a branch that requires no check, requested changes that stop blocking leave the wait to run its bound" {
+  stub_required '' '' '' '[]'
+  stub_view_records "$(view_record BLOCKED CHANGES_REQUESTED false)" "$(view_record CLEAN APPROVED false)" \
+    "$(view_record CLEAN APPROVED false | jq -c '.state = "MERGED"')"
+  run --separate-stderr bash "$WAIT" --pr 7 --interval 0 --attempts 3
+  [ "$output" = MERGED ] || { echo "$output $stderr"; return 1; }
+}
+
 @test "once CI has passed and only a review is missing, the wait ends at the first read with exit 9" {
   stub_required "$(open_with_review MERGEABLE REVIEW_REQUIRED)" "$TWO_DECLARED" '' "$BOTH_PASSED"
   run --separate-stderr bash "$WAIT" --pr 7 --interval 0

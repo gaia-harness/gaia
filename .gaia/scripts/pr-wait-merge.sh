@@ -46,7 +46,7 @@
 #   9   AWAITING_REVIEW
 #                     a wait for the merge itself: everything the branch requires
 #                     of CI has passed, and GitHub still requires a review, or
-#                     holds the merge because a reviewer asked for changes. An
+#                     blocks the merge after a reviewer asked for changes. An
 #                     absent GAIA-Audit does not hold it, as it does not hold GREEN
 #   2   a refusal rather than a verdict: a usage error, no gh on PATH, or a gh
 #       that never answered across the whole bound (see $reads_ok below)
@@ -401,8 +401,9 @@ while [ "$attempt" -lt "$ATTEMPTS" ]; do
     break
   fi
 
-  # Read once and held, so a branch that requires nothing can never turn green.
-  if [ "$DECLARED_REQUIRED" = "[]" ] && [ -z "$REQUIRED_WORKFLOWS" ]; then
+  # Read once and held, so a branch that requires nothing can never turn green. A
+  # wait for the merge itself goes on: that branch can still merge.
+  if [ "$UNTIL_GREEN" -eq 1 ] && [ "$DECLARED_REQUIRED" = "[]" ] && [ -z "$REQUIRED_WORKFLOWS" ]; then
     if [ "$WHERE_UNENFORCED" -eq 1 ]; then
       # The rules may have been read only after the test at the top of this
       # attempt failed, and rules that are offered leave nothing to stand in for.
@@ -488,9 +489,8 @@ case "$verdict" in
     ;;
   AWAITING_REVIEW)
     if [ "$review_decision" = CHANGES_REQUESTED ]; then
-      printf '%s: nothing the branch requires of CI is missing on PR #%s, and a reviewer asked\n' "$PROGRAM_NAME" "$PR" >&2
-      printf 'for changes, so waiting longer changes nothing until they approve it or their\n' >&2
-      printf 'review is dismissed.\n' >&2
+      printf '%s: nothing the branch requires of CI is missing on PR #%s, but GitHub blocks the\n' "$PROGRAM_NAME" "$PR" >&2
+      printf 'merge, and a reviewer asked for changes. Waiting longer changes neither.\n' >&2
       exit 9
     fi
     printf '%s: nothing the branch requires of CI is missing on PR #%s, and GitHub requires\n' "$PROGRAM_NAME" "$PR" >&2

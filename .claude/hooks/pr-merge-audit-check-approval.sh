@@ -8,8 +8,10 @@
 # other sibling but the review one define.
 #
 # The setting is two keys of .gaia/project.json. With merge_approval true,
-# project_mode "solo" turns the question on for each merge, and "team" only for one
-# with --admin. A file the gate cannot read asks too.
+# project_mode "solo" turns the question on for each merge. With "team" GitHub holds
+# the merge for a teammate's review, so the gate asks only about a merge with
+# --admin, which goes past that, and about one that GitHub does not hold. A file
+# the gate cannot read asks too.
 #
 # What it does not catch: a merge through `gh api`, which this gate never sees,
 # and a default branch renamed on GitHub while this clone's origin/HEAD still
@@ -96,45 +98,61 @@ gate_merges_without_approval() {
   [ "$(bash "$tree_root/.gaia/scripts/chore-deps-skip.sh" "$pr_record_title" <<<"$pr_record_files" 2>/dev/null)" = true ]
 }
 
+# gate_review_holds_the_merge: does GitHub hold the merge until somebody other
+# than the author approves it, or has somebody approved it? GitHub gives no review
+# decision where neither a branch rule nor a ruleset requires a review. Requested
+# changes do not count: GitHub reports them where nothing holds the merge too.
+gate_review_holds_the_merge() {
+  case "$(gh pr view ${GAIA_GH_MERGE_REFERENCE:+"$GAIA_GH_MERGE_REFERENCE"} --json reviewDecision --jq .reviewDecision 2>/dev/null)" in
+    REVIEW_REQUIRED | APPROVED) return 0 ;;
+  esac
+  return 1
+}
+
 # gate_settle_approval: decide whether this merge goes to the person, and end the
 # gate where that needs no question. It allows a command that only cancels a
 # queued merge. It denies a merge that would be asked about but names no head: a
 # prompt can stay open for hours, and this gate does not run again when the
 # person answers it, so GitHub has to refuse the merge if a push moved the branch
-# in the meantime. While the autonomy switch is live it denies --admin where the
-# setting is `team` or unreadable, since nobody is there to answer. Otherwise it
-# sets gate_approval to `none`, or to why the person is asked: `solo`, `admin` or
-# `unreadable`.
+# in the meantime. Otherwise it sets gate_approval to `none`, or to why the person
+# is asked: `solo`, `admin`, `unheld` or `unreadable`.
 # A bypass calls it before it posts its status and marks a draft ready, so a
 # command refused or ended here does neither. gate_allow_merge calls it too, for
 # every merge that posts nothing.
 #
-# In a project that works as a team GitHub holds the merge for a teammate's
-# review, and only --admin, which gh suggests when GitHub refuses, goes past it.
+# While the autonomy switch is live nobody can answer, so it denies what only a
+# person can decide: any merge with --admin, and a merge without a teammate's
+# approval where the setting is `team` or cannot be read. Every other merge goes
+# on, because may_merge true let it come this far.
 gate_approval=''
 gate_settle_approval() {
   local setting live=0 pull_request
   [ -z "$gate_approval" ] || return 0
   ! gate_only_cancels_auto_merge || exit 0
   gate_approval=none
-  # While the autonomy switch is live a person has already decided: may_merge
-  # true let this merge come this far. It does not stand in for a teammate.
   ! autonomy_active "$_gate_payload_cwd" || live=1
-  [ "$live" -eq 0 ] || [ "$GAIA_GH_MERGE_ADMIN" -eq 1 ] || return 0
+  [ "$live$GAIA_GH_MERGE_ADMIN" != 11 ] || gate_emit_deny "Unattended run: --admin merges past the rules GitHub has for this branch, and only a person can decide that. Merge without --admin: GitHub then merges once its rules allow it."
   setting="$(gate_approval_setting)"
   case "$setting" in
     off) return 0 ;;
-    team) [ "$GAIA_GH_MERGE_ADMIN" -eq 1 ] || return 0 ;;
     solo) [ "$live" -eq 0 ] || return 0 ;;
+    team)
+      if [ "$GAIA_GH_MERGE_ADMIN" -eq 1 ]; then
+        gate_approval="admin"
+      else
+        ! gate_review_holds_the_merge || return 0
+        gate_approval=unheld
+      fi
+      ;;
+    *) [ "$live" -eq 0 ] || ! gate_review_holds_the_merge || return 0 ;;
   esac
-  [ "$live" -eq 0 ] || gate_emit_deny "Unattended run: --admin merges without the review this project can require from a teammate on GitHub, and only a person can decide that. Merge without --admin: GitHub then merges once its own rules allow it."
+  [ "$live" -eq 0 ] || gate_emit_deny "Unattended run: this project can want a teammate's approval before a merge. GitHub shows none on this pull request and does not say that it holds the merge for one, so only a person can decide this merge. $(_gate_park_or_report "Park this run, with <n> the pull request this merge names: bash $_gate_tree/.gaia/scripts/autonomy-park.sh --reason merge-ready --pr <n> --root $_gate_tree, then stop.")"
 
   resolve_pr_record
   if [ "$setting" = solo ] && gate_merges_without_approval; then
     return 0
   fi
-  gate_approval="$setting"
-  [ "$setting" != team ] || gate_approval="admin"
+  [ "$gate_approval" != none ] || gate_approval="$setting"
 
   if gate_command_names_the_record_pr; then
     approval_number="$pr_record_number" approval_title="$pr_record_title" approval_url="$pr_record_url" approval_head="$pr_record_head"
@@ -164,6 +182,7 @@ gate_allow_merge() {
     none) exit 0 ;;
     solo) question="$question This project asks for your approval before each merge." ;;
     admin) question="$question This project wants a teammate's approval before a merge, and --admin merges without waiting for it." ;;
+    unheld) question="$question This project wants a teammate's approval before a merge. GitHub shows none on this pull request and does not say that it holds the merge for one." ;;
     *) question="$question GAIA could not read .gaia/project.json, so it cannot tell whether this project wants your approval before each merge." ;;
   esac
   question="$question${approval_url:+ Review it: $approval_url.} Without your approval it stays open."

@@ -127,7 +127,7 @@ allow|{"project_mode":"solo"}
 allow|{"merge_approval":true}
 allow|{"project_mode":"solo","merge_approval":false}
 allow|{"project_mode":"team","merge_approval":false}
-allow|{"project_mode":"team","merge_approval":true}
+ask|{"project_mode":"team","merge_approval":true}
 allow|{"project_mode":"solo","merge_approval":"true"}
 ask|{"project_mode":"solo","merge_approval":true}
 CASES
@@ -224,6 +224,9 @@ update/v2.6.0-2027-01-03-0100|12|ask
 deps/2027-01-03-0100|12|ask
 debt/12-x|12|ask
 CASES
+  edit_record '.headRefName = "wiki/2027-01-03-0100"'
+  run_step '12 --squash --admin'
+  assert_decision allow
 }
 
 @test "a dependency update goes on without asking only while it changes nothing but manifests and says so in its title (case table)" {
@@ -249,7 +252,7 @@ CASES
 }
 
 # bats test_tags=protected
-@test "while the unattended switch is live the step never asks, and an expired one changes nothing (case table)" {
+@test "while the unattended switch is live the step never asks a person who works alone, and an expired one changes nothing (case table)" {
   local may_merge offset_seconds expected
   step_setup
   origin_holds main "$APPROVAL_ON"

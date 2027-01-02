@@ -148,11 +148,10 @@ unlisted_requirement_failed() {
 
 # 0 when every declared required context is present and passed or skipped. A
 # missing or pending context and an unreadable answer keep the wait going, and
-# an empty declared set makes the parent end it at once: as TIMEOUT, as
-# AWAITING_REVIEW where only a review is missing, or, under --where-unenforced, as
-# NO_CHECKS or, where GitHub offers rules, NOT_NEEDED. Green has to be proved,
-# never reported when nothing established it. The answer alone decides, not gh's
-# exit status.
+# an empty declared set makes the parent end a wait for green at once: as TIMEOUT,
+# or, under --where-unenforced, as NO_CHECKS or, where GitHub offers rules,
+# NOT_NEEDED. Green has to be proved, never reported when nothing established it.
+# The answer alone decides, not gh's exit status.
 required_checks_green() {
   local answer standard_error_file filter="$DECLARED_REQUIRED as \$declared | $GREEN_JQ"
   standard_error_file=$(mktemp "${TMPDIR:-/tmp}/pr-wait-merge.XXXXXX")
@@ -202,9 +201,9 @@ until_green_reached() {
   return 1
 }
 
-# 0 when GitHub holds the merge for a review, a missing one or one that asked for
-# changes, and nothing the branch requires of CI is missing. A branch can require a review and no
-# check at all.
+# 0 when a required review is missing, or GitHub blocks the merge and a reviewer
+# asked for changes, and nothing the branch requires of CI is missing. A branch can
+# require a review and no check at all.
 only_a_review_is_missing() {
   case "$review_decision" in
     REVIEW_REQUIRED | CHANGES_REQUESTED) ;;
@@ -215,9 +214,9 @@ only_a_review_is_missing() {
   [ "$DECLARED_REQUIRED" = "[]" ] && [ -z "$REQUIRED_WORKFLOWS" ]
 }
 
-# 0 when the review holds the merge after CI has passed. GitHub reports BLOCKED
-# for a check that still runs too, so a BLOCKED read before the checks were does
-# not prove that requested changes hold anything: read the pull request again.
+# 0 when a required review is missing, or GitHub still blocks the merge of a pull
+# request with requested changes now that CI has passed. It reports BLOCKED for a
+# check that still runs too, so the read before the checks proves nothing.
 review_still_holds() {
   [ "$review_decision" = REVIEW_REQUIRED ] && return 0
   [ "$(read_state | cut -f4)" = CHANGES_REQUESTED ]
