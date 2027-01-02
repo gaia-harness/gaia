@@ -253,8 +253,8 @@ const draw = ({surface, ...props}) =>
 
 const hooks = new Map();
 
-// A hook comes with or without a matcher. One with a matcher is kept under its
-// command, or its tools joined with `|`, too.
+// A hook comes with or without a matcher. One with a matcher is kept under the
+// event and its command, or its tools joined with `|`.
 register((event, ...rest) => {
   const {command, tool} = rest.length > 1 ? rest[0] : {};
 
