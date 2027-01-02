@@ -12,10 +12,11 @@
 #
 # A pull request that only waits for a person's review on GitHub is different: no
 # session has anything to do on it until that changes, so its record, written
-# with --every-session, makes every session skip it until the same two things
-# move. A merge conflict is work a session can do, and a merge to the base branch
-# moves neither, so that record does not apply to a pull request GitHub reports
-# CONFLICTING. While GitHub has not computed the answer (UNKNOWN), it applies.
+# with --every-session unless the run withheld comments on it, makes every
+# session skip it until the same two things move. A merge conflict is work a
+# session can do, and a merge to the base branch moves neither, so that record
+# does not apply to a pull request GitHub reports CONFLICTING. While GitHub has
+# not computed the answer (UNKNOWN), it applies.
 #
 # Reads only, except gaia_next_give_up_write. Every unknown (an absent, corrupt,
 # unreadable or incomplete record, an unkeyable branch, an empty PR value, and no
