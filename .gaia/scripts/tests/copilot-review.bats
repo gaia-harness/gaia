@@ -235,7 +235,7 @@ EOF
 }
 
 @test "rate counts the trusted answers and both shares" {
-  jq -s '[{data: {search: {issueCount: 2, nodes: [{number: 1, reviewThreads: {nodes: .[0:4]}}, {number: 2, reviewThreads: {nodes: .[4:]}}]}}}]' \
+  jq -s '[{data: {search: {issueCount: 2, nodes: [{number: 1, reviewThreads: {totalCount: 4, nodes: .[0:4]}}, {number: 2, reviewThreads: {totalCount: 101, nodes: .[4:]}}]}}}]' \
     >"$STUB_DIRECTORY/rate.json" <<EOF
 $(thread 1 true true "$(mark fixed)" OWNER)
 $(thread 2 true true "$(mark filed)" MEMBER)
@@ -251,7 +251,8 @@ EOF
 fixed 1, filed 1, kept 1, wrong 1
 Right: 75%. Led to a change or an issue: 50%.
 Security comments not counted above: 1
-Without an answer: 1" ] || return 1
+Without an answer: 1
+Pull request #2 has more review threads than were read, so its comments may be missing from the counts." ] || return 1
 }
 
 @test "--help prints the whole header's usage from a relative path" {

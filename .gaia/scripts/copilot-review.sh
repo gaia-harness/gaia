@@ -55,7 +55,7 @@ THREADS_QUERY='query($owner:String!,$name:String!,$number:Int!,$endCursor:String
     comments(first:100){nodes{databaseId isCopilotCodeReview copilotCodeReviewSeverity path line originalLine url body viewerDidAuthor authorAssociation}}}}}}}'
 
 RATE_QUERY='query($search:String!,$endCursor:String){search(query:$search,type:ISSUE,first:25,after:$endCursor){issueCount pageInfo{hasNextPage endCursor}
-  nodes{... on PullRequest{number reviewThreads(first:100){nodes{
+  nodes{... on PullRequest{number reviewThreads(first:100){totalCount nodes{
     comments(first:20){nodes{isCopilotCodeReview body viewerDidAuthor authorAssociation}}}}}}}}'
 
 # The outcome a thread's comments record, or null. Only the first comment of a
@@ -265,7 +265,9 @@ show_rate() {
        else "Right: \(percent($fixed + $filed + $kept; $judged)). Led to a change or an issue: \(percent($fixed + $filed; $judged))." end),
       (count("checked") | select(. > 0) | "Security comments not counted above: \(.)"),
       (count(null) | select(. > 0) | "Without an answer: \(.)"),
-      (select($found > ($pulls | length)) | "GitHub listed only \($pulls | length) of the pull requests, so the counts are too low.")
+      (select($found > ($pulls | length)) | "GitHub listed only \($pulls | length) of the pull requests, so the counts are too low."),
+      ($pulls[] | select(.reviewThreads.totalCount > (.reviewThreads.nodes | length))
+        | "Pull request #\(.number) has more review threads than were read, so its comments may be missing from the counts.")
   ' <<<"$pages" || die_github "the Copilot reviews of $repository could not be read"
 }
 
