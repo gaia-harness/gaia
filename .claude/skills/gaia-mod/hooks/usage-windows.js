@@ -68,9 +68,10 @@ async function readLevels($) {
 }
 
 // A figure can fall before its reset, as on a larger plan, and the window then
-// starts over. A person's "don't pause" still holds until the reset.
-async function startOverFallenWindows($) {
-  if (levels === undefined) return;
+// starts over. A person's "don't pause" still holds until the reset. While a
+// pause stands, its promise is not made again, so no window starts over.
+async function startOverFallenWindows($, isPauseStanding) {
+  if (levels === undefined || isPauseStanding()) return;
 
   for (const window of findLiveWindows(await $.clock.now())) {
     const {red, yellow} = levels[window.kind];
@@ -86,7 +87,7 @@ async function startOverFallenWindows($) {
   }
 }
 
-export async function keepReport($, {changed, rateLimits}) {
+export async function keepReport($, {changed, rateLimits}, isPauseStanding) {
   reportedWindows = rateLimits;
 
   if (levels === undefined || changed.includes('rateLimits')) {
@@ -94,17 +95,17 @@ export async function keepReport($, {changed, rateLimits}) {
   }
 
   await levelsReading;
-  await startOverFallenWindows($);
+  await startOverFallenWindows($, isPauseStanding);
 }
 
 // The answer that made a tool call brought new figures, and Claude Code reports
 // them in an event only later.
-export async function refreshWindows($) {
+export async function refreshWindows($, isPauseStanding) {
   reportedWindows = (await $.session.usage()).rateLimits;
   if (levels === undefined) levelsReading = readLevels($);
 
   await levelsReading;
-  await startOverFallenWindows($);
+  await startOverFallenWindows($, isPauseStanding);
 }
 
 export const forgetWindows = () => {
@@ -147,20 +148,21 @@ export const findChoice = ({kind, resetsAt}) => {
   return choice;
 };
 
-// Returns a function that takes back the "told" marks made after this call.
+// Call this, then the function it returns: the one that returns takes back the
+// "told" marks made between those two calls, and none made later.
 export const keepToldMarks = () => {
-  const before = windowChoices.map((choice) => ({...choice}));
+  const before = new Map(windowChoices.map((choice) => [choice, {...choice}]));
 
   return () => {
-    for (const choice of windowChoices) {
-      const earlier = before.find(
-        (kept) =>
-          kept.kind === choice.kind && kept.resetsAt === choice.resetsAt
-      );
+    const made = windowChoices.flatMap((choice) =>
+      ['isPauseTold', 'isTold']
+        .filter((mark) => choice[mark] && !before.get(choice)?.[mark])
+        .map((mark) => [choice, mark])
+    );
 
-      choice.isPauseTold &&= earlier?.isPauseTold ?? false;
-      choice.isTold &&= earlier?.isTold ?? false;
-    }
+    return () => {
+      for (const [choice, mark] of made) choice[mark] = false;
+    };
   };
 };
 

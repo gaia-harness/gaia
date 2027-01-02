@@ -18,6 +18,7 @@ import {
   endStopSend,
   findUntoldWindow,
   getShownWindow,
+  holdLeftState,
   holdPromptState,
   isHeadless,
   isPaused,
@@ -96,7 +97,7 @@ async function announceMessage($) {
 }
 
 async function collectNotes($, tool) {
-  await refreshWindows($);
+  await refreshWindows($, isPaused);
 
   if (await isHeadless($)) return [await stopHeadlessRun($, tool)];
 
@@ -258,11 +259,14 @@ export const registerUsageMessage = (on) => {
       // The prompt goes on with the notes made before the failure.
     }
 
+    const left = holdLeftState(held);
     const result = await next(withNotes(event, notes));
 
-    if (result?.drop !== undefined) {
+    // A prompt into a running turn changes no pause, stop or told mark, and that
+    // turn's tool results do meanwhile.
+    if (result?.drop !== undefined && event.turnId === undefined) {
       // The next tool result or measurement draws the message again.
-      await restorePromptState($, held).catch(() => {});
+      await restorePromptState($, held, left).catch(() => {});
     }
 
     return result;
@@ -324,16 +328,18 @@ export const registerUsageMessage = (on) => {
         };
       }
 
+      const choices = kept.map((window) => findChoice(window));
       const isPauseOver =
-        kept.length > 0 &&
-        kept.every((window) => {
-          const {isPauseOff, isPauseTold} = findChoice(window);
-
-          return isPauseOff || isPauseTold;
-        });
+        choices.length > 0 &&
+        choices.every(({isPauseOff, isPauseTold}) => isPauseOff || isPauseTold);
+      // A pause already told is due again once the window starts over.
+      const noFurtherPause =
+        choices.every(({isPauseOff}) => isPauseOff) ?
+          'There is no further pause until this limit resets.'
+        : "There is no further pause unless this limit's figure falls and climbs again before it resets.";
 
       return {
-        result: `Recorded: the message is gone. Go on with the work. ${isPauseOver ? 'There is no further pause until this limit resets.' : 'You are still told to pause at 99%.'}`,
+        result: `Recorded: the message is gone. Go on with the work. ${isPauseOver ? noFurtherPause : 'You are still told to pause at 99%.'}`,
       };
     }
   );

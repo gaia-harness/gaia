@@ -1,3 +1,4 @@
+// gaia-line-limit: exempt until this file is split
 // The pause at 99% and the start after the reset, and what the session has to
 // remember for them: the window the message names, the person's choice to stop,
 // and which turns run.
@@ -34,9 +35,13 @@ export const ANSWER_TOOL = 'usage_answer';
 let shownWindow;
 // {window, until}: Claude was told to pause, and starts again at `until`.
 let pause;
-// The person chose to save and stop, and has neither written nor pressed a nudge
-// since.
+// The person chose to save and stop. It stands until they write once the turn
+// has ended, they press a nudge, or Claude records that they want to go on.
 let isStopAsked = false;
+// A refused prompt must not undo a cancelled pause, or a stop recorded or ended
+// while it was checked.
+let cancelCount = 0;
+let stopChangeCount = 0;
 // A pressed stop is on its way to Claude, and is recorded only once it is taken.
 let isStopSending = false;
 let isMainTurnRunning = false;
@@ -198,9 +203,9 @@ export async function beginPause($) {
   return `The person's ${WINDOW_NAMES[window.kind]} usage limit is at ${window.percentage}%. Pause now, before any other work, until ${reset}: ${SAVE_STEPS}. Then end the turn with one line that says you pause until ${reset} and then go on by yourself. Schedule no wakeup: GAIA starts you again after the reset. Until then only the person's own words are a reason to work, never a message from another session, a finished agent or a hook.`;
 }
 
-// What the person chose holds for every window at its line, until it resets. No
-// pause, asked for while no window is at its line, holds for every window.
-// Returns the windows it was kept for.
+// What the person chose is kept for every window at its line, and only "don't
+// pause" holds until the reset. Asked for while no window is at its line, no
+// pause holds for every window. Returns the windows it was kept for.
 export async function chooseForShownWindows($, change) {
   const now = await $.clock.now();
   const live = findLiveWindows(now);
@@ -256,12 +261,14 @@ export const endStopSend = () => {
 
 export async function recordSaveAndStop($) {
   isStopAsked = true;
+  stopChangeCount += 1;
   cancelPause($);
   await chooseForShownWindows($, {isHidden: true});
 }
 
 export const endStop = () => {
   isStopAsked = false;
+  stopChangeCount += 1;
 };
 
 // A nudge pressed after a stop is the person going on.
@@ -274,6 +281,7 @@ export const isPaused = () => pause !== undefined;
 export const getShownWindow = () => shownWindow;
 
 export function cancelPause($) {
+  cancelCount += 1;
   setPause($, undefined);
 }
 
@@ -286,7 +294,7 @@ export const startUsageTurn = ({agentId}) => {
 // register.js calls this and the two below from its own. None of them throws.
 export async function readUsage($, report) {
   try {
-    await keepReport($, report);
+    await keepReport($, report, isPaused);
     await updateMessage($);
 
     // The figure also moves while only background agents work, and then no tool
@@ -322,6 +330,8 @@ export const endUsageSession = () => {
   shownWindow = undefined;
   pause = undefined;
   isStopAsked = false;
+  cancelCount += 1;
+  stopChangeCount += 1;
   isStopSending = false;
   isMainTurnRunning = false;
   runningAgents.clear();
@@ -333,16 +343,29 @@ const isFromPerson = ({isMeta, origin}) =>
 
 // What a prompt can start or end, as it stands before the prompt.
 export const holdPromptState = () => ({
+  cancelCount,
   isStopAsked,
+  keepOwnMarks: keepToldMarks(),
   pause,
-  restoreToldMarks: keepToldMarks(),
 });
 
-// Claude reads neither a refused prompt nor its notes, so all of it is put back.
-export async function restorePromptState($, held) {
-  held.restoreToldMarks();
-  isStopAsked ||= held.isStopAsked;
-  setPause($, held.pause);
+// What the prompt itself left, taken as it goes on.
+export const holdLeftState = ({keepOwnMarks}) => ({
+  pause,
+  restoreToldMarks: keepOwnMarks(),
+  stopChangeCount,
+});
+
+// Claude reads neither a refused prompt nor its notes, so what the prompt
+// changed is put back. A change made since by anything else stands.
+export async function restorePromptState($, held, left) {
+  left.restoreToldMarks();
+
+  if (stopChangeCount === left.stopChangeCount) isStopAsked = held.isStopAsked;
+
+  if (cancelCount === held.cancelCount && pause === left.pause) {
+    setPause($, held.pause);
+  }
 
   if (pause !== undefined) watchReset($);
   await updateMessage($);

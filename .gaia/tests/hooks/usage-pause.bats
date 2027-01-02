@@ -57,6 +57,22 @@ The 5-hour usage limit has reset. Go on with the work you paused, from the state
   expect_line "case: the stop still holds" 4 'The person chose to save and stop,*'
 }
 
+@test "what happens while a prompt is checked stands when the prompt is refused" {
+  local meanwhile paused
+  paused="$TURN_START,$(five_hour 99),$TOOL,$TURN_END"
+  for meanwhile in '{"event":"session.stop","input":{"source":"user"}}' '{"event":"session.end","input":{"reason":"clear"}}'; do
+    play "$paused" '{"prompt":"composer","drop":"blocked","meanwhile":['"$meanwhile"']}' "$PAST_RESET" "$SENT"
+    expect_line "case: $meanwhile, no start" 3 - || return 1
+  done
+  play "$TURN_START" "$(five_hour 99)" '{"prompt":"composer","input":{"turnId":"t1"},"drop":"blocked","meanwhile":['"$TOOL"']}' \
+    "$TURN_END" "$PAST_RESET" "$SENT"
+  expect_line "case: a pause begun by a tool result" 1 '*Pause now*' || return 1
+  expect_line "case: its start" 3 'The 5-hour usage limit has reset.*' || return 1
+  play "$TURN_START" "$(five_hour 91)" "$TOOL" '{"answer":"save_and_stop"}' "$TURN_END" \
+    '{"prompt":"composer","drop":"blocked","meanwhile":[{"answer":"keep_going"}]}' '{"prompt":"peer"}'
+  expect_line "case: an answer that ends the stop" 5 -
+}
+
 @test "while only background agents work, the mod tells Claude to pause by itself" {
   play "$TURN_START" '{"event":"turn.start","input":{"agentId":"a1"}}' "$TURN_END" "$(five_hour 99)" "$(five_hour 100)" "$SENT" "$PAST_RESET" "$SENT"
   expect_line "what only Claude reads" 1 "hidden: The person's 5-hour usage limit is at 99%. Pause now*" || return 1
@@ -182,7 +198,7 @@ The 5-hour usage limit has reset. Go on with the work you paused, from the state
   play "$saving" '{"answer":"do_not_pause"}' "$words" '{"answer":"keep_going"}' "$TURN_END" "$PAST_RESET" "$SENT"
   expect_line "case: no pause" 4 'Recorded: no pause*' || return 1
   expect_line "case: later words" 5 - || return 1
-  expect_line "case: a later keep going brings no pause back" 6 '*Go on with the work.*no further pause*' || return 1
+  expect_line "case: a later keep going brings no pause back" 6 '*Go on with the work.*no further pause until this limit resets.' || return 1
   expect_line "case: no pause, no start" 7 - || return 1
 
   play "$saving" '{"answer":"save_and_stop"}' "$TURN_END" "$PAST_RESET" "$SENT"

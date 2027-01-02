@@ -102,6 +102,10 @@ ${MESSAGE/91/85}" ] || { echo "$output"; return 1; }
   expect_line "the first pause" 1 '*Pause now*' || return 1
   expect_line "a second one" 3 '*Pause now*' || return 1
 
+  echo "case: a window does not start over while its pause stands"
+  play "$TURN_START" "$(five_hour 99)" "$TOOL" "$TURN_END" "$(five_hour 20)" "$(five_hour 91)" "$DRAW"
+  expect_line "no message" 2 engine || return 1
+
   echo "case: Keep going hides the message only until then"
   play "$(five_hour 91)" "$DRAW" '{"press":"go-on"}' "$(five_hour 80)" "$(five_hour 91)" "$DRAW" \
     "$(five_hour 20)" "$(five_hour 91)" "$DRAW"
@@ -137,7 +141,7 @@ engine
 
 @test "Keep going written to a paused session promises no second pause" {
   play "$TURN_START" "$(five_hour 91)" "$TOOL" "$(five_hour 99)" "$TOOL" "$TURN_END" '{"prompt":"composer"}' '{"answer":"keep_going"}'
-  expect_line "the answer" 4 '*There is no further pause until this limit resets.'
+  expect_line "the answer" 4 "*There is no further pause unless this limit's figure falls and climbs again before it resets."
 }
 
 @test "Keep going answered while a pause is pending does not take the pause back" {

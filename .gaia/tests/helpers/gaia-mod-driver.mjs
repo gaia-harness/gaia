@@ -17,6 +17,7 @@
 // - {"prompt": "<origin>", "name": "<plugin>", "input": {...}}: a prompt enters.
 //   What the mod adds to it for Claude, or `-`. With `"drop": "<reason>"` beside
 //   it, the prompt is refused after the mod's hook saw it, and `-` is printed.
+//   The steps under `"meanwhile"` run while it is being checked, and print first.
 // - {"tool":"<name>", "input": {...}, "parallel": <count>}: a tool call ends, or
 //   that many end together. What the mod adds to each result for Claude, or `-`.
 // - {"answer": "<answer>", "input": {...}}: Claude calls the mod's answer tool,
@@ -247,7 +248,7 @@ register((event, ...rest) => {
   hooks.set([event, command ?? tool].filter(Boolean).join(' '), rest.at(-1));
 });
 
-for (const step of JSON.parse(stepsText)) {
+const runStep = async (step) => {
   if (step.command) {
     const child = spawnSync(step.command[0], step.command.slice(1));
 
@@ -279,7 +280,11 @@ for (const step of JSON.parse(stepsText)) {
         ...step.input,
         origin: {kind: step.prompt, name: step.name},
       }),
-      async (event) => (step.drop ? {drop: step.drop} : event)
+      async (event) => {
+        for (const other of step.meanwhile ?? []) await runStep(other);
+
+        return step.drop ? {drop: step.drop} : event;
+      }
     );
 
     process.stdout.write(describeNotes(entered.context));
@@ -361,4 +366,6 @@ for (const step of JSON.parse(stepsText)) {
 
     process.stdout.write(`${writeCount} ${JSON.stringify(result)}\n`);
   }
-}
+};
+
+for (const step of JSON.parse(stepsText)) await runStep(step);
