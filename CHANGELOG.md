@@ -20,7 +20,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Fixed
 
-- **A merge check that gives no answer now refuses the merge:** when the check behind `gh pr merge` ran out of time, crashed, was killed or was missing, Claude Code could run the merge anyway, and nothing said that the audit had not been checked. The merge is now refused and Claude sees why. While the check is missing or crashes, a shell command is refused only when its text holds `gh`, `pr` and `merge` in that order, so a few that are not merges are refused too (#4739).
+- **A merge check that gives no answer now refuses the merge:** when the check behind `gh pr merge` ran out of time, crashed, was killed or was missing, Claude Code could run the merge anyway, and nothing said that the audit had not been checked. The merge is now refused and Claude sees why. While the check is missing or crashes, a shell command is refused only when its text and description, read together, hold `gh`, `pr` and `merge` in that order, so a few that are not merges are refused too (#4739).
 
 ## [2.5.1] - 2027-01-01
 
