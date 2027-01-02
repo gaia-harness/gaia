@@ -177,9 +177,10 @@ else
 fi
 
 # An exit no check below chose, such as bash dying because it cannot start a
-# process, would let the merge run: the harness refuses only on exit 2 or a
-# printed deny. Shell builtins only, since no process may be able to start. A
-# timeout or a kill of this hook still lets the merge run.
+# process, still refuses the merge here, and says so. Shell builtins only, since
+# no process may be able to start. A timeout or a kill of this hook ends it
+# before this runs: its registration in .claude/settings.json refuses the merge
+# then, and when this script is missing.
 # shellcheck disable=SC2329 # invoked by the EXIT trap
 _gate_refuse_broken_exit() {
   case "$1" in 0 | 2) return 0 ;; esac

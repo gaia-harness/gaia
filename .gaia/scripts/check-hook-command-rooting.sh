@@ -95,9 +95,12 @@ gaia_hook_command_rooting_commands() {
 #   Returns 0 when the command's executed token is anchored, or names no path
 #   at all; 1 when it is a relative path. A leading BARE interpreter word (one
 #   carrying no `/`, `$`, `"` and not itself ending in `.sh`) is dropped first,
-#   so `bash <path>` is judged on <path>.
+#   so `bash <path>` is judged on <path>. So is the prefix that saves the hook's
+#   input for a fallback (wiki/concepts/Claude Hooks.md, `## Adding hooks`).
 _gaia_hookrooting_head_is_anchored() {
   local hook_command="$1" first rest
+  # shellcheck disable=SC2016 # the literal text of a registration, not expanded
+  hook_command="${hook_command#'i=$(cat); printf %s "$i" | '}"
   first="${hook_command%%[[:space:]]*}"
   case "$first" in
     *'"'*|*'$'*|*/*|*.sh) rest="$hook_command" ;;

@@ -3,7 +3,8 @@
 # Every hook registered with `"onFailure": "block"` refuses a call when its
 # script is missing from the checkout, and the refusal gives the way out.
 # A session that leaves a worktree keeps that worktree's registrations, so a
-# script only that branch has is then missing.
+# script only that branch has is then missing. The merge check is the exception:
+# without its script only a merge is refused (pr-merge-audit-check-registration.bats).
 #
 # Assertion style: .claude/rules/bats-assertions.md.
 
@@ -15,9 +16,9 @@ setup() {
   SETTINGS_FILES=("$REPO_ROOT/.claude/settings.json" "$REPO_ROOT/apps/web/.claude/settings.json")
 }
 
-# blocking_commands <settings file>: each command registered to block on failure, one per line.
+# blocking_commands <settings file>: each command registered to block on failure, the merge check's aside, one per line.
 blocking_commands() {
-  jq -r '.hooks[][] | .hooks[] | select(.onFailure == "block") | .command' "$1"
+  jq -r '.hooks[][] | .hooks[] | select(.onFailure == "block") | .command | select(contains("/pr-merge-audit-check.sh\"") | not)' "$1"
 }
 
 script_of() { grep -oE '[a-z-]+\.sh' <<<"$1" | head -1; }

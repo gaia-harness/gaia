@@ -97,6 +97,10 @@ describe('hook command reading', () => {
       `bash "${SANCTIONED_ROOT}/.claude/hooks/example.sh"`,
       {kind: 'anchored', remainder: EXAMPLE_SCRIPT, viaInterpreter: true},
     ],
+    [
+      `i=$(cat); printf %s "$i" | "${SANCTIONED_ROOT}/.claude/hooks/example.sh"; s=$?`,
+      {kind: 'anchored', remainder: EXAMPLE_SCRIPT},
+    ],
   ])('reads %s', (command, expected) => {
     expect(readScriptReference(command)).toEqual(expected);
   });

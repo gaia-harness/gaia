@@ -8,7 +8,7 @@
 # Bash 3.2 compatible (macOS-default bash).
 
 # _audit_exempt_deadline_seconds: how long the command may run. The merge gate's
-# registered hook timeout lets the merge run, so this sits well below it.
+# registered hook timeout refuses the merge, so this sits well below it.
 # GAIA_AUDIT_EXEMPT_DEADLINE_SECONDS may only lower it (an integer from 1 to
 # 60; anything else is ignored), which keeps the expiry path testable.
 _audit_exempt_deadline_seconds() {
