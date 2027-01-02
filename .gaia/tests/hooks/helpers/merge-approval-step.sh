@@ -2,9 +2,6 @@
 # The sandbox and driver that call the merge gate's approval step on its own,
 # for pr-merge-audit-check-approval.bats, which defines the edit_record that
 # step_setup calls. Source it from `setup()`.
-#
-# The suite reads the variables set here, which the linter cannot see.
-# shellcheck disable=SC2034
 
 # step_setup: REPO, a repository with one commit whose origin has an empty main
 # that origin/HEAD names, and pull request 12 as gh describes it.
