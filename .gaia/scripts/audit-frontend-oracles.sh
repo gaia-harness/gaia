@@ -27,9 +27,7 @@
 #
 # Outputs under <out> (created if missing): react-doctor.txt, knip.json
 # (stdout) with knip.err (stderr), advisories.log, and the advisory payload
-# advisories.json. `steps` gets a line `<oracle> start` and `<oracle> end` as each
-# one runs, by the names of the table's rows: `gaia audit run` reads it meanwhile
-# to show them. A failed write to it changes nothing else.
+# advisories.json.
 #
 # stdout is the table and nothing else:
 #   | Oracle | Status | Result | Output |
@@ -97,26 +95,6 @@ mkdir -p "$out" || usage
 out=$(cd "$out" && pwd) || usage
 root=$(cd "$root" && pwd) || usage
 
-steps_file="$out/steps"
-rm -f "$steps_file" 2>/dev/null
-
-# note_step <oracle> start|end
-note_step() {
-  { printf '%s %s\n' "$1" "$2" >>"$steps_file"; } 2>/dev/null || true
-}
-
-# run_noted <oracle> <command>...: the command, with its exit code, between the
-# two lines.
-run_noted() {
-  local oracle=$1 oracle_rc
-  shift
-  note_step "$oracle" start
-  "$@"
-  oracle_rc=$?
-  note_step "$oracle" end
-  return "$oracle_rc"
-}
-
 scope_file=$(mktemp "${TMPDIR:-/tmp}/audit-oracle-scope.XXXXXX") || exit 2
 trap 'rm -f "$scope_file"' EXIT
 
@@ -154,42 +132,33 @@ fi
 
 script_directory="$(dirname "$0")"
 
-# shellcheck disable=SC2329 # called by name
-react_doctor_oracle() (
-  # shellcheck source=react-doctor-version-lib.sh
-  . "$script_directory/react-doctor-version-lib.sh" || exit 1
-  react_doctor_version="$(react_doctor_pinned_version "$script_directory/../react-doctor-version")" || exit 1
-  cd "$root" || exit 1
-  exec npx -y "react-doctor@$react_doctor_version" . --verbose --scope changed
-)
-
-# shellcheck disable=SC2329 # called by name
-knip_oracle() (
-  cd "$root" || exit 1
-  exec pnpm knip --reporter json
-)
-
-# shellcheck disable=SC2329 # called by name
-advisories_oracle() (
-  cd "$root" || exit 1
-  exec .gaia/cli/gaia update-deps advisories --emit "$out/advisories.json"
-)
-
 react_doctor_pid=""
 knip_pid=""
 
 if [ "$run_react_doctor" -eq 1 ]; then
-  run_noted react-doctor react_doctor_oracle >"$out/react-doctor.txt" 2>&1 &
+  (
+    # shellcheck source=react-doctor-version-lib.sh
+    . "$script_directory/react-doctor-version-lib.sh" || exit 1
+    react_doctor_version="$(react_doctor_pinned_version "$script_directory/../react-doctor-version")" || exit 1
+    cd "$root" || exit 1
+    exec npx -y "react-doctor@$react_doctor_version" . --verbose --scope changed
+  ) >"$out/react-doctor.txt" 2>&1 &
   react_doctor_pid=$!
 fi
 
 if [ "$run_knip" -eq 1 ]; then
-  run_noted knip knip_oracle >"$out/knip.json" 2>"$out/knip.err" &
+  (
+    cd "$root" || exit 1
+    exec pnpm knip --reporter json
+  ) >"$out/knip.json" 2>"$out/knip.err" &
   knip_pid=$!
 fi
 
 rm -f "$out/advisories.json"
-run_noted advisories advisories_oracle >"$out/advisories.log" 2>&1 &
+(
+  cd "$root" || exit 1
+  exec .gaia/cli/gaia update-deps advisories --emit "$out/advisories.json"
+) >"$out/advisories.log" 2>&1 &
 advisories_pid=$!
 
 react_doctor_rc=0

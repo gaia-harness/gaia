@@ -68,7 +68,7 @@ export type Progress = {
   /** Ends announcing and waits out the status post still in flight. */
   stop: () => Promise<void>;
   /**
-   * Runs the closing part of a run as the `Publishing` step, then removes the
+   * Runs the closing part of a run as the `Posting result` step, then removes the
    * file GAIA's mod draws, also when that part throws: its renewal timer would
    * keep the process up.
    */
@@ -208,7 +208,7 @@ export const createProgress = (context: {
       await posting;
     },
     whilePublishing: async (finish) => {
-      progressFile.startStep('Publishing');
+      progressFile.startStep('Posting result');
 
       try {
         return await finish();
