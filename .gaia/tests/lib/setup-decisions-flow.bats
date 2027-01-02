@@ -589,6 +589,8 @@ land_block() {
   git init -q --bare "$origin"
   git -C "$repo" remote add origin "$origin"
   git -C "$repo" push -q origin main
+  echo unfinished >"${repo}/staged.txt"
+  git -C "$repo" add staged.txt
   in_repo "$repo" .gaia/cli/gaia setup record squash-only declined >/dev/null
   [ "$(run_block "$repo" "$(land_block 1)")" = LAND ]
   run_block "$repo" "$(land_block 2)"
@@ -598,6 +600,9 @@ land_block() {
   run_block "$repo" "$(land_block 4)"
   [ ! -e "${repo}/.gaia/local/setup-in-progress" ]
   [ "$(git --git-dir="$origin" show main:.gaia/project.json | jq -r '.setup_decisions["squash-only"]')" = declined ]
+  # Work the person had staged stays staged, and is not pushed.
+  [ "$(git --git-dir="$origin" show --name-only --format= main)" = .gaia/project.json ]
+  [ "$(git -C "$repo" diff --cached --name-only)" = staged.txt ]
   [ "$(run_block "$repo" "$(land_block 1)")" = NOTHING_TO_LAND ]
 }
 

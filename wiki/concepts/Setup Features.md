@@ -57,7 +57,7 @@ A release can add a check to `required-ci-checks`, and a recorded project is not
 
 A feature's own state (the sandbox marker, the user's statusline setting, a `.gaia/project.json` key, a GitHub setting) governs behavior and its phase's own gate. The record only answers whether the id has been decided.
 
-- A `declined` record satisfies the phase's gate on a plain run, so only `--reconfigure` re-asks a declined feature. Of the standalone ones it re-asks only `merge-approval`. The one exception is a `sandbox` record with no sandbox marker: that is the shipped default-off, not an answer, so a later team recommendation still asks the machine.
+- A `declined` record satisfies the phase's gate on a plain run, so only `--reconfigure` re-asks a declined feature. The one exception is a `sandbox` record with no sandbox marker: that is the shipped default-off, not an answer, so a later team recommendation still asks the machine. Of the standalone features, `--reconfigure` re-asks only `merge-approval`.
 - A feature with a shipped default (the isolation policy, the sandbox recommendation, and the sandbox when the team does not recommend it) records the default on a plain run without asking.
 - An `applied` or `not-applicable` record never suppresses a gate that says the feature is owed. The phase asks or applies again and the new answer overwrites the record.
 

@@ -19,8 +19,8 @@
 # requires one or more, and `unavailable` or `no-rule` as `status` does.
 #
 # `queued` prints `#<number> <title>` for each open pull request into the default
-# branch with a queued merge. GitHub merges such a pull request at once when the
-# approval it waits for is no longer required.
+# branch with a queued merge. When the approval is no longer required, GitHub
+# merges such a pull request at once if nothing else holds it.
 #
 # `release` sets a rule that requires one approval back to none and prints
 # `released`. It leaves a higher count, which an admin chose, and prints
@@ -74,7 +74,7 @@ if [ "$mode" = queued ]; then
   pull_requests="$(gh pr list --repo "$owner/$repository" --state open --base "$default_branch" --limit "$list_limit" --json number,title,autoMergeRequest 2>/dev/null)" &&
     open_count="$(jq -er 'arrays | length' <<<"$pull_requests" 2>/dev/null)" ||
     fail "could not read the pull requests with a queued merge"
-  [ "$open_count" -lt "$list_limit" ] || fail "more than $list_limit open pull requests, so the ones with a queued merge could not all be read"
+  [ "$open_count" -lt "$list_limit" ] || fail "$list_limit or more open pull requests, so the ones with a queued merge could not all be read"
   jq -r '.[] | select(.autoMergeRequest != null) | "#\(.number) \(.title)"' <<<"$pull_requests"
   exit 0
 fi
