@@ -20,6 +20,9 @@
 //   The steps under `"meanwhile"` run while it is being checked, and print first.
 // - {"tool":"<name>", "input": {...}, "parallel": <count>}: a tool call ends, or
 //   that many end together. What the mod adds to each result for Claude, or `-`.
+// - {"shell": "<command>"}: a Bash call with that command starts. Nothing.
+// - {"session": "<id>"} beside no other key: the session's id from now on. Nothing.
+// - {"timers": true}: how many timers the mod has running.
 // - {"answer": "<answer>", "input": {...}}: Claude calls the mod's answer tool,
 //   which has to be registered. Its result.
 // - {"limits": "<arguments>", "origin": "<origin>"}: the /gaia-limits command, by
@@ -31,7 +34,8 @@
 //   commands the mod started. Left out, the surfaces stay as they were.
 // - {"draw": {"surface": "<name>", "hasSurvey": <bool>}}: `engine` when the mod
 //   leaves the row to Claude Code, else each box's layout, then what it holds:
-//   texts, colored ones as `color(text)`, and buttons in brackets.
+//   texts, colored ones as `color(text)`, bold ones as `*text*`, buttons in
+//   brackets, and an empty box as its color and width.
 // - {"press": "<button key>"}: presses the button as it was last drawn, and
 //   prints every command the mod ran so far.
 // - {"start": "<session status>"}: the waiting command starts, with the session
@@ -45,7 +49,7 @@
 // - {"refuse": true}: the waiting command is refused. What the mod told the
 //   person.
 import {spawnSync} from 'node:child_process';
-import {readFileSync} from 'node:fs';
+import {readdirSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 
@@ -129,6 +133,11 @@ const engine = {
         refuseCommand = reject;
       });
     },
+  },
+  fs: {
+    list: async (directory) =>
+      readdirSync(directory).map((name) => ({kind: 'file', name})),
+    read: async (file) => readFileSync(file, 'utf8'),
   },
   plugin: {
     name: JSON.parse(
@@ -215,8 +224,12 @@ const describeDrawing = (drawing) => {
   if (element === 'Text') {
     const text = children.map((child) => describeDrawing(child)).join('');
 
-    return props?.color ? `${props.color}(${text})` : text;
+    const shown = props?.bold ? `*${text}*` : text;
+
+    return props?.color ? `${props.color}(${shown})` : shown;
   }
+
+  if (children.length === 0) return `${props.backgroundColor} ${props.width}`;
 
   return [
     props.flexWrap ?? props.flexDirection,
@@ -240,12 +253,15 @@ const draw = ({surface, ...props}) =>
 
 const hooks = new Map();
 
-// A hook comes with or without a matcher. One for a single tool or command is
-// kept under that name too.
+// A hook comes with or without a matcher. One with a matcher is kept under the
+// event and its command, or its tools joined with `|`.
 register((event, ...rest) => {
   const {command, tool} = rest.length > 1 ? rest[0] : {};
 
-  hooks.set([event, command ?? tool].filter(Boolean).join(' '), rest.at(-1));
+  hooks.set(
+    [event, command ?? [tool].flat().join('|')].filter(Boolean).join(' '),
+    rest.at(-1)
+  );
 });
 
 const runStep = async (step) => {
@@ -302,6 +318,15 @@ const runStep = async (step) => {
     for (const result of results) {
       process.stdout.write(describeNotes(result.context));
     }
+  } else if (step.shell) {
+    await hooks.get('tool.call Bash|Monitor')(
+      engine,
+      Object.freeze({command: step.shell, tool: 'Bash'}),
+      async () => ({result: 'done'})
+    );
+    await settle();
+  } else if (step.timers) {
+    process.stdout.write(`timers: ${timers.size}\n`);
   } else if (step.answer) {
     const [name] = registeredTools;
     const {result} = await hooks.get(`tool.call mcp__gaia-mod__${name}`)(
@@ -350,6 +375,8 @@ const runStep = async (step) => {
     refuseCommand(new Error('refused'));
     await settle();
     process.stdout.write(`${toasts.join(' ')}\n`);
+  } else if (step.measure === undefined) {
+    sessionId = step.session;
   } else {
     sessionId = step.session;
     rateLimits = step.measure;

@@ -79,6 +79,7 @@ export const auditFlow: AuditFlow = async (session) => {
     options,
     preflight,
     stage,
+    startStep,
     state,
     temporaryRoot,
     threads,
@@ -107,6 +108,7 @@ export const auditFlow: AuditFlow = async (session) => {
     pr: options.pr,
     root: options.root,
     stage,
+    startStep,
     state,
   };
 
@@ -258,6 +260,7 @@ export const auditFlow: AuditFlow = async (session) => {
     preAuditHead: preflight.preAuditHead,
     runFolder: preflight.runFolder,
     stage,
+    startStep,
     state,
     syncThreads: async () => threads.sync(effects),
     temporaryRoot,

@@ -28,6 +28,8 @@ export type AuditSession = {
   preflight: Preflight;
   /** Announces a stage, with the model at work; a step with no model call (gates, the CI wait) names none. */
   stage: (name: string, model?: string) => void;
+  /** Notes a step's start for GAIA's mod; the returned function notes its end. */
+  startStep: (name: string) => () => void;
   state: AuditState;
   /** The run's own temp root, removed when the run ends unless `--keep-temp` or a hook script still runs in it. */
   temporaryRoot: string;

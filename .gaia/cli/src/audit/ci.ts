@@ -26,8 +26,9 @@ import {
 import type {CiVerdict, FinishedChecks} from './ci-verdict.js';
 import {TIMED_OUT_EXIT} from './effects.js';
 import {isHeadMoved, leftHead} from './head-check.js';
+import {timeStep} from './progress-file.js';
 import type {Finding, FlowContext} from './state.js';
-import {logEvent, timeStage} from './state.js';
+import {logEvent} from './state.js';
 import {GH_TIMEOUT_SECONDS, sleep} from './step-helpers.js';
 
 export type CiResult =
@@ -357,7 +358,7 @@ const settledCi = async (
 
   if (state.ciRead?.head === head) return state.ciRead.result;
 
-  const result = await timeStage(context, CI_WAIT_STAGE, async () =>
+  const result = await timeStep(context, CI_WAIT_STAGE, async () =>
     readCi(context, head)
   );
 

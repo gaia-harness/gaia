@@ -3,11 +3,14 @@
  * `GAIA-Audit progress` status on the audited head, logs a `stage` event, and
  * with `--progress` prints one stderr line. While a stage lasts, its status is
  * posted again at an interval, so the minutes it shows go on. Nothing reaches
- * stdout.
+ * stdout. Each step's start and end also go to the file GAIA's mod draws
+ * (`progress-file.ts`).
  */
 import {money} from './comment-format.js';
 import type {Effects} from './effects.js';
 import {runBoundedAsync} from './gate.js';
+import {createProgressFile} from './progress-file.js';
+import type {Stop} from './run-stop.js';
 import {appendEvent} from './state.js';
 import {GH_TIMEOUT_SECONDS, git} from './step-helpers.js';
 
@@ -50,12 +53,26 @@ export const auditStatusCommand = (status: {
 export type Progress = {
   /** Closes each pending status: finished on a head with a verdict, else error. */
   clear: () => Promise<void>;
+  /**
+   * Logs how a flow that threw stopped. When that fails the run never reaches
+   * `whilePublishing`, so the file GAIA's mod draws is removed here: its renewal
+   * timer would keep the process up.
+   */
+  recordStop: (stop: Stop) => void;
   /** After `stop`, names the head whose verdict status publish just posted. */
   settle: (sha: string) => void;
   /** Announces a stage, with the model at work in it; a repeat of the current one does nothing. */
   stage: (name: string, model?: string) => void;
+  /** Notes a step's start for GAIA's mod; the returned function notes its end. */
+  startStep: (name: string) => () => void;
   /** Ends announcing and waits out the status post still in flight. */
   stop: () => Promise<void>;
+  /**
+   * Runs the closing part of a run as the `Posting result` step, then removes the
+   * file GAIA's mod draws, also when that part throws: its renewal timer would
+   * keep the process up.
+   */
+  whilePublishing: <T>(finish: () => Promise<T>) => Promise<T>;
 };
 
 /** The stage a step label belongs to: `Judge: X` and `Fix, round 2` are `Judge` and `Fixing`. */
@@ -72,10 +89,15 @@ export const createProgress = (context: {
   effects: Effects;
   /** `--progress`: print each stage to stderr. */
   isVerbose: boolean;
+  mainRoot: string;
+  pr: number;
   root: string;
+  /** The Claude Code session that started the audit, when one did. */
+  sessionId?: string;
 }): Progress => {
   const {auditFolder, effects, isVerbose, root} = context;
   const startedAt = effects.now().getTime();
+  const progressFile = createProgressFile(context);
   // Every head a pending status landed on: no ending may leave one pending.
   const pendingHeads = new Set<string>();
   const verdictHeads = new Set<string>();
@@ -154,6 +176,15 @@ export const createProgress = (context: {
         )
       );
     },
+    recordStop: (stop) => {
+      try {
+        appendEvent(effects, auditFolder, {kind: 'stop', ...stop});
+      } catch (error: unknown) {
+        progressFile.remove();
+
+        throw error;
+      }
+    },
     settle: (sha) => {
       verdictHeads.add(sha);
     },
@@ -169,11 +200,21 @@ export const createProgress = (context: {
 
       if (isVerbose) process.stderr.write(`gaia audit: ${description}\n`);
     },
+    startStep: progressFile.startStep,
     stop: async () => {
       isStopped = true;
       cancelRefresh?.();
       latest = undefined;
       await posting;
+    },
+    whilePublishing: async (finish) => {
+      progressFile.startStep('Posting result');
+
+      try {
+        return await finish();
+      } finally {
+        progressFile.remove();
+      }
     },
   };
 };

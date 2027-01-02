@@ -51,6 +51,8 @@ export type AuditOptions = {
    */
   recordedDriver?: string;
   root: string;
+  /** The Claude Code session that started the audit, when one did. */
+  sessionId?: string;
 };
 
 export type Preflight = {

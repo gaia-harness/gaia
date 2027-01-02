@@ -1,4 +1,14 @@
-import {drawUsageMessage, registerUsageMessage} from './usage-message.js';
+import {drawAudits} from './audit-card.js';
+import {
+  endAuditSession,
+  lookForAudits,
+  watchAuditCommand,
+} from './audit-progress.js';
+import {
+  drawUsageMessage,
+  registerLimitsCommand,
+  registerUsageMessage,
+} from './usage-message.js';
 import {
   endUsageSession,
   endUsageTurn,
@@ -8,7 +18,7 @@ import {
 } from './usage-pause.js';
 import {findCheckout, runRateLimits} from './usage-windows.js';
 
-// GAIA's part inside Claude Code. It does three jobs, and an error in one leaves
+// GAIA's part inside Claude Code. It does four jobs, and an error in one leaves
 // the others working:
 // - It stores the account's usage windows for the session, through the write
 //   command of .gaia/scripts/rate-limits.sh. It is the only writer of that
@@ -18,7 +28,8 @@ import {findCheckout, runRateLimits} from './usage-windows.js';
 //   .gaia/statusline/nudges-json.sh prints. Which nudges are due, their order
 //   and their texts are decided there, never here.
 // - It shows the usage message and pauses at the limit (the usage-*.js files).
-//   The nudges show only when that has nothing to say.
+// - It shows the progress of an audit this session started, above that message
+//   (the audit-*.js files). The nudges show only when neither has anything to say.
 
 const COMMAND_TIMEOUT_MILLISECONDS = 5000;
 // A person can delete a wrong reading, so unmoved figures are stored again after
@@ -174,18 +185,30 @@ const startCommand = async ($, command) => {
   }
 };
 
-// The area above the prompt, or undefined without a usage message.
-const drawArea = ($, event) => {
-  const message = drawUsageMessage($, event);
+// An error in one part leaves the other one.
+const drawPart = (draw) => {
+  try {
+    return draw();
+  } catch {
+    return undefined;
+  }
+};
 
-  if (message === undefined) return undefined;
+// The area above the prompt, or undefined with no audit and no usage message.
+const drawArea = ($, event) => {
+  const parts = [
+    ...(drawPart(() => drawAudits($, event)) ?? []),
+    drawPart(() => drawUsageMessage($, event)),
+  ].filter((part) => part !== undefined);
+
+  if (parts.length === 0) return undefined;
 
   const {Box} = $.ui.resolve(event);
 
   return h(
     Box,
     {flexDirection: 'column', rowGap: event.surface === 'terminal' ? 0 : 1},
-    message
+    ...parts
   );
 };
 
@@ -223,6 +246,22 @@ export const register = (on) => {
 
   registerUsageMessage(on);
 
+  // Claude Code takes one hook without a matcher per event from a mod. The
+  // session's start does not wait for the look.
+  on('session.start', async ($, event, next) => {
+    await registerLimitsCommand($);
+    lookForAudits($);
+
+    return next(event);
+  });
+
+  // Before the command runs: one in the foreground ends only with its audit.
+  on('tool.call', {tool: ['Bash', 'Monitor']}, ($, event, next) => {
+    watchAuditCommand($, String(event.command));
+
+    return next(event);
+  });
+
   // The turn's end does not wait for the list.
   on('turn.complete', ($, event, next) => {
     endUsageTurn($, event);
@@ -246,6 +285,7 @@ export const register = (on) => {
   // `/clear` and `/resume` go on with another session in the same module.
   on('session.end', ($, event, next) => {
     endUsageSession();
+    endAuditSession($, event.reason);
 
     if (event.reason === 'clear' || event.reason === 'resume') {
       hasTurnEnded = false;

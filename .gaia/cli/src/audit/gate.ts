@@ -32,8 +32,9 @@ import type {
   PlannedGateStep,
 } from './gate-steps.js';
 import {isPlaywrightLeftToCi, isSuiteLeftToCi} from './left-to-ci.js';
+import {announcedStage} from './progress-file.js';
 import type {FlowContext} from './state.js';
-import {logEvent, timeStage} from './state.js';
+import {logEvent} from './state.js';
 import {git} from './step-helpers.js';
 import {storiesToCheck, UNREADABLE_EXIT} from './worthiness-route.js';
 
@@ -370,10 +371,8 @@ const runTier = async (
     }),
   ];
 
-  context.stage?.('Checks');
-
   const run = async (): Promise<GateResult> => {
-    const result = await timeStage(context, 'Checks', async () =>
+    const result = await announcedStage(context, 'Checks', async () =>
       runSteps(context, {label, logFile, steps, tier})
     );
 

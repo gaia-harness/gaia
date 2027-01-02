@@ -538,6 +538,8 @@ export type FlowContext = {
   runFolder: string;
   /** Announces a stage that makes no model call; model calls announce their own. */
   stage?: (name: string) => void;
+  /** Notes a step's start for GAIA's mod; the returned function notes its end. */
+  startStep?: (name: string) => () => void;
   state: AuditState;
   /**
    * Set in a flow that runs the full test suite beside its fix reviews. A fix's

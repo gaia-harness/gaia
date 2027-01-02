@@ -115,7 +115,10 @@ export const auditInRoot = async (
     costSoFar: () => calls.reduce((sum, call) => sum + call.cliCostUsd, 0),
     effects,
     isVerbose: options.isProgress,
+    mainRoot: options.mainRoot,
+    pr: options.pr,
     root: options.root,
+    sessionId: options.sessionId,
   });
   const state: AuditState = {
     ...emptyAuditState(),
@@ -148,6 +151,7 @@ export const auditInRoot = async (
     pendingCalls: new Set(),
     preflight,
     stage: progress.stage,
+    startStep: progress.startStep,
     state,
     temporaryRoot,
     threads: createFindingThreads({
@@ -193,7 +197,7 @@ export const auditInRoot = async (
     await runUntilSignal(session, flow);
   } catch (error: unknown) {
     stop = withLeftCancelled(stopFor(error), session.state);
-    appendEvent(effects, preflight.auditFolder, {kind: 'stop', ...stop});
+    progress.recordStop(stop);
 
     if (stop.detail !== undefined) {
       process.stderr.write(`gaia audit: driver error: ${stop.detail}\n`);
@@ -206,145 +210,151 @@ export const auditInRoot = async (
     removeChildSettings(effects, preflight.auditFolder);
   }
 
-  // A run can park before `settleLeftovers`, where this otherwise runs.
-  restoreRepairedWeakTests(session.state);
+  // The file GAIA's mod draws outlives the flow, until the verdict and the
+  // thread answers are out.
+  return progress.whilePublishing(async () => {
+    // A run can park before `settleLeftovers`, where this otherwise runs.
+    restoreRepairedWeakTests(session.state);
 
-  // A finished run still owes its verdict, with the rows as they stand.
-  try {
-    refreshTestRows({
-      auditFolder: preflight.auditFolder,
-      branch: preflight.branch,
-      effects,
-      machineryRoot: preflight.machineryRoot,
-      preAuditHead: preflight.preAuditHead,
-      root: options.root,
-      runFolder: preflight.runFolder,
-      state: session.state,
-    });
-  } catch (error: unknown) {
-    appendEvent(effects, preflight.auditFolder, {
-      detail: String(error),
-      kind: 'worthiness-refresh-failed',
-    });
-  }
-
-  const movedAside = setAsideNote(model);
-
-  if (movedAside !== undefined) session.state.tests.push(movedAside);
-
-  stop = withMovedHead(session, stop);
-
-  const head = auditedHead(session);
-  const summary: AuditSummary = {
-    ...session.state,
-    calls: publicCalls(calls, session.state.findings),
-    exemptedFiles: exemptedFiles(
-      {base: preflight.base, effects, root: options.root},
-      head
-    ),
-    head,
-    isAuthored: authoredLines({
-      base: preflight.base,
-      effects,
-      root: options.root,
-      state: session.state,
-    }),
-    isOnFindings: stop.isOnFindings,
-    isReasonShown: stop.isReasonShown,
-    isSpecialistRequested: options.isSpecialist,
-    isUnfinishedOnly: stop.isUnfinishedOnly,
-    isWordingAsked: options.isWordingAsked,
-    leftovers: reportedLeftovers(session.state),
-    movedHeadNote: stop.movedHeadNote,
-    pricedCalls: priceCalls(
-      {
-        effects,
-        machineryRoot: preflight.machineryRoot,
-        mainRoot: options.mainRoot,
-        root: options.root,
-      },
-      calls,
-      effects.now().toISOString().slice(0, 10)
-    ),
-    reason: stop.reason,
-    stoppingFindings: acceptableStopping(
-      stop.stopping,
-      session.state.findings,
-      session.state
-    ),
-    unpushedBranch: stop.movedHeadNote && preflight.branch,
-    verdict: stop.verdict,
-    wallSeconds: elapsedSeconds(startedAt, effects.now().getTime()),
-  };
-  let {exitCode} = stop;
-  let verdict: 'publish-failed' | RecordVerdict = stop.verdict;
-  let securityRecord: string | undefined;
-  let publishedSummary: AuditSummary | undefined;
-
-  try {
-    const published = publishVerdict(
-      {
+    // A finished run still owes its verdict, with the rows as they stand.
+    try {
+      refreshTestRows({
         auditFolder: preflight.auditFolder,
-        base: preflight.base,
-        driver: options.recordedDriver ?? options.driver,
+        branch: preflight.branch,
         effects,
         machineryRoot: preflight.machineryRoot,
-        mainRoot: options.mainRoot,
-        pr: options.pr,
+        preAuditHead: preflight.preAuditHead,
         root: options.root,
-        run,
-        settleStatus: progress.settle,
-        threads,
-      },
-      summary
+        runFolder: preflight.runFolder,
+        state: session.state,
+      });
+    } catch (error: unknown) {
+      appendEvent(effects, preflight.auditFolder, {
+        detail: String(error),
+        kind: 'worthiness-refresh-failed',
+      });
+    }
+
+    const movedAside = setAsideNote(model);
+
+    if (movedAside !== undefined) session.state.tests.push(movedAside);
+
+    stop = withMovedHead(session, stop);
+
+    const head = auditedHead(session);
+    const summary: AuditSummary = {
+      ...session.state,
+      calls: publicCalls(calls, session.state.findings),
+      exemptedFiles: exemptedFiles(
+        {base: preflight.base, effects, root: options.root},
+        head
+      ),
+      head,
+      isAuthored: authoredLines({
+        base: preflight.base,
+        effects,
+        root: options.root,
+        state: session.state,
+      }),
+      isOnFindings: stop.isOnFindings,
+      isReasonShown: stop.isReasonShown,
+      isSpecialistRequested: options.isSpecialist,
+      isUnfinishedOnly: stop.isUnfinishedOnly,
+      isWordingAsked: options.isWordingAsked,
+      leftovers: reportedLeftovers(session.state),
+      movedHeadNote: stop.movedHeadNote,
+      pricedCalls: priceCalls(
+        {
+          effects,
+          machineryRoot: preflight.machineryRoot,
+          mainRoot: options.mainRoot,
+          root: options.root,
+        },
+        calls,
+        effects.now().toISOString().slice(0, 10)
+      ),
+      reason: stop.reason,
+      stoppingFindings: acceptableStopping(
+        stop.stopping,
+        session.state.findings,
+        session.state
+      ),
+      unpushedBranch: stop.movedHeadNote && preflight.branch,
+      verdict: stop.verdict,
+      wallSeconds: elapsedSeconds(startedAt, effects.now().getTime()),
+    };
+    let {exitCode} = stop;
+    let verdict: 'publish-failed' | RecordVerdict = stop.verdict;
+    let securityRecord: string | undefined;
+    let publishedSummary: AuditSummary | undefined;
+
+    try {
+      const published = publishVerdict(
+        {
+          auditFolder: preflight.auditFolder,
+          base: preflight.base,
+          driver: options.recordedDriver ?? options.driver,
+          effects,
+          machineryRoot: preflight.machineryRoot,
+          mainRoot: options.mainRoot,
+          pr: options.pr,
+          root: options.root,
+          run,
+          settleStatus: progress.settle,
+          threads,
+        },
+        summary
+      );
+
+      ({securityRecord, verdict} = published);
+      publishedSummary = published;
+
+      if (verdict === 'parked' && exitCode === EXIT.clean) {
+        exitCode = EXIT.parked;
+      }
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+
+      appendEvent(effects, preflight.auditFolder, {
+        kind: 'publish-failed',
+        message,
+      });
+      process.stderr.write(`gaia audit: publishing failed: ${message}\n`);
+      // The total may be written by now, and this run did not end clean.
+      resetCostTotal(effects, options, preflight);
+      exitCode = EXIT.driverFailure;
+      // The publish may have stopped after the status (a failed `gh pr ready`
+      // leaves a clean status on a draft), so the line never claims the verdict
+      // was handed off.
+      verdict = 'publish-failed';
+    }
+
+    // After the verdict is written: these GitHub calls can take minutes, and an
+    // interrupt then must not lose it. With the raw effects, since the session's
+    // refuse a long step once the flow ended. An interrupted run leaves the
+    // threads as they are for the next one.
+    if (stop.verdict !== 'interrupted') {
+      await finishThreads(threads, effects, publishedSummary);
+    }
+
+    await progress.clear();
+
+    const emptyBrief = emptyBriefLine(summary);
+
+    if (emptyBrief !== undefined) {
+      process.stderr.write(`gaia audit: ${emptyBrief}\n`);
+    }
+
+    const closing = closingLines(
+      {effects, mainRoot: options.mainRoot, pr: options.pr, root: options.root},
+      session.state,
+      {movedAside, securityRecord, summary, verdict}
     );
 
-    ({securityRecord, verdict} = published);
-    publishedSummary = published;
+    for (const line of closing) process.stdout.write(`${line}\n`);
 
-    if (verdict === 'parked' && exitCode === EXIT.clean) exitCode = EXIT.parked;
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : String(error);
+    process.stdout.write(`audit ${verdict} head ${head}\n`);
 
-    appendEvent(effects, preflight.auditFolder, {
-      kind: 'publish-failed',
-      message,
-    });
-    process.stderr.write(`gaia audit: publishing failed: ${message}\n`);
-    // The total may be written by now, and this run did not end clean.
-    resetCostTotal(effects, options, preflight);
-    exitCode = EXIT.driverFailure;
-    // The publish may have stopped after the status (a failed `gh pr ready`
-    // leaves a clean status on a draft), so the line never claims the verdict
-    // was handed off.
-    verdict = 'publish-failed';
-  }
-
-  // After the verdict is written: these GitHub calls can take minutes, and an
-  // interrupt then must not lose it. With the raw effects, since the session's
-  // refuse a long step once the flow ended. An interrupted run leaves the
-  // threads as they are for the next one.
-  if (stop.verdict !== 'interrupted') {
-    await finishThreads(threads, effects, publishedSummary);
-  }
-
-  await progress.clear();
-
-  const emptyBrief = emptyBriefLine(summary);
-
-  if (emptyBrief !== undefined) {
-    process.stderr.write(`gaia audit: ${emptyBrief}\n`);
-  }
-
-  const closing = closingLines(
-    {effects, mainRoot: options.mainRoot, pr: options.pr, root: options.root},
-    session.state,
-    {movedAside, securityRecord, summary, verdict}
-  );
-
-  for (const line of closing) process.stdout.write(`${line}\n`);
-
-  process.stdout.write(`audit ${verdict} head ${head}\n`);
-
-  return exitCode;
+    return exitCode;
+  });
 };

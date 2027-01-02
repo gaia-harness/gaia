@@ -297,7 +297,7 @@ The first that matches:
 
 ## Phase 4.7: GAIA mod (every run)
 
-The mod in `.claude/skills/gaia-mod/` shows a message near the account's 5-hour and 7-day usage limits, pauses Claude before one is reached, and shows GAIA's nudges as buttons outside the terminal. Claude Code loads it from that folder, with no install. Check that it does:
+The mod in `.claude/skills/gaia-mod/` shows a message near the account's 5-hour and 7-day usage limits, pauses Claude before one is reached, shows the progress of a running audit, and shows GAIA's nudges as buttons outside the terminal. Claude Code loads it from that folder, with no install. Check that it does:
 
 ```bash
 MOD_FOLDER="$(git rev-parse --show-toplevel)/.claude/skills/gaia-mod"
