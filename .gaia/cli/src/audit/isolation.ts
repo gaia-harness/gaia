@@ -13,10 +13,10 @@ import {baseInstructions} from './instructions.js';
 import {changedPaths} from './path-classes.js';
 
 /**
- * The prefix every hook registration in `.claude/settings.json` starts with
- * (`check-hook-command-rooting.sh` enforces the form). It resolves to the
- * child's working tree, the audited branch; the rewrite points it at the
- * merge base's copy of the hooks.
+ * The prefix a hook registration in `.claude/settings.json` names its script
+ * with, not always at the start of the command. It resolves to the child's
+ * working tree, the audited branch; the rewrite points it at the merge base's
+ * copy of the hooks.
  */
 const HOOK_COMMAND_PREFIX =
   '"$(git rev-parse --show-toplevel 2>/dev/null || printf %s "${CLAUDE_PROJECT_DIR:-.}")/.claude/hooks/';

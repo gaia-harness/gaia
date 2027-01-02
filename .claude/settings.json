@@ -286,7 +286,7 @@
           },
           {
             "type": "command",
-            "command": "i=$(cat); printf %s \"$i\" | \"$(git rev-parse --show-toplevel 2>/dev/null || printf %s \"${CLAUDE_PROJECT_DIR:-.}\")/.claude/hooks/pr-merge-audit-check.sh\"; s=$?; case $s in 0|2) exit $s;; esac; printf %s \"$i\" | LC_ALL=C grep -qE '\"tool_input\".*gh.*pr.*merge' || exit 0; echo 'BLOCKED: the merge check pr-merge-audit-check.sh gave no answer (it is missing, crashed, was killed or ran out of time), so this merge is refused. Run the same merge once more. If it is refused like this again, stop and tell the user.' >&2; exit 2",
+            "command": "i=$(cat); printf %s \"$i\" | \"$(git rev-parse --show-toplevel 2>/dev/null || printf %s \"${CLAUDE_PROJECT_DIR:-.}\")/.claude/hooks/pr-merge-audit-check.sh\"; s=$?; case $s in 0|2) exit $s;; esac; printf %s \"$i\" | LC_ALL=C grep -qE '\"tool_input\".*([^[:alnum:]]|\\\\[nrt])gh([^[:alnum:]-]|\\\\[nrt])+(-[[:alnum:]-]+(=[^[:space:]]*)?([^[:alnum:]-]|\\\\[nrt])+([^[:space:]-][^[:space:]]*([^[:alnum:]-]|\\\\[nrt])+)?)*pr([^[:alnum:]-]|\\\\[nrt])+(-[[:alnum:]-]+(=[^[:space:]]*)?([^[:alnum:]-]|\\\\[nrt])+([^[:space:]-][^[:space:]]*([^[:alnum:]-]|\\\\[nrt])+)?)*merge([^[:alnum:]]|$)' || exit 0; echo 'BLOCKED: the merge check pr-merge-audit-check.sh gave no answer (it is missing, crashed, was killed or ran out of time), so this merge is refused. Run the same merge once more. If it is refused like this again, stop and tell the user.' >&2; exit 2",
             "timeout": 240,
             "onFailure": "block",
             "statusMessage": "Checking PR-merge audit gate…"
