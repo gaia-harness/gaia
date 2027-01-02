@@ -22,7 +22,8 @@
 //   which has to be registered. Its result.
 // - {"limits": "<arguments>", "origin": "<origin>"}: the /gaia-limits command, by
 //   the person in a terminal when no origin is given. Its text.
-// - {"sent": true}: each prompt the mod sent since the last such step, or `-`.
+// - {"sent": true}: what the mod sent since the last such step, or `-`. A row
+//   the person does not see starts with `hidden:`.
 // - {"event": "<name>", "input": {...}, "surfaces": [...]}: the number of
 //   commands the mod started. Left out, the surfaces stay as they were.
 // - {"draw": {"surface": "<name>", "hasSurvey": <bool>}}: `engine` when the mod
@@ -147,6 +148,13 @@ const engine = {
       return {state: {status}};
     },
     root: async () => path.resolve(folder, '../../..'),
+    append: async ({message}) => {
+      if (failingCalls.has('append')) return {deny: 'refused'};
+
+      sentPrompts.push(`hidden: ${message.content[0].text}`);
+
+      return {message};
+    },
     surfaces: async () => surfaces,
     usage: async () => ({rateLimits}),
   },

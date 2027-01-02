@@ -180,8 +180,9 @@ The 5-hour usage limit has reset. Go on with the work you paused, from the state
 
 @test "while only background agents work, the mod tells Claude to pause by itself" {
   play "$TURN_START" '{"event":"turn.start","input":{"agentId":"a1"}}' "$TURN_END" "$(five_hour 99)" "$(five_hour 100)" "$SENT" "$PAST_RESET" "$SENT"
-  expect_line "the pause" 1 '*Pause now*' || return 1
-  expect_line "once, then the start" 2 'The 5-hour usage limit has reset.*' || return 1
+  expect_line "what only Claude reads" 1 "hidden: The person's 5-hour usage limit is at 99%. Pause now*" || return 1
+  expect_line "the message" 2 'Save your work and pause until 15:51.' || return 1
+  expect_line "once, then the start" 3 'The 5-hour usage limit has reset.*' || return 1
   play "$TURN_START" '{"event":"turn.start","input":{"agentId":"a1"}}' "$TURN_END" '{"event":"turn.complete","input":{"agentId":"a1"}}' "$(five_hour 99)" "$SENT"
   expect "case: the last agent has ended" -
 }
@@ -245,11 +246,12 @@ engine
 @test "Save and stop now tells Claude to save, and then only the person starts it again" {
   play "$TURN_START" "$(five_hour 91)" "$TOOL" "$DRAW" '{"press":"pause"}' "$SENT" "$(five_hour 99)" "$TOOL" "$DRAW" "$TURN_END" '{"prompt":"peer"}' "$PAST_RESET" "$SENT"
   output="$(tail -n +3 <<<"$output" | grep -v '^$')"
-  expect_line "the button" 1 'The person chose to save and stop now: finish the current step, save the state*say that the 5-hour limit resets at 15:51 and how to go on.*do not go on by yourself*' || return 1
-  expect_line "no second message at 99%" 2 - || return 1
-  expect_line "the message is gone" 3 engine || return 1
-  expect_line "another session writes" 4 'The person chose to save and stop, and has not written since.*' || return 1
-  expect_line "no start" 5 - || return 1
+  expect_line "what only Claude reads" 1 'hidden: The person chose to save and stop now: finish the current step, save the state*say that the 5-hour limit resets at 15:51 and how to go on.*do not go on by yourself*' || return 1
+  expect_line "the button's message" 2 'Save your work and stop now.' || return 1
+  expect_line "no second message at 99%" 3 - || return 1
+  expect_line "the message is gone" 4 engine || return 1
+  expect_line "another session writes" 5 'The person chose to save and stop, and has not written since.*' || return 1
+  expect_line "no start" 6 - || return 1
 
   play "$TURN_START" "$(five_hour 91)" "$TOOL" '{"answer":"save_and_stop"}' "$(five_hour 99)" "$TOOL" "$TURN_END" '{"prompt":"composer"}'
   expect_line "typed" 2 'The person chose to save and stop now:*' || return 1
@@ -279,5 +281,8 @@ engine
   play "$TURN_START" "$(five_hour 99)" "$TOOL" "$TURN_END" '{"fail":"submit"}' "$PAST_RESET" "$SENT" '{"refuse":true}'
   expect_line "the start" 3 'The usage limit has reset. Write "go on" to start Claude again.' || return 1
   play "$TURN_START" '{"event":"turn.start","input":{"agentId":"a1"}}' "$TURN_END" '{"fail":"submit"}' "$(five_hour 99)" '{"prompt":"peer"}'
-  expect_line "the pause" 1 '*Pause now*'
+  expect_line "the pause" 1 '*Pause now*' || return 1
+  play "$TURN_START" "$(five_hour 91)" "$TOOL" "$DRAW" '{"fail":"append"}' '{"press":"pause"}' "$SENT"
+  output="$(tail -n +3 <<<"$output" | grep -v '^$')"
+  expect_line "what only Claude reads is refused, so the message says it all" 1 'The person chose to save and stop now:*'
 }

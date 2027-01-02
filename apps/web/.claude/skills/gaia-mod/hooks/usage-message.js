@@ -18,6 +18,7 @@ import {
   isPaused,
   notePrompt,
   PERSON_ORIGINS,
+  sendToClaude,
   startUsageTurn,
   stopHeadlessRun,
   updateMessage,
@@ -89,12 +90,11 @@ async function collectNotes($, tool) {
 
 async function pressSaveAndStop($) {
   try {
-    const sent = await $.prompt.submit({
-      text: await describeSaveAndStop($),
-      wait: false,
-    });
-
-    if (sent?.drop !== undefined) throw new Error(sent.drop);
+    await sendToClaude(
+      $,
+      'Save your work and stop now.',
+      await describeSaveAndStop($)
+    );
   } catch {
     $.ui.toast('Claude was not told. Write "save and stop now" instead.');
   }

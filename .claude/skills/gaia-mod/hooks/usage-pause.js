@@ -121,14 +121,33 @@ async function goOnAfterReset($) {
   }
 }
 
+// The person sees a sent prompt in the chat, so it is one short sentence, and
+// the instructions go in a row that only Claude reads, with the same request.
+// When that row is refused, the prompt carries them.
+export async function sendToClaude($, text, instructions) {
+  const row = await $.session.append({
+    message: {content: [{text: instructions, type: 'text'}], type: 'user'},
+  });
+  const sent = await $.prompt.submit({
+    text: row.deny === undefined ? text : instructions,
+    wait: false,
+  });
+
+  if (sent?.drop !== undefined) throw new Error(sent.drop);
+}
+
 // Nothing waits for this: the prompt enters only after the event that sends it.
-async function sendPause($, text) {
+async function sendPause($, instructions) {
   const {window} = pause;
 
   try {
-    const sent = await $.prompt.submit({text, wait: false});
+    const reset = describeReset(window.resetsAt, await $.clock.now());
 
-    if (sent?.drop !== undefined) throw new Error(sent.drop);
+    await sendToClaude(
+      $,
+      `Save your work and pause until ${reset}.`,
+      instructions
+    );
   } catch {
     // Claude was not told, so the next tool result or measurement tells it.
     pause = undefined;
@@ -233,9 +252,9 @@ export async function readUsage($, report) {
     // The figure also moves while only background agents work, and then no tool
     // result of the main conversation comes to carry the pause.
     if (!isMainTurnRunning && runningAgents.size > 0) {
-      const text = await beginPause($);
+      const instructions = await beginPause($);
 
-      if (text !== undefined) sendPause($, text);
+      if (instructions !== undefined) sendPause($, instructions);
     }
   } catch {
     // The next measurement tries again.
