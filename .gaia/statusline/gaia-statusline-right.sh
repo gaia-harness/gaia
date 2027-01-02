@@ -10,8 +10,8 @@
 # Each nudge has its own Large, Medium and Small form, then an icon, then a
 # `+N` for however many still do not fit; the lowest-priority nudge still at
 # its current size shrinks first, so a higher-priority nudge is never at a
-# later size step than a lower-priority one without a floor (a nudge with no Medium form, such
-# as /gaia-cleanse, shows its Small text at that step).
+# later size step than a lower-priority one without a floor (a nudge with no
+# Medium form, such as /gaia-cleanse, shows its Small text at that step).
 
 # Sets columns and left_visible in the caller's scope from the caller's
 # `left`; called only once a nudge is present, so a render with no right side

@@ -7,7 +7,7 @@
 # This refresh is INDEPENDENT of the 6h aggregate update-check refresher
 # (check-updates.sh). Debt-count-mutating events (see
 # .claude/hooks/debt-sentinel-touch.sh for the set) drop a staleness sentinel
-# (.gaia/local/debt/refresh-requested); this script honors it on the next tick
+# (.gaia/local/debt/refresh-requested); this script honors it on the next run
 # so the count refreshes promptly instead of waiting up to the aggregate TTL.
 #
 # Recompute trigger (any one):
@@ -121,7 +121,7 @@ if command -v gh >/dev/null 2>&1; then
 fi
 
 # Backend absent / unauthenticated / network failure with a prior cache jq can read: leave
-# the cache untouched and keep the sentinel so the next tick retries. Only when
+# the cache untouched and keep the sentinel so the next run retries. Only when
 # there is NO prior cache do we seed a definite openCount 0, so the statusline
 # reads 0 and renders nothing rather than inventing a count.
 if [ "$recompute_ok" != "true" ] && [ "$have_previous_cache" = "true" ]; then
@@ -154,7 +154,7 @@ else
 fi
 
 # Clear the sentinel after a genuine recompute (not the zero-seed fallback: a
-# backend-absent zero-seed keeps the sentinel so the next tick retries once gh
+# backend-absent zero-seed keeps the sentinel so the next run retries once gh
 # is back).
 if [ "$recompute_ok" = "true" ]; then
   rm -f "$SENTINEL" 2>/dev/null

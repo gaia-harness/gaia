@@ -30,7 +30,7 @@
 #
 # Fire-and-forget: it NEVER blocks or denies a merge (PostToolUse, always
 # exit 0). It does not confirm the merge actually closed a `tech-debt` issue,
-# touching the sentinel only schedules a recompute on the next tick, which is
+# touching the sentinel only schedules a recompute on the next run, which is
 # cheap and always correct; over-touching is harmless.
 
 # -e is intentionally omitted; all error-prone commands are individually

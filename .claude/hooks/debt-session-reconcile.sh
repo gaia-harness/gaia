@@ -48,7 +48,7 @@ fi
 CACHE="$main_root/.gaia/local/debt/count.json"
 
 # No cache yet: nothing is being shown, and the refresher's own missing-cache
-# branch will seed a count on the next tick. Nothing to reconcile here.
+# branch will seed a count on its next run. Nothing to reconcile here.
 [ -f "$CACHE" ] || exit 0
 
 open_count=$(jq -r '.openCount // 0' "$CACHE" 2>/dev/null)

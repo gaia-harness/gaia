@@ -1,8 +1,8 @@
 # shellcheck shell=bash
 #
 # Builds the list of due GAIA nudges: their order, texts, command and color.
-# check-updates.sh decides when the cleanse nudge is due and composes the
-# cleanse and codify reasons. Two readers: gaia-statusline-right.sh fits the
+# check-updates.sh decides when the cleanse and codify nudges are due and
+# composes their reasons. Two readers: gaia-statusline-right.sh fits the
 # list to the statusline row, and nudges-json.sh prints it for the GAIA mod,
 # which draws it as buttons. Defines functions and runs nothing at source time.
 #
