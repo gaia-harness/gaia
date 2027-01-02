@@ -10,13 +10,13 @@
 # The setting is two keys of .gaia/project.json. With merge_approval true,
 # project_mode "solo" turns the question on for each merge. With "team" GitHub holds
 # the merge for a teammate's review, so the gate asks only about a merge with
-# --admin, which goes past that, and about one that GitHub does not hold. A file
-# the gate cannot read asks too.
+# --admin, which goes past that, and about one that GitHub neither holds for a
+# review nor shows as approved. A file the gate cannot read asks too.
 #
-# What it does not catch: a merge through `gh api`, which this gate never sees,
-# and a default branch renamed on GitHub while this clone's origin/HEAD still
-# names the old one and still has it: the old branch's copy then decides, until
-# `git remote set-head origin --auto`.
+# What it does not catch: a merge through `gh api` or `gaia wiki chain
+# finish`, which this gate never sees, and a default branch renamed on GitHub
+# while this clone's origin/HEAD still names the old one and still has it: the
+# old branch's copy then decides, until `git remote set-head origin --auto`.
 #
 # Bash 3.2 compatible (macOS-default bash).
 
@@ -121,9 +121,9 @@ gate_review_holds_the_merge() {
 # every merge that posts nothing.
 #
 # While the autonomy switch is live nobody can answer, so it denies what only a
-# person can decide: any merge with --admin, and a merge without a teammate's
-# approval where the setting is `team` or cannot be read. Every other merge goes
-# on, because may_merge true let it come this far.
+# person can decide: any merge with --admin, and, where the setting is `team` or
+# cannot be read, a merge that GitHub neither holds for a review nor shows as
+# approved. Every other merge goes on, because may_merge true let it come this far.
 gate_approval=''
 gate_settle_approval() {
   local setting live=0 pull_request

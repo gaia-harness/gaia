@@ -66,8 +66,9 @@
 # audited pull request gets its status from the driver.
 #
 # Where a check allows the merge, a project can still have the person asked
-# before it runs: about each merge when it works alone, and about one with
-# --admin when it works as a team (pr-merge-audit-check-approval.sh).
+# before it runs: about each merge when it works alone, and, when it works as a
+# team, about one with --admin or one that GitHub neither holds for a review nor
+# shows as approved (pr-merge-audit-check-approval.sh).
 #
 # The merge must name its pull request in a form this gate reads exactly: a
 # bare number, or no positional for the current branch's pull request, as the

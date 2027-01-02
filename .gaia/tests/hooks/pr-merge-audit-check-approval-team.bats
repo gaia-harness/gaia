@@ -3,7 +3,7 @@
 # Tests for .claude/hooks/pr-merge-audit-check-approval.sh in a project that
 # works as a team. GitHub holds a merge there for a teammate's review, so the
 # merge gate asks the person only about one with --admin, which goes past that,
-# and about one that GitHub does not hold.
+# and about one that GitHub neither holds for a review nor shows as approved.
 #
 # Run: .gaia/scripts/bats5.sh .gaia/tests/hooks/pr-merge-audit-check-approval-team.bats < /dev/null
 # Assertion style: .claude/rules/bats-assertions.md.
