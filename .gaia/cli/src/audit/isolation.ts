@@ -178,10 +178,9 @@ const baseProjectSettings = (
 };
 
 export type ChildIsolation = {
-  /** Absent when there is nothing to put in it. */
-  instructionsFile?: string;
+  instructionsFile: string;
   /** The same without any app's own, for the calls that write and judge no app code. */
-  rootInstructionsFile?: string;
+  rootInstructionsFile: string;
   writeSettingsFile: string;
 };
 
@@ -216,9 +215,7 @@ export const writeInstructions = (
 ): Pick<ChildIsolation, 'instructionsFile' | 'rootInstructionsFile'> => {
   const instructions = baseInstructions(effects, {changedFiles, machineryRoot});
 
-  const written = (name: string, text: string): string | undefined => {
-    if (text === '') return undefined;
-
+  const written = (name: string, text: string): string => {
     const file = path.join(auditFolder, name);
 
     effects.writeFile(file, text);

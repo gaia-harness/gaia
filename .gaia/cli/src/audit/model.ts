@@ -106,7 +106,7 @@ export type ModelContext = {
   auditFolder: string;
   children: ChildRegistry;
   effects: Effects;
-  /** The merge base's CLAUDE.md files and the rules that apply, appended to a child's prompt. */
+  /** The text from `baseInstructions`, appended to a child's system prompt. */
   instructionsFile?: string;
   /** The merge-base copy of the trusted machinery, where agent definitions load from. */
   machineryRoot: string;
