@@ -19,6 +19,8 @@ All keys are optional except `version`, which is `1`.
 | `sandbox_recommended` | `true` or `false` | The owner's recommendation to run Claude Code's OS sandbox; absent means not recommended. Each machine still resolves it for itself; see [[OS Sandbox]]. |
 | `isolation_policy` | `always-worktree`, `prefer-worktree`, `prefer-branch` | How a session isolates work that closes an issue or is ad-hoc committed work (through `## 3. Isolate` in `.claude/skills/gaia/references/work-lifecycle.md`); absent means `always-worktree`. The reading rules live in `.claude/skills/gaia/references/isolation.md`. |
 | `fitness_commit_threshold` | a positive whole number | How many of the team's harness commits since the last `/gaia-fitness` run arm the `/gaia-fitness` statusline nudge; absent or invalid means 15. Set it by editing the file; no command writes it. |
+| `project_mode` | `solo` or `team` | Whether one person or a team works on the project. Only `merge_approval` uses it. Set it by editing the file; no command writes it. |
+| `merge_approval` | `true` or `false` | With `project_mode` `solo`, `true` makes the merge hook ask the person before a merge: **Approval before a merge** in [[PR Merge Workflow#4. Merge]]. With any other mode it does nothing. Set it by editing the file; no command writes it. |
 | `setup_decisions` | an object of setup feature id to `applied`, `declined` or `not-applicable` | The project-scope decisions made through `/gaia-init`, `/setup-gaia` and `/update-gaia`. See [[Setup Features]]. |
 
 A reader treats an unknown or invalid value as absent, so a typo or a value a newer GAIA wrote never breaks the file. The known values are enforced when the file is written.
@@ -38,7 +40,7 @@ One write is not a CLI command: `/setup-gaia` removes stale `not-applicable` ent
 
 ## Readers
 
-The statusline refresher reads `fitness_commit_threshold` each time it recomputes the `/gaia-fitness` nudge. `/setup-gaia` reads the sandbox recommendation to decide whether a machine is asked about the sandbox. The isolation policy is also read at the start of work that cuts a branch or worktree. `gaia setup drift` reads `setup_decisions` to report the undecided setup features, and `/setup-gaia` uses that to route owed phases.
+The statusline refresher reads `fitness_commit_threshold` each time it recomputes the `/gaia-fitness` nudge. `/setup-gaia` reads the sandbox recommendation to decide whether a machine is asked about the sandbox. The isolation policy is also read at the start of work that cuts a branch or worktree. `gaia setup drift` reads `setup_decisions` to report the undecided setup features, and `/setup-gaia` uses that to route owed phases. The merge hook reads `project_mode` and `merge_approval` from the default branch's copy as last fetched, and asks before the merge when that copy does not parse.
 
 ### Toggles in shipped workflows
 

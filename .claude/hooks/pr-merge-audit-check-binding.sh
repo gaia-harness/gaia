@@ -4,8 +4,9 @@
 # pr-merge-audit-check.sh sources it from its own directory; it is never run on
 # its own. It reads the parent's globals ($command_line, $sha, $root,
 # $gate_arm_note), the libraries the parent loaded, gate_gh_failure_hint from
-# the github sibling, and resolve_pr_record, gate_deny_stale_head_bypass and the
-# *_unbound flags from the bypass sibling. $root is
+# the github sibling, gate_allow_merge from the approval sibling, and
+# resolve_pr_record, gate_deny_stale_head_bypass and the *_unbound flags from the
+# bypass sibling. $root is
 # the main checkout, which the parent derives through main-root-lib.sh
 # (gaia_resolve_main_root); the record lives there, never in the acting worktree.
 #

@@ -3,15 +3,12 @@
 # approval a project can ask for before each merge.
 #
 # pr-merge-audit-check.sh sources it from its own directory; it is never run on
-# its own. Every allow of the gate ends in gate_allow_merge, so a refusal always
-# comes before the question. It reads the parent's globals ($tree_root,
-# $_repository_root_directory, $_gate_payload_cwd, $GAIA_GH_MERGE_REFERENCE) and
-# calls its gate_emit_deny, the libraries it loaded, the github sibling's
-# bounded gh and the bypass sibling's pull-request record.
+# its own. Every allow of a merge in this repository ends in gate_allow_merge, so
+# a refusal always comes before the question. It uses what the parent and every
+# other sibling but the review one define.
 #
 # The setting is two keys of .gaia/project.json (.gaia/cli/src/schemas/project-config.ts):
-# project_mode "solo" with merge_approval true asks here. In a team GitHub's own
-# required review holds the merge, so this file leaves it alone.
+# project_mode "solo" with merge_approval true asks, and no other combination does.
 #
 # What it does not catch: a merge through `gh api`, which this gate never sees.
 #
@@ -64,9 +61,9 @@ gate_merges_without_approval() {
 # gate_allow_merge: end the gate on a merge it allows, and exit. It prints
 # nothing, or the `ask` that puts the merge to the person. When gh cannot
 # describe the pull request, the question goes out without its title and link.
-# In a session with nobody to answer, Claude Code refuses the call and Claude
-# reads the same text, so the text names no button: their labels also differ
-# between the terminal and Claude Desktop.
+# In a headless session Claude Code refuses the call and Claude reads the same
+# text, so the text names no button: their labels also differ between the
+# terminal and Claude Desktop.
 gate_allow_merge() {
   local setting pull_request number title url question
   # While the autonomy switch is live a person has already decided: may_merge

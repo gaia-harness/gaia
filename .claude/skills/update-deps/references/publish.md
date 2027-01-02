@@ -38,6 +38,8 @@ The subject is `chore(deps): <what moved>`, and names the security work, such as
 
    On a PR that needs no audit, run the wait in `wiki/concepts/PR Merge Workflow.md` `### 4. Merge` (**CI on a pull request that takes no audit**) first, and merge only on a verdict that allows it.
 
+   Merge with this command, or with the form **Approval before a merge** gives where it applies:
+
    ```bash
    gh pr merge <N> --squash --delete-branch --auto --match-head-commit <the PR's full head sha>
    ```
