@@ -11,8 +11,8 @@ import {sha256} from './fix-session.js';
 import {readManifestBaseline} from './gate-manifest.js';
 import {runBoundedAsync} from './gate.js';
 import {isMinorsOnly} from './minor-rubric.js';
+import {timeStep} from './progress-file.js';
 import type {Finding, FlowContext} from './state.js';
-import {timeStage} from './state.js';
 import {gitText, makeTempDirectory} from './step-helpers.js';
 
 const BASELINE_TIMEOUT_SECONDS = 600;
@@ -45,7 +45,7 @@ export const openSession = async (
     tree,
   });
   const baselineFile = path.join(folder, 'baseline.json');
-  const baseline = await timeStage(context, 'Fix verifier', async () =>
+  const baseline = await timeStep(context, 'Fix verifier', async () =>
     runBoundedAsync(context, BASELINE_TIMEOUT_SECONDS, [
       'bash',
       path.join(context.machineryRoot, '.gaia/scripts/audit-fix-verify.sh'),

@@ -41942,7 +41942,7 @@ var verify = async (session, alsoDeclared) => {
     );
     args.push("--extra-declared", extraFile);
   }
-  const check2 = await timeStage(
+  const check2 = await timeStep(
     session.context,
     "Fix verifier",
     async () => runBoundedAsync(session.context, VERIFIER_TIMEOUT_SECONDS, [
@@ -42525,7 +42525,7 @@ var owningPackage = (context, file2) => {
 var runSecurityTest = async (session, file2) => {
   const { directory, relative } = owningPackage(session.context, file2);
   const [command, args] = file2.endsWith(".bats") ? ["pnpm", ["test:shell", file2]] : /(?:^|\/)(?:e2e|playwright)\//.test(file2) || file2.includes(".e2e.") ? ["pnpm", ["-C", directory, "exec", "playwright", "test", relative]] : ["pnpm", ["-C", directory, "exec", "vitest", "run", relative]];
-  const result = await timeStage(
+  const result = await timeStep(
     session.context,
     "Security tests",
     async () => runBoundedAsync(session.context, SECURITY_TEST_TIMEOUT_SECONDS, [
@@ -42743,7 +42743,7 @@ var readReport = (session, file2) => {
   }));
 };
 var checkWriterDelta = async (session, snapshot, sibling) => {
-  const result = await timeStage(
+  const result = await timeStep(
     session.context,
     "Fix verifier",
     async () => runBoundedAsync(session.context, WRITER_CHECK_TIMEOUT_SECONDS, [
@@ -43967,7 +43967,7 @@ var openSession = async (context, {
     tree
   });
   const baselineFile = path87.join(folder, "baseline.json");
-  const baseline = await timeStage(
+  const baseline = await timeStep(
     context,
     "Fix verifier",
     async () => runBoundedAsync(context, BASELINE_TIMEOUT_SECONDS, [
@@ -46209,7 +46209,7 @@ var runOracles = async (context) => {
     ".gaia/scripts/audit-frontend-oracles.sh"
   );
   const folder = path93.join(context.auditFolder, "oracles");
-  const result = await timeStage(
+  const result = await timeStep(
     context,
     "Oracles",
     async () => runBoundedAsync(context, ORACLES_TIMEOUT_SECONDS, [
@@ -52349,10 +52349,17 @@ var createProgress = (context) => {
     startStep: progressFile.startStep,
     stop: async () => {
       isStopped2 = true;
-      progressFile.remove();
       cancelRefresh?.();
       latest = void 0;
       await posting;
+    },
+    whilePublishing: async (finish2) => {
+      progressFile.startStep("Publishing");
+      try {
+        return await finish2();
+      } finally {
+        progressFile.remove();
+      }
     }
   };
 };
@@ -53094,124 +53101,128 @@ var auditInRoot = async (effects, {
     await progress.stop();
     removeChildSettings(effects, preflight.auditFolder);
   }
-  restoreRepairedWeakTests(session.state);
-  try {
-    refreshTestRows({
-      auditFolder: preflight.auditFolder,
-      branch: preflight.branch,
-      effects,
-      machineryRoot: preflight.machineryRoot,
-      preAuditHead: preflight.preAuditHead,
-      root: options.root,
-      runFolder: preflight.runFolder,
-      state: session.state
-    });
-  } catch (error62) {
-    appendEvent(effects, preflight.auditFolder, {
-      detail: String(error62),
-      kind: "worthiness-refresh-failed"
-    });
-  }
-  const movedAside = setAsideNote(model);
-  if (movedAside !== void 0) session.state.tests.push(movedAside);
-  stop2 = withMovedHead(session, stop2);
-  const head = auditedHead(session);
-  const summary = {
-    ...session.state,
-    calls: publicCalls(calls, session.state.findings),
-    exemptedFiles: exemptedFiles(
-      { base: preflight.base, effects, root: options.root },
-      head
-    ),
-    head,
-    isAuthored: authoredLines({
-      base: preflight.base,
-      effects,
-      root: options.root,
-      state: session.state
-    }),
-    isOnFindings: stop2.isOnFindings,
-    isReasonShown: stop2.isReasonShown,
-    isSpecialistRequested: options.isSpecialist,
-    isUnfinishedOnly: stop2.isUnfinishedOnly,
-    isWordingAsked: options.isWordingAsked,
-    leftovers: reportedLeftovers(session.state),
-    movedHeadNote: stop2.movedHeadNote,
-    pricedCalls: priceCalls(
-      {
-        effects,
-        machineryRoot: preflight.machineryRoot,
-        mainRoot: options.mainRoot,
-        root: options.root
-      },
-      calls,
-      effects.now().toISOString().slice(0, 10)
-    ),
-    reason: stop2.reason,
-    stoppingFindings: acceptableStopping(
-      stop2.stopping,
-      session.state.findings,
-      session.state
-    ),
-    unpushedBranch: stop2.movedHeadNote && preflight.branch,
-    verdict: stop2.verdict,
-    wallSeconds: elapsedSeconds(startedAt, effects.now().getTime())
-  };
-  let { exitCode } = stop2;
-  let verdict = stop2.verdict;
-  let securityRecord;
-  let publishedSummary;
-  try {
-    const published = publishVerdict(
-      {
+  return progress.whilePublishing(async () => {
+    restoreRepairedWeakTests(session.state);
+    try {
+      refreshTestRows({
         auditFolder: preflight.auditFolder,
-        base: preflight.base,
-        driver: options.recordedDriver ?? options.driver,
+        branch: preflight.branch,
         effects,
         machineryRoot: preflight.machineryRoot,
-        mainRoot: options.mainRoot,
-        pr: options.pr,
+        preAuditHead: preflight.preAuditHead,
         root: options.root,
-        run: run85,
-        settleStatus: progress.settle,
-        threads
-      },
-      summary
+        runFolder: preflight.runFolder,
+        state: session.state
+      });
+    } catch (error62) {
+      appendEvent(effects, preflight.auditFolder, {
+        detail: String(error62),
+        kind: "worthiness-refresh-failed"
+      });
+    }
+    const movedAside = setAsideNote(model);
+    if (movedAside !== void 0) session.state.tests.push(movedAside);
+    stop2 = withMovedHead(session, stop2);
+    const head = auditedHead(session);
+    const summary = {
+      ...session.state,
+      calls: publicCalls(calls, session.state.findings),
+      exemptedFiles: exemptedFiles(
+        { base: preflight.base, effects, root: options.root },
+        head
+      ),
+      head,
+      isAuthored: authoredLines({
+        base: preflight.base,
+        effects,
+        root: options.root,
+        state: session.state
+      }),
+      isOnFindings: stop2.isOnFindings,
+      isReasonShown: stop2.isReasonShown,
+      isSpecialistRequested: options.isSpecialist,
+      isUnfinishedOnly: stop2.isUnfinishedOnly,
+      isWordingAsked: options.isWordingAsked,
+      leftovers: reportedLeftovers(session.state),
+      movedHeadNote: stop2.movedHeadNote,
+      pricedCalls: priceCalls(
+        {
+          effects,
+          machineryRoot: preflight.machineryRoot,
+          mainRoot: options.mainRoot,
+          root: options.root
+        },
+        calls,
+        effects.now().toISOString().slice(0, 10)
+      ),
+      reason: stop2.reason,
+      stoppingFindings: acceptableStopping(
+        stop2.stopping,
+        session.state.findings,
+        session.state
+      ),
+      unpushedBranch: stop2.movedHeadNote && preflight.branch,
+      verdict: stop2.verdict,
+      wallSeconds: elapsedSeconds(startedAt, effects.now().getTime())
+    };
+    let { exitCode } = stop2;
+    let verdict = stop2.verdict;
+    let securityRecord;
+    let publishedSummary;
+    try {
+      const published = publishVerdict(
+        {
+          auditFolder: preflight.auditFolder,
+          base: preflight.base,
+          driver: options.recordedDriver ?? options.driver,
+          effects,
+          machineryRoot: preflight.machineryRoot,
+          mainRoot: options.mainRoot,
+          pr: options.pr,
+          root: options.root,
+          run: run85,
+          settleStatus: progress.settle,
+          threads
+        },
+        summary
+      );
+      ({ securityRecord, verdict } = published);
+      publishedSummary = published;
+      if (verdict === "parked" && exitCode === EXIT.clean) {
+        exitCode = EXIT.parked;
+      }
+    } catch (error62) {
+      const message = error62 instanceof Error ? error62.message : String(error62);
+      appendEvent(effects, preflight.auditFolder, {
+        kind: "publish-failed",
+        message
+      });
+      process.stderr.write(`gaia audit: publishing failed: ${message}
+`);
+      resetCostTotal(effects, options, preflight);
+      exitCode = EXIT.driverFailure;
+      verdict = "publish-failed";
+    }
+    if (stop2.verdict !== "interrupted") {
+      await finishThreads(threads, effects, publishedSummary);
+    }
+    await progress.clear();
+    const emptyBrief = emptyBriefLine(summary);
+    if (emptyBrief !== void 0) {
+      process.stderr.write(`gaia audit: ${emptyBrief}
+`);
+    }
+    const closing = closingLines(
+      { effects, mainRoot: options.mainRoot, pr: options.pr, root: options.root },
+      session.state,
+      { movedAside, securityRecord, summary, verdict }
     );
-    ({ securityRecord, verdict } = published);
-    publishedSummary = published;
-    if (verdict === "parked" && exitCode === EXIT.clean) exitCode = EXIT.parked;
-  } catch (error62) {
-    const message = error62 instanceof Error ? error62.message : String(error62);
-    appendEvent(effects, preflight.auditFolder, {
-      kind: "publish-failed",
-      message
-    });
-    process.stderr.write(`gaia audit: publishing failed: ${message}
+    for (const line of closing) process.stdout.write(`${line}
 `);
-    resetCostTotal(effects, options, preflight);
-    exitCode = EXIT.driverFailure;
-    verdict = "publish-failed";
-  }
-  if (stop2.verdict !== "interrupted") {
-    await finishThreads(threads, effects, publishedSummary);
-  }
-  await progress.clear();
-  const emptyBrief = emptyBriefLine(summary);
-  if (emptyBrief !== void 0) {
-    process.stderr.write(`gaia audit: ${emptyBrief}
+    process.stdout.write(`audit ${verdict} head ${head}
 `);
-  }
-  const closing = closingLines(
-    { effects, mainRoot: options.mainRoot, pr: options.pr, root: options.root },
-    session.state,
-    { movedAside, securityRecord, summary, verdict }
-  );
-  for (const line of closing) process.stdout.write(`${line}
-`);
-  process.stdout.write(`audit ${verdict} head ${head}
-`);
-  return exitCode;
+    return exitCode;
+  });
 };
 
 // src/audit/exempt.ts

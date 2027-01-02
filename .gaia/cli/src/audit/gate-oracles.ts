@@ -2,8 +2,9 @@
 import path from 'node:path';
 import {runBoundedAsync} from './bounded-run.js';
 import {oracleOutcome} from './oracle-notice.js';
+import {timeStep} from './progress-file.js';
 import type {FlowContext} from './state.js';
-import {logEvent, timeStage} from './state.js';
+import {logEvent} from './state.js';
 
 const ORACLES_TIMEOUT_SECONDS = 1200;
 
@@ -17,7 +18,7 @@ export const runOracles = async (context: FlowContext): Promise<string> => {
     '.gaia/scripts/audit-frontend-oracles.sh'
   );
   const folder = path.join(context.auditFolder, 'oracles');
-  const result = await timeStage(context, 'Oracles', async () =>
+  const result = await timeStep(context, 'Oracles', async () =>
     runBoundedAsync(context, ORACLES_TIMEOUT_SECONDS, [
       'bash',
       script,

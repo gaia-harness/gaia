@@ -28,17 +28,16 @@ type Written = {
 const readFile = (effects: FakeEffects): Written =>
   JSON.parse(effects.files.get(FILE) ?? '') as Written;
 
-// Each step's start and end in seconds since the audit started.
+// Each of the flow's steps' start and end in seconds since the audit started,
+// without the run's own closing step.
 const stepSpans = (effects: FakeEffects): unknown[] => {
   const {startedAt, steps} = readFile(effects);
   const seconds = (time?: number): number | undefined =>
     time === undefined ? undefined : (time - startedAt) / 1000;
 
-  return steps.map((step) => [
-    step.name,
-    seconds(step.startedAt),
-    seconds(step.endedAt),
-  ]);
+  return steps
+    .filter((step) => step.name !== 'Publishing')
+    .map((step) => [step.name, seconds(step.startedAt), seconds(step.endedAt)]);
 };
 
 test('steps that overlap each have a start and an end, and calls of one kind together are one step', async () => {
@@ -139,6 +138,27 @@ test('the file is renewed each minute of a long step, and removed when the audit
   await flushMacrotask();
 
   expect(effects.files.get(FILE)).toBe(written);
+});
+
+test('the file names publishing while the verdict goes out, and is removed only after', async () => {
+  const seen: unknown[] = [];
+  const effects: FakeEffects = passingEffects((call) => {
+    if (argvOf(call).includes('context=GAIA-Audit')) {
+      seen.push({
+        isRemoved: effects.runs.some((run) => argvOf(run).includes(FILE)),
+        step: readFile(effects).steps.at(-1)?.name,
+      });
+    }
+
+    return undefined;
+  });
+
+  await runAudit(effects, SESSION, async (session) => {
+    session.startStep('Review')();
+  });
+
+  expect(seen).toEqual([{isRemoved: false, step: 'Publishing'}]);
+  expect(effects.runs.map(argvOf)).toContainEqual(['rm', '-f', FILE]);
 });
 
 test.each([

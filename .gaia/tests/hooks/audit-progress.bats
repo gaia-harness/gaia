@@ -132,12 +132,50 @@ timers: 0"
   local silent
   silent="$(drawn 'Audit of #123: no sign of life since 13:17')"
   progress "$SESSION" 123 900 179 Review:900
-  play "$(started)" "$DRAW" '{"elapse":1000}' "$DRAW" '{"elapse":599000}' "$DRAW" '{"elapse":1000}' "$DRAW" "$TIMERS"
+  play "$(started)" "$DRAW" '{"elapse":1000}' "$DRAW" '{"elapse":599000}' "$DRAW" '{"elapse":1000}' "$DRAW" "$TIMERS" \
+    '{"elapse":120000}' "$TIMERS"
   expect silent "$(drawn "$(row '123: Review, 15 min')")
 $silent
 $silent
 engine
+timers: 1
 timers: 0"
+}
+
+@test "an audit whose file is renewed after the computer slept gets its row back" {
+  local folder="$MAIN/.gaia/local/cache/shared/audit-progress"
+  progress "$SESSION" 123 900 0 Review:900
+  progress "$OTHER_SESSION" 123 900 -900 Review:900
+  play "$(started)" "$DRAW" '{"elapse":900000}' "$DRAW" \
+    '{"command":["mv","'"$folder/$OTHER_SESSION.123.json"'","'"$folder/$SESSION.123.json"'"]}' "$TICK" "$DRAW"
+  expect slept "$(drawn "$(row '123: Review, 15 min')")
+engine
+$(drawn "$(row '123: Review, 30 min')")"
+}
+
+@test "an audit started while another one runs still gets its row after the other one ends" {
+  local folder="$MAIN/.gaia/local/cache/shared/audit-progress"
+  progress "$SESSION" 1 60 0 Review:60
+  progress "$OTHER_SESSION" 2 60 0 Review:60
+  play "$(started)" "$AUDIT" '{"command":["rm","'"$folder/$SESSION.1.json"'"]}' "$TICK" \
+    '{"command":["mv","'"$folder/$OTHER_SESSION.2.json"'","'"$folder/$SESSION.2.json"'"]}' "$TICK" "$DRAW"
+  expect second "$(drawn "$(row '2: Review, 1 min')")"
+}
+
+@test "a folder or a file that cannot be read for a moment leaves the row of a running audit" {
+  local folder="$MAIN/.gaia/local/cache/shared/audit-progress"
+  progress "$SESSION" 123 60 0 Review:60
+  cp "$folder/$SESSION.123.json" "$TEMPORARY_DIRECTORY/whole.json"
+  # No audit command, so only the row itself keeps the timer.
+  play "$AS_SESSION" '{"event":"session.start"}' \
+    '{"command":["mv","'"$folder"'","'"$folder.away"'"]}' "$TICK" "$DRAW" \
+    '{"command":["mv","'"$folder.away"'","'"$folder"'"]}' \
+    '{"command":["cp","/dev/null","'"$folder/$SESSION.123.json"'"]}' "$TICK" "$DRAW" \
+    '{"command":["cp","'"$TEMPORARY_DIRECTORY/whole.json"'","'"$folder/$SESSION.123.json"'"]}' "$TICK" "$DRAW" "$TIMERS"
+  expect unreadable "$(drawn "$(row '123: Review, 1 min')")
+$(drawn "$(row '123: Review, 1 min')")
+$(drawn "$(row '123: Review, 1 min')")
+timers: 1"
 }
 
 @test "a session shows only the audits it started, also one that was resumed" {

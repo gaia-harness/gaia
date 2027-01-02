@@ -17,6 +17,8 @@ const WAIT_MILLISECONDS = 300000;
 // The driver renews its file every minute.
 const SILENT_AFTER_MILLISECONDS = 180000;
 const SHOWN_SILENT_MILLISECONDS = 600000;
+// A computer that slept reads an old file before its driver has renewed it.
+const RETURN_WAIT_MILLISECONDS = 120000;
 
 // Each running audit by its file's name.
 let audits = new Map();
@@ -24,7 +26,7 @@ const openCards = new Set();
 let folder;
 let readTimer;
 let redrawTimer;
-// Until then the timer goes on although no file is there yet.
+// Until then the timer goes on although no audit is shown.
 let waitsUntil = 0;
 // A read that began before `/clear` must not bring the old session's audit back.
 let sessionCount = 0;
@@ -70,8 +72,8 @@ async function listFiles($) {
       .map(({name}) => name)
       .filter((name) => name.startsWith(`${sessionId}.`) && name.endsWith('.json'));
   } catch {
-    // No audit on this machine has made the folder yet.
-    return [];
+    // Also when no audit on this machine has made the folder yet.
+    return undefined;
   }
 }
 
@@ -93,16 +95,24 @@ function updateRedraw($) {
 async function readAudits($) {
   const session = sessionCount;
   const found = new Map();
+  let hasAgedOut = false;
 
-  for (const name of await listFiles($)) {
-    const audit = await readAudit($, name);
+  // A list or a read that fails says nothing about an audit already shown, so
+  // what was read before stands.
+  for (const name of (await listFiles($)) ?? audits.keys()) {
+    const audit = (await readAudit($, name)) ?? audits.get(name);
 
-    if (audit !== undefined && isShown(audit, Date.now())) {
-      found.set(name, audit);
-    }
+    if (audit === undefined) continue;
+
+    if (isShown(audit, Date.now())) found.set(name, audit);
+    else if (audits.has(name)) hasAgedOut = true;
   }
 
   if (session !== sessionCount) return;
+
+  if (hasAgedOut) {
+    waitsUntil = Math.max(waitsUntil, Date.now() + RETURN_WAIT_MILLISECONDS);
+  }
 
   const hadAudits = audits.size > 0;
 
@@ -112,8 +122,8 @@ async function readAudits($) {
 
   updateRedraw($);
 
-  if (found.size > 0) waitsUntil = 0;
-  else if (Date.now() >= waitsUntil) stopReading();
+  // Another audit's file does not end a wait: the new one may not be there yet.
+  if (found.size === 0 && Date.now() >= waitsUntil) stopReading();
 
   // The whole minutes of the row go on between two writes of the file.
   if (hadAudits || found.size > 0) $.ui.invalidate('ui.render');

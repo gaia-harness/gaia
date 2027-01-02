@@ -73,7 +73,7 @@ export const createProgressFile = ({
   };
 
   // Nothing is written before the first step: the renewal timer keeps the process
-  // up, and only the end of the audit's flow cancels it.
+  // up, and only `remove`, at the end of the run, cancels it.
   return {
     remove: () => {
       isRemoved = true;

@@ -4,8 +4,9 @@
 import path from 'node:path';
 import type {FixSession} from './fix-session.js';
 import {runBoundedAsync} from './gate.js';
+import {timeStep} from './progress-file.js';
 import type {FlowContext} from './state.js';
-import {logEvent, timeStage} from './state.js';
+import {logEvent} from './state.js';
 
 // A browser suite or a bats file can take many minutes; a test past these is
 // wedged and reads as red.
@@ -44,7 +45,7 @@ export const runSecurityTest = async (
     : /(?:^|\/)(?:e2e|playwright)\//.test(file) || file.includes('.e2e.') ?
       ['pnpm', ['-C', directory, 'exec', 'playwright', 'test', relative]]
     : ['pnpm', ['-C', directory, 'exec', 'vitest', 'run', relative]];
-  const result = await timeStage(session.context, 'Security tests', async () =>
+  const result = await timeStep(session.context, 'Security tests', async () =>
     runBoundedAsync(session.context, SECURITY_TEST_TIMEOUT_SECONDS, [
       command,
       ...args,

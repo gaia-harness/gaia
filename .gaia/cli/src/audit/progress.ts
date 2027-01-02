@@ -58,8 +58,14 @@ export type Progress = {
   stage: (name: string, model?: string) => void;
   /** Notes a step's start for GAIA's mod; the returned function notes its end. */
   startStep: (name: string) => () => void;
-  /** Ends announcing, removes the file GAIA's mod draws, and waits out the status post still in flight. */
+  /** Ends announcing and waits out the status post still in flight. */
   stop: () => Promise<void>;
+  /**
+   * Runs the closing part of a run as the `Publishing` step, then removes the
+   * file GAIA's mod draws, also when that part throws: its renewal timer would
+   * keep the process up.
+   */
+  whilePublishing: <T>(finish: () => Promise<T>) => Promise<T>;
 };
 
 /** The stage a step label belongs to: `Judge: X` and `Fix, round 2` are `Judge` and `Fixing`. */
@@ -181,10 +187,18 @@ export const createProgress = (context: {
     startStep: progressFile.startStep,
     stop: async () => {
       isStopped = true;
-      progressFile.remove();
       cancelRefresh?.();
       latest = undefined;
       await posting;
+    },
+    whilePublishing: async (finish) => {
+      progressFile.startStep('Publishing');
+
+      try {
+        return await finish();
+      } finally {
+        progressFile.remove();
+      }
     },
   };
 };

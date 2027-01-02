@@ -21,9 +21,9 @@
 #                           (root `.claude/settings.json`, `.gaia/packages.json`,
 #                           a package's `gaia.package.json`,
 #                           or any `*/.claude/settings.{json,overlay.json}`), or is
-#                           in the GAIA mod or a package's copy of it, also
-#                           under the mod's former name `gaia-usage`; the
-#                           hook runs `check-settings-drift.sh`
+#                           in the GAIA mod or a package's copy of it, or in a
+#                           package's copy under the mod's former name
+#                           `gaia-usage`; the hook runs `check-settings-drift.sh`
 #   retired-add<TAB>p<TAB>q p is an added (or renamed-to) file under a retired
 #                           root frontend path while no registered package sits
 #                           at `.`; q is its `apps/web/` equivalent

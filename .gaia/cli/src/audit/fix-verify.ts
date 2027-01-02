@@ -10,7 +10,8 @@ import {continueFixer} from './fix-fixer.js';
 import type {FixSession} from './fix-session.js';
 import {readJson, readResult} from './fix-session.js';
 import {runBoundedAsync} from './gate.js';
-import {isWeakTest, logEvent, timeStage} from './state.js';
+import {timeStep} from './progress-file.js';
+import {isWeakTest, logEvent} from './state.js';
 import {isRecord, stringOrEmpty} from './step-helpers.js';
 
 /** The verifier's kinds that mean a test or an assertion was lost. */
@@ -98,7 +99,7 @@ const verify = async (
     args.push('--extra-declared', extraFile);
   }
 
-  const check = await timeStage(session.context, 'Fix verifier', async () =>
+  const check = await timeStep(session.context, 'Fix verifier', async () =>
     runBoundedAsync(session.context, VERIFIER_TIMEOUT_SECONDS, [
       'bash',
       ...args,
