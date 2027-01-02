@@ -83,7 +83,7 @@ This holds for a person's edits too: one made in the main checkout during an una
 
 ## The merge
 
-With `may_merge` not `true`, every `gh pr merge` is denied and the main session parks the run as `merge-ready` ([[#Sub-agents]] for a sub-agent's). With `true`, the merge rules are the same as in an attended run ([[PR Merge Workflow#4. Merge]]), except that the merge hook asks nobody: it skips the approval that page's **Approval before a merge** describes, and denies a merge with `--admin` in a project whose setting asks for a teammate's approval.
+With `may_merge` not `true`, every `gh pr merge` is denied and the main session parks the run as `merge-ready` ([[#Sub-agents]] for a sub-agent's). With `true`, the merge rules are the same as in an attended run ([[PR Merge Workflow#4. Merge]]), except that the merge hook asks nobody: it skips the approval that page's **Approval before a merge** describes, and denies a merge with `--admin` in a project whose setting asks for a teammate's approval, or whose setting it cannot read.
 
 ## The guard and its accepted residuals
 

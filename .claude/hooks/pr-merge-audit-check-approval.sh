@@ -101,8 +101,10 @@ gate_merges_without_approval() {
 # queued merge. It denies a merge that would be asked about but names no head: a
 # prompt can stay open for hours, and this gate does not run again when the
 # person answers it, so GitHub has to refuse the merge if a push moved the branch
-# in the meantime. Otherwise it sets gate_approval to `none`, or to why the person
-# is asked: `solo`, `admin` or `unreadable`.
+# in the meantime. While the autonomy switch is live it denies --admin where the
+# setting is `team` or unreadable, since nobody is there to answer. Otherwise it
+# sets gate_approval to `none`, or to why the person is asked: `solo`, `admin` or
+# `unreadable`.
 # A bypass calls it before it posts its status and marks a draft ready, so a
 # command refused or ended here does neither. gate_allow_merge calls it too, for
 # every merge that posts nothing.
@@ -125,7 +127,6 @@ gate_settle_approval() {
     team) [ "$GAIA_GH_MERGE_ADMIN" -eq 1 ] || return 0 ;;
     solo) [ "$live" -eq 0 ] || return 0 ;;
   esac
-  # Nobody is there to answer a question.
   [ "$live" -eq 0 ] || gate_emit_deny "Unattended run: --admin merges without the review this project can require from a teammate on GitHub, and only a person can decide that. Merge without --admin: GitHub then merges once its own rules allow it."
 
   resolve_pr_record
@@ -162,7 +163,7 @@ gate_allow_merge() {
   case "$gate_approval" in
     none) exit 0 ;;
     solo) question="$question This project asks for your approval before each merge." ;;
-    admin) question="$question This project requires a teammate's approval on GitHub, and --admin merges without waiting for it." ;;
+    admin) question="$question This project wants a teammate's approval before a merge, and --admin merges without waiting for it." ;;
     *) question="$question GAIA could not read .gaia/project.json, so it cannot tell whether this project wants your approval before each merge." ;;
   esac
   question="$question${approval_url:+ Review it: $approval_url.} Without your approval it stays open."

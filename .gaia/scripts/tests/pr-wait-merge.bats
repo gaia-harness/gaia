@@ -61,7 +61,8 @@ EOF
 }
 
 # The number of `sleep` calls the stub logged. Same `|| true` reasoning as
-# view_calls above: grep prints 0 and exits 1 on a file with no match.
+# view_calls in helpers/pr-wait-merge-stub.sh: grep prints 0 and exits 1 on a
+# file with no match.
 sleep_calls() {
   [ -f "$TEMPORARY_DIRECTORY/sleep.log" ] || { printf '0\n'; return 0; }
   grep -c . "$TEMPORARY_DIRECTORY/sleep.log" 2>/dev/null || true

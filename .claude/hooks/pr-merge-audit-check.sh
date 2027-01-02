@@ -65,8 +65,9 @@
 # (.claude/hooks/lib/audit-bypass-stamp.sh), since no audit run posts one. An
 # audited pull request gets its status from the driver.
 #
-# Where a check allows the merge, a project that works alone can still have the
-# person asked before it runs (pr-merge-audit-check-approval.sh).
+# Where a check allows the merge, a project can still have the person asked
+# before it runs: about each merge when it works alone, and about one with
+# --admin when it works as a team (pr-merge-audit-check-approval.sh).
 #
 # The merge must name its pull request in a form this gate reads exactly: a
 # bare number, or no positional for the current branch's pull request, as the

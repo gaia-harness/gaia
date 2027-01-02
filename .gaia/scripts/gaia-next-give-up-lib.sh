@@ -34,10 +34,8 @@ _gaia_next_give_up_directory="${BASH_SOURCE[0]%/*}"
 . "$_gaia_next_give_up_directory/audit-loop-state-lib.sh" || return 2
 unset _gaia_next_give_up_directory
 
-# Read by gaia-next.sh, which sources this library.
-# shellcheck disable=SC2034
+# The reasons gaia_next_give_up_skip prints.
 GAIA_NEXT_GIVE_UP_REASON='this session gave up on it; a new commit or new activity on the pull request offers it again'
-# shellcheck disable=SC2034
 GAIA_NEXT_REVIEW_WAIT_REASON='it waits for a review on GitHub; a new commit or new activity on the pull request offers it again'
 
 # gaia_next_give_up_file <main-root> <branch>: the record's path, the one

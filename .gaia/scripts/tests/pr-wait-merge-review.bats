@@ -25,7 +25,7 @@ open_with_review() { # <mergeable> <review decision>
   run --separate-stderr bash "$WAIT" --pr 7 --interval 0
   [ "$status" -eq 9 ] || { echo "status $status: $output"; return 1; }
   [ "$output" = AWAITING_REVIEW ] || return 1
-  grep -qF 'somebody other than the author approves it' <<<"$stderr" || return 1
+  grep -qF 'until somebody other than the author' <<<"$stderr" || return 1
   [ "$(view_calls)" -eq 1 ]
 }
 

@@ -148,10 +148,11 @@ unlisted_requirement_failed() {
 
 # 0 when every declared required context is present and passed or skipped. A
 # missing or pending context and an unreadable answer keep the wait going, and
-# an empty declared set makes the parent end it at once: as TIMEOUT, or, under
-# --where-unenforced, as NO_CHECKS or, where GitHub offers rules, NOT_NEEDED. Green has
-# to be proved, never reported when nothing established it. The answer alone
-# decides, not gh's exit status.
+# an empty declared set makes the parent end it at once: as TIMEOUT, as
+# AWAITING_REVIEW where only a review is missing, or, under --where-unenforced, as
+# NO_CHECKS or, where GitHub offers rules, NOT_NEEDED. Green has to be proved,
+# never reported when nothing established it. The answer alone decides, not gh's
+# exit status.
 required_checks_green() {
   local answer standard_error_file filter="$DECLARED_REQUIRED as \$declared | $GREEN_JQ"
   standard_error_file=$(mktemp "${TMPDIR:-/tmp}/pr-wait-merge.XXXXXX")

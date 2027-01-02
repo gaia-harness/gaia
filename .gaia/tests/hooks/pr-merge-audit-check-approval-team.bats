@@ -44,7 +44,7 @@ CASES
   edit_record '.headRefName = "wiki/2027-01-03-0100"'
   run_step '12 --squash --admin --match-head-commit HEAD'
   assert_decision ask || return 1
-  [ "$(reason)" = "Merge pull request #12, \"feat: x\"? This project requires a teammate's approval on GitHub, and --admin merges without waiting for it. Review it: $PULL_REQUEST_URL. Without your approval it stays open." ]
+  [ "$(reason)" = "Merge pull request #12, \"feat: x\"? This project wants a teammate's approval before a merge, and --admin merges without waiting for it. Review it: $PULL_REQUEST_URL. Without your approval it stays open." ]
 }
 
 # bats test_tags=protected
@@ -64,7 +64,7 @@ CASES
 }
 
 # bats test_tags=protected
-@test "an unattended run never merges past a teammate's review, whatever may_merge says (case table)" {
+@test "an unattended run never merges past a teammate's review, even with may_merge true (case table)" {
   local expected flags project
   mkdir -p "$REPO/.gaia/local/protected"
   echo '{"enabled":true,"expires_at":"2999-01-01T00:00:00Z","may_merge":true}' > "$REPO/.gaia/local/protected/autonomy.json"

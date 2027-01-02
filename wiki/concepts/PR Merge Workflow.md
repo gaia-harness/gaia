@@ -200,7 +200,7 @@ Without such a row, or with nobody present, merge if asked to, or where **Approv
 
 > Pull request #<N> is ready for review: <url>. The audit is clean and the checks passed. Somebody other than the author has to approve it on GitHub.
 
-On a pull request that took no audit, leave the audit out. Then add `GitHub merges it after that. Ask me to clean up once it is merged.` when `gh pr view <N> --json autoMergeRequest` shows a queued merge, and otherwise `Ask me to merge it after that.`
+On a pull request that took no audit, leave the audit out, and where the branch requires no check, leave the checks out. Then add `GitHub merges it after that. Ask me to clean up once it is merged.` when `gh pr view <N> --json autoMergeRequest` shows a queued merge, and otherwise `Ask me to merge it after that.`
 
 **CI on a pull request that takes no audit.** An audit waits for CI, and a review does not. On a private repository on GitHub's free plan GitHub holds no merge either, so run this right before each merge of a pull request that takes no audit:
 
@@ -257,7 +257,7 @@ bash .gaia/scripts/pr-wait-merge.sh --pr <N>
 - `TIMEOUT` (5): the pull request is still open. Say so, and do not switch off the branch.
 - `CLOSED` (6): report that it closed without merging.
 - `STALE_CHECK` (7): GitHub lost track of a finished CI job, so no wait can succeed. Run the command the script prints, for one job of each run, then wait again; GitHub refuses a second job of a run that is going, so it comes back stale after the first finishes. When a check you restarted comes back stale, stop and report it.
-- `AWAITING_REVIEW` (9): CI has passed, and GitHub requires a review. Report it as **Approval by a teammate** (`### 4. Merge`) says, and stop: neither another wait nor another merge command changes it.
+- `AWAITING_REVIEW` (9): nothing the branch requires of CI is missing, and GitHub requires a review. Report it as **Approval by a teammate** (`### 4. Merge`) says, and stop: neither another wait nor another merge command changes it.
 - Exit 2: report what could not be read, and claim nothing about the pull request's state.
 
 ### Conflict found mid-wait

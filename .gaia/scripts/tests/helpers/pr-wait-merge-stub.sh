@@ -5,8 +5,9 @@
 
 # stub_gh <view-tsv> [checks-answer]
 #
-# Answers `gh pr view` with <view-tsv>, the tab-separated `state<TAB>mergeable`
-# line the script's own --jq filter produces. With [checks-answer] given,
+# Answers `gh pr view` with <view-tsv>, the tab-separated line the script's own
+# --jq filter produces: state, mergeable, base branch and review decision. Later
+# fields can be left out. With [checks-answer] given,
 # `gh pr checks` prints it; omitted, `gh pr checks` prints nothing and exits
 # non-zero, which is what gh really does before any check has registered.
 #
@@ -66,7 +67,7 @@ checks_calls() {
 # <rulesets> answer the two `gh api` reads of the base branch's declared
 # required checks, each as the post-filter text gh prints (one JSON-encoded
 # context name per line); `-` makes that read fail. <checks-json> is the
-# `--json name,bucket` list `gh pr checks` returns. Unlike the stubs above,
+# `--json name,bucket` list `gh pr checks` returns. Unlike with stub_gh,
 # both checks reads, the failure read and the green read, run the script's own
 # `--jq` filter through real jq over it, so the filters themselves are under
 # test, not canned answers.
@@ -117,7 +118,7 @@ open_on_main() {
   printf 'OPEN\tMERGEABLE\tmain'
 }
 
-# The two declared contexts the fixtures below use, as gh's --jq prints them.
+# The two declared contexts the suites' fixtures use, as gh's --jq prints them.
 TWO_DECLARED='"Shellcheck and bats"
 "Audit CI Tests"'
 BOTH_PASSED='[{"name":"Shellcheck and bats","bucket":"pass"},{"name":"Audit CI Tests","bucket":"pass"}]'

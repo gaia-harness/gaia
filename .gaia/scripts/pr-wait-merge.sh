@@ -149,8 +149,8 @@ Prints one verdict token on stdout and exits:
   MERGED (0), GREEN (0, --until-green and --where-unenforced only),
   NOT_NEEDED (0, --where-unenforced only), CONFLICTING (3), CHECK_FAILED (4),
   TIMEOUT (5), CLOSED (6), STALE_CHECK (7), NO_CHECKS (8, --where-unenforced
-  only), AWAITING_REVIEW (9, never with --until-green or --where-unenforced: CI
-  has passed, and only a person's review on GitHub is missing).
+  only), AWAITING_REVIEW (9, never with --until-green or --where-unenforced:
+  nothing the branch requires of CI is missing, only a person's review on GitHub).
 Exit 2 is a refusal rather than a verdict: a usage error, no gh, or a gh that
 never answered.
 EOF
@@ -484,8 +484,9 @@ case "$verdict" in
     exit 8
     ;;
   AWAITING_REVIEW)
-    printf '%s: CI has passed on PR #%s, and GitHub requires a review before it merges, so\n' "$PROGRAM_NAME" "$PR" >&2
-    printf 'waiting longer changes nothing until somebody other than the author approves it.\n' >&2
+    printf '%s: nothing the branch requires of CI is missing on PR #%s, and GitHub requires\n' "$PROGRAM_NAME" "$PR" >&2
+    printf 'a review, so waiting longer changes nothing until somebody other than the author\n' >&2
+    printf 'approves it.\n' >&2
     exit 9
     ;;
   *)

@@ -12,13 +12,13 @@
 # for a pull request that only waits for a review on GitHub: then no session is
 # offered it. --clear removes the branch's record, once the person approved such a
 # merge: a queued merge does not move the last-updated time, and a check that fails
-# later has to bring the pull request back. It runs from inside the job's worktree: once that is left, a hook
-# the branch added can refuse the call. In an unattended run it comes after the
-# park, so the recorded last-updated time already includes the park's own PR
-# comment. It reads the PR's head and last-updated time itself, so the record
-# is what the picker will compare against. --root names the checkout (default
-# the working directory); the record lands in the main checkout's run folder
-# from any linked worktree.
+# later has to bring the pull request back. It runs from inside the job's
+# worktree: once that is left, a hook the branch added can refuse the call. When
+# the run also parks the pull request, it comes after the park, so the recorded
+# last-updated time already includes the park's own PR comment. It reads the PR's
+# head and last-updated time itself, so the record is what the picker will compare
+# against. --root names the checkout (default the working directory); the record
+# lands in the main checkout's run folder from any linked worktree.
 #
 # Exit: 0 recorded, or cleared; 1 a read or the write failed, with one stderr line and any
 # earlier record left as it was; 2 usage, a library that will not load, a --root
