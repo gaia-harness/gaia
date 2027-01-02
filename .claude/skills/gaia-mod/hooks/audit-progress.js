@@ -72,7 +72,7 @@ async function listFiles($) {
       .map(({name}) => name)
       .filter((name) => name.startsWith(`${sessionId}.`) && name.endsWith('.json'));
   } catch {
-    // Also when no audit on this machine has made the folder yet.
+    // Also when no audit in this checkout has made the folder yet.
     return undefined;
   }
 }

@@ -1,10 +1,12 @@
 /** The file GAIA's mod draws a running audit from, as a run writes it. */
 import {expect, test} from 'vitest';
 import {AuditStop} from '../audit-stop.js';
+import {runOracles} from '../gate-oracles.js';
 import {runAudit} from '../index.js';
 import {announcedStage} from '../progress-file.js';
 import type {FakeEffects} from './fake-effects.js';
-import {argvOf, flushMacrotask} from './fake-effects.js';
+import {argvOf, flushMacrotask, ok} from './fake-effects.js';
+import {gateIn} from './gate-world.js';
 import {
   callSpec,
   captureOutput,
@@ -260,3 +262,79 @@ test.each([undefined, '', '../../protected/audit/record'])(
     ).toEqual([]);
   }
 );
+
+// runOracles over a script that `play` stands in for, with each step's start
+// and end in seconds.
+const playTools = async (
+  play: (tools: {
+    add: (text: string) => void;
+    effects: FakeEffects;
+    wait: (seconds: number) => void;
+  }) => void
+): Promise<{effects: FakeEffects; spans: string[]}> => {
+  const {context, effects} = gateIn([]);
+  const startMs = effects.now().getTime();
+  const seconds = (): number => (effects.now().getTime() - startMs) / 1000;
+  const spans: string[] = [];
+
+  context.startStep = (name) => {
+    spans.push(`${name} starts at ${seconds()}`);
+
+    return () => {
+      spans.push(`${name} ends at ${seconds()}`);
+    };
+  };
+
+  effects.runAsync = async () => {
+    play({
+      add: (text) => {
+        effects.appendFile(`${context.auditFolder}/oracles/steps`, text);
+      },
+      effects,
+      wait: (length) => {
+        for (let second = 0; second < length; second += 1)
+          effects.advance(1000);
+      },
+    });
+
+    return ok();
+  };
+  await runOracles(context);
+
+  return {effects, spans};
+};
+
+test('each advisory tool is a step while it runs, and a skipped one is none', async () => {
+  const {effects, spans} = await playTools(({add, wait}) => {
+    add('knip start\nadvisories start\nkn');
+    wait(2);
+    add('ip end\n');
+    wait(5);
+  });
+
+  expect(spans).toEqual([
+    'Knip starts at 2',
+    'Security scan starts at 2',
+    'Knip ends at 4',
+    // The script ended, as at its time limit, with no end written.
+    'Security scan ends at 7',
+  ]);
+
+  effects.advance(60_000);
+
+  expect(spans).toHaveLength(4);
+});
+
+test('a stopped audit reads no more of the tools, and one whose script writes no steps shows none', async () => {
+  const {spans} = await playTools(({add, effects, wait}) => {
+    effects.isStopped = () => true;
+    add('react-doctor start\n');
+    wait(10);
+  });
+
+  expect(spans).toEqual([]);
+
+  const silent = await playTools(() => {});
+
+  expect(silent.spans).toEqual([]);
+});

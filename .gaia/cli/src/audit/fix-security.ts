@@ -22,9 +22,8 @@ import {callWriter, continueWriter, restartWriter} from './fix-writer.js';
 import {runBoundedAsync} from './gate.js';
 import {threatModelFile} from './machinery.js';
 import {readPrompt} from './model.js';
-import {timeStep} from './progress-file.js';
 import {addFindings} from './review.js';
-import {logEvent} from './state.js';
+import {logEvent, timeStage} from './state.js';
 import {gitText, stringOrEmpty} from './step-helpers.js';
 
 type WrittenTest = {
@@ -72,7 +71,7 @@ export const checkWriterDelta = async (
   snapshot: string,
   sibling: string
 ): Promise<{errors: string; isPassing: boolean}> => {
-  const result = await timeStep(session.context, 'Fix verifier', async () =>
+  const result = await timeStage(session.context, 'Fix verifier', async () =>
     runBoundedAsync(session.context, WRITER_CHECK_TIMEOUT_SECONDS, [
       'bash',
       session.verifierScript,

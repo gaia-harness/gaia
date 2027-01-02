@@ -90,6 +90,14 @@ shares() {
   expect_text "$widths" "0"
 }
 
+@test "the advisory tools and publishing each have a color of their own" {
+  progress "$SESSION" 123 60 0 "React Doctor:60:50" Knip:60:40 "Security scan:60:40" Publishing:40:30 "A later driver's step:30:20" "Waiting for CI:20"
+  play "$(started)" "$DRAW" '{"press":"details-123"}' "$DRAW"
+  local colors
+  colors="$(grep -oE '#[0-9a-f]{6}\(' <<<"$output" | sort -u)"
+  [ "$(wc -l <<<"$colors")" -eq 6 ] || { echo "$output"; return 1; }
+}
+
 @test "the row names the CI wait only when nothing else runs, and between two steps the one that ended last" {
   progress "$SESSION" 1 60 0 Review:60:30 "Waiting for CI:30"
   progress "$SESSION" 2 60 0 "Waiting for CI:60:5" Fixing:30:10

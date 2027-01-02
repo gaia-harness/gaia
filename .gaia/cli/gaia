@@ -41942,7 +41942,7 @@ var verify = async (session, alsoDeclared) => {
     );
     args.push("--extra-declared", extraFile);
   }
-  const check2 = await timeStep(
+  const check2 = await timeStage(
     session.context,
     "Fix verifier",
     async () => runBoundedAsync(session.context, VERIFIER_TIMEOUT_SECONDS, [
@@ -42743,7 +42743,7 @@ var readReport = (session, file2) => {
   }));
 };
 var checkWriterDelta = async (session, snapshot, sibling) => {
-  const result = await timeStep(
+  const result = await timeStage(
     session.context,
     "Fix verifier",
     async () => runBoundedAsync(session.context, WRITER_CHECK_TIMEOUT_SECONDS, [
@@ -43967,7 +43967,7 @@ var openSession = async (context, {
     tree
   });
   const baselineFile = path87.join(folder, "baseline.json");
-  const baseline = await timeStep(
+  const baseline = await timeStage(
     context,
     "Fix verifier",
     async () => runBoundedAsync(context, BASELINE_TIMEOUT_SECONDS, [
@@ -46203,13 +46203,56 @@ var oracleLine = ({
 
 // src/audit/gate-oracles.ts
 var ORACLES_TIMEOUT_SECONDS = 1200;
+var READ_STEPS_MILLISECONDS = 2e3;
+var STEP_NAMES = /* @__PURE__ */ new Map([
+  ["advisories", "Security scan"],
+  ["knip", "Knip"],
+  ["react-doctor", "React Doctor"]
+]);
+var showToolSteps = ({ effects, startStep }, stepsFile) => {
+  if (startStep === void 0) return () => {
+  };
+  const running = /* @__PURE__ */ new Map();
+  let readCount = 0;
+  let cancelTimer;
+  const isStopped2 = () => effects.isStopped?.() === true;
+  const readSteps = () => {
+    const lines2 = (effects.readFile(stepsFile) ?? "").split("\n").slice(0, -1);
+    for (const line of lines2.slice(readCount)) {
+      const [tool = "", event] = line.split(" ");
+      const name = STEP_NAMES.get(tool);
+      if (name !== void 0 && event === "start" && !running.has(tool)) {
+        running.set(tool, startStep(name));
+      }
+      if (event === "end") {
+        running.get(tool)?.();
+        running.delete(tool);
+      }
+    }
+    readCount = lines2.length;
+  };
+  const readLater = () => {
+    cancelTimer = effects.setTimer(READ_STEPS_MILLISECONDS, () => {
+      if (isStopped2()) return;
+      readSteps();
+      readLater();
+    });
+  };
+  readLater();
+  return () => {
+    cancelTimer?.();
+    if (!isStopped2()) readSteps();
+    for (const endStep of running.values()) endStep();
+  };
+};
 var runOracles = async (context) => {
   const script2 = path93.join(
     context.machineryRoot,
     ".gaia/scripts/audit-frontend-oracles.sh"
   );
   const folder = path93.join(context.auditFolder, "oracles");
-  const result = await timeStep(
+  const endToolSteps = showToolSteps(context, path93.join(folder, "steps"));
+  const result = await timeStage(
     context,
     "Oracles",
     async () => runBoundedAsync(context, ORACLES_TIMEOUT_SECONDS, [
@@ -46222,7 +46265,7 @@ var runOracles = async (context) => {
       "--out",
       folder
     ])
-  );
+  ).finally(endToolSteps);
   const failure2 = result.exitCode === 0 ? [] : [
     `The oracle script did not finish (exit ${result.exitCode}); an oracle it did not reach did not run.`
   ];

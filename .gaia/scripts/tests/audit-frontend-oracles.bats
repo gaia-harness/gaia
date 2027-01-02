@@ -192,6 +192,32 @@ gating_case() {
   [ "$(awk '{print $2}' "$STUB_LOG" | paste -sd' ' -)" = "start start start end end end" ]
 }
 
+@test "steps holds each running oracle's start and end, and nothing of a skipped one" {
+  branch_with app/page.ts
+  export STUB_KNIP_RC=1
+  run_oracles "$BASE_SHA"
+  [ "$status" -eq 0 ]
+  row knip | grep -q 'ran (exit 1)'
+  [ "$(sort "$OUT_DIR/steps" | paste -sd, -)" = "advisories end,advisories start,knip end,knip start,react-doctor end,react-doctor start" ]
+
+  reset_feature
+  branch_with docs/note.md
+  run_oracles "$BASE_SHA"
+  [ "$(paste -sd, "$OUT_DIR/steps")" = "advisories start,advisories end" ]
+}
+
+@test "a steps file that cannot be written changes neither the table nor the exit code" {
+  branch_with app/page.ts
+  run_oracles "$BASE_SHA"
+  local table="$output"
+  rm -f "$OUT_DIR/steps"
+  mkdir "$OUT_DIR/steps"
+  run_oracles "$BASE_SHA"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$table" ]
+  [ -z "$stderr" ]
+}
+
 @test "unknown scope (unresolvable base, empty --base before --out) runs every oracle and says scope unresolved" {
   branch_with docs/note.md
   run_oracles 0000000000000000000000000000000000000001
