@@ -174,6 +174,8 @@ record_as() {
   grep -qxF 'gaia-next-give-up: recorded pr #41 on feat/x for every unattended session' <<<"$output" || return 1
 
   offered_as "$SESSION_THREE" || return 1
+  # The session that wrote the record is attended here, so it is offered too.
+  offered_as "$SESSION_ONE" || return 1
 
   mkdir -p "$WORK/.gaia/local/protected"
   printf '%s\n' '{"enabled": true, "expires_at": "2099-01-01T00:00:00Z", "may_merge": false}' >"$WORK/.gaia/local/protected/autonomy.json"

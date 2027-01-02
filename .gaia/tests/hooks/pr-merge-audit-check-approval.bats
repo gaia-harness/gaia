@@ -252,7 +252,7 @@ CASES
 }
 
 # bats test_tags=protected
-@test "while the unattended switch is live the step never asks a person who works alone, and an expired one changes nothing (case table)" {
+@test "while the unattended switch is live the step never asks, and an expired one changes nothing (case table)" {
   local may_merge offset_seconds expected
   step_setup
   origin_holds main "$APPROVAL_ON"

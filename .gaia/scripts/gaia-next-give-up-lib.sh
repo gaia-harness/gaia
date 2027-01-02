@@ -60,7 +60,7 @@ gaia_next_give_up_file() {
 # line on stdout, when the branch's record holds exactly that head and updated
 # time, and either its scope is every session (or every unattended session, and
 # this run is unattended) and the pull request is not CONFLICTING, or it is this
-# session's own record outside those scopes; else rc 1.
+# session's own record with neither scope; else rc 1.
 gaia_next_give_up_skip() {
   local record_file every_session
   [ -n "${3-}" ] && [ -n "${4-}" ] || return 1
@@ -70,6 +70,7 @@ gaia_next_give_up_skip() {
   every_session="$(jq -r --arg session "${CLAUDE_CODE_SESSION_ID:-}" --arg head "$3" --arg updated "$4" --arg mergeable "${5-}" --arg unattended "${6:-0}" \
     'if .head != $head or .updated_at != $updated then empty
      elif .every_session == true or ($unattended == "1" and .every_unattended_session == true) then (if $mergeable == "CONFLICTING" then empty else "true" end)
+     elif .every_unattended_session == true then empty
      elif $session != "" and .session_id == $session then "false"
      else empty end' "$record_file" 2>/dev/null)" || return 1
   case "$every_session" in
