@@ -20,6 +20,8 @@ At a window's red percentage, a message stands above the prompt, in the terminal
 > You've used 91% of your 5-hour limit. At 99%, Claude will save its work and pause until 15:51.
 > `Save and stop now` `Keep going`
 
+The progress of an audit this session runs stands above it ([[Audit Driver#While it runs]]).
+
 Claude also says it in the chat, once for each window until the window starts over (`## The pause`), because Remote Control shows no row. The person can answer there, in any words.
 
 | Choice | Button | In the chat | What happens |
@@ -46,7 +48,7 @@ The person types `/gaia-limits` to see them, and for example `/gaia-limits 5-hou
 - **Going on.** The mod compares the clock with the reset every 30 seconds, so it also works after the computer slept, and it starts Claude once.
 - **What ends the automatic start.** Only the person: something they write while Claude rests in the pause, Stop, `/clear`, `/resume`, or closing Claude Code. When they write, Claude says that it will not start by itself. A message from another session, a finished agent or a hook's text neither ends it nor is a reason to work before the reset.
 - **Words written while a turn runs**, such as the one that saves, leave the pause and the start as they are, unless the person asks to work on or to stop.
-- **Once until the window starts over.** After the person goes on by hand, Claude does not pause again until that window starts over: it resets, or its figure falls back under its yellow percentage, as after a move to a larger plan.
+- **Once until the window starts over.** After the person goes on by hand, Claude does not pause again until that window starts over: it resets, or its figure is under its yellow percentage while no pause stands, as after a move to a larger plan.
 - **An autonomous session** ([[Autonomy Switch]]) that stays open pauses and goes on in the same way.
 - **A headless run** ends with its turn, so nothing could start it again. When it starts an agent or a workflow while the 5-hour window is at red, it is told to save and stop. The mod stops it at nothing else.
 

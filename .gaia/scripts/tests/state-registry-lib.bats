@@ -165,10 +165,10 @@ expect_recognizes() {
 @test "gaia_registry_linkable_paths: prints exactly the shared local paths, each by name, never a per-tree or notebook row" {
   run_in_registry_repo gaia_registry_linkable_paths
   [ "$status" -eq 0 ]
-  [ "${#lines[@]}" -eq 22 ]
+  [ "${#lines[@]}" -eq 23 ]
   local expected_path
-  for expected_path in setup-state.json cache/shared/effort cache/shared/rate-limits cache cache/shared protected \
-    settings.json audit telemetry telemetry/usage-sweep.lock.d debt debt/handed-back codify captures runs \
+  for expected_path in setup-state.json cache/shared/effort cache/shared/rate-limits cache/shared/audit-progress \
+    cache cache/shared protected settings.json audit telemetry telemetry/usage-sweep.lock.d debt debt/handed-back codify captures runs \
     ports ports/tombstones ports/launches ports/sessions kept-worktrees.tsv worktree-occupancy fitness; do
     grep -qxF -- "$expected_path" <<<"$output" || { echo "missing: $expected_path"; return 1; }
   done
@@ -449,6 +449,7 @@ setup-state keep - - - - -
 setup-state-unreadable keep - - - - -
 effort-readings age 7 - - file *.json,*.json.tmp.*
 rate-limits-readings age 7 - - file *.json,*.json.tmp.*
+audit-progress age 7 - - file *.json,*.json.tmp.*
 cache-shared-orphan-temps age 7 - - file -
 cache-shared owned - - - - -
 state-reaper-state owned - - - - -
@@ -544,6 +545,7 @@ first_match_row() {
 # bats test_tags=whole-tree
 @test "registry: the rows that overlap resolve in first-match order" {
   [ "$(first_match_row "$REGISTRY" cache/shared/.updates.AbC123 file)" = cache-shared-orphan-temps ]
+  [ "$(first_match_row "$REGISTRY" cache/shared/audit-progress/session.12.json file)" = audit-progress ]
   [ "$(first_match_row "$REGISTRY" cache/shared/update-check.json file)" = cache-shared ]
   [ "$(first_match_row "$REGISTRY" cache/shared/.update-check.lock file)" = cache-shared ]
 }

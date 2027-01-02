@@ -11,9 +11,9 @@ import {recordPlaywrightPass} from './gate-changes.js';
 import {runSteps} from './gate-steps.js';
 import {e2eStep, runGate} from './gate.js';
 import {isPlaywrightOwed} from './left-to-ci.js';
+import {announcedStage} from './progress-file.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
-import {timeStage} from './state.js';
 import {gitText} from './step-helpers.js';
 
 /**
@@ -25,15 +25,16 @@ export const runOwedPlaywright = async (
 ): Promise<void> => {
   if (!isPlaywrightOwed(context)) return;
 
-  context.stage?.('Checks');
-
-  const {failedStep, isPassing} = await timeStage(context, 'Checks', async () =>
-    runSteps(context, {
-      label: 'owed-e2e',
-      logFile: path.join(context.auditFolder, 'gate-owed-e2e.log'),
-      steps: [e2eStep],
-      tier: 'final',
-    })
+  const {failedStep, isPassing} = await announcedStage(
+    context,
+    'Checks',
+    async () =>
+      runSteps(context, {
+        label: 'owed-e2e',
+        logFile: path.join(context.auditFolder, 'gate-owed-e2e.log'),
+        steps: [e2eStep],
+        tier: 'final',
+      })
   );
 
   if (!isPassing) {

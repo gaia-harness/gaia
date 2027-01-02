@@ -66,12 +66,18 @@ export const callInSession = async (
         shownModel(session.model, recordedModel(attempt))
       );
 
-      return tracked(session, async () =>
-        callModel(session.model, {
-          ...attempt,
-          deadlineSeconds: deadlineSecondsFor(attempt.kind),
-        })
-      );
+      const endStep = session.startStep(stageOf(attempt.label));
+
+      try {
+        return await tracked(session, async () =>
+          callModel(session.model, {
+            ...attempt,
+            deadlineSeconds: deadlineSecondsFor(attempt.kind),
+          })
+        );
+      } finally {
+        endStep();
+      }
     }
   );
 };

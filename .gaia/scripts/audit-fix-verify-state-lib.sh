@@ -26,15 +26,21 @@ ENFORCEMENT_PATHS=(
   '.claude/hooks/lib/gate-input-paths-guard.sh'  # that hook's protected-folder and effort reading classes
   '.claude/hooks/lib/hook-only-scripts-guard.sh' # that hook's recorder, reaper, effort writer and rate-limit writer classes
   '.claude/hooks/lib/rate-limits-guard.sh'    # that hook's per-session rate-limit reading arm
+  '.claude/skills/gaia-mod/hooks/audit-card.js' # the GAIA mod's audit row; the usage pause shares its module
+  '.claude/skills/gaia-mod/hooks/audit-progress.js' # reads what that row shows
   '.claude/skills/gaia-mod/hooks/register.js' # the GAIA mod: writes the usage reading the pauses trust
   '.claude/skills/gaia-mod/hooks/usage-message.js' # the usage message and its answers
   '.claude/skills/gaia-mod/hooks/usage-pause.js' # the pause before the limit
+  '.claude/skills/gaia-mod/hooks/usage-prompt.js' # what a prompt does to a pause that stands
   '.claude/skills/gaia-mod/hooks/usage-windows.js' # the windows and percentages both read
   '.claude/skills/gaia-mod/hooks/hooks.json'  # names that mod's module
   '.claude/skills/gaia-mod/.claude-plugin/plugin.json' # without it Claude Code does not load the mod
+  'apps/web/.claude/skills/gaia-mod/hooks/audit-card.js' # the web app's generated copy of that row
+  'apps/web/.claude/skills/gaia-mod/hooks/audit-progress.js' # that copy's reader
   'apps/web/.claude/skills/gaia-mod/hooks/register.js' # the web app's generated copy of the mod
   'apps/web/.claude/skills/gaia-mod/hooks/usage-message.js' # that copy's usage message
   'apps/web/.claude/skills/gaia-mod/hooks/usage-pause.js' # that copy's pause
+  'apps/web/.claude/skills/gaia-mod/hooks/usage-prompt.js' # that copy's prompt handling
   'apps/web/.claude/skills/gaia-mod/hooks/usage-windows.js' # that copy's windows
   'apps/web/.claude/skills/gaia-mod/hooks/hooks.json'  # names that copy's module
   'apps/web/.claude/skills/gaia-mod/.claude-plugin/plugin.json' # that copy's manifest

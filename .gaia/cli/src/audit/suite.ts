@@ -9,9 +9,10 @@ import {AuditStop, unfinishedPark} from './audit-stop.js';
 import {TIMED_OUT_EXIT} from './effects.js';
 import {runSteps} from './gate-steps.js';
 import {unitStep} from './gate.js';
+import {announcedStage} from './progress-file.js';
 import {addFindings} from './review.js';
 import type {Finding, FlowContext} from './state.js';
-import {logEvent, SUITE_SOURCE, timeStage} from './state.js';
+import {logEvent, SUITE_SOURCE} from './state.js';
 import {git, gitText} from './step-helpers.js';
 import {owedCommit, settleSuiteOwed} from './suite-owed.js';
 import {snapshotTree} from './tree-check.js';
@@ -25,7 +26,14 @@ export const suiteFailureReasons = {
 
 export type SuiteContext = Pick<
   FlowContext,
-  'auditFolder' | 'effects' | 'mainRoot' | 'pr' | 'root' | 'stage' | 'state'
+  | 'auditFolder'
+  | 'effects'
+  | 'mainRoot'
+  | 'pr'
+  | 'root'
+  | 'stage'
+  | 'startStep'
+  | 'state'
 >;
 
 export type SuiteRun = {
@@ -127,9 +135,7 @@ export const runSuite = async (
   const head = git(context, 'rev-parse', 'HEAD').stdout.trim();
   let timeout: string | undefined;
 
-  context.stage?.('Tests');
-
-  const {isPassing} = await timeStage(context, 'Tests', async () =>
+  const {isPassing} = await announcedStage(context, 'Tests', async () =>
     runSteps(context, {
       label: `suite-${name}`,
       logFile,

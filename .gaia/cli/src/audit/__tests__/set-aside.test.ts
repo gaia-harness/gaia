@@ -284,6 +284,7 @@ const REMOVALS = {
   'isolation.ts': 1,
   'pr-review.ts': 1,
   'preexisting-check.ts': 2,
+  'progress-file.ts': 1,
   'specialist-question.ts': 1,
   'tree-check.ts': 2,
   'undo-work.ts': 1,

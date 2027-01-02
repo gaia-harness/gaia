@@ -3,11 +3,13 @@
  * `GAIA-Audit progress` status on the audited head, logs a `stage` event, and
  * with `--progress` prints one stderr line. While a stage lasts, its status is
  * posted again at an interval, so the minutes it shows go on. Nothing reaches
- * stdout.
+ * stdout. Each step's start and end also go to the file GAIA's mod draws
+ * (`progress-file.ts`).
  */
 import {money} from './comment-format.js';
 import type {Effects} from './effects.js';
 import {runBoundedAsync} from './gate.js';
+import {createProgressFile} from './progress-file.js';
 import {appendEvent} from './state.js';
 import {GH_TIMEOUT_SECONDS, git} from './step-helpers.js';
 
@@ -54,6 +56,8 @@ export type Progress = {
   settle: (sha: string) => void;
   /** Announces a stage, with the model at work in it; a repeat of the current one does nothing. */
   stage: (name: string, model?: string) => void;
+  /** Notes a step's start for GAIA's mod; the returned function notes its end. */
+  startStep: (name: string) => () => void;
   /** Ends announcing and waits out the status post still in flight. */
   stop: () => Promise<void>;
 };
@@ -72,10 +76,15 @@ export const createProgress = (context: {
   effects: Effects;
   /** `--progress`: print each stage to stderr. */
   isVerbose: boolean;
+  mainRoot: string;
+  pr: number;
   root: string;
+  /** The Claude Code session that started the audit, when one did. */
+  sessionId?: string;
 }): Progress => {
   const {auditFolder, effects, isVerbose, root} = context;
   const startedAt = effects.now().getTime();
+  const progressFile = createProgressFile(context);
   // Every head a pending status landed on: no ending may leave one pending.
   const pendingHeads = new Set<string>();
   const verdictHeads = new Set<string>();
@@ -169,8 +178,10 @@ export const createProgress = (context: {
 
       if (isVerbose) process.stderr.write(`gaia audit: ${description}\n`);
     },
+    startStep: progressFile.startStep,
     stop: async () => {
       isStopped = true;
+      progressFile.remove();
       cancelRefresh?.();
       latest = undefined;
       await posting;

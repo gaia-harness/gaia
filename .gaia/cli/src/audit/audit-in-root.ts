@@ -115,7 +115,10 @@ export const auditInRoot = async (
     costSoFar: () => calls.reduce((sum, call) => sum + call.cliCostUsd, 0),
     effects,
     isVerbose: options.isProgress,
+    mainRoot: options.mainRoot,
+    pr: options.pr,
     root: options.root,
+    sessionId: options.sessionId,
   });
   const state: AuditState = {
     ...emptyAuditState(),
@@ -148,6 +151,7 @@ export const auditInRoot = async (
     pendingCalls: new Set(),
     preflight,
     stage: progress.stage,
+    startStep: progress.startStep,
     state,
     temporaryRoot,
     threads: createFindingThreads({

@@ -9,7 +9,6 @@
 // every function that takes it here is one.
 
 import {
-  ANSWER_TOOL,
   beginPause,
   cancelPause,
   chooseForShownWindows,
@@ -18,19 +17,22 @@ import {
   endStopSend,
   findUntoldWindow,
   getShownWindow,
-  holdLeftState,
-  holdPromptState,
   isHeadless,
   isPaused,
-  notePrompt,
-  PERSON_ORIGINS,
   recordSaveAndStop,
-  restorePromptState,
   sendToClaude,
   startStopSend,
   startUsageTurn,
   updateMessage,
 } from './usage-pause.js';
+import {
+  ANSWER_TOOL,
+  holdLeftState,
+  holdPromptState,
+  notePrompt,
+  PERSON_ORIGINS,
+  restorePromptState,
+} from './usage-prompt.js';
 import {
   describeReset,
   findChoice,
@@ -197,22 +199,20 @@ const withNotes = (value, notes) => {
     );
 };
 
+export async function registerLimitsCommand($) {
+  try {
+    await $.command.register({
+      argumentHint: '[5-hour|7-day] [yellow] [red]',
+      description:
+        'Shows or sets the percentages where the usage windows turn yellow and red',
+      name: LIMITS_COMMAND,
+    });
+  } catch {
+    // The percentages keep their values without the command.
+  }
+}
+
 export const registerUsageMessage = (on) => {
-  on('session.start', async ($, event, next) => {
-    try {
-      await $.command.register({
-        argumentHint: '[5-hour|7-day] [yellow] [red]',
-        description:
-          'Shows or sets the percentages where the usage windows turn yellow and red',
-        name: LIMITS_COMMAND,
-      });
-    } catch {
-      // The percentages keep their values without the command.
-    }
-
-    return next(event);
-  });
-
   // Only a person changes the percentages, so a run Claude started is refused,
   // and so is a change in a session without a screen.
   on('command.run', {command: LIMITS_COMMAND}, async ($, event) => {

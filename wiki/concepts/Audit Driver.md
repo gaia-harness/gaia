@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-12-07
-updated: 2026-12-31
+updated: 2027-01-02
 tags: [concept, audit, review]
 ---
 
@@ -136,6 +136,18 @@ Each run posts its findings as one GitHub review. Its body is the run's summary,
 - **No thread decides a verdict or a fix.** A reply, an edit or a thread someone resolved changes no verdict and accepts nothing: see [[#Accepting a parked finding]].
 - **A security finding gets no thread.** One marked security after its thread was posted stays public, and the audit writes nothing more about it there.
 - A post that failed is a `finding-threads-failed` event in `events.jsonl` in the run's audit folder. It changes no verdict. A summary that cannot be posted is different: the publish fails.
+
+## While it runs
+
+The session that started the audit shows a row above its prompt. It works in the terminal, and is meant to work in Claude Desktop and VS Code too, which nobody has tried yet. Remote Control does not show it.
+
+> Audit of #123: Fix review, 26 min `Details`
+
+- **The row** names the step that works now and the whole minutes since the start. Between two steps it keeps the last one's name. It names `Waiting for CI` only while nothing else runs.
+- **Details** opens a card above the row: the total time, then each kind of step with its time, its rounds added up. Steps overlap, so their times can add up to more than the total. There is no percentage, because the steps are not known in advance.
+- **No sign of life since 14:05** means that the audit has not renewed its file for 3 minutes, usually because its process was killed. It can also show for a moment after the computer slept. After 10 more minutes the row goes away.
+- **No row**: another session's audit, one a person starts in their own shell, and any audit after `/clear`, which starts a new session. A resumed session shows its audit again.
+- **Nothing depends on the row.** The driver keeps the steps in `.gaia/local/cache/shared/audit-progress/<session id>.<pr>.json` in the main checkout, and removes the file when its last step ends. A file that cannot be written changes nothing in the audit. GAIA's mod, `.claude/skills/gaia-mod/`, only reads it, and no check does.
 
 ## The verdict
 

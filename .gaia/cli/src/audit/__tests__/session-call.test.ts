@@ -23,6 +23,8 @@ const REVIEW = {
   step: 'review-1',
 } as const;
 
+const noop = (): void => {};
+
 const sessionFor = (effects: FakeEffects): AuditSession =>
   ({
     isInterrupted: false,
@@ -30,6 +32,7 @@ const sessionFor = (effects: FakeEffects): AuditSession =>
     model: modelContext(effects),
     pendingCalls: new Set(),
     stage: () => {},
+    startStep: () => noop,
   }) as unknown as AuditSession;
 
 test('a file a step beside the call made, and then removed, does not fail the second try', async () => {

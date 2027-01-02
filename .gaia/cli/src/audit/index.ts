@@ -240,6 +240,7 @@ export const run = async (args: string[]): Promise<number> => {
         'gaia'
       ),
       root,
+      sessionId: process.env.CLAUDE_CODE_SESSION_ID,
     },
     auditFlow
   );

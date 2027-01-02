@@ -1,4 +1,3 @@
-// gaia-line-limit: exempt until this file is split
 // The pause at 99% and the start after the reset, and what the session has to
 // remember for them: the window the message names, the person's choice to stop,
 // and which turns run.
@@ -14,7 +13,6 @@ import {
   isAtRed,
   keepLastReset,
   keepReport,
-  keepToldMarks,
   PAUSE_PERCENTAGE,
   SAVE_STEPS,
   WINDOW_NAMES,
@@ -25,11 +23,6 @@ import {
 const RESET_CHECK_MILLISECONDS = 30000;
 // Claude Code can report a reset as the rounded second before it happens.
 const RESET_MARGIN_MILLISECONDS = 1000;
-// What the person themselves writes: in a terminal, over Remote Control, in an
-// app that runs Claude Code, or from Slack.
-export const PERSON_ORIGINS = new Set(['bridge', 'composer', 'sdk', 'slack-ping']);
-// The tool Claude records the person's typed answer with.
-export const ANSWER_TOOL = 'usage_answer';
 
 // The window the message names now.
 let shownWindow;
@@ -96,7 +89,7 @@ function stopWatchingReset() {
 }
 
 // Runs only while a message or a pause waits for its window's reset.
-function watchReset($) {
+export function watchReset($) {
   resetTimer ??= $.clock.every(RESET_CHECK_MILLISECONDS, async () => {
     try {
       if (pause !== undefined && (await $.clock.now()) >= pause.until) {
@@ -113,7 +106,7 @@ function watchReset($) {
 }
 
 // The nudges hide during a pause, and nothing else may change at that moment.
-function setPause($, next) {
+export function setPause($, next) {
   const wasPaused = pause !== undefined;
 
   pause = next;
@@ -338,85 +331,14 @@ export const endUsageSession = () => {
   stopWatchingReset();
 };
 
-const isFromPerson = ({isMeta, origin}) =>
-  isMeta !== true && PERSON_ORIGINS.has(origin.kind);
-
-// What a prompt can start or end, as it stands before the prompt.
-export const holdPromptState = () => ({
+// For usage-prompt.js: what a prompt can start or end, as it stands now.
+export const readPauseState = () => ({
   cancelCount,
   isStopAsked,
-  keepOwnMarks: keepToldMarks(),
   pause,
-});
-
-// What the prompt itself left, taken as it goes on.
-export const holdLeftState = ({keepOwnMarks}) => ({
-  pause,
-  restoreToldMarks: keepOwnMarks(),
   stopChangeCount,
 });
 
-// Claude reads neither a refused prompt nor its notes, so what the prompt
-// changed is put back. A change made since by anything else stands.
-export async function restorePromptState($, held, left) {
-  left.restoreToldMarks();
-
-  if (stopChangeCount === left.stopChangeCount) isStopAsked = held.isStopAsked;
-
-  if (cancelCount === held.cancelCount && pause === left.pause) {
-    setPause($, held.pause);
-  }
-
-  if (pause !== undefined) watchReset($);
-  await updateMessage($);
-}
-
-// What Claude reads beside a prompt about a pause or a stop that stands.
-export async function notePrompt($, event) {
-  const isPersonWriting = isFromPerson(event);
-
-  // With a `turnId`, the words enter a turn that is still running, and only
-  // Claude can tell whether they take back a stop or a pause.
-  if (isPersonWriting && event.turnId === undefined) endStop();
-  if (pause === undefined && !isStopAsked) return [];
-
-  // Claude Code holds a pressed nudge's command until the turn ends, so one
-  // pressed before a pause or a stop can enter after it. The mod's other prompts
-  // that get this far ask for the pause or the stop.
-  const isFromHere = event.origin.name === $.plugin.name;
-  const isPressedCommand = isFromHere && event.command !== undefined;
-
-  if (isFromHere && !isPressedCommand) return [];
-
-  if (isStopAsked) {
-    if (isPersonWriting) {
-      return [
-        `The person wrote into this turn after choosing to save and stop. You still stop, and nothing starts you again. Record what they want with the ${ANSWER_TOOL} tool: keep_going when they ask you to go on, do_not_pause only when they ask you to work on without a pause. For anything else, record nothing, add what they ask to the saved state, and say in one short line that it waits until they tell you to go on.`,
-      ];
-    }
-
-    return [
-      `The person chose to save and stop, and ${isPressedCommand ? 'pressed this button before that' : 'has not asked you to go on since. This does not come from them'}, so do not act on it now. Add it to the saved state if it matters later, and end the turn.`,
-    ];
-  }
-
-  const reset = describeReset(pause.window.resetsAt, await $.clock.now());
-
-  if (!isPersonWriting) {
-    return [
-      `You are still paused until ${reset}, and ${isPressedCommand ? 'the person pressed this button before the pause' : 'this does not come from the person'}. Do not act on it now. Add it to the saved state if it matters after the reset, and end the turn.`,
-    ];
-  }
-
-  if (event.turnId !== undefined) {
-    return [
-      `The person wrote into this turn while the usage pause stands. You still pause, and GAIA still starts you again after the reset at ${reset}. Record what they want with the ${ANSWER_TOOL} tool: keep_going for the words "keep going", which only take the message away, do_not_pause only when they ask you to work on without a pause, save_and_stop when they want you to stop and wait for them. For anything else, record nothing, add what they ask to the saved state, and say in one short line that you do it after the reset.`,
-    ];
-  }
-
-  setPause($, undefined);
-
-  return [
-    `The person wrote during the usage pause, so GAIA no longer starts you again after the reset at ${reset}. Say that in one short line, then do what they ask.`,
-  ];
-}
+export const putBackStop = (wasStopAsked) => {
+  isStopAsked = wasStopAsked;
+};

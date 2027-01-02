@@ -71,6 +71,27 @@
       }
     },
     {
+      "id": "audit-progress",
+      "path": "cache/shared/audit-progress/",
+      "match": "prefix",
+      "kind": "dir",
+      "scope": "shared",
+      "keyed_by": "the Claude Code session that started the audit and its pull request (<session_id>.<pr>.json)",
+      "why": "A running audit's steps with their start and end, which its driver writes (<file>.tmp.<hex> + rename), renews every minute and removes at its end, and GAIA's mod draws above the prompt. Display only: nothing decides by it. Anchored to the main root, so an audit run from a worktree and the session that started it find the same file. A killed driver leaves its file, which the mod stops showing and the reaper ages out. Must precede cache-shared, whose prefix would otherwise claim these files first.",
+      "writer": "code",
+      "retention": {
+        "class": "age",
+        "days": 7,
+        "types": [
+          "file"
+        ],
+        "names": [
+          "*.json",
+          "*.json.tmp.*"
+        ]
+      }
+    },
+    {
       "id": "cache-shared-orphan-temps",
       "path": "cache/shared/.updates.??????|cache/shared/.advisories.??????|cache/shared/.cli-output.??????|cache/shared/.update-check.??????",
       "match": "glob",

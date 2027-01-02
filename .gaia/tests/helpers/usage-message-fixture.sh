@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# What the usage message and usage pause suites share: a scratch checkout that
+# What the usage message, usage pause and audit progress suites share: a scratch checkout that
 # holds the mod of .claude/skills/gaia-mod and the real scripts that read and
 # save the percentages, and the steps a driver plays against it. The driver
 # stands in for Claude Code's side of the mod API and holds the clock. That

@@ -1,0 +1,201 @@
+// The audits this session started, read from the small file each one's driver
+// keeps while it runs (.gaia/cli/src/audit/progress-file.ts). The file's name
+// starts with the id of the session that ran the audit command, so a session
+// shows no other session's audit. Drawing them is audit-card.js.
+//
+// Claude Code follows `$` across files only into `function` declarations, so
+// every function that takes it here is one.
+
+import {findCheckout} from './usage-windows.js';
+
+const PROGRESS_FOLDER = '.gaia/local/cache/shared/audit-progress';
+const AUDIT_COMMAND = /gaia["']?\s+audit\s+run\b/;
+const READ_MILLISECONDS = 5000;
+// An audit checks its pull request before its first step, and one that is
+// refused, or whose driver keeps no file, never writes any.
+const WAIT_MILLISECONDS = 300000;
+// The driver renews its file every minute.
+const SILENT_AFTER_MILLISECONDS = 180000;
+const SHOWN_SILENT_MILLISECONDS = 600000;
+
+// Each running audit by its file's name.
+let audits = new Map();
+const openCards = new Set();
+let folder;
+let readTimer;
+let redrawTimer;
+// Until then the timer goes on although no file is there yet.
+let waitsUntil = 0;
+// A read that began before `/clear` must not bring the old session's audit back.
+let sessionCount = 0;
+
+export const isSilent = ({renewedAt}, now) =>
+  now - renewedAt >= SILENT_AFTER_MILLISECONDS;
+
+const isShown = ({renewedAt}, now) =>
+  now - renewedAt < SILENT_AFTER_MILLISECONDS + SHOWN_SILENT_MILLISECONDS;
+
+const isStep = (step) =>
+  typeof step?.name === 'string' &&
+  Number.isFinite(step.startedAt) &&
+  (step.endedAt === undefined || Number.isFinite(step.endedAt));
+
+// Undefined for a file of any other shape, as another version's driver may write.
+const parseAudit = (text) => {
+  const audit = JSON.parse(text);
+  const isAudit =
+    [audit?.pr, audit?.renewedAt, audit?.startedAt].every(Number.isFinite) &&
+    Array.isArray(audit.steps) &&
+    audit.steps.length > 0 &&
+    audit.steps.every(isStep);
+
+  return isAudit ? audit : undefined;
+};
+
+async function readAudit($, name) {
+  try {
+    return parseAudit(await $.fs.read(`${folder}/${name}`));
+  } catch {
+    return undefined;
+  }
+}
+
+async function listFiles($) {
+  const sessionId = await $.session.id();
+
+  try {
+    const entries = await $.fs.list(folder);
+
+    return entries
+      .map(({name}) => name)
+      .filter((name) => name.startsWith(`${sessionId}.`) && name.endsWith('.json'));
+  } catch {
+    // No audit on this machine has made the folder yet.
+    return [];
+  }
+}
+
+function stopRedraw() {
+  redrawTimer?.cancel();
+  redrawTimer = undefined;
+}
+
+// The card counts seconds, so it is drawn each second, and only while one is open.
+function updateRedraw($) {
+  const isCounting = [...openCards].some((name) => audits.has(name));
+
+  if (!isCounting) stopRedraw();
+  else {
+    redrawTimer ??= $.clock.every(1000, () => $.ui.invalidate('ui.render'));
+  }
+}
+
+async function readAudits($) {
+  const session = sessionCount;
+  const found = new Map();
+
+  for (const name of await listFiles($)) {
+    const audit = await readAudit($, name);
+
+    if (audit !== undefined && isShown(audit, Date.now())) {
+      found.set(name, audit);
+    }
+  }
+
+  if (session !== sessionCount) return;
+
+  const hadAudits = audits.size > 0;
+
+  audits = found;
+
+  for (const name of openCards) if (!found.has(name)) openCards.delete(name);
+
+  updateRedraw($);
+
+  if (found.size > 0) waitsUntil = 0;
+  else if (Date.now() >= waitsUntil) stopReading();
+
+  // The whole minutes of the row go on between two writes of the file.
+  if (hadAudits || found.size > 0) $.ui.invalidate('ui.render');
+}
+
+function stopReading() {
+  readTimer?.cancel();
+  readTimer = undefined;
+}
+
+function startReading($) {
+  readTimer ??= $.clock.every(READ_MILLISECONDS, async () => {
+    try {
+      await readAudits($);
+    } catch {
+      // The next read tries again.
+    }
+  });
+}
+
+async function findFolder($) {
+  if (folder !== undefined) return true;
+
+  const root = await findCheckout($);
+
+  if (root === '') return false;
+
+  folder = `${root}/${PROGRESS_FOLDER}`;
+
+  return true;
+}
+
+// Looks once, and goes on reading while an audit runs or `waitMilliseconds` last.
+export async function lookForAudits($, waitMilliseconds = 0) {
+  try {
+    if (!(await findFolder($))) return;
+
+    waitsUntil = Math.max(waitsUntil, Date.now() + waitMilliseconds);
+    await readAudits($);
+    if (audits.size > 0 || Date.now() < waitsUntil) startReading($);
+  } catch {
+    // No row then. The next audit command looks again.
+  }
+}
+
+// A session without a screen has nobody to show a row to.
+export async function watchAuditCommand($, command) {
+  if (!AUDIT_COMMAND.test(command)) return;
+
+  try {
+    const surfaces = await $.session.surfaces();
+
+    if (surfaces.length > 0) await lookForAudits($, WAIT_MILLISECONDS);
+  } catch {
+    // No row then. The audit itself does not depend on it.
+  }
+}
+
+// `/clear` and `/resume` go on with another session in the same module. Only a
+// resumed one can have a running audit, and its id is known a moment later.
+export function endAuditSession($, reason) {
+  sessionCount += 1;
+  audits = new Map();
+  openCards.clear();
+  waitsUntil = 0;
+  stopRedraw();
+  stopReading();
+
+  if (reason === 'resume' && folder !== undefined) {
+    waitsUntil = Date.now() + 2 * READ_MILLISECONDS;
+    startReading($);
+  }
+}
+
+export const getAudits = () => [...audits];
+
+export const isCardOpen = (name) => openCards.has(name);
+
+export function toggleCard($, name) {
+  if (openCards.has(name)) openCards.delete(name);
+  else openCards.add(name);
+
+  updateRedraw($);
+  $.ui.invalidate('ui.render');
+}
