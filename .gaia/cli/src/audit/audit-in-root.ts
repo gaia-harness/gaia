@@ -197,7 +197,7 @@ export const auditInRoot = async (
     await runUntilSignal(session, flow);
   } catch (error: unknown) {
     stop = withLeftCancelled(stopFor(error), session.state);
-    appendEvent(effects, preflight.auditFolder, {kind: 'stop', ...stop});
+    progress.recordStop(stop);
 
     if (stop.detail !== undefined) {
       process.stderr.write(`gaia audit: driver error: ${stop.detail}\n`);

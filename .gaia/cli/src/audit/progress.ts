@@ -10,6 +10,7 @@ import {money} from './comment-format.js';
 import type {Effects} from './effects.js';
 import {runBoundedAsync} from './gate.js';
 import {createProgressFile} from './progress-file.js';
+import type {Stop} from './run-stop.js';
 import {appendEvent} from './state.js';
 import {GH_TIMEOUT_SECONDS, git} from './step-helpers.js';
 
@@ -52,6 +53,12 @@ export const auditStatusCommand = (status: {
 export type Progress = {
   /** Closes each pending status: finished on a head with a verdict, else error. */
   clear: () => Promise<void>;
+  /**
+   * Logs how a flow that threw stopped. When that fails the run never reaches
+   * `whilePublishing`, so the file GAIA's mod draws is removed here: its renewal
+   * timer would keep the process up.
+   */
+  recordStop: (stop: Stop) => void;
   /** After `stop`, names the head whose verdict status publish just posted. */
   settle: (sha: string) => void;
   /** Announces a stage, with the model at work in it; a repeat of the current one does nothing. */
@@ -168,6 +175,15 @@ export const createProgress = (context: {
           : post(sha, 'error', CLEARED_DESCRIPTION)
         )
       );
+    },
+    recordStop: (stop) => {
+      try {
+        appendEvent(effects, auditFolder, {kind: 'stop', ...stop});
+      } catch (error: unknown) {
+        progressFile.remove();
+
+        throw error;
+      }
     },
     settle: (sha) => {
       verdictHeads.add(sha);

@@ -52334,6 +52334,14 @@ var createProgress = (context) => {
         )
       );
     },
+    recordStop: (stop2) => {
+      try {
+        appendEvent(effects, auditFolder, { kind: "stop", ...stop2 });
+      } catch (error62) {
+        progressFile.remove();
+        throw error62;
+      }
+    },
     settle: (sha2) => {
       verdictHeads.add(sha2);
     },
@@ -53092,7 +53100,7 @@ var auditInRoot = async (effects, {
     await runUntilSignal(session, flow);
   } catch (error62) {
     stop2 = withLeftCancelled(stopFor(error62), session.state);
-    appendEvent(effects, preflight.auditFolder, { kind: "stop", ...stop2 });
+    progress.recordStop(stop2);
     if (stop2.detail !== void 0) {
       process.stderr.write(`gaia audit: driver error: ${stop2.detail}
 `);

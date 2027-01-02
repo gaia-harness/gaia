@@ -217,6 +217,35 @@ test('a file that cannot be written or removed leaves the audit as it is', async
   expect(output.stdout).toContain('audit clean');
 });
 
+test('an audit that cannot record how it stopped still removes its file and writes it no more', async () => {
+  const effects = passingEffects();
+  const append = effects.appendFile;
+
+  effects.appendFile = (file, text) => {
+    if (text.includes('"kind":"stop"')) {
+      throw new Error('no space left on device');
+    }
+
+    append(file, text);
+  };
+
+  await expect(
+    runAudit(effects, SESSION, async (session) => {
+      session.startStep('Review');
+
+      throw new Error('the driver broke');
+    })
+  ).rejects.toThrow('no space left on device');
+
+  expect(effects.runs.map(argvOf)).toContainEqual(['rm', '-f', FILE]);
+
+  const written = effects.files.get(FILE);
+
+  effects.advance(60 * 60_000);
+
+  expect(effects.files.get(FILE)).toBe(written);
+});
+
 test.each([undefined, '', '../../protected/audit/record'])(
   'an audit whose session id is %j writes no file',
   async (sessionId) => {
