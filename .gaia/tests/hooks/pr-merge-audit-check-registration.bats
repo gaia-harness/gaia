@@ -1,9 +1,11 @@
 #!/usr/bin/env bats
 #
 # The registration of the merge check, .claude/hooks/pr-merge-audit-check.sh, as
-# the settings files hold it: when the check gives no answer, a `gh pr merge` is
-# refused and every other command still runs. What the check decides when it does
-# answer: pr-merge-audit-check.bats.
+# the settings files hold it: when the check gives no answer, a call is refused
+# only when its tool input holds `gh`, `pr` and `merge` in that order, anywhere
+# and inside other words. That takes in a `gh pr merge` and a few commands that
+# are not merges. What the check decides when it does answer:
+# pr-merge-audit-check.bats.
 #
 # A check that outlasts its time limit is Claude Code's own decision, which no
 # test here can reach. `"onFailure": "block"` makes Claude Code refuse the call
