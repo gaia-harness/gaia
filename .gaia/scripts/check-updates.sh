@@ -1,5 +1,6 @@
 #!/bin/bash
-# GAIA update checker. The statusline's main-checkout render starts it detached.
+# GAIA update checker. The statusline's main-checkout render starts it detached,
+# and nudges-json.sh --refresh runs it to the end for the buttons.
 #
 # Writes .gaia/local/cache/shared/update-check.json with:
 #   - outdatedCount  (actionable updates from `gaia update-deps run`, which
@@ -150,7 +151,7 @@ FITNESS_NUDGE_LIBRARY="$GAIA_DIRECTORY/scripts/fitness-nudge-lib.sh"
 # Today's codify-nudge count text: shared by the no-snapshot composition
 # below and the upgrade-window seed for a cache written before
 # codifyNudgeReason existed, so the two cannot drift out of step with each
-# other. gaia-statusline-right.sh keeps its own copy of this composition for its
+# other. .gaia/statusline/nudges.sh keeps its own copy of this composition for its
 # legacy-cache fallback; codify-nudge-reason.bats pins both surfaces to the
 # same rendered text.
 codify_count_reason() {

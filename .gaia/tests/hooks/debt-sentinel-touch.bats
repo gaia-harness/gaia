@@ -3,7 +3,7 @@
 # that arms the debt-count staleness sentinel after a debt-count-mutating `gh`
 # command (`gh issue create` / `gh pr merge` / `gh issue edit` / `gh issue
 # close` / `gh issue reopen`). Arming the sentinel makes the open `tech-debt`
-# count recompute on the next statusline tick instead of waiting on the
+# count recompute on the refresher's next run instead of waiting on the
 # refresher's 6h TTL.
 #
 # Each test runs the hook inside a throwaway git repo (the hook writes the

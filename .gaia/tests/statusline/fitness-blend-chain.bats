@@ -54,6 +54,8 @@ setup() {
   chmod -x "$MAIN_CHECKOUT/.gaia/scripts/check-updates.sh"
   cp "$REPO_ROOT/.gaia/statusline/gaia-statusline.sh" "$MAIN_CHECKOUT/.gaia/statusline/gaia-statusline.sh"
   cp "$REPO_ROOT/.gaia/statusline/gaia-statusline-right.sh" "$MAIN_CHECKOUT/.gaia/statusline/gaia-statusline-right.sh"
+  cp "$REPO_ROOT/.gaia/statusline/nudges.sh" "$MAIN_CHECKOUT/.gaia/statusline/nudges.sh"
+  cp "$REPO_ROOT/.gaia/statusline/nudges-setup.sh" "$MAIN_CHECKOUT/.gaia/statusline/nudges-setup.sh"
 
   cat > "$MAIN_CHECKOUT/.gaia/cli/gaia" <<'WRAPPER'
 #!/usr/bin/env bash

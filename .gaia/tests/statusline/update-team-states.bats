@@ -30,6 +30,8 @@ setup() {
   mkdir -p "$MAIN/.gaia/statusline" "$MAIN/.gaia/local/cache/shared" "$MAIN/.gaia/local/debt"
   cp "$REPO_ROOT/.gaia/statusline/gaia-statusline.sh" "$MAIN/.gaia/statusline/gaia-statusline.sh"
   cp "$REPO_ROOT/.gaia/statusline/gaia-statusline-right.sh" "$MAIN/.gaia/statusline/gaia-statusline-right.sh"
+  cp "$REPO_ROOT/.gaia/statusline/nudges.sh" "$MAIN/.gaia/statusline/nudges.sh"
+  cp "$REPO_ROOT/.gaia/statusline/nudges-setup.sh" "$MAIN/.gaia/statusline/nudges-setup.sh"
   echo "x" > "$MAIN/README.md"
   git -C "$MAIN" add -A
   git -C "$MAIN" commit --quiet -m "init"

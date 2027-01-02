@@ -429,6 +429,8 @@ JS
   gaia_copy_real "$MAIN" \
     .gaia/statusline/gaia-statusline.sh \
     .gaia/statusline/gaia-statusline-right.sh \
+    .gaia/statusline/nudges.sh \
+    .gaia/statusline/nudges-setup.sh \
     .gaia/scripts/main-root-lib.sh
   gaia_commit_all "$MAIN" "add statusline + resolver"
 

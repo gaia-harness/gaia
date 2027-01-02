@@ -1,8 +1,8 @@
 #!/bin/bash
 # PostToolUse Bash hook: after a real debt-count-mutating `gh` command for THIS
 # repo, set the debt-count staleness sentinel so the open `tech-debt` count
-# recomputes on the next statusline tick instead of waiting on the refresher's
-# own TTL. Five commands mutate the count: `gh issue create` (a new issue, e.g. a
+# recomputes on the refresher's next run instead of waiting on its own TTL.
+# Five commands mutate the count: `gh issue create` (a new issue, e.g. a
 # tech-debt issue filed by hand in the main session), `gh pr merge` (a
 # `/gaia-debt` fix PR closing its `Closes #N` issue), `gh issue close` (a
 # tech-debt issue closed directly, e.g. decided wontfix or obsolete),
@@ -30,7 +30,7 @@
 #
 # Fire-and-forget: it NEVER blocks or denies a merge (PostToolUse, always
 # exit 0). It does not confirm the merge actually closed a `tech-debt` issue,
-# touching the sentinel only schedules a recompute on the next tick, which is
+# touching the sentinel only schedules a recompute on the next run, which is
 # cheap and always correct; over-touching is harmless.
 
 # -e is intentionally omitted; all error-prone commands are individually

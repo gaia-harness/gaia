@@ -120,6 +120,8 @@ assert_security() {
   mkdir -p "$home_directory" "$REFRESH_ROOT/.gaia/statusline"
   cp "$SCRIPTS_DIRECTORY/../statusline/gaia-statusline.sh" "$REFRESH_ROOT/.gaia/statusline/gaia-statusline.sh"
   cp "$SCRIPTS_DIRECTORY/../statusline/gaia-statusline-right.sh" "$REFRESH_ROOT/.gaia/statusline/gaia-statusline-right.sh"
+  cp "$SCRIPTS_DIRECTORY/../statusline/nudges.sh" "$REFRESH_ROOT/.gaia/statusline/nudges.sh"
+  cp "$SCRIPTS_DIRECTORY/../statusline/nudges-setup.sh" "$REFRESH_ROOT/.gaia/statusline/nudges-setup.sh"
   git -C "$REFRESH_ROOT" init --quiet --initial-branch=main
   git -C "$REFRESH_ROOT" config user.email t@t.t
   git -C "$REFRESH_ROOT" config user.name t

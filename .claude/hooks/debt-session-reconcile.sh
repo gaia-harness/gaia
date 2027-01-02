@@ -8,7 +8,7 @@
 # one of those hooks, the GitHub web UI, a teammate, or a plain `gh issue close`
 # in a non-hooked shell, drops no sentinel, so the stale nudge would otherwise
 # linger until the refresher's own 6h TTL. This hook arms the sentinel on the
-# next session start so the following statusline tick recomputes the count.
+# next session start so the refresher's next run recomputes the count.
 #
 # Guarded on openCount > 0: an empty backlog (the common case) stays fully
 # network-free, no sentinel is armed and no `gh` call fires. It therefore
@@ -17,8 +17,8 @@
 # that direction is the rarer case and not the stale-nudge problem this closes.
 #
 # Fire-and-forget: it NEVER blocks or delays session start (always exit 0). The
-# recompute itself is the refresher's job, run detached from the statusline; this
-# hook only touches a local marker file after a local read.
+# recompute itself is the refresher's job; this hook only
+# touches a local marker file after a local read.
 
 # -e is intentionally omitted; every step is guarded so this hook can never fail
 # a session start.
@@ -48,7 +48,7 @@ fi
 CACHE="$main_root/.gaia/local/debt/count.json"
 
 # No cache yet: nothing is being shown, and the refresher's own missing-cache
-# branch will seed a count on the next tick. Nothing to reconcile here.
+# branch will seed a count on its next run. Nothing to reconcile here.
 [ -f "$CACHE" ] || exit 0
 
 open_count=$(jq -r '.openCount // 0' "$CACHE" 2>/dev/null)
