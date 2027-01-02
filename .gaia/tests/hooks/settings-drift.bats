@@ -270,6 +270,8 @@ regenerate() {
   git -C "$TREE" add .claude/settings.json
   git -C "$TREE" add -f "$copy" apps/web/.claude/skills/gaia-mod/hooks/hooks.json \
     apps/web/.claude/skills/gaia-mod/hooks/usage-message.js \
+    apps/web/.claude/skills/gaia-mod/hooks/usage-pause.js \
+    apps/web/.claude/skills/gaia-mod/hooks/usage-windows.js \
     apps/web/.claude/skills/gaia-mod/.claude-plugin/plugin.json
   run_hook
   [ "$status" -eq 0 ]

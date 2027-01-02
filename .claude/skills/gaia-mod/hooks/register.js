@@ -1,13 +1,11 @@
+import {drawUsageMessage, registerUsageMessage} from './usage-message.js';
 import {
-  drawUsageMessage,
   endUsageSession,
   endUsageTurn,
-  findCheckout,
   isPaused,
   readUsage,
-  registerUsageMessage,
-  runRateLimits,
-} from './usage-message.js';
+} from './usage-pause.js';
+import {findCheckout, runRateLimits} from './usage-windows.js';
 
 // GAIA's part inside Claude Code. It does three jobs, and an error in one leaves
 // the others working:
@@ -18,8 +16,8 @@ import {
 // - It draws GAIA's nudges as buttons above the prompt, from the list
 //   .gaia/statusline/nudges-json.sh prints. Which nudges are due, their order
 //   and their texts are decided there, never here.
-// - It shows the usage message and pauses at the limit (usage-message.js). The
-//   nudges show only when that has nothing to say.
+// - It shows the usage message and pauses at the limit (the usage-*.js files).
+//   The nudges show only when that has nothing to say.
 
 const COMMAND_TIMEOUT_MILLISECONDS = 5000;
 // A person can delete a wrong reading, so unmoved figures are stored again after

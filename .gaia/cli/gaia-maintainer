@@ -22914,6 +22914,7 @@ var PROSE_PATH_ALLOWLIST = /* @__PURE__ */ new Set([
   ".claude/skills/a11y-fixes",
   ".claude/skills/eslint-fixes",
   ".claude/skills/gaia-react-perf",
+  ".claude/skills/gaia-usage",
   ".claude/skills/new-component",
   ".claude/skills/new-hook",
   ".claude/skills/new-route",

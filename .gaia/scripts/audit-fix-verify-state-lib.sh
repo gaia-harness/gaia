@@ -27,11 +27,15 @@ ENFORCEMENT_PATHS=(
   '.claude/hooks/lib/hook-only-scripts-guard.sh' # that hook's recorder, reaper, effort writer and rate-limit writer classes
   '.claude/hooks/lib/rate-limits-guard.sh'    # that hook's per-session rate-limit reading arm
   '.claude/skills/gaia-mod/hooks/register.js' # the GAIA mod: writes the usage reading the pauses trust
-  '.claude/skills/gaia-mod/hooks/usage-message.js' # the usage message and the pause before the limit
+  '.claude/skills/gaia-mod/hooks/usage-message.js' # the usage message and its answers
+  '.claude/skills/gaia-mod/hooks/usage-pause.js' # the pause before the limit
+  '.claude/skills/gaia-mod/hooks/usage-windows.js' # the windows and percentages both read
   '.claude/skills/gaia-mod/hooks/hooks.json'  # names that mod's module
   '.claude/skills/gaia-mod/.claude-plugin/plugin.json' # without it Claude Code does not load the mod
   'apps/web/.claude/skills/gaia-mod/hooks/register.js' # the web app's generated copy of the mod
   'apps/web/.claude/skills/gaia-mod/hooks/usage-message.js' # that copy's usage message
+  'apps/web/.claude/skills/gaia-mod/hooks/usage-pause.js' # that copy's pause
+  'apps/web/.claude/skills/gaia-mod/hooks/usage-windows.js' # that copy's windows
   'apps/web/.claude/skills/gaia-mod/hooks/hooks.json'  # names that copy's module
   'apps/web/.claude/skills/gaia-mod/.claude-plugin/plugin.json' # that copy's manifest
   '.claude/hooks/lib/jq-availability.sh'      # every hook's fail-closed jq check

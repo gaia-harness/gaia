@@ -161,6 +161,8 @@
     ".claude/skills/gaia-mod/hooks/hooks.json": "owned",
     ".claude/skills/gaia-mod/hooks/register.js": "owned",
     ".claude/skills/gaia-mod/hooks/usage-message.js": "owned",
+    ".claude/skills/gaia-mod/hooks/usage-pause.js": "owned",
+    ".claude/skills/gaia-mod/hooks/usage-windows.js": "owned",
     ".claude/skills/gaia-wiki/SKILL.md": "owned",
     ".claude/skills/gaia/references/cleanse.md": "owned",
     ".claude/skills/gaia/references/cleanse/apply.md": "owned",

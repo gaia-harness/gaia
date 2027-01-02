@@ -1,0 +1,177 @@
+// The account's usage windows as the session knows them: their figures, the
+// percentages where a person wants them yellow and red, what this session has
+// shown or been told about each, and the /gaia-limits command.
+//
+// Claude Code follows `$` across files only into `function` declarations, so
+// every function that takes it here is one.
+
+const COMMAND_TIMEOUT_MILLISECONDS = 5000;
+export const PAUSE_PERCENTAGE = 99;
+// Two reports of one window can name slightly different resets.
+const SAME_WINDOW_MILLISECONDS = 600000;
+export const WINDOW_NAMES = {five_hour: '5-hour', seven_day: '7-day'};
+
+let reportedWindows = [];
+// What `rate-limits.sh levels` prints, or undefined while it cannot be read.
+let levels;
+let levelsReading;
+// One entry per window this session has shown, told or asked something about.
+let windowChoices = [];
+
+// The checkout comes from the plugin's own folder, since this file also runs
+// from the copy in an app's folder and the session's directory can change.
+export async function findCheckout($) {
+  const checkout = await $.process.run(
+    // With `GIT_DIR` set and no work tree named, git prints the `-C` folder
+    // itself, so the inherited variables are dropped.
+    [
+      'env',
+      ...['-u', 'GIT_DIR', '-u', 'GIT_WORK_TREE', '-u', 'GIT_COMMON_DIR'],
+      ...['git', '-C', $.plugin.root, 'rev-parse', '--show-toplevel'],
+    ],
+    {timeoutMs: COMMAND_TIMEOUT_MILLISECONDS}
+  );
+
+  return checkout.exitCode === 0 ? checkout.stdout.trim() : '';
+}
+
+export async function runRateLimits($, commandArguments) {
+  const root = await findCheckout($);
+
+  if (root === '') return undefined;
+
+  return $.process.run(
+    ['bash', `${root}/.gaia/scripts/rate-limits.sh`, ...commandArguments],
+    {cwd: root, timeoutMs: COMMAND_TIMEOUT_MILLISECONDS}
+  );
+}
+
+async function readLevels($) {
+  try {
+    const result = await runRateLimits($, ['levels']);
+
+    levels = result?.exitCode === 0 ? JSON.parse(result.stdout) : undefined;
+  } catch {
+    levels = undefined;
+  }
+}
+
+// Takes the figures of one of Claude Code's reports.
+export async function keepReport($, {changed, rateLimits}) {
+  reportedWindows = rateLimits;
+
+  if (levels === undefined || changed.includes('rateLimits')) {
+    levelsReading = readLevels($);
+  }
+
+  await levelsReading;
+}
+
+// The answer that made a tool call brought new figures, and Claude Code reports
+// them in an event only later.
+export async function refreshWindows($) {
+  reportedWindows = (await $.session.usage()).rateLimits;
+  levelsReading ??= readLevels($);
+  await levelsReading;
+}
+
+export const forgetWindows = () => {
+  reportedWindows = [];
+  windowChoices = [];
+};
+
+const padTwoDigits = (value) => String(value).padStart(2, '0');
+
+// The time alone, or with its day when the reset is not today.
+export const describeReset = (resetsAt, now) => {
+  const reset = new Date(resetsAt);
+  const time = `${padTwoDigits(reset.getHours())}:${padTwoDigits(reset.getMinutes())}`;
+
+  if (reset.toDateString() === new Date(now).toDateString()) return time;
+
+  return `${reset.toLocaleDateString('en-US', {weekday: 'long'})} ${time}`;
+};
+
+export const findChoice = ({kind, resetsAt}) => {
+  const found = windowChoices.find(
+    (choice) =>
+      choice.kind === kind &&
+      Math.abs(choice.resetsAt - resetsAt) <= SAME_WINDOW_MILLISECONDS
+  );
+
+  if (found) return found;
+
+  const choice = {
+    isHidden: false,
+    isPauseOff: false,
+    isPauseTold: false,
+    isTold: false,
+    kind,
+    resetsAt,
+  };
+
+  windowChoices.push(choice);
+
+  return choice;
+};
+
+export const keepLastReset = (windows) =>
+  windows.toSorted((first, second) => second.resetsAt - first.resetsAt)[0];
+
+// Claude Code reports the last figures again until a new answer comes, so a
+// window whose reset has passed says nothing any more.
+export const findLiveWindows = (now) =>
+  reportedWindows
+    .filter(({kind}) => Object.hasOwn(WINDOW_NAMES, kind))
+    .map(({kind, percentUsed, resetsAt}) => ({
+      kind,
+      percentage: Math.round(percentUsed),
+      resetsAt: Date.parse(resetsAt),
+    }))
+    .filter(({resetsAt}) => resetsAt > now);
+
+export const isAtRed = ({kind, percentage}) =>
+  levels !== undefined &&
+  percentage >= Math.min(levels[kind].red, PAUSE_PERCENTAGE);
+
+const describeLevels = () =>
+  Object.entries(WINDOW_NAMES)
+    .map(
+      ([kind, name]) =>
+        `${name}: yellow from ${levels[kind].yellow}%, red from ${levels[kind].red}%`
+    )
+    .join('\n');
+
+const LIMITS_HELP =
+  'Yellow and red color the status bar. At red, GAIA also shows its usage message.\nTo change a window, type for example: /gaia-limits 5-hour 75 90';
+
+export async function runLimitsCommand($, typed) {
+  const words = typed.replaceAll('%', '').split(/\s+/).filter(Boolean);
+
+  if (words.length > 0) {
+    const [name, yellow, red] = words;
+    const kind = Object.keys(WINDOW_NAMES).find(
+      (windowKind) => WINDOW_NAMES[windowKind] === name
+    );
+    const isComplete =
+      kind !== undefined &&
+      words.length === 3 &&
+      [yellow, red].every((word) => /^(?:[1-9]\d?|100)$/.test(word));
+
+    if (!isComplete) {
+      return 'Nothing changed. Type the window, 5-hour or 7-day, then the yellow and the red percentage, each from 1 to 100: /gaia-limits 5-hour 75 90';
+    }
+
+    const result = await runRateLimits($, ['write-levels', kind, yellow, red]);
+
+    if (result?.exitCode !== 0) {
+      return 'Nothing changed: the percentages could not be saved.';
+    }
+  }
+
+  await readLevels($);
+
+  return levels === undefined ?
+      'The percentages could not be read.'
+    : `${describeLevels()}\n${LIMITS_HELP}`;
+}

@@ -44,6 +44,9 @@
  *     never sources or executes it, and it can have no manifest entry.
  *     The runtime-deps scan has no inline-ignore channel, so the allowlist is
  *     the documented one.
+ *   - `.claude/skills/gaia-usage`: the name the mod had up to 2.5.1.
+ *     `check-settings-drift.sh` asks git whether the removal of a package's copy
+ *     is staged, and never opens it.
  *   - `.github/pull_request_template.md` and `.github/PULL_REQUEST_TEMPLATE.md`:
  *     the adopter's own pull request template candidates. The PR review bundle
  *     script probes them only with `git ls-files --error-unmatch` and treats a
@@ -69,6 +72,7 @@ export const PROSE_PATH_ALLOWLIST: ReadonlySet<string> = new Set([
   '.claude/skills/a11y-fixes',
   '.claude/skills/eslint-fixes',
   '.claude/skills/gaia-react-perf',
+  '.claude/skills/gaia-usage',
   '.claude/skills/new-component',
   '.claude/skills/new-hook',
   '.claude/skills/new-route',
