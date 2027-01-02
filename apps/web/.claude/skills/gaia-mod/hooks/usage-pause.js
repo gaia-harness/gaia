@@ -149,7 +149,8 @@ async function sendPause($, instructions) {
       instructions
     );
   } catch {
-    // Claude was not told, so the next tool result or measurement tells it.
+    // No turn starts for the pause, so the next tool result or measurement tells
+    // Claude, who may then read it twice: an accepted row is not withdrawn.
     pause = undefined;
     findChoice(window).isPauseTold = false;
   }
