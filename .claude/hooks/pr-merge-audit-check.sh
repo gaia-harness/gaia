@@ -178,9 +178,8 @@ fi
 
 # An exit no check below chose, such as bash dying because it cannot start a
 # process, still refuses the merge here, and says so. Shell builtins only, since
-# no process may be able to start. A timeout or a kill of this hook ends it
-# before this runs: its registration in .claude/settings.json refuses the merge
-# then, and when this script is missing.
+# no process may be able to start. On a timeout, a kill or a missing script, the
+# hook's registration in .claude/settings.json refuses the merge.
 # shellcheck disable=SC2329 # invoked by the EXIT trap
 _gate_refuse_broken_exit() {
   case "$1" in 0 | 2) return 0 ;; esac

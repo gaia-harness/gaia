@@ -16,7 +16,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ### Fixed
 
-- **A merge check that gives no answer now refuses the merge:** when the check behind `gh pr merge` ran out of time, crashed, was killed or was missing, Claude Code ran the merge anyway, and nothing said that the audit had not been checked. Claude is now told that the check gave no answer, tries the merge once more, and tells you if it happens again. Other commands still run while the check is broken (#4739).
+- **A merge check that gives no answer now refuses the merge:** when the check behind `gh pr merge` ran out of time, crashed, was killed or was missing, Claude Code could run the merge anyway, and nothing said that the audit had not been checked. The merge is now refused and Claude sees why. Other commands still run while the check is broken (#4739).
 
 ## [2.5.1] - 2027-01-01
 

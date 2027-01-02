@@ -39,7 +39,8 @@
 #      while still resolving against the current directory: in `./.claude/...`
 #      and `x/../.claude/...` the `.claude` IS preceded by `/`, so rule 1 alone
 #      passes a command that is relative anyway.
-#   3. the command's executed token, after an optional bare interpreter word,
+#   3. the command's executed token, after an optional bare interpreter word or
+#      the prefix that saves the hook's input for a fallback,
 #      is anchored: it begins with `/`, an unquoted `~`, or a `$`-expansion
 #      or command substitution (a leading double quote is allowed before `/`
 #      or `$`). Rules 1 and 2 only ever look at `.claude/` and `.gaia/`
