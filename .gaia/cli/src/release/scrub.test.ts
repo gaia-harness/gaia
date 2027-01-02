@@ -1468,7 +1468,7 @@ describe('excluded-workflow-ref derived check', () => {
     {
       config: WORKFLOW_DERIVED_CONFIG,
       exit: 1,
-      name: 'flags a reference to a never-present excluded workflow',
+      name: 'flags a reference to an excluded workflow',
       out: ['excluded-workflow-ref', '.github/workflows/forensics-triage.yml'],
       seed: seedWorkflowSource,
       staged: {
