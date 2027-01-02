@@ -47,7 +47,8 @@ _gate_park_or_report() {
 }
 
 # _gate_merges_with_admin: does the merge carry --admin? Where the scanner cannot
-# read the merge, as in `cd <other checkout> && gh pr merge`, the bare word counts.
+# read the merge, as in `cd <other checkout> && gh pr merge`, any `--admin` in the
+# command counts, `--admin=false` included.
 _gate_merges_with_admin() {
   if type gaia_scan_gh_merge >/dev/null 2>&1 && gaia_scan_gh_merge "$command_line"; then
     [ "$GAIA_GH_MERGE_ADMIN" -eq 1 ]

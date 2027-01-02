@@ -11,7 +11,8 @@
 # project_mode "solo" turns the question on for each merge. With "team" GitHub holds
 # the merge for a teammate's review, so the gate asks only about a merge with
 # --admin, which goes past that, and about one that GitHub neither holds for a
-# review nor shows as approved. A file the gate cannot read asks too.
+# review nor shows as approved. A file the gate cannot read asks too. Whatever
+# the setting, a headless session is asked about a merge with --admin.
 #
 # What it does not catch: a merge through `gh api` or `gaia wiki chain
 # finish`, which this gate never sees, and a default branch renamed on GitHub
@@ -152,7 +153,7 @@ gate_settle_approval() {
     *) [ "$live" -eq 0 ] || ! gate_review_holds_the_merge || return 0 ;;
   esac
   # Only a new commit releases a park, and here an approval has to do it too.
-  [ "$live" -eq 0 ] || [ "$gate_review_decision" != CHANGES_REQUESTED ] || gate_emit_deny "Unattended run: a reviewer asked for changes on this pull request and nobody has approved it since, so only a person can decide this merge. Do not park this run for it: report that the pull request waits for a new review, and stop."
+  [ "$live" -eq 0 ] || [ "$gate_review_decision" != CHANGES_REQUESTED ] || gate_emit_deny "Unattended run: a reviewer asked for changes on this pull request and that review still stands, so only a person can decide this merge. Do not park this run for it: report that the pull request waits for a new review, and stop."
   [ "$live" -eq 0 ] || gate_emit_deny "Unattended run: this project can want a teammate's approval before a merge. GitHub shows none on this pull request and does not say that it holds the merge for one, so only a person can decide this merge. $(_gate_park_or_report "Park this run, with <n> the pull request this merge names: bash $_gate_tree/.gaia/scripts/autonomy-park.sh --reason merge-ready --pr <n> --root $_gate_tree, then stop.")"
 
   resolve_pr_record
@@ -178,7 +179,7 @@ gate_settle_approval() {
 # It prints nothing, or the `ask` that puts the merge to the person. When gh
 # cannot describe the pull request, the question goes out without its title and
 # link.
-# In a headless session Claude Code refuses the call and Claude reads the same
+# With nobody present Claude Code refuses the call and Claude reads the same
 # text, so the text names no button: their labels also differ between the
 # terminal and Claude Desktop.
 gate_allow_merge() {

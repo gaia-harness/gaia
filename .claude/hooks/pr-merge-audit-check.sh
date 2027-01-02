@@ -16,7 +16,8 @@
 # (pr-merge-audit-check-binding.sh).
 #
 # Checked in this order, the first that decides wins. Ahead of them all, while
-# the autonomy switch is live, may_merge not true denies every merge
+# the autonomy switch is live, may_merge not true denies every merge, and
+# --admin is denied whatever may_merge says
 # (pr-merge-audit-check-unattended.sh).
 #
 #   1. Fork refusal. A cross-repository pull request is denied outright, before

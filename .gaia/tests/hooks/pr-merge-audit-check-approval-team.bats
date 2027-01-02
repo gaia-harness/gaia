@@ -50,7 +50,7 @@ CASES
 }
 
 # bats test_tags=protected
-@test "a headless session is asked about every merge with --admin and about no other, whatever the setting (case table)" {
+@test "a headless session is asked about every merge with --admin, whatever the setting (case table)" {
   local entrypoint expected flags project
   edit_record '.headRefName = "wiki/2027-01-03-0100"'
   while IFS='|' read -r entrypoint expected flags project; do
