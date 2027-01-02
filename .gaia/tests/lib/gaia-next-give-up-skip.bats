@@ -168,6 +168,15 @@ record_as() {
   offered_as "$SESSION_THREE"
 }
 
+@test "activity posted after the run read the pull request releases a record written with the values it saw" {
+  # The writer's own read is already past the review; the run saw the earlier time.
+  set_pr_view "$HEAD_ONE" 2026-12-01T09:15:00Z
+  serve_prs "41:feat/x:$HEAD_ONE:2026-12-01T09:15:00Z"
+  run --separate-stderr env CLAUDE_CODE_SESSION_ID="$SESSION_ONE" bash "$WRITER" --pr 41 --branch feat/x --every-session --seen-head "$HEAD_ONE" --seen-updated-at "$UPDATED_ONE" --root "$WORK"
+  [ "$status" -eq 0 ] || { echo "writer status $status: $stderr"; return 1; }
+  offered_as "$SESSION_THREE"
+}
+
 @test "a merge conflict releases the every-session record and not this session's own give-up" {
   # serve_mergeable <mergeable>: pull request 41 as gh reports it.
   serve_mergeable() {

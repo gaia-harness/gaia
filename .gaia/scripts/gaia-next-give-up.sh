@@ -5,7 +5,8 @@
 # the picker skips it until a new commit or new activity lands (the rule is
 # gaia-next-give-up-lib.sh's).
 #
-#   gaia-next-give-up.sh --pr <n> --branch <b> [--every-session | --clear] [--root <path>]
+#   gaia-next-give-up.sh --pr <n> --branch <b> [--every-session | --clear]
+#     [--seen-head <oid> --seen-updated-at <time>] [--root <path>]
 #
 # The /gaia-next command runs it as the last action on the PR after an ending its
 # step 3 names, and before a merge that is put to the person. --every-session is
@@ -18,9 +19,12 @@
 # added can refuse the call. When the run also parks the pull request, it comes
 # after the park, so the recorded last-updated time already includes the park's own
 # PR comment. It reads the PR's head and last-updated time itself, so the record is
-# what the picker will compare against. --root names the checkout (default the
-# working directory); the record lands in the main checkout's run folder from any
-# linked worktree.
+# what the picker will compare against. A run that decides from what it read on the
+# PR passes the two values it took before that read as --seen-head and
+# --seen-updated-at, and those are recorded instead: anything posted since then
+# differs from the record, so the picker offers the PR again. --root names the
+# checkout (default the working directory); the record lands in the main checkout's
+# run folder from any linked worktree.
 #
 # Exit: 0 recorded, cleared, or approved already and not recorded; 1 a read or
 # the write failed, with one stderr line and any earlier record left as it
@@ -39,7 +43,7 @@ give_up_fail() {
 }
 
 give_up_usage() {
-  printf 'gaia-next-give-up: usage: gaia-next-give-up.sh --pr <n> --branch <b> [--every-session | --clear] [--root <path>]\n' >&2
+  printf 'gaia-next-give-up: usage: gaia-next-give-up.sh --pr <n> --branch <b> [--every-session | --clear] [--seen-head <oid> --seen-updated-at <time>] [--root <path>]\n' >&2
   exit 2
 }
 
@@ -47,17 +51,21 @@ give_up_usage() {
 . "$GIVE_UP_SCRIPT_DIRECTORY/gaia-next-give-up-lib.sh" || give_up_fail "cannot load gaia-next-give-up-lib.sh" 2
 
 pr="" branch="" root_argument="" every_session=false clear_record=false
+unset seen_head seen_updated_at
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --pr) [ "$#" -ge 2 ] || give_up_usage; pr="$2"; shift 2 ;;
     --branch) [ "$#" -ge 2 ] || give_up_usage; branch="$2"; shift 2 ;;
     --every-session) every_session=true; shift ;;
     --clear) clear_record=true; shift ;;
+    --seen-head) [ "$#" -ge 2 ] && [ -n "$2" ] || give_up_usage; seen_head="$2"; shift 2 ;;
+    --seen-updated-at) [ "$#" -ge 2 ] && [ -n "$2" ] || give_up_usage; seen_updated_at="$2"; shift 2 ;;
     --root) [ "$#" -ge 2 ] || give_up_usage; root_argument="$2"; shift 2 ;;
     *) give_up_usage ;;
   esac
 done
 [[ "$pr" =~ ^[1-9][0-9]{0,8}$ ]] && [ -n "$branch" ] || give_up_usage
+[ "${seen_head+set}" = "${seen_updated_at+set}" ] || give_up_usage
 
 tree_root="$(gaia_resolve_tree_root "${root_argument:-$PWD}")" ||
   give_up_fail "not inside a git working tree: ${root_argument:-$PWD}" 2
@@ -84,6 +92,7 @@ if [ "$every_session" = true ] && printf '%s' "$pr_json" | jq -e '.reviewDecisio
   printf 'gaia-next-give-up: pr #%s is approved, so nothing was recorded\n' "$pr"
   exit 0
 fi
+head="${seen_head-$head}" updated_at="${seen_updated_at-$updated_at}"
 [ -n "$head" ] && [ -n "$updated_at" ] || give_up_fail "pull request #$pr has no head or last-updated time to record"
 
 gaia_next_give_up_write "$main_root" "$branch" "$pr" "$head" "$updated_at" "$every_session" ||
