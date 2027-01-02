@@ -247,11 +247,9 @@ else
     [ -f "$_library_directory/$_gate_library" ] || { _gate_missing_library=".claude/hooks/lib/$_gate_library"; break; }
   done
 fi
-for _gate_library in main-root-lib.sh main-only-lib.sh; do
-  if [ -z "$_gate_missing_library" ] && [ ! -f "$_repository_root_directory/.gaia/scripts/$_gate_library" ]; then
-    _gate_missing_library=".gaia/scripts/$_gate_library"
-  fi
-done
+if [ -z "$_gate_missing_library" ] && [ ! -f "$_repository_root_directory/.gaia/scripts/main-root-lib.sh" ]; then
+  _gate_missing_library='.gaia/scripts/main-root-lib.sh'
+fi
 if [ -n "$_gate_missing_library" ]; then
   gate_emit_deny "PR merge gate: cannot load ${_gate_missing_library}, so it cannot decide this merge, and it denies. Restore it (it ships with the framework; a missing or corrupted checkout is the usual cause) and retry."
 fi
@@ -261,8 +259,6 @@ for _gate_library in audit-scope.sh audit-base-provenance.sh repo-scope.sh cross
 done
 # shellcheck source=/dev/null
 . "$_repository_root_directory/.gaia/scripts/main-root-lib.sh"
-# shellcheck source=/dev/null
-. "$_repository_root_directory/.gaia/scripts/main-only-lib.sh"
 
 # The rest of the gate lives in more siblings beside this file, loaded in this
 # order:

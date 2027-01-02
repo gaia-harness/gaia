@@ -119,7 +119,8 @@ gate_empty_is_decisive() {
 # whatever head the pull request holds when its checks pass, and a push after
 # this check would merge a head no audit cleared. A plain merge without the
 # flag is bound only by the moment between this check and gh's call, a race
-# this gate accepts. Both flags come from the shared scanner, which knows
+# this gate accepts, except where a person is asked first: gate_allow_merge then
+# requires the flag. Both flags come from the shared scanner, which knows
 # which flags take a value: a `--match-head-commit=<head>` word that is a
 # subject's value binds nothing, and `--auto=true` is still auto. A command the
 # scanner cannot read denies here too, so no caller can reach the binding

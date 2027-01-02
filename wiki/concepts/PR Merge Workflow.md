@@ -189,11 +189,11 @@ Merge once one of these holds on the current head: `gaia audit exempt` proved it
 
 Without such a row, or with nobody present, merge if asked to, or where **Approval before a merge** below says to; otherwise report the pull request as ready, with the lines of **The cost so far** when a person is present, and stop. Do either only once no leftover waits on a person's decision, as above.
 
-**Approval before a merge.** When `project_mode` is `solo` and `merge_approval` is `true` in the default branch's `.gaia/project.json` as last fetched (`git show origin/<default branch>:.gaia/project.json`), whatever this pull request changes in it, the merge hook puts a merge it would allow to the person, in Claude Code's own permission prompt. It lets these through without asking: the pull request of a `/gaia-wiki`, `/gaia-fitness`, `/gaia-cleanse` or `/gaia-residue` run, a `chore(deps)` one that changes only dependency manifests, and every merge while the [[Autonomy Switch]] is live, where `may_merge` decides. For every other merge in such a project:
+**Approval before a merge.** When `project_mode` is `solo` and `merge_approval` is `true` in the default branch's `.gaia/project.json` as last fetched (`git show origin/<default branch>:.gaia/project.json`), whatever this pull request changes in it, the merge hook puts a merge it would allow to the person, in Claude Code's own permission prompt. It lets these through without asking: the pull request of a `/gaia-wiki`, `/gaia-fitness`, `/gaia-cleanse` or `/gaia-residue` run, a `chore(deps)` one that changes only dependency manifests, every merge while the [[Autonomy Switch]] is live, where `may_merge` decides, and `gh pr merge <N> --disable-auto` with no other flag, which only cancels a queued merge. For every other merge in such a project:
 
 - **The prompt is the question.** With a person present, go on to the merge without waiting to be asked for it, and ask no merge question of your own. The exceptions come first, as above: a **Fix these first** row, and a leftover that waits on a person's decision.
 - **Report before the merge command**: the pull request URL, what changed, and the lines of **The cost so far**. A refusal ends your turn, so nothing after it gets said.
-- **Make the first merge command the one GitHub accepts**, because each new one asks again. When `gh api 'repos/{owner}/{repo}' --jq .allow_auto_merge` prints `true`, give it `--auto --match-head-commit <HEAD>`. Otherwise run `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --until-green --attempts 20` first, and merge without `--auto` on `GREEN`. A `TIMEOUT` whose reason is `no required check is declared` can never turn `GREEN`: wait with `gh run watch` as step 2 of `#### Run it` describes, then merge without `--auto`, and never say that CI passed.
+- **Make the first merge command the one GitHub accepts**, because each new one asks again. Always give it `--match-head-commit <HEAD>`: the hook refuses a merge without it, because a push while the prompt waits would change what gets merged. When `gh api 'repos/{owner}/{repo}' --jq .allow_auto_merge` prints `true`, add `--auto`. Otherwise run `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --until-green --attempts 20` first, and merge without `--auto` on `GREEN`. A `TIMEOUT` whose reason is `no required check is declared` can never turn `GREEN`: wait with `gh run watch` as step 2 of `#### Run it` describes, then merge without `--auto`, and never say that CI passed.
 - **A refusal is final.** Do not run the merge again, and do not merge another way, until the person asks for it. In a headless session Claude Code refuses it, and you read the prompt's text as the reason: report the pull request as open and waiting for approval, and stop.
 
 **CI on a pull request that takes no audit.** An audit waits for CI, and a review does not. On a private repository on GitHub's free plan GitHub holds no merge either, so run this right before each merge of a pull request that takes no audit:
@@ -210,7 +210,7 @@ bash .gaia/scripts/pr-wait-merge.sh --where-unenforced --pr <N> --attempts 20
 
 The merge hook makes the same check and denies a merge that it does not allow.
 
-A pull request merged from the GitHub UI can wait on `GAIA-Audit` forever (a raw Dependabot one, for example). Run `gh pr merge <N>` on it here once.
+A pull request merged from the GitHub UI can wait on `GAIA-Audit` forever (a raw Dependabot one, for example). Run `gh pr merge <N> --match-head-commit <its full head sha>` on it here once.
 
 <!-- gaia:maintainer-only:start -->
 ## CHANGELOG gate (maintainer-only)
@@ -232,14 +232,15 @@ Put it under `### Added | Changed | Removed | Fixed`, in the present tense, endi
 Run the merge as its own Bash call with nothing beside it, then the wait:
 
 ```bash
-gh pr merge <N> --squash --delete-branch [--auto --match-head-commit <HEAD>]
+gh pr merge <N> --squash --delete-branch --match-head-commit <HEAD> [--auto]
 ```
 
 ```bash
 bash .gaia/scripts/pr-wait-merge.sh --pr <N>
 ```
 
-- On "base branch policy prohibits the merge", add `--auto --match-head-commit <HEAD>`: the full sha `git rev-parse HEAD` prints after the last push, pasted literally. Then wait with `--attempts 20`. Never use `--admin` without explicit permission.
+- `<HEAD>` is the full sha `git rev-parse HEAD` prints after the last push, pasted literally.
+- On "base branch policy prohibits the merge", add `--auto`. Then wait with `--attempts 20`. Never use `--admin` without explicit permission.
 - On "Auto merge is not allowed", run `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --until-green --attempts 20`, and on `GREEN` merge without `--auto` and wait again.
 
 **Act on the verdict.** Clean up nothing before `MERGED`. On every other verdict, print the pull request URL, keep the branch and its worktree, and name the worktree's path.
@@ -256,7 +257,7 @@ bash .gaia/scripts/pr-wait-merge.sh --pr <N>
 
 1. Merge the default branch in again, resolve, check that each hunk you resolved keeps both sides' changes (`git show --remerge-diff <merge commit>`), which is no code review, run the checks that cover the change, and push. On a pull request that takes no audit, check the hunks and run the checks before committing the merge; with no merge commit yet, compare the resolved files with each side (`git diff HEAD -- <files>` and `git diff MERGE_HEAD -- <files>`).
 2. Run the audit on the new head, unless the pull request takes none.
-3. When `gh pr view <N> --json autoMergeRequest` shows no queued merge, run `gh pr merge` again, with the new head's sha when it takes `--auto`. Then wait again.
+3. When `gh pr view <N> --json autoMergeRequest` shows no queued merge, run `gh pr merge` again, with the new head's sha. Then wait again.
 
 ## Local-sync failure mode
 

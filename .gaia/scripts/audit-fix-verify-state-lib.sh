@@ -50,7 +50,6 @@ ENFORCEMENT_PATHS=(
   '.gaia/scripts/audit-fix-verify.sh'         # this verifier
   '.gaia/scripts/branch-name-lib.sh'          # branch key every state path derives from
   '.gaia/scripts/main-root-lib.sh'            # main-checkout resolution for the grant hook, its write guard and the merge gate
-  '.gaia/scripts/main-only-lib.sh'            # the default branch whose settings the merge gate's approval step reads
   '.gaia/scripts/exclusive-lock-lib.sh'       # the state file's lock
   '.claude/settings.json'                     # hook registrations and env knobs
   '.claude/settings.local.json'               # machine-local overrides of the same

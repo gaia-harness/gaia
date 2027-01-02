@@ -466,8 +466,7 @@ CASES
 stage_hooks_copy() {
   mkdir -p "$1/.claude" "$1/.gaia/scripts"
   cp -R "$MGF_REPO_ROOT/.claude/hooks" "$1/.claude/hooks"
-  cp "$MGF_REPO_ROOT/.gaia/scripts/autonomy-lib.sh" "$MGF_REPO_ROOT/.gaia/scripts/main-root-lib.sh" \
-    "$MGF_REPO_ROOT/.gaia/scripts/main-only-lib.sh" "$1/.gaia/scripts/"
+  cp "$MGF_REPO_ROOT/.gaia/scripts/autonomy-lib.sh" "$MGF_REPO_ROOT/.gaia/scripts/main-root-lib.sh" "$1/.gaia/scripts/"
 }
 
 @test "a missing gate library denies the merge by name (case table)" {
@@ -478,14 +477,15 @@ stage_hooks_copy() {
   stage_hooks_copy "$BATS_TEST_TMPDIR/staged-control"
   mgf_run_merge 'gh pr merge 12 --squash' "$BATS_TEST_TMPDIR/staged-control/.claude/hooks/pr-merge-audit-check.sh"
   assert_allowed || return 1
-  for library in audit-scope.sh audit-scope-wiki.sh audit-scope-owners.sh audit-base-provenance.sh repo-scope.sh repo-scope-segment.sh repo-scope-scan.sh repo-scope-home.sh safe-read.sh cross-repo-refusal.sh audit-bypass-stamp.sh audit-exempt.sh verb-arming.sh main-root-lib.sh main-only-lib.sh; do
+  for library in audit-scope.sh audit-scope-wiki.sh audit-scope-owners.sh audit-base-provenance.sh repo-scope.sh repo-scope-segment.sh repo-scope-scan.sh repo-scope-home.sh safe-read.sh cross-repo-refusal.sh audit-bypass-stamp.sh audit-exempt.sh verb-arming.sh main-root-lib.sh; do
     echo "case: $library"
     stage="$BATS_TEST_TMPDIR/staged-$library"
     stage_hooks_copy "$stage"
-    case "$library" in
-      main-*) rm "$stage/.gaia/scripts/$library" ;;
-      *) rm "$stage/.claude/hooks/lib/$library" ;;
-    esac
+    if [ "$library" = main-root-lib.sh ]; then
+      rm -f "$stage/.gaia/scripts/$library"
+    else
+      rm -f "$stage/.claude/hooks/lib/$library"
+    fi
     mgf_run_merge 'gh pr merge 12 --squash' "$stage/.claude/hooks/pr-merge-audit-check.sh"
     assert_denied || return 1
     reason | grep -qF -- "$library" || return 1
