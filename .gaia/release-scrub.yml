@@ -402,9 +402,8 @@ transforms:
           - "**/*.md"
 
       # ---- Never-present-on-adopter workflows referenced in shipped surfaces ----
-      # `.github/workflows/` is the one distribution-boundary directory where
-      # some files ship (tests.yml, chromatic.yml) and some do not, so a path
-      # alternation cannot blanket it, and enumerating
+      # Some files in `.github/workflows/` ship (tests.yml, chromatic.yml) and
+      # some do not, so a path alternation cannot blanket it, and enumerating
       # each excluded workflow by hand drifts. This derived check reads
       # `.gaia/release-exclude` at scan time and flags references to any excluded
       # `.github/workflows/*.yml`: no excluded workflow is ever present on an

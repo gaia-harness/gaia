@@ -137,9 +137,8 @@ export const runDerivedWikilinkCheck = ({
  * reach an adopter machine, derived from `.gaia/release-exclude` resolved
  * against `cwd` (the source repo).
  *
- * `.github/workflows/` is the one distribution-boundary directory where some
- * files ship and some do not, so a curated path alternation
- * cannot blanket it (most workflows ship) and cannot enumerate every excluded
+ * Some files in `.github/workflows/` ship and some do not, so a curated path
+ * alternation cannot blanket the directory and cannot enumerate every excluded
  * one without drifting. This set is derived instead: no adopter installs a
  * workflow from a template, so every excluded workflow is never present on an
  * adopter and a shipped-surface reference to it is a dangling pointer.
