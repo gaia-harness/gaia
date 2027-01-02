@@ -2,11 +2,8 @@
 # pr-merge-audit-check-binding.sh: which pull request the gated merge names, and the audit record check for that pull request's head.
 #
 # pr-merge-audit-check.sh sources it from its own directory; it is never run on
-# its own. It reads the parent's globals ($command_line, $sha, $root,
-# $gate_arm_note), the libraries the parent loaded, gate_gh_failure_hint from
-# the github sibling, and resolve_pr_record, gate_deny_stale_head_bypass and the
-# *_unbound flags from the bypass sibling. $root is
-# the main checkout, which the parent derives through main-root-lib.sh
+# its own. It uses what the parent and the github, bypass and approval siblings
+# define. $root is the main checkout, which the parent derives through main-root-lib.sh
 # (gaia_resolve_main_root); the record lives there, never in the acting worktree.
 #
 # .gaia/scripts/pr-review-gate.sh sources it too, only to run
@@ -122,7 +119,8 @@ gate_empty_is_decisive() {
 # whatever head the pull request holds when its checks pass, and a push after
 # this check would merge a head no audit cleared. A plain merge without the
 # flag is bound only by the moment between this check and gh's call, a race
-# this gate accepts. Both flags come from the shared scanner, which knows
+# this gate accepts, except where a person is asked first: gate_allow_merge then
+# requires the flag. Both flags come from the shared scanner, which knows
 # which flags take a value: a `--match-head-commit=<head>` word that is a
 # subject's value binds nothing, and `--auto=true` is still auto. A command the
 # scanner cannot read denies here too, so no caller can reach the binding
@@ -323,7 +321,7 @@ gate_decide_unbound_bypass() {
     _gate_record_decision_exit=0
     _gate_record_decision="$(gate_require_clean_record && printf cleared)" || _gate_record_decision_exit=$?
     if [ "$_gate_record_decision_exit" -eq 0 ] && [ "$_gate_record_decision" = cleared ]; then
-      exit 0
+      gate_allow_merge
     fi
     case "$_gate_record_decision" in
       *' has no audit record for its head '* \
@@ -359,7 +357,7 @@ gate_deny_unclean_bypass_record() {
   record_verdict="$(jq -r 'if type == "object" and (.verdict | type) == "string" then .verdict else "" end' "$record_file" 2>/dev/null)" || record_verdict=""
   if [ "$record_verdict" = clean ]; then
     gate_require_clean_record
-    exit 0
+    gate_allow_merge
   fi
   gate_emit_deny "PR merge gate: this pull request needs no audit, but an audit of its head ${sha:0:12} ended ${record_verdict:-with a record that does not parse} (${record_file}), and a bypass does not override that verdict. Report it to the user; do not merge. Fix and push the cause, or run the audit again until it ends clean, then retry."
 }

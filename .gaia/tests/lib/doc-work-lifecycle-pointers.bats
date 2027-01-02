@@ -85,7 +85,7 @@ check_2() {
   lines="$(pointer_line "$root/$EXECUTION")"
   [ -n "$lines" ] || { printf 'check2: no line names work-lifecycle.md\n'; return 1; }
   [ "$(printf '%s\n' "$lines" | wc -l | tr -d ' ')" -eq 1 ] || { printf 'check2: more than one line names work-lifecycle.md\n'; return 1; }
-  if ! printf '%s\n' "$lines" | grep -qF -- '## 7. Merge (when asked)'; then
+  if ! printf '%s\n' "$lines" | grep -qF -- '## 7. Merge'; then
     printf '%s\n' "$lines" | grep -qF -- 'Merge' && printf '%s\n' "$lines" | grep -qF -- 'Cleanup' ||
       { printf 'check2: the line does not name the merge and cleanup steps\n'; return 1; }
   fi

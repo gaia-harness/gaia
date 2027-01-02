@@ -11,7 +11,7 @@
 
 # resolve_pr_record: read this pull request's record once into
 # $pr_record_title, $pr_record_base, $pr_record_head, $pr_record_number,
-# $pr_record_files, $pr_record_body and $pr_record_head_ref. Memoized on $pr_record_read, which is what distinguishes
+# $pr_record_files, $pr_record_body, $pr_record_head_ref and $pr_record_url. Memoized on $pr_record_read, which is what distinguishes
 # "not read yet" from "read, and the answer was nothing".
 #
 # One read rather than one per field. `gh` carries no request timeout of its
@@ -20,9 +20,9 @@
 # failure (no gh, no auth, no PR for this branch, network error) leaves every
 # field empty and each consumer takes its own no-answer path.
 #
-# The consumers are the bypasses, the bypass stamp, the PR review check,
-# gate_command_names_the_record_pr, and the record check's head and base when
-# the merge names this same pull request.
+# The consumers are the bypasses, the bypass stamp, the PR review check, the
+# approval question, gate_command_names_the_record_pr, and the record check's
+# head and base when the merge names this same pull request.
 #
 # Every field is initialized HERE, at parent level, and that placement is
 # load-bearing rather than cosmetic. This script runs under `set -uo
@@ -40,12 +40,13 @@ pr_record_number=""
 pr_record_files=""
 pr_record_body=""
 pr_record_head_ref=""
+pr_record_url=""
 resolve_pr_record() {
   [ -z "$pr_record_read" ] || return 0
   pr_record_read=yes
 
   type -P gh >/dev/null 2>&1 || return 0
-  pr_record=$(gh pr view --json title,baseRefName,headRefOid,headRefName,number,files,body 2>/dev/null || true)
+  pr_record=$(gh pr view --json title,baseRefName,headRefOid,headRefName,number,files,body,url 2>/dev/null || true)
   [ -n "$pr_record" ] || return 0
 
   # `// ""` so a JSON null reaches the callers as the same empty string an
@@ -60,6 +61,7 @@ resolve_pr_record() {
   pr_record_files=$(printf '%s' "$pr_record" | jq -r '(.files // [])[] | .path // empty' 2>/dev/null || true)
   pr_record_body=$(printf '%s' "$pr_record" | jq -r '.body // ""' 2>/dev/null || true)
   pr_record_head_ref=$(printf '%s' "$pr_record" | jq -r '.headRefName // ""' 2>/dev/null || true)
+  pr_record_url=$(printf '%s' "$pr_record" | jq -r '.url // ""' 2>/dev/null || true)
 }
 
 # gate_resolve_labels: set $gate_labels to the audit labels this diff carries,

@@ -22,6 +22,8 @@ export type IsolationPolicy = (typeof ISOLATION_POLICIES)[number];
 export const isIsolationPolicy = (value: string): value is IsolationPolicy =>
   (ISOLATION_POLICIES as readonly string[]).includes(value);
 
+const PROJECT_MODES = ['solo', 'team'] as const;
+
 /**
  * The strict shape of every known field, defined once. The write boundary
  * (`updateProjectConfig`) validates against it as is; `ProjectConfigSchema`
@@ -30,6 +32,8 @@ export const isIsolationPolicy = (value: string): value is IsolationPolicy =>
 export const ProjectConfigStrictShape = {
   fitness_commit_threshold: z.number().int().positive().optional(),
   isolation_policy: z.literal(ISOLATION_POLICIES).optional(),
+  merge_approval: z.boolean().optional(),
+  project_mode: z.literal(PROJECT_MODES).optional(),
   sandbox_recommended: z.boolean().optional(),
   // Values stay free strings at the write boundary so a decision value a newer
   // GAIA wrote never makes an older writer refuse the whole file.
@@ -78,6 +82,11 @@ export const ProjectConfigSchema = z.object({
     ProjectConfigStrictShape.isolation_policy,
     undefined
   ),
+  merge_approval: withFallback(
+    ProjectConfigStrictShape.merge_approval,
+    undefined
+  ),
+  project_mode: withFallback(ProjectConfigStrictShape.project_mode, undefined),
   sandbox_recommended: withFallback(
     ProjectConfigStrictShape.sandbox_recommended,
     undefined

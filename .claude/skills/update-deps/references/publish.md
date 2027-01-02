@@ -29,7 +29,7 @@ The subject is `chore(deps): <what moved>`, and names the security work, such as
 2. `gh pr list --head <branch-name> --state open --json number,url`. An open PR is this branch's own: reuse it.
    With none, open one with `gh pr create --draft` against the default branch: the title is the commit subject, and the body is the report, through `--body-file`.
 3. Print the worktree notice (`.claude/skills/update-deps/references/worktree.md`).
-4. Merge by `wiki/concepts/PR Merge Workflow.md`. Never ask the interactive merge question (`### 4. Merge` there); the `audit clean` question about a leftover with no usable file or line still comes first.
+4. Merge by `wiki/concepts/PR Merge Workflow.md`. Never ask the interactive merge question (`### 4. Merge` there), but follow **Approval before a merge** beside it; the `audit clean` question about a leftover with no usable file or line still comes first.
    - Run its audit (`## Run the audit`), unless every changed file is a dependency manifest (`.gaia/scripts/chore-deps-skip.sh` holds the list): then the `chore(deps)` title lets the merge gate pass without one, as long as `bash .gaia/scripts/resolve-audit-members.sh` prints nothing or exactly `app`.
 <!-- gaia:maintainer-only:start -->
    - A change to `.gaia/cli/package.json` or to a `.gaia/cli` bundle always needs the audit.
@@ -37,6 +37,8 @@ The subject is `chore(deps): <what moved>`, and names the security work, such as
    - A PR that needs no audit gets the PR review in `.claude/skills/gaia/references/pr-review.md` instead.
 
    On a PR that needs no audit, run the wait in `wiki/concepts/PR Merge Workflow.md` `### 4. Merge` (**CI on a pull request that takes no audit**) first, and merge only on a verdict that allows it.
+
+   Merge with this command, or with the form **Approval before a merge** gives where it applies:
 
    ```bash
    gh pr merge <N> --squash --delete-branch --auto --match-head-commit <the PR's full head sha>
