@@ -19,7 +19,7 @@
 #
 # Two checks per registered web-stack or opted-in package whose path is not `.`:
 #   1. `gaia packages sync-settings --check`: the generated file, and the
-#      package's copy of the usage mod, equal what the generator would write now
+#      package's copy of the GAIA mod, equal what the generator would write now
 #      (catches an overlay, root or mod edit not synced). It also fails on a copy
 #      in any other package, where there must be none.
 #   2. A presence assertion with jq, independent of the generator: every root
@@ -191,7 +191,7 @@ PACKAGE_LIST
 
 if [ "$check_staged" -eq 1 ] && [ "$generator_status" -eq 0 ] &&
   { [ "$owes_generated_files" -eq 1 ] || index_registry_owes_settings; }; then
-  report_unstaged "$source_problem" .claude/settings.json .claude/skills/gaia-usage .gaia/packages.json
+  report_unstaged "$source_problem" .claude/settings.json .claude/skills/gaia-mod .gaia/packages.json
 fi
 
 # Each query below reads a JSON-lines stream through a here-document, so the
@@ -208,6 +208,8 @@ while IFS="$(printf '\t')" read -r package_name package_path; do
   # Before the filter below: a member that gave up full settings has its copy of
   # the mod removed, and the commit has to hold that.
   if [ "$check_staged" -eq 1 ] && [ "$generator_status" -eq 0 ]; then
+    report_unstaged "$generated_problem" "$package_path/.claude/skills/gaia-mod"
+    # The name the mod had before, whose copy the generator deletes.
     report_unstaged "$generated_problem" "$package_path/.claude/skills/gaia-usage"
   fi
   # Only a member with full generated settings owes the file and its entries.

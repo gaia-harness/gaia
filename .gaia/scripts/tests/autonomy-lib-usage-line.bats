@@ -175,3 +175,20 @@ both_lines() {
   [ "$(lib autonomy_usage_line five_hour "$CHECKOUT")" = 90 ] || return 1
 
 }
+
+@test "each of the four percentages reads on its own, and a missing or invalid one reads as its default" {
+  local label text want
+  fixture_checkout
+  while IFS='|' read -r label text want; do
+    printf '%s' "$text" >"$SWITCH"
+    [ "$(lib autonomy_usage_levels "$CHECKOUT")" = "$want" ] || { echo "case $label: $(lib autonomy_usage_levels "$CHECKOUT")"; return 1; }
+  done <<'EOF'
+none set|{}|75 90 75 90
+all set|{"usage_yellow_five_hour":60,"usage_line_five_hour":70,"usage_yellow_seven_day":1,"usage_line_seven_day":100}|60 70 1 100
+yellow above red stays as set|{"usage_yellow_five_hour":95,"usage_line_five_hour":80}|95 80 75 90
+invalid ones|{"usage_yellow_five_hour":0,"usage_line_five_hour":101,"usage_yellow_seven_day":"60","usage_line_seven_day":70.5}|75 90 75 90
+not an object|[]|75 90 75 90
+EOF
+  rm "$SWITCH"
+  [ "$(lib autonomy_usage_levels "$CHECKOUT")" = "75 90 75 90" ]
+}

@@ -19,9 +19,12 @@ Only a person writes the switch file, from their own terminal. Claude never sets
 - `enabled` (boolean).
 - `expires_at` (UTC, `YYYY-MM-DDTHH:MM:SSZ`): the switch is off from then on.
 - `may_merge` (boolean): whether an unattended run may merge an audited pull request.
-- `usage_line_five_hour`, `usage_line_seven_day` (optional, whole number from 1 to 100, default 90): `/gaia-next` takes no job once that usage window reaches the line. They count whether the switch is on or off.
+- `usage_line_five_hour`, `usage_line_seven_day` (optional, whole number from 1 to 100, default 90): the red percentage of that usage window.
+- `usage_yellow_five_hour`, `usage_yellow_seven_day` (optional, whole number from 1 to 100, default 75): the yellow one.
 
-The first three are required. A file that is missing, expired, malformed or a symlink reads as off, and so does one with an unknown field, whose usage lines then count as 90 too. A checkout on a GAIA version from before the usage lines reads a file that has them as off.
+The four percentages count whether the switch is on or off. What they do, and the command that sets them: [[Usage Limits#The percentages]].
+
+The first three are required. A file that is missing, expired, malformed or a symlink reads as off, and so does one with an unknown field, whose percentages then count as their defaults too. A checkout on a GAIA version from before one of these fields reads a file that has it as off.
 
 Scripts read the switch only through `.gaia/scripts/autonomy-lib.sh`, whose header lists the functions.
 
@@ -39,12 +42,6 @@ Off:
 
 ```
 f=.gaia/local/protected/autonomy.json && jq 'del(.enabled, .expires_at, .may_merge, .audit_extra_units_per_pr, .audit_units_pool)' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
-```
-
-Set a usage line. Change the field and the number:
-
-```
-f=.gaia/local/protected/autonomy.json && mkdir -p .gaia/local/protected && { [ -f "$f" ] || echo '{}' > "$f"; } && jq 'del(.audit_extra_units_per_pr, .audit_units_pool) | .usage_line_five_hour = 80' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 ```
 
 ## The question gate

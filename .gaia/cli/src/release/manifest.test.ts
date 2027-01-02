@@ -110,8 +110,8 @@ describe('classifyPath', () => {
         // overlay is the hand-edited input, so it is shared, not generated.
         cases: [
           ['apps/web/.claude/settings.json', null],
-          ['apps/web/.claude/skills/gaia-usage/hooks/register.js', null],
-          ['.claude/skills/gaia-usage/hooks/register.js', 'owned'],
+          ['apps/web/.claude/skills/gaia-mod/hooks/register.js', null],
+          ['.claude/skills/gaia-mod/hooks/register.js', 'owned'],
           ['.claude/settings.json', 'shared'],
           ['apps/web/.claude/settings.overlay.json', 'shared'],
         ],

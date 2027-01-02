@@ -33010,32 +33010,33 @@ import path43 from "node:path";
 // src/release/manifest.ts
 import path31 from "node:path";
 
-// src/packages/usage-copy.ts
+// src/packages/plugin-copy.ts
 import { existsSync as existsSync3, readdirSync, readFileSync as readFileSync6 } from "node:fs";
 import path26 from "node:path";
-var USAGE_MOD_FOLDER = ".claude/skills/gaia-usage";
+var MOD_FOLDER = ".claude/skills/gaia-mod";
+var OLD_MOD_FOLDER = ".claude/skills/gaia-usage";
 var IGNORED_NAMES = /* @__PURE__ */ new Set([".DS_Store"]);
 var listFiles = (folder) => existsSync3(folder) ? readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && !IGNORED_NAMES.has(entry.name)).map(
   (entry) => path26.relative(folder, path26.join(entry.parentPath, entry.name)).replaceAll(path26.sep, "/")
 ).toSorted((first, second) => first.localeCompare(second)) : [];
-var planUsageCopyRemoval = (repoRoot, packagePath) => {
-  const target = `${packagePath}/${USAGE_MOD_FOLDER}`;
+var planPluginCopyRemoval = (repoRoot, packagePath) => [MOD_FOLDER, OLD_MOD_FOLDER].flatMap((folder) => {
+  const target = `${packagePath}/${folder}`;
   return listFiles(path26.join(repoRoot, target)).map((name) => ({
     content: void 0,
     file: `${target}/${name}`
   }));
-};
-var planUsageCopy = (repoRoot, packagePath) => {
-  const source = path26.join(repoRoot, USAGE_MOD_FOLDER);
-  const target = `${packagePath}/${USAGE_MOD_FOLDER}`;
-  const wanted = listFiles(source);
+});
+var planPluginCopy = (repoRoot, packagePath) => {
+  const source = path26.join(repoRoot, MOD_FOLDER);
+  const target = `${packagePath}/${MOD_FOLDER}`;
+  const wanted = listFiles(source).map((name) => ({
+    content: readFileSync6(path26.join(source, name), "utf8"),
+    file: `${target}/${name}`
+  }));
   return [
-    ...wanted.map((name) => ({
-      content: readFileSync6(path26.join(source, name), "utf8"),
-      file: `${target}/${name}`
-    })),
-    ...planUsageCopyRemoval(repoRoot, packagePath).filter(
-      ({ file: file2 }) => !wanted.includes(file2.slice(target.length + 1))
+    ...wanted,
+    ...planPluginCopyRemoval(repoRoot, packagePath).filter(
+      (held) => !wanted.some(({ file: file2 }) => file2 === held.file)
     )
   ];
 };
@@ -33586,12 +33587,12 @@ var validateExcludeText = (text) => {
 var compileExcludeRegexStrings = (text) => parseExcludeLines(text).map((line) => `^${escapeRegExp(line)}(/|$)`);
 var parseExcludePatterns = (text) => compileExcludeRegexStrings(text).map((source) => new RegExp(source));
 var GENERATED_PACKAGE_SETTINGS = /^.+\/\.claude\/settings\.json$/;
-var isGeneratedUsageCopy = (relativePath) => relativePath.includes(`/${USAGE_MOD_FOLDER}/`);
+var isGeneratedPluginCopy = (relativePath) => relativePath.includes(`/${MOD_FOLDER}/`);
 var classifyPath = (relativePath) => {
   if (ADOPTER_OWNED_SENTINELS2.has(relativePath)) return null;
   if (SCAFFOLD_ONLY_PATHS.has(relativePath)) return null;
   if (GENERATED_PACKAGE_SETTINGS.test(relativePath)) return null;
-  if (isGeneratedUsageCopy(relativePath)) return null;
+  if (isGeneratedPluginCopy(relativePath)) return null;
   if (SHARED.has(relativePath)) return "shared";
   if (SHARED_PREFIXES.some((prefix) => relativePath.startsWith(prefix)))
     return "shared";
@@ -64854,7 +64855,7 @@ var HELP_TEXT21 = `Usage: gaia packages sync-settings [--check] [--repo-root <pa
   without a marker is left alone.
 
   Claude Code loads a mod only from the folder a session starts in, so a member
-  with the full file also gets a copy of ${USAGE_MOD_FOLDER}/. Edit the
+  with the full file also gets a copy of ${MOD_FOLDER}/. Edit the
   root folder, never the copy. A copy in any other member is removed.
 
   --check   Write nothing. Exit 0 when every full file and copy is current, 1
@@ -64911,7 +64912,7 @@ var generateAll = (repoRoot) => {
               kind: "full",
               member: entry.name
             },
-            ...planUsageCopy(repoRoot, entry.path).map((copy) => ({
+            ...planPluginCopy(repoRoot, entry.path).map((copy) => ({
               ...copy,
               kind: "full",
               member: entry.name
@@ -64931,7 +64932,7 @@ var generateAll = (repoRoot) => {
             kind: "stub",
             member: entry.name
           },
-          ...planUsageCopyRemoval(repoRoot, entry.path).map((copy) => ({
+          ...planPluginCopyRemoval(repoRoot, entry.path).map((copy) => ({
             ...copy,
             kind: "full",
             member: entry.name
@@ -65077,7 +65078,7 @@ var HELP_TEXT22 = `Usage: gaia packages <subcommand> [args]
 
   sync-settings [--check] [--repo-root <path>]
                              Generate <package>/.claude/settings.json and its
-                             copy of the usage mod.
+                             copy of the GAIA mod.
 `;
 var HELP_TOKENS22 = /* @__PURE__ */ new Set(["--help", "-h", "help"]);
 var SUBCOMMAND_HANDLERS4 = {

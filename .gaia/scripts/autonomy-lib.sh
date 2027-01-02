@@ -12,9 +12,9 @@
 # .gaia or .gaia/local above it), a file that is not exactly the documented
 # object, `enabled: false`, a past `expires_at`, a main
 # checkout that cannot be resolved, and a missing jq all read as not
-# autonomous, never as an error. The two usage line fields are the exception
-# to "exactly": they are known keys that never make the file malformed: a missing or invalid one reads as 90, and they read whatever the
-# switch says. Expiry is read against the clock on every call; nothing is cached.
+# autonomous, never as an error. The four usage percentages are the exception
+# to "exactly": they are known keys that never make the file malformed, a missing
+# or invalid one reads as its default, and they read whatever the switch says. Expiry is read against the clock on every call; nothing is cached.
 #
 # autonomy_file [directory]
 #   Prints the switch's path for the checkout holding `directory` (default:
@@ -25,12 +25,15 @@
 #   Prints one validated field of a live switch: enabled, expires_at
 #   (YYYY-MM-DDTHH:MM:SSZ) or may_merge (true|false). Returns 1, printing nothing, when the
 #   switch is not live, and 2 for an unknown name.
+# autonomy_usage_levels [directory]
+#   Prints the percentages a person can set, "<5-hour yellow> <5-hour red>
+#   <7-day yellow> <7-day red>": whole numbers from 1 to 100, each its default in
+#   every other case: no file or no jq, a misplaced or non-object file, an
+#   unknown key, or an absent or invalid field. What they do:
+#   wiki/concepts/Usage Limits.md.
 # autonomy_usage_line <five_hour|seven_day> [directory]
-#   Prints the usage line for that window: a whole number from 1 to 100, or 90
-#   in every other case: no file or no jq, a misplaced or non-object file, an
-#   unknown key, or an absent or invalid field. Returns 2, printing nothing, for
-#   any other window name. The fields' meaning:
-#   wiki/concepts/Autonomy Switch.md.
+#   Prints that window's red percentage alone. Returns 2, printing nothing, for
+#   any other window name.
 # autonomy_session_headless
 #   Returns 0 when the calling Claude Code session is not the terminal CLI
 #   (`claude -p`, a scheduled task, the desktop app, an IDE extension), 1 for
@@ -115,7 +118,10 @@ autonomy_file() {
 }
 
 # The keys the file may hold; any other key makes the whole file unreadable.
-_autonomy_allowed_keys='["enabled","expires_at","may_merge","usage_line_five_hour","usage_line_seven_day"]'
+_autonomy_allowed_keys='["enabled","expires_at","may_merge","usage_yellow_five_hour","usage_line_five_hour","usage_yellow_seven_day","usage_line_seven_day"]'
+
+# In the order autonomy_usage_levels prints them.
+AUTONOMY_USAGE_DEFAULT_LEVELS='75 90 75 90'
 
 # _autonomy_placed_file [directory]: print the file's path when it sits where
 # the placement rule says, else return 1.
@@ -189,21 +195,33 @@ autonomy_field() {
   printf '%s\n' "$record" | cut -f "$column"
 }
 
-autonomy_usage_line() {
-  local field file line=""
-  case "${1:-}" in
-    five_hour) field=usage_line_five_hour ;;
-    seven_day) field=usage_line_seven_day ;;
-    *) return 2 ;;
-  esac
-  if command -v jq >/dev/null 2>&1 && file=$(_autonomy_placed_file "${2:-$PWD}"); then
-    line=$(jq -r --argjson allowed "$_autonomy_allowed_keys" --arg field "$field" '
-      if type == "object" and (keys - $allowed) == [] and (.[$field] | type) == "number"
-        and .[$field] == (.[$field] | floor) and .[$field] >= 1 and .[$field] <= 100
-      then .[$field] | floor | tostring else empty end' "$file" 2>/dev/null) || line=""
+autonomy_usage_levels() {
+  local file levels=""
+  if command -v jq >/dev/null 2>&1 && file=$(_autonomy_placed_file "${1:-$PWD}"); then
+    levels=$(jq -r --argjson allowed "$_autonomy_allowed_keys" --arg defaults "$AUTONOMY_USAGE_DEFAULT_LEVELS" '
+      ($defaults | split(" ") | map(tonumber)) as $default
+      | if type == "object" and (keys - $allowed) == [] then
+          [.usage_yellow_five_hour, .usage_line_five_hour, .usage_yellow_seven_day, .usage_line_seven_day]
+          | to_entries
+          | map(.key as $index | .value
+              | if type == "number" and . == floor and . >= 1 and . <= 100 then floor else $default[$index] end | tostring)
+          | join(" ")
+        else empty end' "$file" 2>/dev/null) || levels=""
   fi
-  [ -n "$line" ] || line=90
-  printf '%s\n' "$line"
+  printf '%s\n' "${levels:-$AUTONOMY_USAGE_DEFAULT_LEVELS}"
+}
+
+autonomy_usage_line() {
+  local levels
+  case "${1:-}" in five_hour | seven_day) ;; *) return 2 ;; esac
+  levels=$(autonomy_usage_levels "${2:-$PWD}")
+  case "$1" in
+    five_hour)
+      levels="${levels#* }"
+      printf '%s\n' "${levels%% *}"
+      ;;
+    seven_day) printf '%s\n' "${levels##* }" ;;
+  esac
 }
 
 _autonomy_data_directory="$_autonomy_library_directory/.."

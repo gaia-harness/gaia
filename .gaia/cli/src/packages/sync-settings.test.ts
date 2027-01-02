@@ -279,8 +279,8 @@ describe('run', () => {
     expect(run(['--check', '--repo-root', root])).toBe(1);
   });
 
-  test("a package's copy of the usage mod follows the root folder: added, changed, and removed with it", () => {
-    const folder = '.claude/skills/gaia-usage';
+  test("a package's copy of the GAIA mod follows the root folder: added, changed, and removed with it", () => {
+    const folder = '.claude/skills/gaia-mod';
     const source = path.join(root, folder);
     const copy = path.join(root, 'apps/web', folder);
     const check = () => run(['--check', '--repo-root', root]);
@@ -319,6 +319,27 @@ describe('run', () => {
 
     expect(existsSync(path.join(copy, 'hooks/register.js'))).toBe(false);
     expect(check()).toBe(0);
+  });
+
+  test('a copy under the name the mod had before is drift, and sync removes it beside the new one', () => {
+    const write = (file: string) => {
+      mkdirSync(path.dirname(path.join(root, file)), {recursive: true});
+      writeFileSync(path.join(root, file), 'mod');
+    };
+    const oldCopy = 'apps/web/.claude/skills/gaia-usage/hooks/register.js';
+
+    write('.claude/skills/gaia-mod/hooks/register.js');
+    run(['--repo-root', root]);
+    write(oldCopy);
+
+    expect(run(['--check', '--repo-root', root])).toBe(1);
+    expect(run(['--repo-root', root])).toBe(0);
+    expect(existsSync(path.join(root, oldCopy))).toBe(false);
+    expect(
+      existsSync(
+        path.join(root, 'apps/web/.claude/skills/gaia-mod/hooks/register.js')
+      )
+    ).toBe(true);
   });
 
   test('a change to a root hook command is drift', () => {

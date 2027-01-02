@@ -1,10 +1,9 @@
 #!/usr/bin/env bats
 #
 # Suite for .gaia/scripts/rate-limits.sh and the library behind it: the
-# per-session writer rules, history, validation, the latest-change choice, the
-# bands and the reader's lines, driven through the CLI in a scratch git
-# checkout with the clock and TZ pinned, and through the real statusline and
-# dispatch hook where a case names them.
+# per-session writer rules, history, validation, the latest-change choice and
+# the reader's lines, driven through the CLI in a scratch git checkout with the
+# clock and TZ pinned, and through the real statusline where a case names it.
 #
 # Run: .gaia/scripts/bats5.sh .gaia/scripts/tests/rate-limits.bats < /dev/null
 # Assertion style: bash-3.2-safe per .claude/rules/bats-assertions.md.
@@ -13,7 +12,7 @@ bats_require_minimum_version 1.5.0
 
 # Monday 2026-11-23 00:00 UTC; every reader case runs under TZ=UTC.
 MONDAY=1795392000
-HOOK_SESSION=0b9c2d4e-1f3a-4b5c-8d7e-9f0a1b2c3d4e
+OWN_SESSION=0b9c2d4e-1f3a-4b5c-8d7e-9f0a1b2c3d4e
 SESSION_A=aaaaaaaa-1111-4111-8111-111111111111
 SESSION_B=bbbbbbbb-2222-4222-8222-222222222222
 SESSION_C=cccccccc-3333-4333-8333-333333333333
@@ -30,9 +29,8 @@ setup() {
   git -C "$MAIN" init -q
   git -C "$MAIN" -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m init
   FOLDER="$MAIN/.gaia/local/cache/shared/rate-limits"
-  MARKER="$MAIN/.gaia/local/cache/rate-limit-checkpoint/$HOOK_SESSION.json"
-  # No case may read the developer's real profile or session.
-  unset CLAUDE_CODE_SESSION_ID CLAUDE_CONFIG_DIR
+  # No case may read the developer's real session.
+  unset CLAUDE_CODE_SESSION_ID
   export HOME="$BATS_TEST_TMPDIR/home" TZ=UTC
 }
 
@@ -90,15 +88,6 @@ render() {
   PLAIN_OUTPUT=$(sed "s/${escape}\[[0-9;]*m//g" <<<"$output")
 }
 
-# dispatch_hook <now> [<session-id>]: the real dispatch hook as a main session
-# in MAIN. The marker persists between calls, as it does in a session.
-dispatch_hook() {
-  local now="$1" payload
-  payload=$(jq -nc --arg cwd "$MAIN" --arg session_id "${2:-$HOOK_SESSION}" \
-    '{hook_event_name: "PreToolUse", session_id: $session_id, cwd: $cwd, tool_name: "Agent", tool_input: {}}')
-  run --separate-stderr env GAIA_RATE_LIMITS_NOW="$now" /bin/bash "$REPO_ROOT/.claude/hooks/rate-limit-checkpoint-inject.sh" <<<"$payload"
-}
-
 # writer_status <now> <session-id> <input-json>: the library writer's return
 # code as `rc=<n>`; its stderr is dropped.
 writer_status() {
@@ -111,10 +100,10 @@ writer_status() {
 
 # The library turns a failed load into silence, so only a run without the
 # context library shows that the readings do not depend on it.
-@test "a reading is written and read back with only the session id library beside the rate-limit scripts" {
+@test "a reading is written and read back with only the libraries that hold the session id rule and the percentages beside the rate-limit scripts" {
   local now=1795440000 library_file scripts="$BATS_TEST_TMPDIR/scripts"
   mkdir -p "$scripts"
-  for library_file in rate-limits.sh rate-limits-lib.sh rate-limits-programs-lib.sh main-root-lib.sh session-id-lib.sh; do
+  for library_file in rate-limits.sh rate-limits-lib.sh rate-limits-programs-lib.sh main-root-lib.sh session-id-lib.sh autonomy-lib.sh; do
     cp "$REPO_ROOT/.gaia/scripts/$library_file" "$scripts/"
   done
   CLI="$scripts/rate-limits.sh"
@@ -222,7 +211,7 @@ EOF
   check_reader "rising five_hour" "$twelve_thirty" \
     "$(reading_json five_hour 80 $((MONDAY + 50400)) $((twelve_thirty - 120)) \
       "[{\"used_percentage\":75,\"changed_at\":$((twelve_thirty - 1920))},{\"used_percentage\":80,\"changed_at\":$((twelve_thirty - 120))}]")" \
-    "five_hour 80% warning resets 14:00 (in 1h30m) projected 100% at 14:38 after reset changed 2m ago" || return 1
+    "five_hour 80% resets 14:00 (in 1h30m) projected 100% at 14:38 after reset changed 2m ago" || return 1
 
   check_reader "one history entry, 1000 seconds old" "$twelve_thirty" \
     "$(reading_json seven_day 88 $((MONDAY + 3 * 86400)) $((twelve_thirty - 1000)) \
@@ -388,9 +377,8 @@ EOF
 
   while IFS='|' read -r label stored_file reader_expectation; do
     [ -n "$label" ] || continue
-    # The reader prints only what is valid, the hook is silent, and nothing is stderr noise.
-    rm -f "$MARKER"
-    put_reading "$HOOK_SESSION" "$stored_file"
+    # The reader prints only what is valid.
+    put_reading "$OWN_SESSION" "$stored_file"
     run --separate-stderr rate_limits "$now" read
     [ "$status" -eq 0 ] || { echo "case $label: reader status $status"; return 1; }
     case $output in
@@ -398,29 +386,22 @@ EOF
       *) echo "case $label: reader got '$output', want '$reader_expectation'"; return 1 ;;
     esac
     [ "$(printf '%s\n' "$output" | wc -l | tr -d ' ')" = 1 ] || { echo "case $label: reader got '$output'"; return 1; }
-    dispatch_hook "$now"
-    [ "$status" -eq 0 ] || { echo "case $label: hook status $status"; return 1; }
-    [ -z "$output" ] || { echo "case $label: hook spoke: $output"; return 1; }
-    [ -z "$stderr" ] || { echo "case $label: hook stderr: $stderr"; return 1; }
+    [ -z "$stderr" ] || { echo "case $label: reader stderr: $stderr"; return 1; }
 
     # The render shows its own payload.
-    put_reading "$HOOK_SESSION" "$stored_file"
-    render "$now" "$HOOK_SESSION" "{\"five_hour\":{\"used_percentage\":55,\"resets_at\":$((now + 3690))}}"
+    put_reading "$OWN_SESSION" "$stored_file"
+    render "$now" "$OWN_SESSION" "{\"five_hour\":{\"used_percentage\":55,\"resets_at\":$((now + 3690))}}"
     case $PLAIN_OUTPUT in
       *"55%"*) ;;
       *) echo "case $label: render lost its payload: $PLAIN_OUTPUT"; return 1 ;;
     esac
 
     # The next write repairs the file.
-    put_reading "$HOOK_SESSION" "$stored_file"
-    run rate_limits "$now" write "$HOOK_SESSION" "{\"windows\":{\"five_hour\":{\"used_percentage\":95,\"resets_at\":$five_hour_reset}}}"
+    put_reading "$OWN_SESSION" "$stored_file"
+    run rate_limits "$now" write "$OWN_SESSION" "{\"windows\":{\"five_hour\":{\"used_percentage\":95,\"resets_at\":$five_hour_reset}}}"
     [ "$status" -eq 0 ] || { echo "case $label: writer status $status"; return 1; }
-    repaired="$(stored "$HOOK_SESSION" '[.version, .windows.five_hour.used_percentage, .windows.five_hour.resets_at]')"
+    repaired="$(stored "$OWN_SESSION" '[.version, .windows.five_hour.used_percentage, .windows.five_hour.resets_at]')"
     [ "$repaired" = "[2,95,$five_hour_reset]" ] || { echo "case $label: repaired '$repaired'"; return 1; }
-    # Control: the repaired file qualifies, so the hook speaks over it.
-    rm -f "$MARKER"
-    dispatch_hook "$now"
-    [ -n "$output" ] || { echo "case $label: hook silent over the repaired file"; return 1; }
   done <<EOF
 a top-level array|[]|no reading
 no windows object|{"version":2}|no reading
@@ -520,13 +501,16 @@ EOF
   CLAUDE_CODE_SESSION_ID="$SESSION_A" expect_reader "own projection" "$now" "five_hour 50% resets 16:00 * projected 100% at 14:30 changed *"
 }
 
-@test "each reader line prints the band word and how long ago the figure changed" {
-  local now=$((MONDAY + 43200)) label session file_text profile expected
+@test "each reader line says whether the window is at its red percentage and how long ago the figure changed" {
+  local now=$((MONDAY + 43200)) label session file_text levels expected
   local five_hour_reset=$((MONDAY + 52200)) seven_day_reset=$((MONDAY + 300000))
-  while IFS='|' read -r label session profile file_text expected; do
+  while IFS='|' read -r label session levels file_text expected; do
     [ -n "$label" ] || continue
-    rm -rf "$FOLDER" "$HOME/.claude.json"
-    [ "$profile" = "-" ] || printf '{"oauthAccount":{"organizationRateLimitTier":"%s"}}\n' "$profile" >"$HOME/.claude.json"
+    rm -rf "$FOLDER" "$MAIN/.gaia/local/protected"
+    if [ "$levels" != - ]; then
+      mkdir -p "$MAIN/.gaia/local/protected"
+      printf '%s\n' "$levels" >"$MAIN/.gaia/local/protected/autonomy.json"
+    fi
     put_reading "$SESSION_C" "$file_text"
     if [ "$session" = own ]; then
       CLAUDE_CODE_SESSION_ID="$SESSION_C" expect_reader "$label" "$now" "$expected" || return 1
@@ -534,13 +518,14 @@ EOF
       expect_reader "$label" "$now" "$expected" || return 1
     fi
   done <<EOF
-warning band, changed 5 minutes ago|own|-|$(reading_json five_hour 80 "$five_hour_reset" $((now - 300)) '[]')|five_hour 80% warning resets 14:30 * changed 5m ago
-below every band|own|-|$(reading_json seven_day 40 "$seven_day_reset" $((now - 300)) '[]')|seven_day 40% resets *
+at yellow only, changed 5 minutes ago|own|-|$(reading_json five_hour 89 "$five_hour_reset" $((now - 300)) '[]')|five_hour 89% resets 14:30 * changed 5m ago
+at the default red|own|-|$(reading_json five_hour 90 "$five_hour_reset" $((now - 300)) '[]')|five_hour 90% at its 90% line resets 14:30 *
+under yellow|own|-|$(reading_json seven_day 40 "$seven_day_reset" $((now - 300)) '[]')|seven_day 40% resets *
 an expired window|own|-|$(reading_json five_hour 80 $((now - 1)) $((now - 300)) '[]')|five_hour reset
 changed 26 hours ago|own|-|$(reading_json seven_day 40 "$seven_day_reset" $((now - 93600)) '[]')|seven_day 40% * changed 26h0m ago
 unconfirmed, outside a session|none|-|$(reading_json five_hour 20 "$five_hour_reset" $((now - 300)) '[]' false)|five_hour 20% * changed 5m ago unconfirmed
-the largest tier below its warning|own|default_claude_max_20x|$(reading_json seven_day 84 "$seven_day_reset" $((now - 300)) '[]')|seven_day 84% resets *
-the largest tier at its critical|own|default_claude_max_20x|$(reading_json seven_day 95 "$seven_day_reset" $((now - 300)) '[]')|seven_day 95% critical resets *
+under a set red|own|{"usage_line_seven_day":96}|$(reading_json seven_day 95 "$seven_day_reset" $((now - 300)) '[]')|seven_day 95% resets *
+at a set red|own|{"usage_line_seven_day":60}|$(reading_json seven_day 60 "$seven_day_reset" $((now - 300)) '[]')|seven_day 60% at its 60% line resets *
 EOF
 }
 
@@ -566,7 +551,7 @@ EOF
   true
 }
 
-@test "a non-UUID session id never forms a path in the render, the reader or the hook" {
+@test "a non-UUID session id never forms a path in the render or the reader" {
   local now=1795440000 before after expected
 
   # The writer refuses the id and creates nothing.
@@ -592,12 +577,6 @@ EOF
   CLAUDE_CODE_SESSION_ID=../x run rate_limits "$now" read
   [ "$output" = "$expected" ] || { echo "reader: '$output' want '$expected'"; return 1; }
   case $output in "five_hour 30% "*) ;; *) echo "reader: $output"; return 1 ;; esac
-
-  # The hook is silent although a window is due in a session's file.
-  rate_limits_seed_session "$MAIN" "$HOOK_SESSION" $((now - 60)) true five_hour 91 1795449600
-  dispatch_hook "$now" ../x
-  [ "$status" -eq 0 ] || return 1
-  [ -z "$output" ] || { echo "hook spoke: $output"; return 1; }
 }
 
 @test "an entry failing the validity rule is skipped and the next valid entry is shown" {
@@ -619,151 +598,7 @@ a file not named by a session id|notes.json|$(reading_json five_hour 99 "$reset"
 EOF
 }
 
-# jq_shim <log>: a jq on PATH that logs each call, and each profile it is handed, then runs the real one.
-jq_shim() {
-  local real_jq
-  real_jq=$(command -v jq)
-  mkdir -p "$BATS_TEST_TMPDIR/shim"
-  cat >"$BATS_TEST_TMPDIR/shim/jq" <<EOF
-#!/bin/bash
-printf 'call\n' >>"$1"
-for argument in "\$@"; do
-  case \$argument in *.claude.json) printf 'profile\n' >>"$1" ;; esac
-done
-exec "$real_jq" "\$@"
-EOF
-  chmod +x "$BATS_TEST_TMPDIR/shim/jq"
-  : >"$1"
-}
-
-@test "the profile is opened only by banding at or above the lowest 7-day warning" {
-  local now=1795440000 reset=1795900000 log="$BATS_TEST_TMPDIR/jq.log" sentinel="$BATS_TEST_TMPDIR/sentinel"
-  mkdir -p "$sentinel"
-  printf '{"oauthAccount":{"organizationRateLimitTier":"default_claude_max_20x"}}\n' >"$sentinel/.claude.json"
-  jq_shim "$log"
-  prepare_render
-
-  # A render never opens it, even at 96%, and nor does the writer.
-  rate_limits_seed_session "$MAIN" "$HOOK_SESSION" $((now - 60)) true seven_day 96 "$reset"
-  PATH="$BATS_TEST_TMPDIR/shim:$PATH" CLAUDE_CONFIG_DIR="$sentinel" \
-    render "$now" "$HOOK_SESSION" "{\"seven_day\":{\"used_percentage\":96,\"resets_at\":$reset}}"
-  grep -q profile "$log" && { echo "the render opened the profile"; return 1; }
-  : >"$log"
-  PATH="$BATS_TEST_TMPDIR/shim:$PATH" CLAUDE_CONFIG_DIR="$sentinel" \
-    run writer_status "$now" "$HOOK_SESSION" "{\"windows\":{\"seven_day\":{\"used_percentage\":97,\"resets_at\":$reset}}}"
-  grep -q profile "$log" && { echo "the writer opened the profile"; return 1; }
-
-  # Below the lowest warning the hook and the reader never open it.
-  rate_limits_seed_session "$MAIN" "$HOOK_SESSION" $((now - 60)) true seven_day 74 "$reset"
-  : >"$log"
-  PATH="$BATS_TEST_TMPDIR/shim:$PATH" CLAUDE_CONFIG_DIR="$sentinel" dispatch_hook "$now"
-  [ "$status" -eq 0 ] || return 1
-  PATH="$BATS_TEST_TMPDIR/shim:$PATH" CLAUDE_CONFIG_DIR="$sentinel" \
-    CLAUDE_CODE_SESSION_ID="$HOOK_SESSION" expect_reader "74% in the session" "$now" "seven_day 74% resets *" || return 1
-  grep -q profile "$log" && { echo "opened below the warning"; return 1; }
-  # Control: at the lowest warning the hook opens it.
-  rate_limits_seed_session "$MAIN" "$HOOK_SESSION" $((now - 60)) true seven_day 75 "$reset"
-  rm -f "$MARKER"
-  : >"$log"
-  PATH="$BATS_TEST_TMPDIR/shim:$PATH" CLAUDE_CONFIG_DIR="$sentinel" dispatch_hook "$now"
-  [ "$status" -eq 0 ] || return 1
-  grep -q profile "$log"
-}
-
-@test "a dispatch that sees a fall lowers the marked band so the next climb speaks" {
-  local now=1795440000 reset=1795449600 label marked percentage want_speech want_band want_reset before
-  mkdir -p "${MARKER%/*}"
-
-  # Each case: the marker before the dispatch, the figure, whether the hook speaks, and the marker after.
-  while IFS='|' read -r label marked percentage want_speech want_band want_reset; do
-    [ -n "$label" ] || continue
-    printf '%s\n' "$marked" >"$MARKER"
-    rate_limits_seed_session "$MAIN" "$HOOK_SESSION" $((now - 60)) true five_hour "$percentage" "$reset"
-    dispatch_hook "$now"
-    [ "$status" -eq 0 ] || { echo "case $label: status $status"; return 1; }
-    case $want_speech in
-      -) [ -z "$output" ] || { echo "case $label: spoke: $output"; return 1; } ;;
-      *) grep -qF "Rate-limit checkpoint: five_hour $want_speech band ($percentage%), " <<<"$output" || { echo "case $label: got '$output'"; return 1; } ;;
-    esac
-    [ "$(jq -c '[.five_hour.band, .five_hour.resets_at]' "$MARKER")" = "[\"$want_band\",$want_reset]" ] || { echo "case $label: marker $(cat "$MARKER")"; return 1; }
-  done <<EOF
-a rise above the marked band|{"five_hour":{"resets_at":$reset,"band":"warning"}}|91|critical|critical|$reset
-a fall to clear|{"five_hour":{"resets_at":$reset,"band":"critical"}}|40|-|clear|$reset
-a fall to warning|{"five_hour":{"resets_at":$reset,"band":"critical"}}|80|-|warning|$reset
-a reset time past the slack starts from clear|{"five_hour":{"resets_at":$((reset - 601)),"band":"critical"}}|80|warning|warning|$reset
-an unchanged band|{"five_hour":{"resets_at":$reset,"band":"warning"}}|80|-|warning|$reset
-EOF
-
-  # Through the hook: a fall it sees re-arms the band; one it never sees does not.
-  printf '{"five_hour":{"resets_at":%s,"band":"critical"}}\n' "$reset" >"$MARKER"
-  rate_limits_seed_session "$MAIN" "$HOOK_SESSION" $((now - 60)) true five_hour 40 "$reset"
-  dispatch_hook "$now"
-  [ -z "$output" ] || { echo "fall spoke: $output"; return 1; }
-  [ "$(jq -c '.five_hour.band' "$MARKER")" = '"clear"' ] || { echo "marker: $(cat "$MARKER")"; return 1; }
-  rate_limits_seed_session "$MAIN" "$HOOK_SESSION" "$now" true five_hour 91 "$reset"
-  dispatch_hook "$now"
-  grep -qF 'Rate-limit checkpoint: five_hour critical band (91%), ' <<<"$output" || { echo "climb: $output"; return 1; }
-
-  printf '{"five_hour":{"resets_at":%s,"band":"critical"}}\n' "$reset" >"$MARKER"
-  touch -t 202601010000 "$MARKER"
-  before="$(cat "$MARKER")"
-  rate_limits_seed_session "$MAIN" "$HOOK_SESSION" "$now" true five_hour 91 "$reset"
-  dispatch_hook "$now"
-  [ -z "$output" ] || { echo "unseen fall spoke: $output"; return 1; }
-  [ "$(cat "$MARKER")" = "$before" ] || return 1
-  [ "$MARKER" -nt "$FOLDER/$HOOK_SESSION.json" ] && return 1
-  true
-}
-
-@test "nothing from the profile but the band reaches the hook's or the reader's output, a file or the temporary folder" {
-  local now=1795440000 reset=1795900000 label percentage want_header profile_text secret hook_all reader_all
-  local email=person@example.com uuid=00000000-0000-4000-8000-000000000000
-  local profile_dir="$BATS_TEST_TMPDIR/profile" scratch="$BATS_TEST_TMPDIR/scratch"
-  mkdir -p "$profile_dir" "$scratch"
-  export CLAUDE_CONFIG_DIR="$profile_dir" TMPDIR="$scratch"
-
-  # Each probe proves its check can fail: the needle is found where it sits.
-  printf 'the ultra set\n' >"$scratch/probe"
-  grep -rEiqw 'ultra|max|standard' "$scratch" || { echo "the band-set check cannot fail"; return 1; }
-  printf 'x %s y\n' "$email" >"$scratch/probe"
-  grep -rqF -e "$email" "$scratch" || { echo "the secret check cannot fail"; return 1; }
-  rm -f "$scratch/probe"
-
-  while IFS='|' read -r label percentage want_header profile_text; do
-    [ -n "$label" ] || continue
-    printf '%s\n' "$profile_text" >"$profile_dir/.claude.json"
-    rm -rf "$MAIN/.gaia/local"
-    rm -f "${scratch:?}"/*
-    rate_limits_seed_session "$MAIN" "$HOOK_SESSION" $((now - 60)) true seven_day "$percentage" "$reset"
-
-    dispatch_hook "$now"
-    [ "$status" -eq 0 ] || { echo "case $label: hook status $status"; return 1; }
-    grep -qF "Rate-limit checkpoint: $want_header, " <<<"$output" || { echo "case $label: header: $output"; return 1; }
-    hook_all="$output$stderr"
-    run --separate-stderr rate_limits "$now" read
-    [ "$status" -eq 0 ] || { echo "case $label: reader status $status"; return 1; }
-    reader_all="$output$stderr"
-
-    for secret in "$email" "$uuid" default_claude_max_20x; do
-      grep -qF -e "$secret" <<<"$hook_all" && { echo "case $label: hook leaked $secret"; return 1; }
-      grep -qF -e "$secret" <<<"$reader_all" && { echo "case $label: reader leaked $secret"; return 1; }
-      if grep -rqF -e "$secret" "$MAIN/.gaia/local" "$scratch"; then
-        echo "case $label: $secret written to $(grep -rlF -e "$secret" "$MAIN/.gaia/local" "$scratch")"
-        return 1
-      fi
-    done
-    grep -Eiqw 'ultra|max|standard' <<<"$hook_all" && { echo "case $label: hook named a band set: $hook_all"; return 1; }
-    grep -Eiqw 'ultra|max|standard' <<<"$reader_all" && { echo "case $label: reader named a band set: $reader_all"; return 1; }
-    rm -f "$MARKER"
-  done <<EOF
-identity and a 20x tier|96|seven_day critical band (96%)|{"oauthAccount":{"emailAddress":"$email","accountUuid":"$uuid","organizationRateLimitTier":"default_claude_max_20x"}}
-tier held as an object|76|seven_day warning band (76%)|{"oauthAccount":{"organizationRateLimitTier":{"owner":"$email"}}}
-broken JSON after the email|91|seven_day critical band (91%)|"emailAddress":"$email",{ broken
-EOF
-  true
-}
-
-@test "after a limit reset the dispatch and the reader outside a session follow the lower figure, and an idle session's statusline keeps its own" {
+@test "after a limit reset the reader outside a session follows the lower figure, and an idle session's statusline keeps its own" {
   local now=1795440000 reset=1795449600 five_hour
   prepare_render
 
@@ -775,15 +610,9 @@ EOF
     now=$((now + 60))
   done
 
-  dispatch_hook "$now" "$SESSION_A"
-  grep -qF 'Rate-limit checkpoint: five_hour critical band (99%), ' <<<"$output" || { echo "first dispatch: $output"; return 1; }
-
   # The limit resets: A's next response carries the lower figure.
   now=$((now + 60))
   rate_limits "$now" write "$SESSION_A" "{\"windows\":{\"five_hour\":{\"used_percentage\":3,\"resets_at\":$reset}}}"
-  now=$((now + 60))
-  dispatch_hook "$now" "$SESSION_A"
-  [ -z "$output" ] || { echo "dispatch after the reset spoke: $output"; return 1; }
 
   # Idle B repeats its old figure; that changes nothing, and its own statusline,
   # handed no figure, keeps it, since another session's file may belong to

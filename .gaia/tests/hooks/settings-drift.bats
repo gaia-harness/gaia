@@ -191,20 +191,20 @@ regenerate() {
   [ "$status" -eq 0 ]
 }
 
-@test "a changed usage mod, or an edited package copy of it, is drift until regenerated" {
+@test "a changed GAIA mod, or an edited package copy of it, is drift until regenerated" {
   local file
   build_tree
   mkdir -p "$TREE/.claude/skills"
-  cp -R "$REPO_ROOT/.claude/skills/gaia-usage" "$TREE/.claude/skills/"
+  cp -R "$REPO_ROOT/.claude/skills/gaia-mod" "$TREE/.claude/skills/"
   regenerate
   git -C "$TREE" add -A
   git -C "$TREE" commit --quiet -m "mod"
-  for file in .claude/skills/gaia-usage/hooks/register.js apps/web/.claude/skills/gaia-usage/hooks/register.js; do
+  for file in .claude/skills/gaia-mod/hooks/register.js apps/web/.claude/skills/gaia-mod/hooks/register.js; do
     echo "file: $file"
     printf '// changed\n' >>"$TREE/$file"
     run_drift
     [ "$status" -eq 1 ]
-    grep -qF -- "apps/web/.claude/skills/gaia-usage/hooks/register.js" <<<"$output"
+    grep -qF -- "apps/web/.claude/skills/gaia-mod/hooks/register.js" <<<"$output"
     git -C "$TREE" add "$file"
     run_hook
     [ "$status" -ne 0 ]
@@ -213,26 +213,26 @@ regenerate() {
     git -C "$TREE" add -A
     run_hook
     [ "$status" -eq 0 ]
-    diff -r "$TREE/.claude/skills/gaia-usage" "$TREE/apps/web/.claude/skills/gaia-usage"
+    diff -r "$TREE/.claude/skills/gaia-mod" "$TREE/apps/web/.claude/skills/gaia-mod"
   done
 }
 
 # bats test_tags=protected
 @test "the hook refuses generated files regenerated but not staged, naming each, and the check run by hand passes" {
-  local copy=apps/web/.claude/skills/gaia-usage/hooks file
+  local copy=apps/web/.claude/skills/gaia-mod/hooks file
   build_tree
   mkdir -p "$TREE/.claude/skills"
-  cp -R "$REPO_ROOT/.claude/skills/gaia-usage" "$TREE/.claude/skills/"
-  printf '// removed later\n' >"$TREE/.claude/skills/gaia-usage/hooks/old.js"
+  cp -R "$REPO_ROOT/.claude/skills/gaia-mod" "$TREE/.claude/skills/"
+  printf '// removed later\n' >"$TREE/.claude/skills/gaia-mod/hooks/old.js"
   regenerate
   git -C "$TREE" add -A
   git -C "$TREE" commit --quiet -m "mod"
 
   jq '.hooks.PreToolUse[0].hooks[0].command = "other.sh"' "$TREE/.claude/settings.json" >"$TREE/changed.json"
   mv "$TREE/changed.json" "$TREE/.claude/settings.json"
-  printf '// changed\n' >>"$TREE/.claude/skills/gaia-usage/hooks/register.js"
-  printf '// new\n' >"$TREE/.claude/skills/gaia-usage/hooks/new.js"
-  rm "$TREE/.claude/skills/gaia-usage/hooks/old.js"
+  printf '// changed\n' >>"$TREE/.claude/skills/gaia-mod/hooks/register.js"
+  printf '// new\n' >"$TREE/.claude/skills/gaia-mod/hooks/new.js"
+  rm "$TREE/.claude/skills/gaia-mod/hooks/old.js"
   regenerate
   git -C "$TREE" add .claude
   run_drift
@@ -250,15 +250,15 @@ regenerate() {
 
 # bats test_tags=protected
 @test "the hook refuses a commit that leaves a source unstaged or an ignored copy out" {
-  local copy=apps/web/.claude/skills/gaia-usage/hooks/register.js
+  local copy=apps/web/.claude/skills/gaia-mod/hooks/register.js
   build_tree
   jq '.permissions.deny += ["Edit(extra/**)"]' "$TREE/.claude/settings.json" >"$TREE/changed.json"
   mv "$TREE/changed.json" "$TREE/.claude/settings.json"
   mkdir -p "$TREE/.claude/skills"
-  cp -R "$REPO_ROOT/.claude/skills/gaia-usage" "$TREE/.claude/skills/"
+  cp -R "$REPO_ROOT/.claude/skills/gaia-mod" "$TREE/.claude/skills/"
   regenerate
   printf 'apps/web/.claude/skills/\n.DS_Store\n' >>"$TREE/.git/info/exclude"
-  printf 'x' >"$TREE/apps/web/.claude/skills/gaia-usage/.DS_Store"
+  printf 'x' >"$TREE/apps/web/.claude/skills/gaia-mod/.DS_Store"
   git -C "$TREE" add apps/web/.claude/settings.json .claude/skills
 
   run_hook
@@ -268,17 +268,18 @@ regenerate() {
   grep -qF -- ".DS_Store" <<<"$output" && return 1
 
   git -C "$TREE" add .claude/settings.json
-  git -C "$TREE" add -f "$copy" apps/web/.claude/skills/gaia-usage/hooks/hooks.json \
-    apps/web/.claude/skills/gaia-usage/.claude-plugin/plugin.json
+  git -C "$TREE" add -f "$copy" apps/web/.claude/skills/gaia-mod/hooks/hooks.json \
+    apps/web/.claude/skills/gaia-mod/hooks/usage-message.js \
+    apps/web/.claude/skills/gaia-mod/.claude-plugin/plugin.json
   run_hook
   [ "$status" -eq 0 ]
 }
 
 @test "the hook refuses an unstaged overlay, root mod, removed mod copy or replaced full file, naming the file" {
-  local overlay=apps/web/.claude/settings.overlay.json mod=.claude/skills/gaia-usage/hooks/register.js
+  local overlay=apps/web/.claude/settings.overlay.json mod=.claude/skills/gaia-mod/hooks/register.js
   build_tree
   mkdir -p "$TREE/.claude/skills"
-  cp -R "$REPO_ROOT/.claude/skills/gaia-usage" "$TREE/.claude/skills/"
+  cp -R "$REPO_ROOT/.claude/skills/gaia-mod" "$TREE/.claude/skills/"
   printf '{}\n' >"$TREE/$overlay"
   regenerate
   git -C "$TREE" add -A

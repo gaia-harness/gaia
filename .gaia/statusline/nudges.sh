@@ -14,12 +14,16 @@
 # main checkout refuses out loud when it is invoked, which is where the harder
 # guarantee belongs.
 
-# gaia_nudges_read <gaia-directory> <state-root> <is-worktree>
+# So is a session opened in a folder below the checkout, such as an app's:
+# Claude Code offers the commands there too, but each one runs GAIA's scripts by
+# a path that starts at the checkout.
+
+# gaia_nudges_read <gaia-directory> <state-root> <is-worktree> [<folder the session was opened in>]
 # Sets the dense_* arrays, one entry per due nudge with the most urgent first;
 # all are empty when nothing is due. `dense_small` holds the bare command, and
 # starts with `/` exactly when the nudge has a command to run.
 gaia_nudges_read() {
-  local gaia_directory="${1:-}" state_root="${2:-}" is_worktree="${3:-}"
+  local gaia_directory="${1:-}" state_root="${2:-}" is_worktree="${3:-}" opened_folder="${4:-}"
   local cache_file="$state_root/.gaia/local/cache/shared/update-check.json"
   local debt_cache="$state_root/.gaia/local/debt/count.json"
   local setup_complete setup_pending_count
@@ -43,6 +47,7 @@ gaia_nudges_read() {
   gaia_nudges_read_setup "$gaia_directory" "$state_root"
   [ "$setup_complete" = "true" ] || return 0
   [ "$is_worktree" != "true" ] || return 0
+  [ -z "$opened_folder" ] || [ -d "$opened_folder/.gaia" ] || return 0
 
   # Nudge slots, indexed by render priority rather than by where each one
   # is armed below: setup-gaia 0, update-gaia 1, update-deps 3, gaia-cleanse 4,

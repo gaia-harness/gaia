@@ -6,9 +6,9 @@
 #
 # A window Claude Code hands the statusline is drawn from that figure, or as
 # `reset` once its reset time has passed. Each other window comes from the
-# stored readings, which this file never writes: the usage mod
-# (.claude/skills/gaia-usage) does. The file shape, the choice between sessions
-# and the bands live in scripts/rate-limits-lib.sh.
+# stored readings, which this file never writes: GAIA's mod
+# (.claude/skills/gaia-mod) does. The file shape and the choice between sessions
+# live in scripts/rate-limits-lib.sh.
 #
 # Silent by design, like the rest of the statusline: a failure never prints and
 # never stops the render.

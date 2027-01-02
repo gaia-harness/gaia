@@ -65,6 +65,7 @@ input=$(cat)
 # its windows are narrowed before they are read.
 session_id=""
 session_directory=""
+opened_folder=""
 context_percentage=""
 model_name=""
 effort_level=""
@@ -82,6 +83,7 @@ fields=$(printf '%s' "$input" | jq -r '
   | (.context_window | if type == "object" then . else {} end) as $context
   | [ (.session_id | printable_string),
       ((.workspace.current_dir // .cwd) | printable_string),
+      (.workspace.project_dir | printable_string),
       ($context.used_percentage | whole_percentage),
       (.model.display_name | printable_string),
       (.effort.level | printable_string),
@@ -90,7 +92,7 @@ fields=$(printf '%s' "$input" | jq -r '
       ($seven_day.used_percentage | whole_percentage),
       ($seven_day.resets_at | epoch_seconds) ]
   | join("\u001f")' 2>/dev/null) || fields=""
-IFS=$'\037' read -r session_id session_directory context_percentage model_name effort_level five_hour_percentage five_hour_resets_at seven_day_percentage seven_day_resets_at <<<"$fields"
+IFS=$'\037' read -r session_id session_directory opened_folder context_percentage model_name effort_level five_hour_percentage five_hour_resets_at seven_day_percentage seven_day_resets_at <<<"$fields"
 [ -n "$session_directory" ] || session_directory="$PROJECT_ROOT"
 
 if [ -f "$GAIA_DIRECTORY/scripts/main-root-lib.sh" ]; then
@@ -116,8 +118,9 @@ fi
 
 # ---------- Usage windows ----------
 # The four values GAIA's left side draws: the payload's own windows, else the
-# stored ones. With the library absent nothing is set and no usage segment
-# renders. `now` is read once here and handed to the left side.
+# stored ones, and the percentages where they turn yellow and red. With a library
+# absent nothing is set and no usage segment renders. `now` is read once here and
+# handed to the left side.
 rate_limits_now=""
 _GAIA_RATE_LIMITS_FIVE_HOUR_PERCENTAGE=""
 _GAIA_RATE_LIMITS_FIVE_HOUR_RESETS_AT=""
@@ -133,6 +136,16 @@ if [ -f "$GAIA_DIRECTORY/statusline/rate-limits-reading.sh" ]; then
 fi
 if command -v gaia_rate_limits_now >/dev/null 2>&1; then
   rate_limits_now=$(gaia_rate_limits_now 2>/dev/null) || rate_limits_now=""
+fi
+usage_levels=""
+if [ -f "$GAIA_DIRECTORY/scripts/autonomy-lib.sh" ]; then
+  # shellcheck source=/dev/null
+  . "$GAIA_DIRECTORY/scripts/autonomy-lib.sh" 2>/dev/null || true
+  usage_levels="${AUTONOMY_USAGE_DEFAULT_LEVELS:-}"
+  # Most machines have no such file, and reading it takes git and jq.
+  if [ -f "$STATE_ROOT/.gaia/local/protected/autonomy.json" ] && command -v autonomy_usage_levels >/dev/null 2>&1; then
+    usage_levels=$(autonomy_usage_levels "$STATE_ROOT" 2>/dev/null) || usage_levels="${AUTONOMY_USAGE_DEFAULT_LEVELS:-}"
+  fi
 fi
 if [ -n "$rate_limits_now" ] && command -v gaia_statusline_rate_limits >/dev/null 2>&1; then
   gaia_statusline_rate_limits "$STATE_ROOT" "$rate_limits_now" "$session_id" "$five_hour_percentage" "$five_hour_resets_at" "$seven_day_percentage" "$seven_day_resets_at" >/dev/null 2>&1 || true
@@ -169,7 +182,7 @@ if [ -z "$left" ] && [ -f "$GAIA_DIRECTORY/statusline/gaia-statusline-left.sh" ]
   # shellcheck source=/dev/null
   . "$GAIA_DIRECTORY/statusline/gaia-statusline-left.sh" 2>/dev/null || true
   if command -v gaia_statusline_left >/dev/null 2>&1; then
-    if gaia_statusline_left "$STATE_ROOT" "$session_directory" "$IS_WORKTREE" "$model_name" "$effort_level" "$context_percentage" "$_GAIA_RATE_LIMITS_FIVE_HOUR_PERCENTAGE" "$_GAIA_RATE_LIMITS_FIVE_HOUR_RESETS_AT" "$_GAIA_RATE_LIMITS_SEVEN_DAY_PERCENTAGE" "$_GAIA_RATE_LIMITS_SEVEN_DAY_RESETS_AT" "$rate_limits_now" 2>/dev/null; then
+    if gaia_statusline_left "$STATE_ROOT" "$session_directory" "$IS_WORKTREE" "$model_name" "$effort_level" "$context_percentage" "$_GAIA_RATE_LIMITS_FIVE_HOUR_PERCENTAGE" "$_GAIA_RATE_LIMITS_FIVE_HOUR_RESETS_AT" "$_GAIA_RATE_LIMITS_SEVEN_DAY_PERCENTAGE" "$_GAIA_RATE_LIMITS_SEVEN_DAY_RESETS_AT" "$rate_limits_now" "$usage_levels" 2>/dev/null; then
       left="$_GAIA_STATUSLINE_LEFT"
     fi
   fi
@@ -187,7 +200,7 @@ if [ -f "$GAIA_DIRECTORY/statusline/gaia-statusline-right.sh" ]; then
   # shellcheck source=/dev/null
   . "$GAIA_DIRECTORY/statusline/gaia-statusline-right.sh" 2>/dev/null || true
   if command -v gaia_statusline_right >/dev/null 2>&1; then
-    if gaia_statusline_right "$GAIA_DIRECTORY" "$STATE_ROOT" "$IS_WORKTREE" "$left" 2>/dev/null; then
+    if gaia_statusline_right "$GAIA_DIRECTORY" "$STATE_ROOT" "$IS_WORKTREE" "$left" "$opened_folder" 2>/dev/null; then
       right="$_GAIA_STATUSLINE_RIGHT"
       right_padding="$_GAIA_STATUSLINE_RIGHT_PADDING"
     fi

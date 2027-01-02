@@ -44,12 +44,12 @@ gaia_statusline_measure_left() {
   esac
 }
 
-# gaia_statusline_right <gaia-directory> <state-root> <is-worktree> <left>
+# gaia_statusline_right <gaia-directory> <state-root> <is-worktree> <left> [<folder the session was opened in>]
 # Sets _GAIA_STATUSLINE_RIGHT to the rendered string (ANSI escapes included)
 # and _GAIA_STATUSLINE_RIGHT_PADDING to the spaces that right-align it after
 # <left>; returns 1 and leaves both empty when there is nothing to show.
 gaia_statusline_right() {
-  local gaia_directory="${1:-}" state_root="${2:-}" is_worktree="${3:-}" left="${4:-}"
+  local gaia_directory="${1:-}" state_root="${2:-}" is_worktree="${3:-}" left="${4:-}" opened_folder="${5:-}"
   local right="" right_width=0 columns=0 left_visible=0 padding
   local dense_color dense_small dense_large dense_mid dense_icon dense_floor dense_iconcount nudge_count
   local available_width nudge_size i hidden_count shrink_step shrink_target shrink_size
@@ -58,7 +58,7 @@ gaia_statusline_right() {
 
   # shellcheck source=/dev/null
   . "$gaia_directory/statusline/nudges.sh" 2>/dev/null || return 1
-  gaia_nudges_read "$gaia_directory" "$state_root" "$is_worktree"
+  gaia_nudges_read "$gaia_directory" "$state_root" "$is_worktree" "$opened_folder"
   nudge_count="${#dense_small[@]}"
 
   if [ "$nudge_count" -gt 0 ]; then

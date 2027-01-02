@@ -5,7 +5,7 @@
 # The hook-only script classes of block-audit-loop-write.sh: the audit accept
 # recorder and the local-state reaper scripts, which Claude may not run
 # directly, and the effort and rate-limit writers, which only GAIA's hooks and
-# usage mod call.
+# GAIA mod call.
 # Holds the matchers that name them, which the walker in
 # audit-loop-write-scan.sh calls by name, and the deny reasons of the first two;
 # the writers' are their folders', in gate-input-paths-guard.sh and

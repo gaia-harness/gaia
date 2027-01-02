@@ -2,7 +2,7 @@
 #
 # The jq program text of the rate-limit reading library. Only shell variables,
 # assigned at source time with no command run; rate-limits-lib.sh sources this
-# file and owns every constant, band value and function the programs rely on.
+# file and owns every constant and function the programs rely on.
 # The rules these programs implement are stated in that library's header.
 #
 # Every program reads stdin raw and slurped (`jq -rRs`): the session's own
@@ -87,13 +87,12 @@ _GAIA_RATE_LIMITS_WRITE_PROGRAM='
     end
 '
 
-# The reader: "ok<TAB><0|1>" (1 when the chosen 7-day figure needs the tier),
-# then, per band set index the caller may pick, "<index><TAB><record>": the
-# line records, and with a marker the due records and the marker body. Windows
-# mode emits "ok<TAB>0", then "0<TAB>window<TAB><record><TAB><resets label>" per own
-# window, five_hour first, and never asks for the tier. Display mode emits the
-# same records without the label, for the windows shown. Nothing at all in own
-# and windows mode when the own file is missing, unparseable or not version 2.
+# The reader: "ok", then one record per line. Reader mode emits
+# "line<TAB><reader line>" per window shown, sorted by name, each judged against
+# its red percentage in $red. Windows mode emits "window<TAB><record><TAB><resets
+# label>" per own window, five_hour first. Display mode emits the same records
+# without the label, for the windows shown. Nothing at all in windows mode when
+# the own file is missing, unparseable or not version 2.
 _GAIA_RATE_LIMITS_REPORT_PROGRAM='
   def clock($time): ($time | floor) as $seconds
     | if ($seconds | strflocaltime("%Y-%m-%d")) == ($now | strflocaltime("%Y-%m-%d"))
@@ -118,50 +117,25 @@ _GAIA_RATE_LIMITS_REPORT_PROGRAM='
             | $now + (if $remaining > 0 then ($remaining | ceil) else 0 end)
           else null end
       end;
-  def band_rank: if . == "critical" then 2 elif . == "warning" then 1 else 0 end;
-  def band($percentage; $set):
-    if $percentage >= $set[1] then "critical" elif $percentage >= $set[0] then "warning" else "clear" end;
-  def line: .name as $name | .value as $window
-    | if $window.resets_at <= $now then "\($name) reset"
-      else ($window | projection) as $full_at
-        | "\($name) \(.percentage)%" + (if .band == "clear" then "" else " \(.band)" end)
-          + " resets \(clock($window.resets_at)) (in \(countdown($window.resets_at - $now))) projected "
+  def line($name): (.used_percentage | whole) as $percentage
+    | if .resets_at <= $now then "\($name) reset"
+      else projection as $full_at
+        | "\($name) \($percentage)%" + (if $percentage >= $red[$name] then " at its \($red[$name])% line" else "" end)
+          + " resets \(clock(.resets_at)) (in \(countdown(.resets_at - $now))) projected "
           + (if $full_at == null then "unknown"
-             else "100% at \(clock($full_at))" + (if $full_at > $window.resets_at then " after reset" else "" end) end)
-          + " changed \(age($now - $window.changed_at)) ago" + (if $window.confirmed then "" else " unconfirmed" end)
+             else "100% at \(clock($full_at))" + (if $full_at > .resets_at then " after reset" else "" end) end)
+          + " changed \(age($now - .changed_at)) ago" + (if .confirmed then "" else " unconfirmed" end)
       end;
   reading_windows as $own_windows
-  | if ($mode == "own" or $mode == "windows") and $own_windows == null then empty
+  | if $mode == "windows" and $own_windows == null then empty
     elif $mode == "windows" then
-      "ok\t0",
+      "ok",
       (window_names[] as $name | $own_windows[$name] | select(. != null)
-       | "0\twindow\t\(record($name))\t\(clock(.resets_at))")
-    elif $mode == "display" then
-      shown($own_windows; scanned) as $chosen
-      | "ok\t0",
-        (window_names[] as $name | $chosen[$name] | select(. != null) | "0\twindow\t\(record($name))")
+       | "window\t\(record($name))\t\(clock(.resets_at))")
     else
       shown($own_windows; scanned) as $chosen
-      | ($sets | map(.[0]) | min) as $lowest_warning
-      | ($chosen.seven_day | . != null and .resets_at > $now and (.used_percentage | whole) >= $lowest_warning) as $needs_tier
-      | ($marker | try fromjson catch null | if type == "object" then . else {} end) as $marker_entries
-      | "ok\t\(if $needs_tier then 1 else 0 end)",
-        ((if $needs_tier then range(0; $sets | length) else 0 end) as $set_index
-         | [ $chosen | to_entries[] | (.value.used_percentage | whole) as $percentage
-             | {name: .key, value: .value, percentage: $percentage,
-                band: band($percentage; if .key == "seven_day" then $sets[$set_index] else $sets[0] end)} ] as $rows
-         | [ $rows[] | select($has_marker and .value.resets_at > $now)
-             | $marker_entries[.name] as $told
-             | . + {rank: (.band | band_rank),
-                    told_rank: (if ($told | type) == "object" and ($told.resets_at | is_number)
-                                   and distance($told.resets_at; .value.resets_at) <= $same_window
-                                then ($told.band | band_rank) else 0 end)} ] as $judged
-         | ($marker_entries + ([ $judged[] | select(.rank != .told_rank)
-             | {(.name): {resets_at: .value.resets_at, band: .band}} ] | add // {})) as $new_marker
-         | "\($set_index)\t" + (
-             ($rows[] | "line\t\(line)"),
-             ($judged[] | select(.rank > .told_rank)
-               | "due\t\(.name)\t\(.band)\t\(.percentage)\t\(clock(.value.resets_at))\t\(.value.resets_at)"),
-             (if $has_marker and $new_marker != $marker_entries then "marker\t\($new_marker | tojson)" else empty end)))
+      | "ok",
+        (window_names[] as $name | $chosen[$name] | select(. != null)
+         | if $mode == "display" then "window\t\(record($name))" else "line\t\(line($name))" end)
     end
 '

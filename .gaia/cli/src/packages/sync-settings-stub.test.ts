@@ -166,9 +166,9 @@ describe('run with non-web members', () => {
     expect(stdoutText()).not.toContain('stub-stale');
   });
 
-  test('a usage mod copy in a member with no full settings is drift, and sync removes it and keeps the hand-written settings', () => {
+  test('a GAIA mod copy in a member with no full settings is drift, and sync removes it and keeps the hand-written settings', () => {
     const copies = ['apps/api', 'tools/tool'].map((memberPath) =>
-      path.join(root, memberPath, '.claude/skills/gaia-usage/hooks/register.js')
+      path.join(root, memberPath, '.claude/skills/gaia-mod/hooks/register.js')
     );
 
     run(['--repo-root', root]);

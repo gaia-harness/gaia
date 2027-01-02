@@ -45,10 +45,9 @@
 #   review and the shell/frontend audit agents.
 #
 #   Parsing a `.git` FILE for its `gitdir:` line (a linked worktree's `.git`
-#   is a one-line file naming the real git dir, not a directory). The tracked
-#   parsers of it (.gaia/scripts/rate-limit-main-root-probe-lib.sh and
-#   apps/web/dev-ports.ts)
-#   are too few cases to design a detector against, and the literal string
+#   is a one-line file naming the real git dir, not a directory). The one
+#   tracked parser of it (apps/web/dev-ports.ts) is too few cases to design a
+#   detector against, and the literal string
 #   `gitdir:` already collides with unrelated prose in this repo (a bats helper
 #   is named `make_separate_gitdir`, matched by a naive substring scan) -- a
 #   check with too few real cases to prove it right and a demonstrated false
@@ -83,11 +82,7 @@
 #                                 defect on purpose (to prove a check fires)
 #                                 must not trip the real-source scan.
 #   the two resolver definitions themselves (main-root-lib.sh and
-#     main-root.ts) -- they ARE the legitimate derivation -- and
-#     rate-limit-main-root-probe-lib.sh, the hook-only absent-only fast
-#     read, which parses the same layout off disk (its
-#     `${git_directory%/worktrees/*}` trim is ingredient 2) and is held to
-#     the full resolver by the parity tests in main-root-lib.bats.
+#     main-root.ts) -- they ARE the legitimate derivation.
 #   the two committed CLI bundles -- esbuild output containing an inlined
 #     copy of the resolver, not a second one; scanning them would fail this
 #     check on every release.
@@ -104,7 +99,6 @@ GAIA_MAIN_ROOT_DERIVATION_EXCLUDE=(
   ':!*.test.ts'
   ':!*.test.tsx'
   ':!.gaia/scripts/main-root-lib.sh'
-  ':!.gaia/scripts/rate-limit-main-root-probe-lib.sh'
   ':!.gaia/scripts/check-main-root-derivation.sh'
   ':!.gaia/cli/src/util/main-root.ts'
   ':!.gaia/cli/gaia'

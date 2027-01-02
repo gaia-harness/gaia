@@ -72,14 +72,13 @@ Three places end differently on purpose:
 Each hook's header owns the details.
 
 - `.claude/hooks/workflow-doctrine-inject.sh` injects `execution.md` into a session on a working branch or in a linked worktree: at session start, after EnterWorktree, after a Bash call that checks out a branch, and after a compaction. A compaction also adds, in every session, a short note in front and the run's `STATE.md` behind, as it is on disk at that moment. The hook looks at the session's own tree, so `git -C <path>` into another tree, or `git worktree add` followed by `cd`, does not inject it.
-- `.claude/hooks/rate-limit-checkpoint-inject.sh` points at `.claude/doctrine/rate-limit-checkpoint.md` once per usage band and window, before a dispatch. It never blocks the dispatch.
 
-The rate-limit checkpoint reads what the usage mod writes. It stays silent in subagents and without a reading of the session's own.
+GAIA's mod adds its own notes near a usage limit, which point at `.claude/doctrine/rate-limit-checkpoint.md` ([[Usage Limits]]).
 <!-- gaia:maintainer-only:start -->
 
 ## Measurements
 
-The hooks aim at a p50 of 50 ms on every path except the rate-limit checkpoint's firing path, which gets 100 ms. Measure with `workflow-doctrine-timing.sh` and `rate-limit-checkpoint-timing.sh` in `.gaia/tests/hooks/` on a quiet machine, and read each row of the second beside the no-op baseline it prints. Every rate-limit path that has a reading is over 50 ms (about 90 to 100 ms).
+The hooks aim at a p50 of 50 ms. Measure with `workflow-doctrine-timing.sh` in `.gaia/tests/hooks/` on a quiet machine.
 <!-- gaia:maintainer-only:end -->
 
 ## See also

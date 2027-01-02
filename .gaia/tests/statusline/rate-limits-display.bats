@@ -103,6 +103,23 @@ expect_color() {
   grep -qF "📅 41%" <<<"$PLAIN_OUTPUT" || { echo "stored figure won: $PLAIN_OUTPUT"; return 1; }
 }
 
+@test "the windows turn yellow and red at the percentages a person set, and red wins when yellow is not below it" {
+  local levels
+  mkdir -p "$MAIN/.gaia/local/protected"
+  while IFS='|' read -r levels five_hour five_hour_color seven_day seven_day_color; do
+    printf '%s' "$levels" >"$MAIN/.gaia/local/protected/autonomy.json"
+    render "$MAIN" "{\"five_hour\":{\"used_percentage\":$five_hour,\"resets_at\":$FIVE_HOUR_RESETS_AT},\"seven_day\":{\"used_percentage\":$seven_day,\"resets_at\":$SEVEN_DAY_RESETS_AT}}"
+    expect_color "🕔" "$five_hour" "$five_hour_color" || { echo "$levels"; return 1; }
+    expect_color "📅" "$seven_day" "$seven_day_color" || { echo "$levels"; return 1; }
+  done <<'EOF'
+{"usage_yellow_five_hour":50,"usage_line_five_hour":60}|49|2|76|3
+{"usage_yellow_five_hour":50,"usage_line_five_hour":60}|59|3|89|3
+{"usage_yellow_five_hour":50,"usage_line_five_hour":60}|60|1|90|1
+{"usage_yellow_seven_day":80,"usage_line_seven_day":70}|76|3|69|2
+{"usage_yellow_seven_day":80,"usage_line_seven_day":70}|76|3|70|1
+EOF
+}
+
 @test "an expired window renders reset in the statusline, stored or handed over, and in the reader" {
   local reset_time=$((NOW + 100)) rate_limits
   seed_file five_hour 92 "$reset_time"
@@ -190,7 +207,7 @@ read_as_session_a() {
 
   read_as_session_a "$now"
   [ "$status" -eq 0 ] || return 1
-  grep -qF "five_hour 75% warning" <<<"$output" || { echo "no own reading, fallback lost: $output"; return 1; }
+  grep -qF "five_hour 75% resets" <<<"$output" || { echo "no own reading, fallback lost: $output"; return 1; }
 
   printf '%s\n' '{"version":2,"windows":{"seven_day":{"used_percentage":57,"resets_at":1796054400,"changed_at":1795591592,"confirmed":false,"history":[{"used_percentage":57,"changed_at":1795591592}]}}}' >"$FILE"
   read_as_session_a "$now"

@@ -14,38 +14,39 @@
 #
 # The context percentage is Claude Code's own, a share of the session's
 # auto-compact setting. Its colors only show that a compaction is near: nothing
-# acts on them, and compaction runs a little before 100%. The usage windows take
-# their bands from the rate-limit library (scripts/rate-limits-lib.sh), which the
-# dispatch checkpoint shares. Hot path: bash arithmetic and builtins only, plus
+# acts on them, and compaction runs a little before 100%. The usage windows turn
+# yellow and red at the percentages a person can set, which the caller hands
+# over. Hot path: bash arithmetic and builtins only, plus
 # the one git call for the branch.
 
 GAIA_CONTEXT_BAR_YELLOW_PERCENTAGE=70
 GAIA_CONTEXT_BAR_RED_PERCENTAGE=80
 
-# gaia_statusline_usage_segment <icon> <percentage|reset> <resets_at_epoch_seconds> <countdown_from_percentage> <now>
+# gaia_statusline_usage_segment <icon> <percentage|reset> <resets_at_epoch_seconds> <yellow> <red> <countdown_from: yellow|red> <now>
 # Sets _GAIA_STATUSLINE_USAGE_SEGMENT rather than printing, so the hot path forks
-# no subshell for it. The bands come from the rate-limit library; with them
-# unset nothing renders. The countdown shows once the reset time decides what
-# happens next: from the warning band for the 5-hour window, whose reset is near
-# enough to plan around, and from the critical band for the 7-day window, whose
-# reset at the warning band can still be days off. `reset` means the window's
-# reset time has passed: no percentage and no countdown.
+# no subshell for it. The countdown shows once the reset time decides what
+# happens next: from yellow for the 5-hour window, whose reset is near enough to
+# plan around, and from red for the 7-day window, whose reset can still be days
+# off at yellow. Red wins when yellow is at or above it. `reset` means the
+# window's reset time has passed: no percentage and no countdown.
 gaia_statusline_usage_segment() {
-  local icon="${1:-}" percentage="${2:-}" resets_at="${3:-}" countdown_from="${4:-}" now="${5:-}"
-  local color=$'\033[01;32m' reset=$'\033[00m' countdown="" seconds_left minutes_left days hours minutes
+  local icon="${1:-}" percentage="${2:-}" resets_at="${3:-}" yellow="${4:-}" red="${5:-}" countdown_from="${6:-}" now="${7:-}"
+  local color=$'\033[01;32m' reset=$'\033[00m' countdown="" has_countdown="" seconds_left minutes_left days hours minutes
   _GAIA_STATUSLINE_USAGE_SEGMENT=""
   [ -n "$percentage" ] || return 0
-  [ -n "${GAIA_RATE_LIMIT_WARNING_PERCENTAGE:-}" ] && [ -n "${GAIA_RATE_LIMIT_CRITICAL_PERCENTAGE:-}" ] || return 0
+  [ -n "$yellow" ] && [ -n "$red" ] || return 0
   if [ "$percentage" = "reset" ]; then
     _GAIA_STATUSLINE_USAGE_SEGMENT="${icon} ${color}reset${reset}"
     return 0
   fi
-  if [ "$percentage" -ge "$GAIA_RATE_LIMIT_CRITICAL_PERCENTAGE" ]; then
+  if [ "$percentage" -ge "$red" ]; then
     color=$'\033[01;31m'
-  elif [ "$percentage" -ge "$GAIA_RATE_LIMIT_WARNING_PERCENTAGE" ]; then
+    has_countdown=1
+  elif [ "$percentage" -ge "$yellow" ]; then
     color=$'\033[01;33m'
+    [ "$countdown_from" != yellow ] || has_countdown=1
   fi
-  if [ "$percentage" -ge "$countdown_from" ]; then
+  if [ -n "$has_countdown" ]; then
     if [ -n "$resets_at" ] && [ -n "$now" ]; then
       seconds_left=$((resets_at - now))
       if [ "$seconds_left" -gt 0 ]; then
@@ -67,14 +68,16 @@ gaia_statusline_usage_segment() {
   _GAIA_STATUSLINE_USAGE_SEGMENT="${icon} ${color}${percentage}%${reset}${countdown}"
 }
 
-# gaia_statusline_left <state-root> <session-directory> <is-worktree> <model> <effort> <context_percentage> <five_hour_percentage> <five_hour_resets_at> <seven_day_percentage> <seven_day_resets_at> <now>
+# gaia_statusline_left <state-root> <session-directory> <is-worktree> <model> <effort> <context_percentage> <five_hour_percentage> <five_hour_resets_at> <seven_day_percentage> <seven_day_resets_at> <now> <usage levels>
 # Sets _GAIA_STATUSLINE_LEFT to the rendered string (ANSI escapes included); returns 1
 # and leaves it empty when there is nothing to show. The context percentage
-# arrives as a whole number, the usage percentages as whole numbers or `reset`.
+# arrives as a whole number, the usage percentages as whole numbers or `reset`,
+# and the usage levels as autonomy_usage_levels prints them.
 gaia_statusline_left() {
   local root="${1:-}" session_directory="${2:-}" is_worktree="${3:-}" model="${4:-}" effort="${5:-}"
   local context_percentage="${6:-}"
   local five_hour_percentage="${7:-}" five_hour_resets_at="${8:-}" seven_day_percentage="${9:-}" seven_day_resets_at="${10:-}" now="${11:-}"
+  local five_hour_yellow="" five_hour_red="" seven_day_yellow="" seven_day_red="" levels="${12:-}"
   local escape_character=$'\033' reset=$'\033[00m' rendered="" separator=" │ " project branch effort_capitalized
   local filled i bar="" color
   _GAIA_STATUSLINE_LEFT=""
@@ -121,9 +124,13 @@ gaia_statusline_left() {
     rendered="${rendered:+$rendered$separator}${color}${bar}${reset} ${context_percentage}%"
   fi
 
-  gaia_statusline_usage_segment "🕔" "$five_hour_percentage" "$five_hour_resets_at" "${GAIA_RATE_LIMIT_WARNING_PERCENTAGE:-}" "$now"
+  # Split without a here-string, which bash 3.2 writes to a file.
+  five_hour_yellow="${levels%% *}" levels="${levels#* }"
+  five_hour_red="${levels%% *}" levels="${levels#* }"
+  seven_day_yellow="${levels%% *}" seven_day_red="${levels#* }"
+  gaia_statusline_usage_segment "🕔" "$five_hour_percentage" "$five_hour_resets_at" "$five_hour_yellow" "$five_hour_red" yellow "$now"
   [ -n "$_GAIA_STATUSLINE_USAGE_SEGMENT" ] && rendered="${rendered:+$rendered$separator}${_GAIA_STATUSLINE_USAGE_SEGMENT}"
-  gaia_statusline_usage_segment "📅" "$seven_day_percentage" "$seven_day_resets_at" "${GAIA_RATE_LIMIT_CRITICAL_PERCENTAGE:-}" "$now"
+  gaia_statusline_usage_segment "📅" "$seven_day_percentage" "$seven_day_resets_at" "$seven_day_yellow" "$seven_day_red" red "$now"
   [ -n "$_GAIA_STATUSLINE_USAGE_SEGMENT" ] && rendered="${rendered:+$rendered$separator}${_GAIA_STATUSLINE_USAGE_SEGMENT}"
 
   [ -n "$rendered" ] || return 1

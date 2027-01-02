@@ -8,7 +8,7 @@ Set up this machine, the GitHub repository and the team settings, doing only wha
 
 Values in capitals (`OWNER`, `MAY_RECORD_PROJECT`) are yours to remember. Each Bash call is a new shell, so declare the ones a block uses in the same call. `<owner>`, `<repo>` and `<default-branch>` stand for the same values.
 
-Contents: Pre-flight: Worktree check; Argument parse; Phase 0: Prerequisites (every run); Phase 1: Detect the situation; Phase 2: Per-machine setup; Phase 3: GitHub repository; Phase 3.5: Team settings (every run); Phase 3.7: Squash-only merges; Phase 4.5: Label sync (always evaluated); Phase 4.6: Statusline left side (every run); Phase 4.7: Usage mod (every run); Phase 5: Owed setup features (every run); Phase 5.5: Land setup decisions; Phase 6: Finalize; On failure: re-run.
+Contents: Pre-flight: Worktree check; Argument parse; Phase 0: Prerequisites (every run); Phase 1: Detect the situation; Phase 2: Per-machine setup; Phase 3: GitHub repository; Phase 3.5: Team settings (every run); Phase 3.7: Squash-only merges; Phase 4.5: Label sync (always evaluated); Phase 4.6: Statusline left side (every run); Phase 4.7: GAIA mod (every run); Phase 5: Owed setup features (every run); Phase 5.5: Land setup decisions; Phase 6: Finalize; On failure: re-run.
 
 ## Pre-flight: Worktree check
 
@@ -295,12 +295,12 @@ The first that matches:
 - `statusline-left` passes the declined check: skip silently.
 - Anything else: ask `## The question`.
 
-## Phase 4.7: Usage mod (every run)
+## Phase 4.7: GAIA mod (every run)
 
-The mod in `.claude/skills/gaia-usage/` records how much of the account's 5-hour and 7-day usage is spent, and shows GAIA's nudges as buttons outside the terminal. Claude Code loads it from that folder, with no install. Check that it does:
+The mod in `.claude/skills/gaia-mod/` shows a message near the account's 5-hour and 7-day usage limits, pauses Claude before one is reached, and shows GAIA's nudges as buttons outside the terminal. Claude Code loads it from that folder, with no install. Check that it does:
 
 ```bash
-MOD_FOLDER="$(git rev-parse --show-toplevel)/.claude/skills/gaia-usage"
+MOD_FOLDER="$(git rev-parse --show-toplevel)/.claude/skills/gaia-mod"
 if [ -d "$MOD_FOLDER" ]; then
   claude plugin list --json | jq -r --arg folder "$MOD_FOLDER" \
     'map(select(.installPath == $folder)) | if length == 0 then "missing" elif any(.[]; .enabled) then "on" else "off" end'
@@ -310,12 +310,12 @@ fi
 ```
 
 - `on`: say nothing.
-- `absent`: show the warning with the reason "this project does not have the mod's folder, `.claude/skills/gaia-usage/`. To restore it, take the folder from git history and run `./.gaia/cli/gaia packages sync-settings`".
+- `absent`: show the warning with the reason "this project does not have the mod's folder, `.claude/skills/gaia-mod/`. To restore it, take the folder from git history and run `./.gaia/cli/gaia packages sync-settings`".
 - `off`: show the warning with the reason "the mod is turned off. To turn it on, run `/plugin`".
 - `missing`: show it with the reason "Claude Code does not see the mod. Either this folder is not trusted yet (start `claude` here and accept the trust question), or Claude Code is older than GAIA needs (run `claude update`), or your organization's policy blocks it".
 - Anything else, an error included: show it with the reason "the check failed", and the error.
 
-> Warning: GAIA's usage warnings will be missing, because <reason>. Without them Claude does not warn you near a usage limit, an unattended run does not save its work and stop before the 5-hour limit, and `/gaia-next` does not pause. Claude Desktop and VS Code do not show GAIA's nudges either. Everything else works.
+> Warning: GAIA will not watch your usage limits, because <reason>. Claude does not save its work and pause before a limit, an unattended run does not stop before one, and `/gaia-next` does not pause. Claude Desktop and VS Code do not show GAIA's nudges either. Everything else works.
 
 It never halts setup.
 

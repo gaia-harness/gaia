@@ -47,7 +47,7 @@ State that only GAIA's own hooks, scripts and audit driver, or a human, may writ
 
 `block-audit-loop-write.sh` guards the folder as a whole by prefix, so a file added later is protected by where it sits, with no edit to the guard. The hook's header owns the covered and not-covered spellings. `mkdir` stays allowed, so creating the folder or a directory inside it is not a write. The hook-launched reaper prunes spent entries, and a human edits it from a terminal outside Claude Code. Claude never writes or deletes there, except as `## Deciding by hand` says, and the same guard denies it executing the reaper.
 
-The effort readings under `cache/shared/effort/`, which [[Usage Ledger]] explains, and the usage readings ([[Per-session Rate-limit Reading And Dispatch Checkpoint]]) are guarded cache outside the protected folder: the same guard denies Claude tool writes to them and running their writers from Bash or Monitor.
+The effort readings under `cache/shared/effort/`, which [[Usage Ledger]] explains, and the usage readings ([[Usage Limits]]) are guarded cache outside the protected folder: the same guard denies Claude tool writes to them and running their writers from Bash or Monitor.
 
 ## Machine-local settings
 

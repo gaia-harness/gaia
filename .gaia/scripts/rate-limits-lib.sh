@@ -1,19 +1,17 @@
 # shellcheck shell=bash
 #
 # Rate-limit reading lib. The ONE place the account's 5-hour and 7-day usage
-# windows are stored per session, chosen across sessions and rendered as text,
-# and the ONE definition of the warning and critical bands, the 7-day band sets
-# and the tier map the statusline and the dispatch checkpoint both use.
+# windows are stored per session, chosen across sessions and rendered as text.
 #
 # Owns: one reading file per session (<main>/.gaia/local/cache/shared/rate-limits/<session_id>.json,
 # reached from every linked worktree, only for a UUID-shaped id), its one
 # writer (gaia_rate_limits_write), its one reader (gaia_rate_limits_report:
-# reader lines, due bands, the marker body, display records), the latest-change choice, the
-# bands, the tier map and the clock override.
-# Does not own: turning Claude Code's figures into a reading (the usage mod in
-# .claude/skills/gaia-usage does that and calls the writer), drawing the usage segments, the dispatch
-# checkpoint's marker file (its hook writes the body this lib computes), or
-# the policy for acting on a reading. The jq program text lives in
+# reader lines, display records), the latest-change choice and the clock
+# override.
+# Does not own: turning Claude Code's figures into a reading (GAIA's mod in
+# .claude/skills/gaia-mod does that and calls the writer), drawing the usage
+# segments, the yellow and red percentages (autonomy_usage_levels in
+# autonomy-lib.sh), or the policy for acting on a reading. The jq program text lives in
 # rate-limits-programs-lib.sh, sourced from this file's folder.
 #
 # Input and stored shape. The writer takes
@@ -53,16 +51,8 @@
 # another session's file may belong to another account sharing this cache (a
 # second profile), so a window the own file lacks is never filled from it.
 #
-# Bands. The 5-hour window uses the standard set on every tier: warning late
-# costs a limit hit mid-task, warning early costs one question. The 7-day
-# window uses the account tier's set, compared on the whole (rounded) figure.
-# The tier is read only when the chosen whole 7-day figure reaches the lowest
-# 7-day warning of any set, so the large account profile is never opened on
-# the statusline's path, and only one string key is extracted from it. Band-set
-# names stay internal; only the band word reaches output.
-#
 # Reader line:
-#   <name> <P>%[ <warning|critical>] resets <when> (in <countdown>) projected <100% at <when>[ after reset]|unknown> changed <age> ago[ unconfirmed]
+#   <name> <P>%[ at its <red>% line] resets <when> (in <countdown>) projected <100% at <when>[ after reset]|unknown> changed <age> ago[ unconfirmed]
 #   <name> reset
 # <when> is HH:MM on today's local date, else `Ddd HH:MM`; <age> is <m>m, or
 # past an hour <h>h<m>m. The projection reads the chosen entry's own history
@@ -83,23 +73,13 @@
 # Sourcing defines constants and functions only and runs no external command,
 # so it is safe in the statusline's hot path, under `set -u`, and with PATH
 # empty. Bash 3.2 compatible, never `cd`s, and has no `set -e`. A writer call
-# runs exactly one jq process; a report call at most two, the report program
-# and, only past the tier threshold, the profile read. Double-sourcing is a
+# and a report call each run exactly one jq process. Double-sourcing is a
 # no-op. When a sibling lib cannot be sourced, every session-keyed function
 # returns 1 with no output, so every caller fails open.
 
 [ -n "${_GAIA_RATE_LIMITS_LIBRARY_LOADED:-}" ] && return 0
 _GAIA_RATE_LIMITS_LIBRARY_LOADED=1
 
-# Standard set: the 5-hour window on every tier, the 7-day window on an
-# unmapped tier, and the statusline colors.
-GAIA_RATE_LIMIT_WARNING_PERCENTAGE=75
-GAIA_RATE_LIMIT_CRITICAL_PERCENTAGE=90
-# 7-day sets of the larger plans, starting estimates ordered by plan size.
-GAIA_RATE_LIMIT_MAX_WARNING_PERCENTAGE=80
-GAIA_RATE_LIMIT_MAX_CRITICAL_PERCENTAGE=92
-GAIA_RATE_LIMIT_ULTRA_WARNING_PERCENTAGE=85
-GAIA_RATE_LIMIT_ULTRA_CRITICAL_PERCENTAGE=95
 GAIA_RATE_LIMITS_FILE_VERSION=2
 GAIA_RATE_LIMITS_SAME_WINDOW_SECONDS=600
 GAIA_RATE_LIMITS_HISTORY_LIMIT=48
@@ -116,7 +96,6 @@ GAIA_RATE_LIMITS_FUTURE_SKEW_SECONDS=60
 GAIA_RATE_LIMITS_FIVE_HOUR_MAXIMUM_SECONDS=18000
 GAIA_RATE_LIMITS_WINDOW_MAXIMUM_SECONDS=604800
 
-# The checkpoint hook's fast pre-check text-parses this line: keep it NAME=value.
 _GAIA_RATE_LIMITS_RELATIVE_PATH=.gaia/local/cache/shared/rate-limits
 
 _gaia_rate_limits_library_directory="${BASH_SOURCE[0]%/*}"
@@ -154,42 +133,6 @@ gaia_rate_limits_now() {
   value=$(date +%s 2>/dev/null) || value=""
   [[ $value =~ $pattern ]] || return 1
   printf '%s\n' "$value"
-}
-
-# gaia_rate_limits_is_window_name <name>: rc 0 for 1-32 lowercase letters,
-# digits and underscores. Builtins only.
-gaia_rate_limits_is_window_name() {
-  local pattern='^[a-z0-9_]{1,32}$'
-  [[ ${1:-} =~ $pattern ]]
-}
-
-# gaia_rate_limits_seven_day_set: set _GAIA_RATE_LIMITS_SEVEN_DAY_SET_INDEX to
-# the index in the jq `sets` array of the account tier's 7-day band set (0
-# standard, 1 max, 2 ultra), never printed.
-# The profile is $CLAUDE_CONFIG_DIR/.claude.json when that variable is set and
-# non-empty, with no fallback, else $HOME/.claude.json. Exactly one jq that
-# emits only a string value of the one key, its stderr discarded, so no other
-# profile field can reach output; anything unreadable or unmapped is standard,
-# so a guess never loosens a band. Only tier strings read off real profiles
-# are mapped.
-gaia_rate_limits_seven_day_set() {
-  local profile tier=""
-  _GAIA_RATE_LIMITS_SEVEN_DAY_SET_INDEX=0
-  if [ -n "${CLAUDE_CONFIG_DIR:-}" ]; then
-    profile="$CLAUDE_CONFIG_DIR/.claude.json"
-  elif [ -n "${HOME:-}" ]; then
-    profile="$HOME/.claude.json"
-  else
-    return 0
-  fi
-  [ -f "$profile" ] && [ -r "$profile" ] || return 0
-  tier=$(jq -r 'try (.oauthAccount.organizationRateLimitTier | strings) // empty' "$profile" 2>/dev/null) || tier=""
-  case $tier in
-    default_claude_max_20x) _GAIA_RATE_LIMITS_SEVEN_DAY_SET_INDEX=2 ;;
-    default_claude_max_5x) _GAIA_RATE_LIMITS_SEVEN_DAY_SET_INDEX=1 ;;
-    # default_raven, and anything unmapped, stays standard.
-  esac
-  return 0
 }
 
 # _gaia_rate_limits_scan <directory>: set
@@ -237,7 +180,6 @@ _gaia_rate_limits_jq() {
     --argjson future_skew "$GAIA_RATE_LIMITS_FUTURE_SKEW_SECONDS" \
     --argjson five_hour_maximum "$GAIA_RATE_LIMITS_FIVE_HOUR_MAXIMUM_SECONDS" \
     --argjson window_maximum "$GAIA_RATE_LIMITS_WINDOW_MAXIMUM_SECONDS" \
-    --argjson sets "[[$GAIA_RATE_LIMIT_WARNING_PERCENTAGE,$GAIA_RATE_LIMIT_CRITICAL_PERCENTAGE],[$GAIA_RATE_LIMIT_MAX_WARNING_PERCENTAGE,$GAIA_RATE_LIMIT_MAX_CRITICAL_PERCENTAGE],[$GAIA_RATE_LIMIT_ULTRA_WARNING_PERCENTAGE,$GAIA_RATE_LIMIT_ULTRA_CRITICAL_PERCENTAGE]]" \
     ${files[@]+"${files[@]}"} "$@" \
     "$_GAIA_RATE_LIMITS_JQ_DEFINITIONS $program" --args ${sessions[@]+"${sessions[@]}"}
 }
@@ -285,33 +227,22 @@ gaia_rate_limits_write() {
   return 0
 }
 
-# gaia_rate_limits_report <main-root> <now> <own|reader|windows|display> <session-id> [<marker-file>]:
-# the one reader, used by the CLI (reader, windows), the dispatch hook (own, with
-# its marker file) and the statusline (display, windows). `own` reads only the session's own file: rc 1 and no
-# output when the id is not UUID-shaped or the file is missing, unreadable,
-# unparseable or not version 2. `reader` takes the own file's valid entries
-# alone when the id is UUID-shaped and that file is valid, else the
-# latest-change choice per window. Stdout, windows sorted by name:
+# gaia_rate_limits_report <main-root> <now> <reader|windows|display> <session-id> [<5-hour red> <7-day red>]:
+# the one reader, used by the CLI (reader, windows) and the statusline (display,
+# windows). `reader` takes the own file's valid entries alone when the id is
+# UUID-shaped and that file is valid, else the latest-change choice per window,
+# and needs the two red percentages. It prints, five_hour first,
 #   line<TAB><reader line>
-#   due<TAB><name><TAB><warning|critical><TAB><whole percentage><TAB><resets label><TAB><resets_at>
-#   marker<TAB><compact JSON marker body>
-# `due` and `marker` only with a marker-file argument (a missing or
-# unparseable marker counts as empty). A window is due when it is unexpired
-# and its band is above the band the marker holds for it, a marker entry
-# counting only when its resets_at is within the same-window slack (a new
-# window starts from clear). `marker` comes last, at most once, only when the
-# body changes: each due window raised to its band, each window whose band
-# fell below the marked one lowered to the new band (clear included), so the
-# next climb speaks again; other entries are kept. rc 0 with records; rc 0 and
-# no output when no window is chosen; rc 1 and no output on a bad `now`, no jq
-# or any failure. `windows` reads the own file as `own` does and prints only
+# `windows` reads only the session's own file: rc 1 and no output when the id is
+# not UUID-shaped or the file is missing, unreadable, unparseable or not version
+# 2. It prints
 #   window<TAB><name><TAB><whole percentage><TAB><resets_at><TAB><live|reset><TAB><resets label>
-# per own window, never the tier profile. `display` chooses windows as `reader`
-# does and prints the same records without the label, five_hour first.
+# per own window. `display` chooses windows as `reader` does and prints the same
+# records without the label. rc 0 and no output when no window is chosen; rc 1
+# and no output on a bad `now`, no jq or any failure.
 gaia_rate_limits_report() {
   local root="${1:-}" now="${2:-}" mode="${3:-}" session_id="${4:-}" pattern='^[0-9]{1,12}$'
-  local directory file source=/dev/null output first set_index=0 has_marker=false record tab=$'\t'
-  local -a marker_arguments
+  local directory file source=/dev/null output
   [ -n "$_GAIA_RATE_LIMITS_SIBLINGS_LOADED" ] || return 1
   [[ $now =~ $pattern ]] || return 1
   now=$((10#$now))
@@ -321,7 +252,7 @@ gaia_rate_limits_report() {
   gaia_is_session_id "$session_id" && file="$directory/$session_id.json"
   _GAIA_RATE_LIMITS_SCANNED=()
   case $mode in
-    own | windows)
+    windows)
       [ -n "$file" ] && [ -f "$file" ] && [ -r "$file" ] || return 1
       source="$file"
       ;;
@@ -331,30 +262,11 @@ gaia_rate_limits_report() {
       ;;
     *) return 1 ;;
   esac
-  marker_arguments=(--arg marker "")
-  if [ $# -ge 5 ]; then
-    has_marker=true
-    [ -f "$5" ] && [ -r "$5" ] && marker_arguments=(--rawfile marker "$5")
-  fi
   output=$(_gaia_rate_limits_jq "$now" "$_GAIA_RATE_LIMITS_REPORT_PROGRAM" --arg mode "$mode" \
-    --argjson has_marker "$has_marker" ${marker_arguments[@]+"${marker_arguments[@]}"} 2>/dev/null <"$source") || return 1
-  first="${output%%$'\n'*}"
-  case $first in
-    "ok${tab}0") ;;
-    "ok${tab}1")
-      gaia_rate_limits_seven_day_set
-      set_index=$_GAIA_RATE_LIMITS_SEVEN_DAY_SET_INDEX
-      ;;
+    --argjson red "{\"five_hour\":${5:-100},\"seven_day\":${6:-100}}" 2>/dev/null <"$source") || return 1
+  case $output in
+    ok) return 0 ;;
+    ok$'\n'*) printf '%s\n' "${output#*$'\n'}" ;;
     *) return 1 ;;
   esac
-  case $output in
-    *$'\n'*) output="${output#*$'\n'}" ;;
-    *) return 0 ;;
-  esac
-  while IFS= read -r record; do
-    case $record in
-      "$set_index$tab"*) printf '%s\n' "${record#"$set_index$tab"}" ;;
-    esac
-  done <<<"$output"
-  return 0
 }
