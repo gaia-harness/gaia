@@ -51,7 +51,7 @@ The effort readings under `cache/shared/effort/`, which [[Usage Ledger]] explain
 
 ## Machine-local settings
 
-`.gaia/local/settings.json` holds GAIA's per-machine opt-ins, `{"version":1,"statusline":{"left":"gaia"|"user"}}`. `/setup-gaia` writes it and the statusline reads it (see [[Claude Integration]]); no guard covers it, since nothing in it widens a bound.
+`.gaia/local/settings.json` holds GAIA's per-machine opt-ins, `{"version":1,"statusline":{"left":"gaia"|"user","right":"statusline"|"buttons"}}`. `/setup-gaia` writes `left` (see [[Claude Integration]]), and a person sets `right` by hand ([[Claude Skills#Nudges as buttons]]); no guard covers it, since nothing in it widens a bound.
 
 ## The session-start janitor
 

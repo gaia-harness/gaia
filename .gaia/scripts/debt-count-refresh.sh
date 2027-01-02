@@ -2,8 +2,7 @@
 # GAIA tech-debt count refresher.
 #
 # Recomputes the number of open `tech-debt` GitHub issues into a pinned cache
-# (.gaia/local/debt/count.json) consumed by the statusline `🐛 /gaia-debt`
-# segment.
+# (.gaia/local/debt/count.json) consumed by the `🐛 /gaia-debt` nudge.
 #
 # This refresh is INDEPENDENT of the 6h aggregate update-check refresher
 # (check-updates.sh). Debt-count-mutating events (see
@@ -16,8 +15,8 @@
 #     bypass the SPEC requires); OR
 #   - the cache is missing; OR
 #   - the cache is older than this script's own TTL.
-# Otherwise exit immediately (the no-network statusline hot path stays fast;
-# this runs detached in the background).
+# Otherwise exit immediately. The statusline starts this detached, so its
+# no-network hot path stays fast; nudges-json.sh --refresh waits for it.
 #
 # Partial failures are tolerated: with jq present, a gh failure leaves the previous
 # cached count untouched; without jq the prior cache is unreadable and is

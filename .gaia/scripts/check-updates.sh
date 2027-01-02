@@ -1,5 +1,6 @@
 #!/bin/bash
-# GAIA update checker. The statusline's main-checkout render starts it detached.
+# GAIA update checker. The statusline's main-checkout render starts it detached,
+# and nudges-json.sh --refresh runs it to the end for the buttons.
 #
 # Writes .gaia/local/cache/shared/update-check.json with:
 #   - outdatedCount  (actionable updates from `gaia update-deps run`, which

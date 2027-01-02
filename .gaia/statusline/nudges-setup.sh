@@ -20,7 +20,7 @@ gaia_nudges_read_setup() {
   # .claude/hooks/setup-question-inject.sh asks for the missing setup on the
   # session's first prompt.
   #
-  # A re-run of /setup-gaia on a completed clone empties it too: the
+  # A re-run of /setup-gaia on a completed clone empties the list too: the
   # pending-choices nudge would tell the user to run the command already
   # running. /gaia-init and /setup-gaia touch .gaia/local/setup-running while
   # setup runs. The marker expires after 120 minutes: a session that dies
