@@ -13,6 +13,7 @@ import {
   cancelPause,
   chooseForShownWindows,
   describeSaveAndStop,
+  endStopSend,
   findUntoldWindow,
   getShownWindow,
   isHeadless,
@@ -21,6 +22,7 @@ import {
   PERSON_ORIGINS,
   recordSaveAndStop,
   sendToClaude,
+  startStopSend,
   startUsageTurn,
   stopHeadlessRun,
   updateMessage,
@@ -99,6 +101,8 @@ async function collectNotes($, tool) {
 }
 
 async function pressSaveAndStop($) {
+  if (!startStopSend()) return;
+
   try {
     await sendToClaude(
       $,
@@ -106,6 +110,7 @@ async function pressSaveAndStop($) {
       await describeSaveAndStop($)
     );
   } catch {
+    endStopSend();
     $.ui.toast('Claude was not told. Write "save and stop now" instead.');
 
     return;
@@ -115,6 +120,8 @@ async function pressSaveAndStop($) {
     await recordSaveAndStop($);
   } catch {
     // Claude was told; only the message may stay.
+  } finally {
+    endStopSend();
   }
 }
 
@@ -240,7 +247,7 @@ export const registerUsageMessage = (on) => {
   // Another session or a service can send a Stop too, and that is not the
   // person's word.
   on('session.stop', ($, event, next) => {
-    if (event.source !== 'session' && event.source !== 'system') cancelPause();
+    if (event.source !== 'session' && event.source !== 'system') cancelPause($);
 
     return next(event);
   });
@@ -262,7 +269,7 @@ export const registerUsageMessage = (on) => {
       }
 
       if (answer === 'do_not_pause') {
-        cancelPause();
+        cancelPause($);
 
         const kept = await chooseForShownWindows($, {isPauseOff: true});
 
@@ -275,6 +282,15 @@ export const registerUsageMessage = (on) => {
       }
 
       const kept = await chooseForShownWindows($, {isHidden: true});
+
+      // Claude has been told to pause, and this answer does not take that back.
+      if (isPaused()) {
+        return {
+          result:
+            'Recorded: the message is gone. You still pause now, as you were told.',
+        };
+      }
+
       const isPauseOver =
         kept.length > 0 &&
         kept.every((window) => {

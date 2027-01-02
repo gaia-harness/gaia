@@ -34,7 +34,9 @@
 // - {"start": "<session status>"}: the waiting command starts, with the session
 //   in that status. Nothing.
 // - {"hold": "<argument>"}: a command given that argument ends only at the next
-//   {"release": true}. Nothing.
+//   {"release": true}; with `submit`, a sent prompt is taken only then. Nothing.
+// - {"redraws": true}: how often the mod asked for a redraw since the last such
+//   step.
 // - {"fail": "<session call>"}: that call fails from now on. Nothing.
 // - {"refuse": true}: the waiting command is refused. What the mod told the
 //   person.
@@ -55,6 +57,7 @@ let sessionId = '';
 let rateLimits = [];
 let writeCount = 0;
 let processCount = 0;
+let redrawCount = 0;
 let surfaces = [];
 let status = 'idle';
 const ranCommands = [];
@@ -134,6 +137,12 @@ const engine = {
     submit: async ({text}) => {
       if (failingCalls.has('submit')) return {drop: 'refused'};
 
+      if (heldArgument === 'submit') {
+        await new Promise((resolve) => {
+          releaseCommands = resolve;
+        });
+      }
+
       sentPrompts.push(text);
 
       return {text};
@@ -164,6 +173,8 @@ const engine = {
   ui: {
     invalidate: () => {
       if (failingCalls.has('invalidate')) throw new Error('refused');
+
+      redrawCount += 1;
     },
     resolve: () => ({Box: 'Box', Button: 'Button', Text: 'Text'}),
     toast: (text) => toasts.push(text),
@@ -234,6 +245,9 @@ for (const step of JSON.parse(stepsText)) {
   } else if (step.release) {
     releaseCommands();
     await settle();
+  } else if (step.redraws) {
+    process.stdout.write(`redraws: ${redrawCount}\n`);
+    redrawCount = 0;
   } else if (step.fail) {
     failingCalls.add(step.fail);
   } else if (step.elapse) {

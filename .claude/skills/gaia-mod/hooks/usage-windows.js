@@ -181,14 +181,15 @@ export async function runLimitsCommand($, typed) {
 
   if (!(await readLevels($))) return 'The percentages could not be read.';
 
-  // The reader drops the whole file over one field it does not know.
+  // The reader drops the whole file over one field it does not know, or when a
+  // folder above it is a symlink.
   const isIgnored =
     saved !== undefined &&
     (levels[saved.kind].yellow !== saved.yellow ||
       levels[saved.kind].red !== saved.red);
   const warning =
     isIgnored ?
-      '\nSaved, but these percentages do not count: .gaia/local/protected/autonomy.json holds a field GAIA does not know. Remove that field to use them.'
+      "\nSaved, but these percentages do not count: .gaia/local/protected/autonomy.json holds a field GAIA does not know, or the main checkout's .gaia or .gaia/local folder is a symlink. Remove that field, or use a real folder, to use them."
     : '';
 
   return `${describeLevels()}\n${LIMITS_HELP}${warning}`;

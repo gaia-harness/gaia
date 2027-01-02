@@ -35,6 +35,8 @@ let shownWindow;
 let pause;
 // The person chose to save and stop, and has written nothing since.
 let isStopAsked = false;
+// A pressed stop is on its way to Claude, and is recorded only once it is taken.
+let isStopSending = false;
 let isMainTurnRunning = false;
 const runningAgents = new Set();
 let resetTimer;
@@ -103,11 +105,26 @@ function watchReset($) {
   });
 }
 
+// The nudges hide during a pause, and nothing else may change at that moment.
+function setPause($, next) {
+  const wasPaused = pause !== undefined;
+
+  pause = next;
+
+  if (wasPaused === (next !== undefined)) return;
+
+  try {
+    $.ui.invalidate('ui.render');
+  } catch {
+    // The area is drawn again at its next change; the pause itself stands.
+  }
+}
+
 // `pause` is taken away before the message is sent, so nothing sends a second.
 async function goOnAfterReset($) {
   const {window} = pause;
 
-  pause = undefined;
+  setPause($, undefined);
 
   try {
     const sent = await $.prompt.submit({
@@ -151,7 +168,7 @@ async function sendPause($, instructions) {
   } catch {
     // No turn starts for the pause, so the next tool result or measurement tells
     // Claude, who may then read it twice: an accepted row is not withdrawn.
-    pause = undefined;
+    setPause($, undefined);
     findChoice(window).isPauseTold = false;
   }
 }
@@ -160,7 +177,7 @@ const SAVE_STEPS = `finish the current step, save the state as ${POLICY_FILE} sa
 
 // Starts the pause when a window is due for it, and returns what Claude is told.
 export async function beginPause($) {
-  if (isStopAsked || (await isHeadless($))) return undefined;
+  if (isStopAsked || isStopSending || (await isHeadless($))) return undefined;
 
   const now = await $.clock.now();
   const due = findLiveWindows(now).filter((window) => isPauseDue(window));
@@ -171,7 +188,7 @@ export async function beginPause($) {
   for (const dueWindow of due) findChoice(dueWindow).isPauseTold = true;
 
   if (pause === undefined || pause.window.resetsAt < window.resetsAt) {
-    pause = {until: window.resetsAt + RESET_MARGIN_MILLISECONDS, window};
+    setPause($, {until: window.resetsAt + RESET_MARGIN_MILLISECONDS, window});
   }
 
   watchReset($);
@@ -241,9 +258,22 @@ export async function describeSaveAndStop($) {
   return `The person chose to save and stop now: ${SAVE_STEPS}. Then end the turn, and say${reset} how to go on. Wait for the person after that: do not go on by yourself, and schedule no wakeup.`;
 }
 
+// False while an earlier press is still being sent.
+export const startStopSend = () => {
+  if (isStopSending) return false;
+
+  isStopSending = true;
+
+  return true;
+};
+
+export const endStopSend = () => {
+  isStopSending = false;
+};
+
 export async function recordSaveAndStop($) {
   isStopAsked = true;
-  pause = undefined;
+  setPause($, undefined);
   await chooseForShownWindows($, {isHidden: true});
 }
 
@@ -253,9 +283,9 @@ export const isPaused = () => pause !== undefined;
 
 export const getShownWindow = () => shownWindow;
 
-export const cancelPause = () => {
-  pause = undefined;
-};
+export function cancelPause($) {
+  setPause($, undefined);
+}
 
 export const startUsageTurn = ({agentId}) => {
   if (agentId === undefined) isMainTurnRunning = true;
@@ -302,6 +332,7 @@ export const endUsageSession = () => {
   shownWindow = undefined;
   pause = undefined;
   isStopAsked = false;
+  isStopSending = false;
   isMainTurnRunning = false;
   runningAgents.clear();
   stopWatchingReset();
@@ -321,7 +352,7 @@ export async function notePrompt($, event) {
       const now = await $.clock.now();
       const reset = describeReset(pause.window.resetsAt, now);
 
-      pause = undefined;
+      setPause($, undefined);
       notes.push(
         `The person wrote during the usage pause, so GAIA no longer starts you again after the reset at ${reset}. Say that in one short line, then do what they ask.`
       );

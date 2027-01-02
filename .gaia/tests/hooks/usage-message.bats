@@ -309,6 +309,38 @@ engine
   expect_line "the answer" 4 '*There is no further pause until this limit resets.'
 }
 
+@test "Keep going answered while a pause is pending does not take the pause back" {
+  play "$TURN_START" "$(five_hour 91)" "$TOOL" "$(five_hour 99)" "$TURN_END" '{"prompt":"composer"}' '{"answer":"keep_going"}'
+  expect_line "the pause comes with the prompt" 2 '*Pause now*' || return 1
+  expect_line "the answer" 3 'Recorded: the message is gone. You still pause now, as you were told.'
+}
+
+@test "a pressed stop that is still being sent ignores presses and holds the pause back" {
+  play "$TURN_START" "$(five_hour 91)" "$TOOL" "$DRAW" '{"hold":"submit"}' '{"press":"pause"}' '{"press":"pause"}' \
+    "$(five_hour 99)" "$TOOL" '{"release":true}' "$SENT"
+  output="$(tail -n +3 <<<"$output" | grep -v '^$')"
+  expect_line "no pause note while sending" 1 - || return 1
+  expect_line "one row" 2 'hidden: The person chose to save and stop now:*' || return 1
+  expect_line "one message" 3 'Save your work and stop now.' || return 1
+  expect_line "nothing more" 4 ''
+}
+
+@test "a pause that begins or ends asks for the area to be drawn again" {
+  local asked='{"redraws":true}' hidden end
+  hidden="$TURN_START,$(five_hour 91),$TOOL,{\"answer\":\"keep_going\"},$asked,$(five_hour 99),$TOOL,$asked"
+  for end in "$PAST_RESET" '{"prompt":"composer"}' '{"event":"session.stop","input":{"source":"user"}}' \
+    '{"answer":"save_and_stop"}' '{"answer":"do_not_pause"}'; do
+    play "$hidden" "$end" "$asked"
+    [ "$(grep '^redraws' <<<"$output" | tail -n +2)" = "redraws: 1
+redraws: 1" ] || { echo "$end: $output"; return 1; }
+  done
+
+  echo "case: a pause that cannot be sent begins and ends"
+  play "$(five_hour 91)" "$TOOL" '{"answer":"keep_going"}' "$TURN_START" '{"event":"turn.start","input":{"agentId":"a1"}}' "$TURN_END" \
+    '{"fail":"submit"}' "$asked" "$(five_hour 99)" "$SENT" "$asked"
+  [ "$(grep '^redraws' <<<"$output" | tail -n 1)" = "redraws: 2" ] || { echo "$output"; return 1; }
+}
+
 @test "a failed read of the percentages keeps the pause" {
   local library="$MAIN/.gaia/scripts/autonomy-lib.sh" away="$TEMPORARY_DIRECTORY/away" break_read mend_read
   break_read='{"command":["mv","'"$library"'","'"$away"'"]}'
@@ -345,4 +377,11 @@ engine
   printf '{"note":"x"}' >"$LEVELS_FILE"
   play '{"limits":"5-hour 60 80"}'
   [[ "$output" == *"Saved, but these percentages do not count:"* ]] || { echo "$output"; return 1; }
+
+  echo "case: a symlinked .gaia/local, with no unknown field"
+  rm "$LEVELS_FILE"
+  mv "$MAIN/.gaia/local" "$TEMPORARY_DIRECTORY/elsewhere"
+  ln -s "$TEMPORARY_DIRECTORY/elsewhere" "$MAIN/.gaia/local"
+  play '{"limits":"5-hour 60 80"}'
+  [[ "$output" == *".gaia or .gaia/local folder is a symlink"* ]] || { echo "$output"; return 1; }
 }
