@@ -23,6 +23,7 @@ describe('ProjectConfigSchema', () => {
   test('parses a config with every key', () => {
     expect(
       ProjectConfigSchema.parse({
+        copilot_review: true,
         isolation_policy: 'prefer-branch',
         merge_approval: true,
         project_mode: 'solo',
@@ -30,6 +31,7 @@ describe('ProjectConfigSchema', () => {
         version: 1,
       })
     ).toEqual({
+      copilot_review: true,
       isolation_policy: 'prefer-branch',
       merge_approval: true,
       project_mode: 'solo',
@@ -47,6 +49,7 @@ describe('ProjectConfigSchema', () => {
     {
       expected: {version: 1},
       input: {
+        copilot_review: 'true',
         isolation_policy: 'worktree-ish',
         merge_approval: 'true',
         project_mode: 'group',

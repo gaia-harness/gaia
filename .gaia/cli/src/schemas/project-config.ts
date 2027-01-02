@@ -30,6 +30,7 @@ const PROJECT_MODES = ['solo', 'team'] as const;
  * wraps each field so a bad value degrades instead of failing the read.
  */
 export const ProjectConfigStrictShape = {
+  copilot_review: z.boolean().optional(),
   fitness_commit_threshold: z.number().int().positive().optional(),
   isolation_policy: z.literal(ISOLATION_POLICIES).optional(),
   merge_approval: z.boolean().optional(),
@@ -74,6 +75,10 @@ const withFallback = <Schema extends z.ZodType>(
  * consumer can compare against a literal without re-validating.
  */
 export const ProjectConfigSchema = z.object({
+  copilot_review: withFallback(
+    ProjectConfigStrictShape.copilot_review,
+    undefined
+  ),
   fitness_commit_threshold: withFallback(
     ProjectConfigStrictShape.fitness_commit_threshold,
     undefined
