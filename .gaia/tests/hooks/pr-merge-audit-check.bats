@@ -11,7 +11,8 @@
 # hook exits 0 either way; a deny prints a permissionDecision deny on stdout,
 # an allow prints nothing. pr-merge-audit-check-scope.bats covers which changes
 # need no record, pr-merge-audit-check-binding.bats which merge a bypass clears,
-# and pr-merge-audit-check-path-classes.bats how the path classes are read. The bypass stamp's POSTs live in bypass-audit-stamp.bats and the fork refusal in cross-repo-refusal.bats.
+# pr-merge-audit-check-path-classes.bats how the path classes are read, and
+# pr-merge-audit-check-approval.bats which allowed merge asks the person first. The bypass stamp's POSTs live in bypass-audit-stamp.bats and the fork refusal in cross-repo-refusal.bats.
 #
 # Run: .gaia/scripts/bats5.sh .gaia/tests/hooks/pr-merge-audit-check.bats < /dev/null
 # Assertion style: .claude/rules/bats-assertions.md.

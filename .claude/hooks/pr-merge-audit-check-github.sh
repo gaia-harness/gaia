@@ -4,7 +4,7 @@
 # check of a pull request that no audit waits for.
 #
 # pr-merge-audit-check.sh sources it from its own directory, ahead of the
-# binding, bypass and review siblings; it is never run on its own. It needs
+# siblings that read GitHub; it is never run on its own. It needs
 # _audit_github_deadline_seconds from lib/audit-base-provenance.sh, which the
 # parent loads first.
 #

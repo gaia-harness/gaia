@@ -14,7 +14,7 @@ merge_gate_cases_setup() {
   write_builtin_descriptor "$REPO"
 }
 
-# reason: the deny's reason text, empty on an allow.
+# reason: the reason text of a deny or an ask, empty on an allow.
 reason() {
   [ -n "$output" ] || return 0
   jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$output"

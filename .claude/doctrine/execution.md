@@ -7,7 +7,7 @@ This session is on a working branch or in a linked worktree. A running command's
 - Only the main thread runs git that changes state: stage, commit, push, branch. A sub-agent runs read-only git at most.
 - A sub-agent either investigates, read-only, or edits files. Before the gate, another one checks the edits against the written plan.
 - The main thread runs the Quality Gate (`wiki/decisions/Quality Gate.md`) once per commit, after that check and before the commit.
-- To open, merge and clean up this branch's pull request, follow `.claude/skills/gaia/references/work-lifecycle.md` (`## 7. Merge (when asked)` and `## 8. Cleanup`).
+- To open, merge and clean up this branch's pull request, follow `.claude/skills/gaia/references/work-lifecycle.md` (`## 7. Merge` and `## 8. Cleanup`).
 
 ## Inline floor
 

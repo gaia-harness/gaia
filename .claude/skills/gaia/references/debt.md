@@ -227,13 +227,13 @@ When no member is left, close the pull request unmerged if one is open, and end 
 
 ## Drive the PR to merge
 
-Read `wiki/concepts/PR Merge Workflow.md` and follow it from its first step to the verified merge, with `RESOLVED_ROOT` as the worktree. Merge without asking: never put that page's interactive merge question to the user.
+Read `wiki/concepts/PR Merge Workflow.md` and follow it from its first step to the verified merge, with `RESOLVED_ROOT` as the worktree. Merge without asking: never put that page's interactive merge question to the user. Its **Approval before a merge** still applies.
 
 Ask that page's other questions as it says. One of them comes before the merge: its `audit clean` step asks the user about a leftover with no usable file or line, because nothing offers it again later. When they say to hold, or nobody is there to answer, do not merge. With nobody there, park the pull request as that `audit clean` step says before you end.
 
 How a run that does not merge ends:
 
-- **Keep every claim**, and leave the pull request, the branch and the worktree as they are: the merge is held or parked for an answer, the audit parked, was interrupted or waits for a person's word to run again (exit 5), or the merge wait answered `TIMEOUT`, `CHECK_FAILED`, exit 2, or a `STALE_CHECK` that came back for the same check.
+- **Keep every claim**, and leave the pull request, the branch and the worktree as they are: the merge is held or parked for an answer, the approval before it was refused, the audit parked, was interrupted or waits for a person's word to run again (exit 5), or the merge wait answered `TIMEOUT`, `CHECK_FAILED`, exit 2, or a `STALE_CHECK` that came back for the same check.
 - **Release every claim**: the Quality Gate or the audit cannot be made to pass, a push is rejected, or the merge wait answered `CLOSED`.
 
 Either way report why, with the pull request's URL, and end the run.

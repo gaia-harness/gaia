@@ -24,11 +24,15 @@ describe('ProjectConfigSchema', () => {
     expect(
       ProjectConfigSchema.parse({
         isolation_policy: 'prefer-branch',
+        merge_approval: true,
+        project_mode: 'solo',
         sandbox_recommended: true,
         version: 1,
       })
     ).toEqual({
       isolation_policy: 'prefer-branch',
+      merge_approval: true,
+      project_mode: 'solo',
       sandbox_recommended: true,
       version: 1,
     });
@@ -44,6 +48,8 @@ describe('ProjectConfigSchema', () => {
       expected: {version: 1},
       input: {
         isolation_policy: 'worktree-ish',
+        merge_approval: 'true',
+        project_mode: 'group',
         sandbox_recommended: 'yes',
         version: 9,
       },

@@ -15,7 +15,9 @@
 # and GH_STUB_FAIL_BRANCHES / GH_STUB_HANG_BRANCHES fail or hang only that
 # endpoint; the rules of a branch answer that it has none, and
 # mgf_on_a_free_plan makes them answer as GitHub does where it offers the
-# repository no required checks; any other `gh api` answers from the statuses file through the
+# repository no required checks; `gh api graphql`, the read of the default
+# branch's .gaia/project.json, answers from the bare origin's own HEAD unless a
+# case plants graphql-fails; any other `gh api` answers from the statuses file through the
 # caller's `--jq`, as GitHub's list endpoint would.
 #
 # The directive below: `status` and `output` are set by bats' own `run`, which
@@ -136,6 +138,15 @@ case "$1 ${2-}" in
     # The draft flip after a posted status; a case plants ready-fails to make
     # it refuse.
     [ ! -f "$stub_directory/ready-fails" ] || exit 1
+    exit 0
+    ;;
+  "api graphql")
+    [ ! -f "$stub_directory/graphql-fails" ] || { echo 'gh: HTTP 502' >&2; exit 1; }
+    project_config='null'
+    if project_text="$(git -C "$origin_directory" show HEAD:.gaia/project.json 2>/dev/null)"; then
+      project_config="$(jq -n --arg text "$project_text" '{text: $text, isTruncated: false}')"
+    fi
+    answer "{\"data\":{\"repository\":{\"defaultBranchRef\":{\"name\":\"main\"},\"object\":$project_config}}}"
     exit 0
     ;;
   "api "*)

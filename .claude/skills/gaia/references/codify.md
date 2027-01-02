@@ -231,11 +231,11 @@ When any `git` or `gh` command below fails, print its error and end the run. Do 
    - `CONFLICTING`: repair it by steps 1 and 2 of that page's `### Conflict found mid-wait`, then come back to this step.
    - `MERGED`: go to step 8.
    - `CLOSED` or exit 2: print what stderr says and end the run.
-6. **Ask to merge** with `AskUserQuestion`, header `Merge codify PR?`, question `Merge PR #<N> now, or leave it open for review?`:
+6. **Ask to merge.** Where that page's **Approval before a merge** applies, do this only when `Fix these first` is offered or a leftover waits on the user's decision; otherwise go on to step 7. Use `AskUserQuestion`, header `Merge codify PR?`, question `Merge PR #<N> now, or leave it open for review?`:
    - `Merge`, first and marked `(Recommended)`.
    - `Leave open`. While a leftover waits on the user's decision (that page's `### 4. Merge`), this one is first and marked instead, and the question names each such leftover.
    - `Fix these first`, only when that page offers it. Its description, place and handling are the page's. After its new audit, go back to step 5.
-7. **On `Merge`**, run `gh pr merge <N> --squash --delete-branch --auto --match-head-commit <the full head sha>`, then `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --attempts 20`. On any answer but `MERGED`, do what that page's `## Post-merge verification before cleanup` says for it.
+7. **On `Merge`**, or when step 6 sent you here, run `gh pr merge <N> --squash --delete-branch --auto --match-head-commit <the full head sha>`, or the form **Approval before a merge** gives where it applies, then `bash .gaia/scripts/pr-wait-merge.sh --pr <N> --attempts 20`. On any answer but `MERGED`, do what that page's `## Post-merge verification before cleanup` says for it.
 8. **After `MERGED`, clean up now**: read `.claude/skills/gaia/references/work-lifecycle.md` `## 8. Cleanup` and follow it.
 
 A run that ends before the merge, `Leave open` included, reports the pull request's URL and the path of a worktree it leaves behind.
