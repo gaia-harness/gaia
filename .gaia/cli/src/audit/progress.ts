@@ -58,7 +58,7 @@ export type Progress = {
   stage: (name: string, model?: string) => void;
   /** Notes a step's start for GAIA's mod; the returned function notes its end. */
   startStep: (name: string) => () => void;
-  /** Ends announcing and waits out the status post still in flight. */
+  /** Ends announcing, removes the file GAIA's mod draws, and waits out the status post still in flight. */
   stop: () => Promise<void>;
 };
 

@@ -267,8 +267,8 @@ export const endStop = () => {
 // A nudge pressed after a stop is the person going on.
 export const noteButtonPress = endStop;
 
-// While Claude is paused, nothing else belongs above the prompt: a nudge's
-// command would start work.
+// While Claude is paused, no nudge belongs above the prompt: its command would
+// start work.
 export const isPaused = () => pause !== undefined;
 
 export const getShownWindow = () => shownWindow;

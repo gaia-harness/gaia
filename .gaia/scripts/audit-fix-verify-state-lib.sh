@@ -32,7 +32,7 @@ ENFORCEMENT_PATHS=(
   '.claude/skills/gaia-mod/hooks/usage-message.js' # the usage message and its answers
   '.claude/skills/gaia-mod/hooks/usage-pause.js' # the pause before the limit
   '.claude/skills/gaia-mod/hooks/usage-prompt.js' # what a prompt does to a pause that stands
-  '.claude/skills/gaia-mod/hooks/usage-windows.js' # the windows and percentages both read
+  '.claude/skills/gaia-mod/hooks/usage-windows.js' # the windows and percentages the other usage files read
   '.claude/skills/gaia-mod/hooks/hooks.json'  # names that mod's module
   '.claude/skills/gaia-mod/.claude-plugin/plugin.json' # without it Claude Code does not load the mod
   'apps/web/.claude/skills/gaia-mod/hooks/audit-card.js' # the web app's generated copy of that row
