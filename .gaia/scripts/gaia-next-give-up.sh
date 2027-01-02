@@ -5,13 +5,16 @@
 # the picker skips it until a new commit or new activity lands (the rule is
 # gaia-next-give-up-lib.sh's).
 #
-#   gaia-next-give-up.sh --pr <n> --branch <b> [--every-session | --clear]
+#   gaia-next-give-up.sh --pr <n> --branch <b>
+#     [--every-session | --every-unattended-session | --clear]
 #     [--seen-head <oid> --seen-updated-at <time>] [--root <path>]
 #
 # The /gaia-next command runs it as the last action on the PR after an ending its
 # step 3 names, and before a merge that is put to the person. --every-session is
 # for a pull request that only waits for a review on GitHub: then no session is
-# offered it while it has no merge conflict. --clear removes the branch's record.
+# offered it while it has no merge conflict. --every-unattended-session is the
+# same wait when the run withheld comments: only unattended sessions are held
+# off, so an attended one still sees them. --clear removes the branch's record.
 # It runs when the merge hook denied such a merge, since nobody was asked, and
 # once the person approved one: a queued merge does not move the last-updated
 # time, and a check that fails later has to bring the pull request back. The
@@ -43,20 +46,21 @@ give_up_fail() {
 }
 
 give_up_usage() {
-  printf 'gaia-next-give-up: usage: gaia-next-give-up.sh --pr <n> --branch <b> [--every-session | --clear] [--seen-head <oid> --seen-updated-at <time>] [--root <path>]\n' >&2
+  printf 'gaia-next-give-up: usage: gaia-next-give-up.sh --pr <n> --branch <b> [--every-session | --every-unattended-session | --clear] [--seen-head <oid> --seen-updated-at <time>] [--root <path>]\n' >&2
   exit 2
 }
 
 # shellcheck source=/dev/null
 . "$GIVE_UP_SCRIPT_DIRECTORY/gaia-next-give-up-lib.sh" || give_up_fail "cannot load gaia-next-give-up-lib.sh" 2
 
-pr="" branch="" root_argument="" every_session=false clear_record=false
+pr="" branch="" root_argument="" every_session=false every_unattended=false clear_record=false
 unset seen_head seen_updated_at
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --pr) [ "$#" -ge 2 ] || give_up_usage; pr="$2"; shift 2 ;;
     --branch) [ "$#" -ge 2 ] || give_up_usage; branch="$2"; shift 2 ;;
     --every-session) every_session=true; shift ;;
+    --every-unattended-session) every_unattended=true; shift ;;
     --clear) clear_record=true; shift ;;
     --seen-head) [ "$#" -ge 2 ] && [ -n "$2" ] || give_up_usage; seen_head="$2"; shift 2 ;;
     --seen-updated-at) [ "$#" -ge 2 ] && [ -n "$2" ] || give_up_usage; seen_updated_at="$2"; shift 2 ;;
@@ -86,17 +90,20 @@ pr_json="$(cd "$tree_root" && gh pr view "$pr" --json headRefOid,updatedAt,revie
   give_up_fail "gh pr view $pr failed"
 head="" updated_at=""
 IFS=$'\t' read -r head updated_at < <(printf '%s' "$pr_json" | jq -r '"\(.headRefOid // "")\t\(.updatedAt // "")"' 2>/dev/null)
-# An approval that came before this read is inside the updated time it returns, so
-# a record would hide the pull request that approval released.
-if [ "$every_session" = true ] && printf '%s' "$pr_json" | jq -e '.reviewDecision == "APPROVED"' >/dev/null 2>&1; then
+# A review wait (either wider scope, or the --seen values only that ending passes)
+# records nothing on an approved pull request: an approval can be inside the
+# recorded updated time, so the record would hide the pull request it released.
+# A plain give-up still records one, as for a merge the person did not approve.
+if { [ "$every_session" = true ] || [ "$every_unattended" = true ] || [ -n "${seen_head+set}" ]; } && printf '%s' "$pr_json" | jq -e '.reviewDecision == "APPROVED"' >/dev/null 2>&1; then
   printf 'gaia-next-give-up: pr #%s is approved, so nothing was recorded\n' "$pr"
   exit 0
 fi
 head="${seen_head-$head}" updated_at="${seen_updated_at-$updated_at}"
 [ -n "$head" ] && [ -n "$updated_at" ] || give_up_fail "pull request #$pr has no head or last-updated time to record"
 
-gaia_next_give_up_write "$main_root" "$branch" "$pr" "$head" "$updated_at" "$every_session" ||
+gaia_next_give_up_write "$main_root" "$branch" "$pr" "$head" "$updated_at" "$every_session" "$every_unattended" ||
   give_up_fail "cannot write the record for $branch"
 scope='this session'
+[ "$every_unattended" = false ] || scope='every unattended session'
 [ "$every_session" = false ] || scope='every session'
 printf 'gaia-next-give-up: recorded pr #%s on %s for %s\n' "$pr" "$branch" "$scope"

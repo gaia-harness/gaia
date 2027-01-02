@@ -41,8 +41,9 @@
 # autonomy_session_headless in autonomy-lib.sh), except a branch another live
 # Claude session holds, and a pull
 # request whose branch holds a give-up record from this session, or one that
-# holds for every session on a PR with no merge conflict, with the PR's head and
-# last-updated time unchanged (gaia-next-give-up-lib.sh owns the rule),
+# holds for every session (or every unattended one) on a PR with no merge
+# conflict, with the PR's head and last-updated time unchanged
+# (gaia-next-give-up-lib.sh owns the rule),
 # which are skipped always; the skip rules are in wiki/concepts/GAIA Next.md (## Skips in an unattended run, ## Skips in every run).
 #
 # comments prints
@@ -310,7 +311,7 @@ pick() {
       skip "pr #$number" "its worktree is locked by a live Claude session (pid $holder)"
       continue
     fi
-    if reason="$(gaia_next_give_up_skip "$main_root" "$branch" "$head" "$updated_at" "$mergeable")"; then
+    if reason="$(gaia_next_give_up_skip "$main_root" "$branch" "$head" "$updated_at" "$mergeable" "$autonomous")"; then
       skip "pr #$number" "$reason"
       continue
     fi

@@ -168,6 +168,36 @@ record_as() {
   offered_as "$SESSION_THREE"
 }
 
+@test "a review wait with withheld comments is skipped by every unattended session and offered to an attended one" {
+  serve_prs "41:feat/x:$HEAD_ONE:$UPDATED_ONE"
+  run --separate-stderr env CLAUDE_CODE_SESSION_ID="$SESSION_ONE" bash "$WRITER" --pr 41 --branch feat/x --every-unattended-session --seen-head "$HEAD_ONE" --seen-updated-at "$UPDATED_ONE" --root "$WORK"
+  [ "$status" -eq 0 ] || { echo "writer status $status: $stderr"; return 1; }
+  grep -qxF 'gaia-next-give-up: recorded pr #41 on feat/x for every unattended session' <<<"$output" || return 1
+
+  offered_as "$SESSION_THREE" || return 1
+
+  mkdir -p "$WORK/.gaia/local/protected"
+  printf '%s\n' '{"enabled": true, "expires_at": "2099-01-01T00:00:00Z", "may_merge": false}' >"$WORK/.gaia/local/protected/autonomy.json"
+  pick_as "$SESSION_THREE"
+  [ "$(jq -r '.job' <<<"$output")" = backlog ] || { echo "$output $stderr"; return 1; }
+  grep -qxF "gaia-next: skipped pr #41: $GAIA_NEXT_REVIEW_WAIT_REASON" <<<"$stderr" || { echo "$stderr"; return 1; }
+
+  GH_PRS_JSON="$(jq -cn --arg head "$HEAD_ONE" --arg updated "$UPDATED_ONE" \
+    '[{number: 41, headRefName: "feat/x", headRefOid: $head, updatedAt: $updated, mergeable: "CONFLICTING"}]')"
+  export GH_PRS_JSON
+  offered_as "$SESSION_THREE"
+}
+
+@test "an approved pull request is not recorded by a review wait that withheld comments, and a plain give-up still records it" {
+  GH_PR_VIEW="$(jq -c '. + {reviewDecision: "APPROVED"}' <<<"$GH_PR_VIEW")"
+  run --separate-stderr env CLAUDE_CODE_SESSION_ID="$SESSION_ONE" bash "$WRITER" --pr 41 --branch feat/x --seen-head "$HEAD_ONE" --seen-updated-at "$UPDATED_ONE" --root "$WORK"
+  [ "$status" -eq 0 ] || { echo "writer status $status: $stderr"; return 1; }
+  [ ! -e "$RECORD" ] || { cat "$RECORD"; return 1; }
+
+  record_as "$SESSION_ONE"
+  [ -f "$RECORD" ]
+}
+
 @test "activity posted after the run read the pull request releases a record written with the values it saw" {
   # The writer's own read is already past the review; the run saw the earlier time.
   set_pr_view "$HEAD_ONE" 2026-12-01T09:15:00Z
