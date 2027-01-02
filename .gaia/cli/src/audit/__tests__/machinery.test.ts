@@ -543,7 +543,7 @@ describe('a branch that weakens the audit machinery', () => {
       machineryRoot,
       mainRoot,
     });
-    const instructions = readFileSync(isolation.instructionsFile ?? '', 'utf8');
+    const instructions = readFileSync(isolation.instructionsFile, 'utf8');
     const write = readFileSync(isolation.writeSettingsFile, 'utf8');
     const read = readFileSync(
       writeReadOnlySettings(realEffects, {...input, machineryRoot, mainRoot}),

@@ -21,6 +21,7 @@ A release change that requires the adopter to act, run a command or hand-migrate
 - **The mod that reads your usage is now called `gaia-mod`:** it was `gaia-usage`, and `/update-gaia` replaces the old folder. **Action required:** only if you had turned `gaia-usage` off, turn `gaia-mod` off in `/plugin`, because the new name starts turned on (#3376).
 - **The colors of the 7-day window no longer depend on your plan:** every plan now starts at yellow from 75% and red from 90%, and GAIA no longer reads your plan from your Claude profile. The reminder Claude got before it started an agent near a limit is gone, since the new message and pause replace it (#3376).
 - **A repeat truth check skips judging when little is new (maintainer repo only):** a `gaia-maintainer truth check --base <commit>` from a commit that a finished check of the branch read counts the new statements first and judges them only when there are 20 or more. It says when it skipped, and small changes add up until they are judged. Each place where the check finds the sentence right and the code wrong is now listed in the pull request with what was done about it (#4794).
+- **An audit no longer searches Claude Code's own program file:** to check how Claude Code behaves, a fix could spend more than ten minutes searching a file of several hundred megabytes. Every audit step is now told to look in Claude Code's published documentation and types instead, or to say what it could not confirm.
 
 ### Fixed
 

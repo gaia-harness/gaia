@@ -1,7 +1,7 @@
 import picomatch from 'picomatch';
 /**
- * The merge base's `CLAUDE.md` files and rules, as the text appended to an
- * audit call's system prompt.
+ * The text appended to an audit call's system prompt: where to look up how
+ * Claude Code behaves, then the merge base's `CLAUDE.md` files and rules.
  */
 import path from 'node:path';
 import {splitFrontmatter} from '../fitness/markdown.js';
@@ -18,6 +18,17 @@ export const instructionsFor = (
   files: {instructionsFile?: string; rootInstructionsFile?: string}
 ): string | undefined =>
   NO_APP_KINDS.has(kind) ? files.rootInstructionsFile : files.instructionsFile;
+
+/**
+ * What every call is told first, whatever the merge base holds. No call has the
+ * Skill tool, so it cannot load Claude Code's own skill on mods, and a call
+ * whose Bash is limited to git cannot run `curl`.
+ */
+export const CLAUDE_CODE_ANSWERS = `Never search Claude Code's installed program to learn how Claude Code behaves: it is hundreds of megabytes, and one search can take minutes. If your Bash can run \`curl\`, download one of these and search that:
+- Hooks, settings and everything else: the pages that https://code.claude.com/docs/llms.txt lists.
+- The mod API and each hook's input: https://raw.githubusercontent.com/anthropics/claude-code/v<version>/mods/types/claude-code.d.ts, with the version that \`claude --version\` prints.
+When you cannot get the answer this way, say in your result what you could not confirm, and go on.
+`;
 
 /** One file, by its path from the repository's top. */
 type Source = {file: string; text: string};
@@ -65,7 +76,10 @@ const appliesTo = (
 };
 
 const join = (sources: readonly Source[]): string =>
-  sources.map(({file, text}) => `# ${file}\n\n${text.trim()}\n`).join('\n');
+  [
+    CLAUDE_CODE_ANSWERS,
+    ...sources.map(({file, text}) => `# ${file}\n\n${text.trim()}\n`),
+  ].join('\n');
 
 /** Whether `folder` is, or is below, a workspace package's folder under the top. */
 const isInPackage = (
@@ -83,8 +97,9 @@ const isInPackage = (
  * Every `CLAUDE.md` and `.claude/rules` file at the merge base, at any depth
  * (`apps/web/CLAUDE.md`), root `CLAUDE.md` first, each under a heading naming
  * its path. A path-scoped rule is included whole when a changed file matches
- * it: a call cannot load it on demand once project sources are off. `root`
- * leaves out every file for a workspace package's folder, such as an app's.
+ * it: a call cannot load it on demand once project sources are off.
+ * `CLAUDE_CODE_ANSWERS` comes before them all. `root` leaves out every file for
+ * a workspace package's folder, such as an app's.
  */
 export const baseInstructions = (
   effects: Effects,
