@@ -145,7 +145,7 @@ The session that started the audit shows a row above its prompt. It works in the
 
 - **The row** names the step that works now and the whole minutes since the start. Between two steps it keeps the last one's name. It names `Waiting for CI` only while nothing else runs.
 - **Details** opens a card above the row: the total time, then each kind of step with its time, its rounds added up. Steps overlap, so their times can add up to more than the total. There is no percentage, because the steps are not known in advance.
-- **No sign of life since 14:05** means that the audit has not renewed its file for 3 minutes, usually because its process was killed. It can also show for a moment after the computer slept. After 10 more minutes the row goes away.
+- **No sign of life since 14:05** means that the audit has not renewed its file for longer than a live one goes, usually because its process was killed (`isSilent` in `.claude/skills/gaia-mod/hooks/audit-progress.js`). It can also show for a moment after the computer slept. After 10 more minutes the row goes away.
 - **No row**: another session's audit, one a person starts in their own shell, and one that was running at a `/clear`, which starts a new session. A resumed session shows its audit again.
 - **Nothing depends on the row.** The driver keeps the steps in `.gaia/local/cache/shared/audit-progress/<session id>.<pr>.json` in the main checkout, and removes the file when the run ends, after the verdict is published and the threads are answered. A file that cannot be written changes nothing in the audit. GAIA's mod, `.claude/skills/gaia-mod/`, only reads it, and no check does.
 

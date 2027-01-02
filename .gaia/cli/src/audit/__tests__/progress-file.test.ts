@@ -140,7 +140,7 @@ test('the file is renewed each minute of a long step, and removed when the audit
   expect(effects.files.get(FILE)).toBe(written);
 });
 
-test('the file names publishing while the verdict goes out, and is removed only after', async () => {
+test('the file names Posting result while the verdict goes out, and is removed only after', async () => {
   const seen: unknown[] = [];
   const effects: FakeEffects = passingEffects((call) => {
     if (argvOf(call).includes('context=GAIA-Audit')) {

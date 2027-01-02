@@ -10,12 +10,19 @@ import {findCheckout} from './usage-windows.js';
 
 const PROGRESS_FOLDER = '.gaia/local/cache/shared/audit-progress';
 const AUDIT_COMMAND = /gaia["']?\s+audit\s+run\b/;
+// Another command runs first, and the audit starts only after it.
+const CHAINED_AUDIT_COMMAND = /[\n&;|][\s\S]*gaia["']?\s+audit\s+run\b/;
 const READ_MILLISECONDS = 5000;
 // An audit checks its pull request before its first step, and one that is
 // refused, or whose driver keeps no file, never writes any.
 const WAIT_MILLISECONDS = 300000;
+// The longest a background command may run.
+const CHAINED_WAIT_MILLISECONDS = 7200000;
 // The driver renews its file every minute.
 const SILENT_AFTER_MILLISECONDS = 180000;
+// While it posts the result the driver cannot renew: the park script, which
+// may take 10 minutes, blocks it.
+const POSTING_SILENT_AFTER_MILLISECONDS = 600000 + SILENT_AFTER_MILLISECONDS;
 const SHOWN_SILENT_MILLISECONDS = 600000;
 // A computer that slept reads an old file before its driver has renewed it.
 const RETURN_WAIT_MILLISECONDS = 120000;
@@ -31,11 +38,16 @@ let waitsUntil = 0;
 // A read that began before `/clear` must not bring the old session's audit back.
 let sessionCount = 0;
 
-export const isSilent = ({renewedAt}, now) =>
-  now - renewedAt >= SILENT_AFTER_MILLISECONDS;
+const silentAfter = ({steps}) =>
+  steps.at(-1).name === 'Posting result' ?
+    POSTING_SILENT_AFTER_MILLISECONDS
+  : SILENT_AFTER_MILLISECONDS;
 
-const isShown = ({renewedAt}, now) =>
-  now - renewedAt < SILENT_AFTER_MILLISECONDS + SHOWN_SILENT_MILLISECONDS;
+export const isSilent = (audit, now) =>
+  now - audit.renewedAt >= silentAfter(audit);
+
+const isShown = (audit, now) =>
+  now - audit.renewedAt < silentAfter(audit) + SHOWN_SILENT_MILLISECONDS;
 
 const isStep = (step) =>
   typeof step?.name === 'string' &&
@@ -72,7 +84,7 @@ async function listFiles($) {
       .map(({name}) => name)
       .filter((name) => name.startsWith(`${sessionId}.`) && name.endsWith('.json'));
   } catch {
-    // Also when no audit has made the folder yet.
+    // Also when no audit in this checkout has made the folder yet.
     return undefined;
   }
 }
@@ -176,7 +188,14 @@ export async function watchAuditCommand($, command) {
   try {
     const surfaces = await $.session.surfaces();
 
-    if (surfaces.length > 0) await lookForAudits($, WAIT_MILLISECONDS);
+    if (surfaces.length === 0) return;
+
+    await lookForAudits(
+      $,
+      CHAINED_AUDIT_COMMAND.test(command) ?
+        CHAINED_WAIT_MILLISECONDS
+      : WAIT_MILLISECONDS
+    );
   } catch {
     // No row then. The audit itself does not depend on it.
   }

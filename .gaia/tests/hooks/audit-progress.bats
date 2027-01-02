@@ -170,6 +170,26 @@ $(drawn "$(row '123: Review, 30 min')")"
   expect second "$(drawn "$(row '2: Review, 1 min')")"
 }
 
+@test "an audit that starts more than 5 minutes after its chained command still gets its row" {
+  local folder="$MAIN/.gaia/local/cache/shared/audit-progress"
+  # Written as of 8 minutes after the command, under a name nothing reads yet.
+  progress "$OTHER_SESSION" 123 0 -485 Review:0
+  play "$AS_SESSION" '{"shell":"gh run watch 1 && /main/.gaia/cli/gaia audit run --pr 123"}' '{"elapse":480000}' \
+    '{"command":["mv","'"$folder/$OTHER_SESSION.123.json"'","'"$folder/$SESSION.123.json"'"]}' "$TICK" "$DRAW"
+  expect chained "$(drawn "$(row '123: Review, 8 min')")"
+}
+
+@test "an audit that posts its result may go 13 minutes without renewing its file" {
+  progress "$SESSION" 123 900 0 "Posting result:900"
+  play "$(started)" '{"elapse":779000}' "$DRAW" '{"elapse":1000}' "$DRAW" '{"elapse":599000}' "$DRAW" '{"elapse":1000}' "$DRAW"
+  local silent
+  silent="$(drawn 'Audit of #123: no sign of life since 13:20')"
+  expect posting "$(drawn "$(row '123: Posting result, 27 min')")
+$silent
+$silent
+engine"
+}
+
 @test "a folder or a file that cannot be read for a moment leaves the row of a running audit" {
   local folder="$MAIN/.gaia/local/cache/shared/audit-progress"
   progress "$SESSION" 123 60 0 Review:60

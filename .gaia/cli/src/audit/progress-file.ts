@@ -8,7 +8,7 @@ import type {Effects} from './effects.js';
 import type {FlowContext} from './state.js';
 import {timeStage} from './state.js';
 
-// The mod takes a file not renewed for 3 minutes for a dead audit's.
+// The mod takes a file that goes unrenewed for a few of these for a dead audit's.
 const RENEW_MILLISECONDS = 60_000;
 
 const SESSION_ID = /^[\w-]{1,64}$/u;
