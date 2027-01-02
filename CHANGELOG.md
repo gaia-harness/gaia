@@ -10,6 +10,8 @@ A release change that requires the adopter to act, run a command or hand-migrate
 
 ## [Unreleased]
 
+## [2.5.2] - 2027-01-02
+
 ### Added
 
 - **GAIA's nudges show in Claude Desktop, as buttons:** the reminders for a pending update, open debt or a wiki that fell behind were only in the terminal's status bar. From the next session you start, they sit in a row above the prompt after Claude's first answer, and a press runs the command. They are meant to show in VS Code too, but nobody has tried that yet. The row is hidden while GAIA's usage message or an audit's progress is shown, and while Claude is paused for a usage limit. In a terminal they stay in the status bar (#3372). A session you open in `apps/web` shows none, because the commands run from the project's root.
@@ -1391,7 +1393,8 @@ GAIA v1.0.0 is the inaugural public release of the GAIA React workflow, a Claude
 - **Quality gate.** Mandatory pre-commit pipeline: simplify, localization check, typecheck, lint, unit tests, E2E tests, dev smoke test, build. Zero warnings tolerated.
 - **Release tooling.** Tag-triggered `release.yml` builds a scrubbed tarball; `create-gaia` bootstrapper consumes it via `npx create-gaia@latest my-app`.
 
-[Unreleased]: https://github.com/gaia-harness/gaia/compare/v2.5.1...HEAD
+[Unreleased]: https://github.com/gaia-harness/gaia/compare/v2.5.2...HEAD
+[2.5.2]: https://github.com/gaia-harness/gaia/releases/tag/v2.5.2
 [2.5.1]: https://github.com/gaia-harness/gaia/releases/tag/v2.5.1
 [2.5.0]: https://github.com/gaia-harness/gaia/releases/tag/v2.5.0
 [2.4.9]: https://github.com/gaia-harness/gaia/releases/tag/v2.4.9
