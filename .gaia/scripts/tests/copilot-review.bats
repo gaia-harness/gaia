@@ -176,7 +176,7 @@ mark() { printf '<!-- gaia-copilot-answer: %s -->\ntext' "$1"; }
   [ "$output" = "NO_REVIEW Validation failed NO_QUOTA" ] || return 1
 }
 
-@test "open lists only Copilot's unresolved comments that no writer has answered" {
+@test "open lists only Copilot's unresolved comments without a trusted answer mark" {
   threads_json "$(thread 1 true false)" "$(thread 2 true false "$(mark kept)" MEMBER)" "$(thread 3 true false "$(mark fixed)" NONE)" \
     "$(thread 4 true true)" "$(thread 5 false false)" "$(thread 6 true false 'a remark' OWNER)"
   run bash "$REVIEW" open --pr 12
@@ -234,7 +234,7 @@ EOF
   [ "$(calls resolveReviewThread)" -eq 1 ] || return 1
 }
 
-@test "rate counts the answers of writers and both shares" {
+@test "rate counts the trusted answers and both shares" {
   jq -s '[{data: {search: {issueCount: 2, nodes: [{number: 1, reviewThreads: {nodes: .[0:4]}}, {number: 2, reviewThreads: {nodes: .[4:]}}]}}}]' \
     >"$STUB_DIRECTORY/rate.json" <<EOF
 $(thread 1 true true "$(mark fixed)" OWNER)
@@ -252,4 +252,12 @@ fixed 1, filed 1, kept 1, wrong 1
 Right: 75%. Led to a change or an issue: 50%.
 Security comments not counted above: 1
 Without an answer: 1" ] || return 1
+}
+
+@test "--help prints the whole header's usage from a relative path" {
+  cd "$CHECKOUT" || return 1
+  run bash .gaia/scripts/copilot-review.sh --help
+  [ "$status" -eq 0 ] || return 1
+  [[ "${lines[0]}" == "The opt-in GitHub Copilot review"* ]] || return 1
+  [[ "${lines[${#lines[@]} - 1]}" == *"3 NO_REVIEW." ]] || return 1
 }

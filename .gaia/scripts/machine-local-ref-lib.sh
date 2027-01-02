@@ -14,6 +14,8 @@
 #                              create|edit writes
 #   .gaia/scripts/autonomy-park.sh
 #                              the caller's part of a park comment
+#   .gaia/scripts/copilot-review.sh
+#                              the reply to a Copilot comment
 #   gaia audit run             text bound for GitHub: the hit, or the text
 #                              holding it, is replaced or left out, and the
 #                              run goes on

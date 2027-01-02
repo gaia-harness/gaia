@@ -12,14 +12,14 @@
 # or NO_REVIEW <reason>. It asks nothing when the pull request already has a
 # Copilot review or request, whoever made it, because each review costs money.
 # `open` prints OPEN <count>, then a JSON array of the unresolved Copilot comments
-# nobody has answered. Both print OFF and call nothing unless `copilot_review` is
+# without a recorded answer. Both print OFF and call nothing unless `copilot_review` is
 # true in .gaia/project.json of the checkout that holds this script.
 # `answer` replies to one comment and resolves its thread. On a comment that has
 # an answer it only resolves. `rate` counts the answers in the repository.
 #
 # The answers are the record: each starts with a hidden mark that names its
-# outcome, and `open` and `rate` read only marks by people who can write to the
-# repository. A security comment that was not fixed is marked `checked`, which
+# outcome, and `open` and `rate` read only marks by the repository's owner, members
+# and collaborators, and your own. A security comment that was not fixed is marked `checked`, which
 # does not say whether it was right, because anyone can read the mark.
 #
 # The request names no effort level, so the repository's setting on GitHub decides.
@@ -88,7 +88,7 @@ STATE_FILTER='.data.repository.pullRequest
   | map(tostring) | join("\u001f")'
 
 usage() {
-  sed -n '2,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,/^# read, 2 usage/p' "$SCRIPT_DIRECTORY/$PROGRAM_NAME.sh" | sed 's/^# \{0,1\}//'
 }
 
 die_usage() {
