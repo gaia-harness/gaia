@@ -11,7 +11,8 @@
 // - {"event": "<name>", "input": {...}, "surfaces": [...]}: the number of
 //   commands the mod started. Left out, the surfaces stay as they were.
 // - {"draw": {"surface": "<name>", "hasSurvey": <bool>}}: `engine` when the mod
-//   leaves the row to Claude Code, else its texts, buttons in brackets.
+//   leaves the row to Claude Code, else the row's wrapping, then its texts,
+//   buttons in brackets.
 // - {"press": "<button key>"}: presses the button as it was last drawn, and
 //   prints every command the mod ran so far.
 // - {"start": "<session status>"}: the waiting command starts, with the session
