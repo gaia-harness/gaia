@@ -1,6 +1,6 @@
 ---
 name: setup-gaia
-description: Runs the single post-init onboarding. Detects the situation and runs only the owed phases; safe to re-run. --reconfigure re-asks the sandbox (an admin's answer also sets the team sandbox-recommendation, asked on its own only when that answer cannot), isolation-policy, squash-only-merge, and statusline decisions.
+description: Runs the single post-init onboarding. Detects the situation and runs only the owed phases; safe to re-run. --reconfigure re-asks the sandbox (an admin's answer also sets the team sandbox-recommendation, asked on its own only when that answer cannot), isolation-policy, squash-only-merge, merge-approval, and statusline decisions.
 disable-model-invocation: true
 ---
 
@@ -322,6 +322,8 @@ It never halts setup.
 ## Phase 5: Owed setup features (every run)
 
 Read `.claude/skills/gaia/references/setup/standalone-features.md` now and follow it. It names the reference to read for each owed feature.
+
+When `RECONFIGURE` is `true` and that did not just run `merge-approval`: when `MAY_RECORD_PROJECT` is `admin`, Read `.claude/skills/gaia/references/setup/merge-approval.md` now and follow it. When `ADMIN` is `true` but `MAY_RECORD_PROJECT` is not `admin`, print `The approval question was skipped: the answer is committed to <default-branch>. Run /setup-gaia --reconfigure there to change it.`
 
 ## Phase 5.5: Land setup decisions
 

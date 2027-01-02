@@ -22,6 +22,8 @@ import {run as runRunsOnPullRequest} from './runs-on-pull-request.js';
 import {run as runStatus} from './status.js';
 import {run as runWarnExistingTools} from './warn-existing-tools.js';
 import {run as runWriteIsolationPolicy} from './write-isolation-policy.js';
+import {run as runWriteMergeApproval} from './write-merge-approval.js';
+import {run as runWriteProjectMode} from './write-project-mode.js';
 import {run as runWriteSandboxRecommendation} from './write-sandbox-recommendation.js';
 
 const HELP_TEXT = `Usage: gaia setup <subcommand> [args]
@@ -39,6 +41,8 @@ const HELP_TEXT = `Usage: gaia setup <subcommand> [args]
   write-isolation-policy <policy>          Set the team's git isolation policy in .gaia/project.json.
   write-sandbox-recommendation <true|false>
                                            Set the team's sandbox recommendation in .gaia/project.json.
+  write-project-mode <solo|team>           Set whether one person or a team works on the project in .gaia/project.json.
+  write-merge-approval <true|false>        Turn the approval before each merge on or off in .gaia/project.json.
   record <id> <applied|declined|not-applicable>
                                            Record a setup decision for a listed feature.
   drift [--json] [--features <path>]       List setup features with no recorded decision.
@@ -67,6 +71,8 @@ const SUBCOMMAND_HANDLERS: Readonly<
   status: runStatus,
   'warn-existing-tools': runWarnExistingTools,
   'write-isolation-policy': runWriteIsolationPolicy,
+  'write-merge-approval': runWriteMergeApproval,
+  'write-project-mode': runWriteProjectMode,
   'write-sandbox-recommendation': runWriteSandboxRecommendation,
 };
 

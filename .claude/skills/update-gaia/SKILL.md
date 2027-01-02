@@ -263,7 +263,7 @@ The second lists the release's machine-scope ids. A machine-scope feature is nev
 - **`APPLY <id> <reference>`**: follow the reference with no question, then `.gaia/cli/gaia setup record <id> applied`.
 - **`ASK <id> <reference>`**: ask once with `AskUserQuestion`, the reference's recommended answer first, then `.gaia/cli/gaia setup record <id> <applied|declined|not-applicable>`. Record nothing for a dismissed question.
 - **`OWED_ADMIN <id>`**: needs a repository admin. Only report it.
-- **`SETUP <id>`**: report it as "run /setup-gaia". For `required-ci-checks`, report instead that the default branch may not require every CI check GAIA lists, and that a repository admin runs `/setup-gaia` once this update is merged.
+- **`SETUP <id>`**: report it as "run /setup-gaia". For `required-ci-checks`, report instead that the default branch may not require every CI check GAIA lists, and that a repository admin runs `/setup-gaia` once this update is merged. For `merge-approval`, report instead that Claude can wait for a person's approval before each merge, that this is off, and that a repository admin decides it with `/setup-gaia` on the default branch once this update is merged.
 - **`DRIFT_FAILED <reason>`**: report it and continue.
 
 A feature that fails to apply or record is reported as failed, and the next run tries it again.

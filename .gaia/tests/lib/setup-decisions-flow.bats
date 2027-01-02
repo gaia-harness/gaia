@@ -390,6 +390,8 @@ assert_plan_ids() {
   run run_block "$repo" "$(plan_block)" MAY_RECORD_PROJECT=admin
   grep -qx 'PLAN_NEWS=yes' <<<"$output" || { echo "first run: $output"; return 1; }
   assert_plan_ids "$repo" not-applicable
+  # A team's approval needs the same plan, and its own reference records it.
+  in_repo "$repo" .gaia/cli/gaia setup record merge-approval not-applicable >/dev/null
   # Neither a later run on the plan nor an unread answer brings them back.
   for answer in no ''; do
     who_records "$repo" "${ADMIN_ON_MAIN[@]}" CHECKS_OFFERED="$answer" >/dev/null
@@ -403,6 +405,7 @@ assert_plan_ids() {
   assert_plan_ids "$repo" not-applicable
   who_records "$repo" "${ADMIN_ON_MAIN[@]}" CHECKS_OFFERED="$answer" >/dev/null
   assert_plan_ids "$repo" ''
+  [ -z "$(decision "$repo" merge-approval)" ]
   [ "$(decision "$repo" squash-only)" = not-applicable ]
   assert_no_mutation
 }

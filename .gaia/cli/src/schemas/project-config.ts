@@ -22,7 +22,7 @@ export type IsolationPolicy = (typeof ISOLATION_POLICIES)[number];
 export const isIsolationPolicy = (value: string): value is IsolationPolicy =>
   (ISOLATION_POLICIES as readonly string[]).includes(value);
 
-const PROJECT_MODES = ['solo', 'team'] as const;
+export const PROJECT_MODES = ['solo', 'team'] as const;
 
 /**
  * The strict shape of every known field, defined once. The write boundary
