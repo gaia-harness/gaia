@@ -406,8 +406,8 @@ transforms:
       # some do not, so a path alternation cannot blanket it, and enumerating
       # each excluded workflow by hand drifts. This derived check reads
       # `.gaia/release-exclude` at scan time and flags references to any excluded
-      # `.github/workflows/*.yml`: no release ships an excluded workflow, so a
-      # shipped reference to one points at nothing in a new project. A newly
+      # `.github/workflows/*.yml`: a new project gets no excluded workflow,
+      # so a shipped reference to one points at nothing there. A newly
       # excluded maintainer workflow is covered with no edit here; the set
       # cannot drift from the exclude list. Mirrors `wikilink-to-excluded`.
       # Prior occurrence: a shipped workflow-template comment cross-referenced

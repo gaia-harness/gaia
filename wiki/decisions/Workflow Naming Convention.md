@@ -33,7 +33,7 @@ Making a job required renames its context (the ` (advisory)` tag comes off), so 
 
 ### Why `GAIA: `
 
-The maintainer-only workflows exist because this repository is the GAIA project itself (its release, its CLI test suite, its bats shards, its forensics triage, its shell lint); no release ships them. The workflows that ship carry no prefix because they exist for any project this template produces.
+The maintainer-only workflows exist because this repository is the GAIA project itself (its release, its CLI test suite, its bats shards, its forensics triage, its shell lint). The workflows that ship carry no prefix because they exist for any project this template produces.
 
 ### Quoting
 

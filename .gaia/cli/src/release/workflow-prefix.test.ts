@@ -1,7 +1,7 @@
 /**
  * `GAIA: ` prefix invariant over `.github/workflows/*.yml`.
  *
- * Every maintainer-only workflow (one no release ships) carries a `GAIA: `
+ * Every maintainer-only workflow (release-excluded) carries a `GAIA: `
  * prefix on its workflow `name:`, so the prefix reads as "this workflow is
  * GAIA's own" at a glance.
  * Without a check that is decoration: a new maintainer-only workflow can land
