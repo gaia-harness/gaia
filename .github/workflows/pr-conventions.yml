@@ -1,4 +1,4 @@
-name: PR Conventions
+name: 'GAIA: PR Conventions'
 
 # Checks the two names a pull request carries that no local hook sees: its head
 # branch and its title. The commit-msg hook lints every commit a developer
