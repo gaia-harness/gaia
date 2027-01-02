@@ -247,7 +247,8 @@ trap 'exit 143' TERM
 
 # Reads the pull request's state, mergeability, base branch and review decision
 # as one tab-separated line, and returns gh's own exit status. A draft gives no
-# review decision: nobody is asked to review it yet.
+# review decision: nobody is asked to review it yet. Neither do requested changes
+# while GitHub does not report the merge BLOCKED: they hold no merge there.
 #
 # The `// "UNKNOWN"` is what keeps rule 1 above true when GitHub answers with
 # a null `mergeable` rather than the literal string, which it does on a pull

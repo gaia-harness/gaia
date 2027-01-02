@@ -53,8 +53,9 @@ gaia_next_give_up_file() {
 
 # gaia_next_give_up_skip <main-root> <branch> <pr-head> <pr-updated-at>
 # [<pr-mergeable>]: rc 0, with the reason for the skip line on stdout, when the
-# branch's record is this session's, or is every session's and the pull request
-# is not CONFLICTING, and holds exactly that head and updated time, else rc 1.
+# branch's record holds exactly that head and updated time, and is either every
+# session's and the pull request is not CONFLICTING, or this session's alone; else
+# rc 1.
 gaia_next_give_up_skip() {
   local record_file every_session
   [ -n "${3-}" ] && [ -n "${4-}" ] || return 1
