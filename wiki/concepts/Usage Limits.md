@@ -20,7 +20,7 @@ At a window's red percentage, a message stands above the prompt, in the terminal
 > You've used 91% of your 5-hour limit. At 99%, Claude will save its work and pause until 15:51.
 > `Save and stop now` `Keep going`
 
-Claude also says it in the chat, once for each window, because Remote Control shows no row. The person can answer there, in any words.
+Claude also says it in the chat, once for each window until the window starts over (`## The pause`), because Remote Control shows no row. The person can answer there, in any words.
 
 | Choice | Button | In the chat | What happens |
 | --- | --- | --- | --- |
@@ -29,7 +29,7 @@ Claude also says it in the chat, once for each window, because Remote Control sh
 | Save and stop now | yes | yes | Claude finishes the step, saves, and waits for the person. Nothing starts it again. |
 | Don't pause | | yes | Claude works on past 99%, for instance on paid credits. |
 
-`Keep going` and `Don't pause` hold for this session until that window resets. `Don't pause`, asked for while no window is at its line, holds for every window. `Save and stop now` holds until the person writes or presses a nudge. When both windows are at their line, the message names the one that resets last.
+`Don't pause` holds for this session until that window resets, and `Keep going` until the window starts over. `Don't pause`, asked for while no window is at its line, holds for every window. `Save and stop now` holds until the person presses a nudge, writes once the turn has ended, or asks Claude in a running turn to go on. When both windows are at their line, the message names the one that resets last.
 
 ## The percentages
 
@@ -46,7 +46,7 @@ The person types `/gaia-limits` to see them, and for example `/gaia-limits 5-hou
 - **Going on.** The mod compares the clock with the reset every 30 seconds, so it also works after the computer slept, and it starts Claude once.
 - **What ends the automatic start.** Only the person: something they write while Claude rests in the pause, Stop, `/clear`, `/resume`, or closing Claude Code. When they write, Claude says that it will not start by itself. A message from another session, a finished agent or a hook's text neither ends it nor is a reason to work before the reset.
 - **Words written while a turn runs**, such as the one that saves, leave the pause and the start as they are, unless the person asks to work on or to stop.
-- **Once per window.** After the person goes on by hand, Claude does not pause again until that window has reset.
+- **Once until the window starts over.** After the person goes on by hand, Claude does not pause again until that window starts over: it resets, or its figure falls back under its yellow percentage, as after a move to a larger plan.
 - **An autonomous session** ([[Autonomy Switch]]) that stays open pauses and goes on in the same way.
 - **A headless run** ends with its turn, so nothing could start it again. When it starts an agent or a workflow while the 5-hour window is at red, it is told to save and stop. The mod stops it at nothing else.
 

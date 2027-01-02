@@ -217,6 +217,21 @@ regenerate() {
   done
 }
 
+@test "the hook refuses a commit that brings back a package's copy under the mod's former name" {
+  local old=apps/web/.claude/skills/gaia-usage/hooks/register.js
+  build_tree
+  mkdir -p "$TREE/.claude/skills" "$TREE/${old%/*}"
+  cp -R "$REPO_ROOT/.claude/skills/gaia-mod" "$TREE/.claude/skills/"
+  regenerate
+  git -C "$TREE" add -A
+  git -C "$TREE" commit --quiet -m "mod"
+  printf '// old\n' >"$TREE/$old"
+  git -C "$TREE" add "$old"
+  run_hook
+  [ "$status" -ne 0 ]
+  grep -qF -- "packages sync-settings" <<<"$output"
+}
+
 # bats test_tags=protected
 @test "the hook refuses generated files regenerated but not staged, naming each, and the check run by hand passes" {
   local copy=apps/web/.claude/skills/gaia-mod/hooks file

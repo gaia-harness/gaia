@@ -162,7 +162,7 @@ fi
 # and destination both.
 while IFS= read -r counted; do
   case "$counted" in
-    .claude/settings.json | .gaia/packages.json | */gaia.package.json | */.claude/settings.overlay.json | */.claude/settings.json | .claude/skills/gaia-mod/* | */.claude/skills/gaia-mod/*)
+    .claude/settings.json | .gaia/packages.json | */gaia.package.json | */.claude/settings.overlay.json | */.claude/settings.json | .claude/skills/gaia-mod/* | */.claude/skills/gaia-mod/* | */.claude/skills/gaia-usage/*)
       printf 'settings-drift\n'
       break
       ;;

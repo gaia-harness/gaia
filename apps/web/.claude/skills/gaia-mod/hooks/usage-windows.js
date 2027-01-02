@@ -1,6 +1,7 @@
 // The account's usage windows as the session knows them: their figures, the
 // percentages where a person wants them yellow and red, what this session has
-// shown or been told about each, and the /gaia-limits command.
+// shown or been told about each, what a headless run is told, and the
+// /gaia-limits command.
 //
 // Claude Code follows `$` across files only into `function` declarations, so
 // every function that takes it here is one.
@@ -10,6 +11,10 @@ export const PAUSE_PERCENTAGE = 99;
 // Two reports of one window can name slightly different resets.
 const SAME_WINDOW_MILLISECONDS = 600000;
 export const WINDOW_NAMES = {five_hour: '5-hour', seven_day: '7-day'};
+const POLICY_FILE =
+  ".claude/doctrine/rate-limit-checkpoint.md, in the repository's root,";
+export const SAVE_STEPS = `finish the current step, save the state as ${POLICY_FILE} says, and stop the background agents and workflows you started`;
+const DISPATCH_TOOLS = new Set(['Agent', 'Task', 'Workflow']);
 
 let reportedWindows = [];
 // What `rate-limits.sh levels` last printed, or undefined until a read succeeds.
@@ -62,6 +67,25 @@ async function readLevels($) {
   }
 }
 
+// A figure can fall before its reset, as on a larger plan, and the window then
+// starts over. A person's "don't pause" still holds until the reset.
+async function startOverFallenWindows($) {
+  if (levels === undefined) return;
+
+  for (const window of findLiveWindows(await $.clock.now())) {
+    const {red, yellow} = levels[window.kind];
+
+    // Yellow can be set above red, and a figure still at red has not fallen.
+    if (window.percentage < Math.min(yellow, red, PAUSE_PERCENTAGE)) {
+      Object.assign(findChoice(window), {
+        isHidden: false,
+        isPauseTold: false,
+        isTold: false,
+      });
+    }
+  }
+}
+
 export async function keepReport($, {changed, rateLimits}) {
   reportedWindows = rateLimits;
 
@@ -70,6 +94,7 @@ export async function keepReport($, {changed, rateLimits}) {
   }
 
   await levelsReading;
+  await startOverFallenWindows($);
 }
 
 // The answer that made a tool call brought new figures, and Claude Code reports
@@ -79,6 +104,7 @@ export async function refreshWindows($) {
   if (levels === undefined) levelsReading = readLevels($);
 
   await levelsReading;
+  await startOverFallenWindows($);
 }
 
 export const forgetWindows = () => {
@@ -121,6 +147,23 @@ export const findChoice = ({kind, resetsAt}) => {
   return choice;
 };
 
+// Returns a function that takes back the "told" marks made after this call.
+export const keepToldMarks = () => {
+  const before = windowChoices.map((choice) => ({...choice}));
+
+  return () => {
+    for (const choice of windowChoices) {
+      const earlier = before.find(
+        (kept) =>
+          kept.kind === choice.kind && kept.resetsAt === choice.resetsAt
+      );
+
+      choice.isPauseTold &&= earlier?.isPauseTold ?? false;
+      choice.isTold &&= earlier?.isTold ?? false;
+    }
+  };
+};
+
 export const keepLastReset = (windows) =>
   windows.toSorted((first, second) => second.resetsAt - first.resetsAt)[0];
 
@@ -139,6 +182,23 @@ export const findLiveWindows = (now) =>
 export const isAtRed = ({kind, percentage}) =>
   levels !== undefined &&
   percentage >= Math.min(levels[kind].red, PAUSE_PERCENTAGE);
+
+// A headless run ends with its turn, so nothing could start it again, and it is
+// told to stop only where much new use would begin.
+export async function stopHeadlessRun($, tool) {
+  if (!DISPATCH_TOOLS.has(tool)) return undefined;
+
+  const now = await $.clock.now();
+  const window = findLiveWindows(now).find(
+    (liveWindow) => liveWindow.kind === 'five_hour' && isAtRed(liveWindow)
+  );
+
+  if (window === undefined || findChoice(window).isTold) return undefined;
+
+  findChoice(window).isTold = true;
+
+  return `The 5-hour usage limit is at ${window.percentage}%, and nobody is here to answer. Start nothing new: ${SAVE_STEPS}. Then end the run, and say that the limit resets at ${describeReset(window.resetsAt, now)} and how to go on.`;
+}
 
 const describeLevels = () =>
   Object.entries(WINDOW_NAMES)

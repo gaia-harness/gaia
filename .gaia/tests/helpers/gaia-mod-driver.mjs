@@ -15,8 +15,9 @@
 // - {"elapse": <milliseconds>}: moves the mod's clock forward, and then runs each
 //   of its timers once, as after a computer's sleep. Nothing.
 // - {"prompt": "<origin>", "name": "<plugin>", "input": {...}}: a prompt enters.
-//   What the mod adds to it for Claude, or `-`.
-// - {"tool": "<name>", "input": {...}, "parallel": <count>}: a tool call ends, or
+//   What the mod adds to it for Claude, or `-`. With `"drop": "<reason>"` beside
+//   it, the prompt is refused after the mod's hook saw it, and `-` is printed.
+// - {"tool":"<name>", "input": {...}, "parallel": <count>}: a tool call ends, or
 //   that many end together. What the mod adds to each result for Claude, or `-`.
 // - {"answer": "<answer>", "input": {...}}: Claude calls the mod's answer tool,
 //   which has to be registered. Its result.
@@ -278,7 +279,7 @@ for (const step of JSON.parse(stepsText)) {
         ...step.input,
         origin: {kind: step.prompt, name: step.name},
       }),
-      async (event) => event
+      async (event) => (step.drop ? {drop: step.drop} : event)
     );
 
     process.stdout.write(describeNotes(entered.context));

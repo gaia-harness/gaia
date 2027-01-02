@@ -14,18 +14,20 @@ import {
   cancelPause,
   chooseForShownWindows,
   describeSaveAndStop,
+  endStop,
   endStopSend,
   findUntoldWindow,
   getShownWindow,
+  holdPromptState,
   isHeadless,
   isPaused,
   notePrompt,
   PERSON_ORIGINS,
   recordSaveAndStop,
+  restorePromptState,
   sendToClaude,
   startStopSend,
   startUsageTurn,
-  stopHeadlessRun,
   updateMessage,
 } from './usage-pause.js';
 import {
@@ -33,6 +35,7 @@ import {
   findChoice,
   refreshWindows,
   runLimitsCommand,
+  stopHeadlessRun,
   WINDOW_NAMES,
 } from './usage-windows.js';
 
@@ -234,6 +237,7 @@ export const registerUsageMessage = (on) => {
   });
 
   on('prompt.submit', async ($, event, next) => {
+    const held = holdPromptState();
     let notes = [];
 
     try {
@@ -244,11 +248,24 @@ export const registerUsageMessage = (on) => {
       if (event.turnId === undefined && event.origin.name !== $.plugin.name) {
         notes.push(...(await collectNotes($)));
       }
+
+      // A note on a running turn can name the tool before any tool call has
+      // registered it.
+      if (event.turnId !== undefined && notes.length > 0) {
+        await registerAnswerTool($);
+      }
     } catch {
-      // The prompt goes on without a note.
+      // The prompt goes on with the notes made before the failure.
     }
 
-    return next(withNotes(event, notes));
+    const result = await next(withNotes(event, notes));
+
+    if (result?.drop !== undefined) {
+      // The next tool result or measurement draws the message again.
+      await restorePromptState($, held).catch(() => {});
+    }
+
+    return result;
   });
 
   on('turn.start', ($, event, next) => {
@@ -280,6 +297,9 @@ export const registerUsageMessage = (on) => {
 
         return {result: instructions};
       }
+
+      // Either other answer is the person going on.
+      endStop();
 
       if (answer === 'do_not_pause') {
         cancelPause($);
