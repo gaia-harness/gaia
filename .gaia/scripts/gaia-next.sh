@@ -38,12 +38,14 @@
 # releases the park.
 #
 # Skips apply in an unattended run only (autonomy_active or
-# autonomy_session_headless in autonomy-lib.sh), except a branch another live
-# Claude session holds, and a pull request whose branch holds a give-up record
-# from this session, or one that holds for every session on a PR with no merge
-# conflict, with the PR's head and last-updated time unchanged
-# (gaia-next-give-up-lib.sh owns the rule), which are skipped always; the skip
-# rules are in wiki/concepts/GAIA Next.md (## Skips in an unattended run,
+# autonomy_session_headless in autonomy-lib.sh), except these, which apply in
+# every run: a branch another live Claude session holds, and a pull request
+# whose head and last-updated time still match its branch's give-up record, when
+# that record is this session's own with no wider scope, or holds for every
+# session and the PR has no merge conflict. A record for unattended sessions
+# only skips in an unattended run only, for the session that wrote it too
+# (gaia-next-give-up-lib.sh owns the rule). The skip rules are in
+# wiki/concepts/GAIA Next.md (## Skips in an unattended run,
 # ## Skips in every run).
 #
 # comments prints
