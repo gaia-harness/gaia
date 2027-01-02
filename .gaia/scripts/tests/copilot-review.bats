@@ -165,6 +165,21 @@ mark() { printf '<!-- gaia-copilot-answer: %s -->\ntext' "$1"; }
   [ "$output" = "NO_REVIEW the user who requested the review has insufficient remaining quota." ] || return 1
 }
 
+@test "run asks nothing on a closed pull request, or when GitHub cannot be read" {
+  state_json state.json none
+  jq '.data.repository.pullRequest.state = "CLOSED"' "$STUB_DIRECTORY/state.json" >"$STUB_DIRECTORY/closed.json"
+  mv "$STUB_DIRECTORY/closed.json" "$STUB_DIRECTORY/state.json"
+  run bash "$REVIEW" run --pr 12 --interval 0
+  [ "$status" -eq 3 ] || return 1
+  [ "$output" = "NO_REVIEW the pull request is not open" ] || return 1
+
+  echo 'not json' >"$STUB_DIRECTORY/state.json"
+  run bash "$REVIEW" run --pr 12 --interval 0 --attempts 2
+  [ "$status" -eq 3 ] || return 1
+  [ "$output" = "NO_REVIEW GitHub could not be read" ] || return 1
+  [ "$(calls pulls/12/copilot-code-review)" -eq 0 ] || return 1
+}
+
 @test "a 409 waits for the review that is on its way; another refusal is NO_REVIEW with GitHub's reason" {
   state_json state.json none
   state_json state-after.json 60 '<!-- ccr-overview-v2 -->' 1
@@ -224,6 +239,13 @@ EOF
   [ ! -s "$STUB_DIRECTORY/calls.log" ] || return 1
 }
 
+# bats test_tags=protected
+@test "a reply that names a machine-local reference is refused before GitHub is called" {
+  run bash "$REVIEW" answer --pr 12 --comment 7 --outcome kept --reason "SPEC-$((100 + 41)) says so"
+  [ "$status" -eq 2 ] || return 1
+  [ ! -s "$STUB_DIRECTORY/calls.log" ] || return 1
+}
+
 @test "answering twice posts nothing new, and finishes a thread that was not resolved" {
   threads_json "$(thread 7 true false)"
   echo 1 >"$STUB_DIRECTORY/resolve-exit"
@@ -252,7 +274,7 @@ $(thread 7 false false)
 EOF
   run bash "$REVIEW" rate
   [ "$status" -eq 0 ] || return 1
-  [ "$output" = "Copilot answered on 2 pull requests and made 6 comments.
+  [ "$output" = "Copilot responded on 2 pull requests and made 6 comments.
 fixed 1, filed 1, kept 1, wrong 1
 Right: 75%. Led to a change or an issue: 50%.
 Security comments not counted above: 1

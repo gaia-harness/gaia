@@ -21,7 +21,7 @@ All keys are optional except `version`, which is `1`.
 | `fitness_commit_threshold` | a positive whole number | How many of the team's harness commits since the last `/gaia-fitness` run arm the `/gaia-fitness` statusline nudge; absent or invalid means 15. Set it by editing the file; no command writes it. |
 | `project_mode` | `solo` or `team` | Whether one person or a team works on the project. Only `merge_approval` uses it. Set it by editing the file; no command writes it. |
 | `merge_approval` | `true` or `false` | With `project_mode` `solo`, `true` makes the merge hook ask the person before a merge: **Approval before a merge** in [[PR Merge Workflow#4. Merge]]. With any other mode it does nothing. Set it by editing the file; no command writes it. |
-| `copilot_review` | `true` or `false` | `true` makes Claude ask GitHub Copilot for one review of each pull request that takes the audit, before its first audit: `.claude/skills/gaia/references/copilot-review.md`. Absent means `false`. Set it by editing the file; no command writes it. |
+| `copilot_review` | `true` or `false` | `true` makes Claude ask GitHub Copilot for one review of each pull request that takes the audit, before its first audit: `.claude/skills/gaia/references/copilot-review.md`. Absent means `false`. |
 | `setup_decisions` | an object of setup feature id to `applied`, `declined` or `not-applicable` | The project-scope decisions made through `/gaia-init`, `/setup-gaia` and `/update-gaia`. See [[Setup Features]]. |
 
 A reader treats an unknown or invalid value as absent, so a typo or a value a newer GAIA wrote never breaks the file. The known values are enforced when the file is written.
@@ -33,6 +33,7 @@ These CLI commands write the file, each creating it (with `version` set) when it
 - `gaia init write-project-config`, called by `/gaia-init` to write the not-recommended sandbox default (see [[GAIA Init Workflow]]).
 - `gaia setup write-isolation-policy`, called by `/setup-gaia --reconfigure` when a repo admin answers the isolation policy.
 - `gaia setup write-sandbox-recommendation`, called by `/setup-gaia --reconfigure` when a repo admin answers the team sandbox recommendation.
+- `gaia setup write-copilot-review`, when a person asks to turn Copilot reviews on or off (`.claude/skills/gaia/references/setup/copilot-review.md`).
 - `gaia setup record`, which merges one setup decision into `setup_decisions`.
 
 A writer merges into the raw file, so a key or a `setup_decisions` entry it does not know survives, and writes atomically.

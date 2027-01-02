@@ -35,7 +35,7 @@ It prints `OPEN <count>` and the unresolved comments without a recorded answer. 
 
 Style, preference and hardening against what cannot happen are `kept`.
 
-**A security comment** that is right is `fixed`. When this change cannot fix it, stop for the user, or park with nobody present: `bash .gaia/scripts/autonomy-park.sh --reason question --pr <N> --detail "A Copilot security comment waits for a decision."` Never file it, and write nothing about it in public beyond what step 3 posts. Resolving its thread does not hide it: Copilot's public overview repeats each comment.
+**A security comment** that is right is `fixed`. When this change cannot fix it, stop for the user, or park with nobody present: `bash .gaia/scripts/autonomy-park.sh --reason question --pr <N> --detail "A review comment waits for a decision."` That text is posted, so never add that it is about security. Never file it, and write nothing about it in public beyond what step 3 posts. Resolving its thread does not hide it: Copilot's public overview repeats each comment.
 
 ## 3. Fix, then answer
 
@@ -51,8 +51,13 @@ bash .gaia/scripts/copilot-review.sh answer --pr <N> --comment <id> --outcome fi
 ```
 
 ```bash
-bash .gaia/scripts/copilot-review.sh answer --pr <N> --comment <id> --outcome <kept|wrong> --reason "<one sentence>"
+bash .gaia/scripts/copilot-review.sh answer --pr <N> --comment <id> --outcome <kept|wrong> --reason "$(cat <<'EOF'
+<one sentence>
+EOF
+)"
 ```
+
+Keep the quoted heredoc: inside double quotes the shell runs backticks and expands `$`.
 
 Add `--security` for a security comment: the reply then gives no reason. After exit 1, run the command again: it posts no second reply. After exit 2, first correct what stderr names.
 
@@ -60,7 +65,7 @@ Add `--security` for a security comment: the reply then gives no reason. After e
 
 ## Before the merge
 
-Run step 2's command once more. `OPEN 0`: go on. Judge and answer any comment it lists, such as one from a review that came late. Fix one now only when it shows a **Critical** or **Major** defect, because a new commit needs another audit. File or keep any other, but never a security comment: step 2 decides that one.
+Run step 2's command once more. `OPEN 0`: go on. Judge and answer any comment it lists, such as one from a review that came late. Fix one now only when it shows a **Critical** or **Major** defect, because a new commit needs another audit. Any other that belongs to this change is `kept`, with the reason that a fix would cost another audit, also when filing it returns `refused-authored`. File one that does not. A security comment is never filed or kept: step 2 decides it.
 
 ## How often it is right
 

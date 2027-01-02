@@ -4,7 +4,7 @@
  * progress in `.gaia/local/setup-state.json` (`status`, `mark-step`,
  * `finalize`) and seeds the app `.env` (`bootstrap-env`). The remote-integration and repository-policy verbs cover
  * remote detection, admin probe, branch setting, Dependabot alert settings and
- * the isolation policy writer.
+ * the writers of the project's own choices.
  */
 import {EXIT_CODES} from '../exit.js';
 import {structuredError} from '../stderr.js';
@@ -21,6 +21,7 @@ import {run as runRecord} from './record.js';
 import {run as runRunsOnPullRequest} from './runs-on-pull-request.js';
 import {run as runStatus} from './status.js';
 import {run as runWarnExistingTools} from './warn-existing-tools.js';
+import {run as runWriteCopilotReview} from './write-copilot-review.js';
 import {run as runWriteIsolationPolicy} from './write-isolation-policy.js';
 import {run as runWriteSandboxRecommendation} from './write-sandbox-recommendation.js';
 
@@ -36,6 +37,7 @@ const HELP_TEXT = `Usage: gaia setup <subcommand> [args]
                                            Probe repo admin permission via gh.
   enable-delete-branch --owner <o> --repo <r>
                                            PATCH delete_branch_on_merge=true.
+  write-copilot-review <true|false>        Turn the Copilot review of pull requests on or off in .gaia/project.json.
   write-isolation-policy <policy>          Set the team's git isolation policy in .gaia/project.json.
   write-sandbox-recommendation <true|false>
                                            Set the team's sandbox recommendation in .gaia/project.json.
@@ -66,6 +68,7 @@ const SUBCOMMAND_HANDLERS: Readonly<
   'runs-on-pull-request': runRunsOnPullRequest,
   status: runStatus,
   'warn-existing-tools': runWarnExistingTools,
+  'write-copilot-review': runWriteCopilotReview,
   'write-isolation-policy': runWriteIsolationPolicy,
   'write-sandbox-recommendation': runWriteSandboxRecommendation,
 };

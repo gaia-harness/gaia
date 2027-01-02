@@ -7,6 +7,8 @@ In this repo that includes `bash .gaia/tests/verify-harness.sh branch`, once per
 
 **Before any `gh pr merge`**, read that page and run its `## Run the audit`. Never merge from memory.
 
+**When the user asks to turn Copilot reviews of pull requests on or off**, read and follow `.claude/skills/gaia/references/setup/copilot-review.md`.
+
 <!-- gaia:maintainer-only:start -->
 **CHANGELOG, mandatory here.** Decide before `gaia audit run` whether the change needs an entry under `## [Unreleased]`, and commit it before the verify above. At every merge, check that the entry is there and still true, and commit a correction only when the entry is missing or false. An entry is 1 to 3 sentences on what changed and why it matters to an adopter: no file, function or internal names. Keep anything the adopter must do with its literal command, breaking changes with a pointer, flags whose behavior changes, and version bumps that affect them.
 <!-- gaia:maintainer-only:end -->
