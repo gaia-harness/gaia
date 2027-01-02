@@ -71,7 +71,7 @@ view_record() { # <merge state> <review decision> <draft>
   [ "$output" = TIMEOUT ] || { echo "$output"; return 1; }
 }
 
-@test "on a branch that requires no check, requested changes that stop blocking leave the wait to run its bound" {
+@test "on a branch that requires no check, requested changes that stop blocking let the wait go on until the merge lands" {
   stub_required '' '' '' '[]'
   stub_view_records "$(view_record BLOCKED CHANGES_REQUESTED false)" "$(view_record CLEAN APPROVED false)" \
     "$(view_record CLEAN APPROVED false | jq -c '.state = "MERGED"')"
