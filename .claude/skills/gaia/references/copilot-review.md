@@ -6,7 +6,7 @@ One GitHub Copilot review of a pull request before its first audit, in a project
 
 ## 1. Ask and wait
 
-With the branch pushed and its pull request open, run this in the background. It waits up to 15 minutes, so tell the user `Waiting for Copilot's review of #<N>, at most 15 minutes.` Push nothing until it ends: Copilot reviews the head it was asked on.
+With the branch pushed and its pull request open, run this in the background with a `timeout` of 1200000. It waits up to 15 minutes, so tell the user `Waiting for Copilot's review of #<N>, at most 15 minutes.` Push nothing until it ends: Copilot reviews the head it was asked on.
 
 ```bash
 bash .gaia/scripts/copilot-review.sh run --pr <N>

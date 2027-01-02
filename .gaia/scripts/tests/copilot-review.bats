@@ -140,6 +140,11 @@ mark() { printf '<!-- gaia-copilot-answer: %s -->\ntext' "$1"; }
   [ "$status" -eq 3 ] || return 1
   [ "$(calls REVIEW_REQUESTED_EVENT)" -eq 5 ] || return 1
   [ "$(calls pulls/12/copilot-code-review)" -eq 0 ] || return 1
+
+  # An overview with no mark that opens with a level-two heading.
+  state_json state.json 86400 '## Pull request overview' 0
+  run bash "$REVIEW" run --pr 12 --interval 0
+  [ "$output" = "REVIEWED 0" ] || return 1
 }
 
 # bats test_tags=protected
@@ -247,7 +252,7 @@ $(thread 7 false false)
 EOF
   run bash "$REVIEW" rate
   [ "$status" -eq 0 ] || return 1
-  [ "$output" = "Copilot reviewed 2 pull requests and made 6 comments.
+  [ "$output" = "Copilot answered on 2 pull requests and made 6 comments.
 fixed 1, filed 1, kept 1, wrong 1
 Right: 75%. Led to a change or an issue: 50%.
 Security comments not counted above: 1

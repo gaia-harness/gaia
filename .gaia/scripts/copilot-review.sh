@@ -74,7 +74,7 @@ STATE_FILTER='.data.repository.pullRequest
   | ([.timelineItems.nodes[] | select((.requestedReviewer.login // "") | startswith("copilot")) | .createdAt] | max) as $requested
   | [.reviews.nodes[] | select(.isCopilotCodeReview)] as $reviews
   | ([$reviews[].submittedAt | select(. != null)] | max) as $answered
-  | [$reviews[] | select(.comments.totalCount > 0 or (.body | test("ccr-overview|^\\s*### ")))] as $real
+  | [$reviews[] | select(.comments.totalCount > 0 or (.body | test("ccr-overview|^\\s*#{2,3} ")))] as $real
   | {
       state,
       pending: ($requested != null and ($answered == null or $answered < $requested)),
@@ -259,7 +259,7 @@ show_rate() {
     | def count($outcome): [$answers[] | select(. == $outcome)] | length;
       count("fixed") as $fixed | count("filed") as $filed | count("kept") as $kept | count("wrong") as $wrong
     | ($fixed + $filed + $kept + $wrong) as $judged
-    | "Copilot reviewed \($found) pull requests and made \($answers | length) comments.",
+    | "Copilot answered on \($found) pull requests and made \($answers | length) comments.",
       "fixed \($fixed), filed \($filed), kept \($kept), wrong \($wrong)",
       (if $judged == 0 then "No comment has an answer to count."
        else "Right: \(percent($fixed + $filed + $kept; $judged)). Led to a change or an issue: \(percent($fixed + $filed; $judged))." end),
