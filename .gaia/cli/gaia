@@ -61310,6 +61310,7 @@ var ISOLATION_POLICIES = [
 var isIsolationPolicy = (value) => ISOLATION_POLICIES.includes(value);
 var PROJECT_MODES = ["solo", "team"];
 var ProjectConfigStrictShape = {
+  copilot_review: external_exports.boolean().optional(),
   fitness_commit_threshold: external_exports.number().int().positive().optional(),
   isolation_policy: external_exports.literal(ISOLATION_POLICIES).optional(),
   merge_approval: external_exports.boolean().optional(),
@@ -61329,6 +61330,10 @@ var ReadSetupDecisionsSchema = external_exports.record(external_exports.string()
 });
 var withFallback = (schema, fallback) => schema.catch(fallback);
 var ProjectConfigSchema = external_exports.object({
+  copilot_review: withFallback(
+    ProjectConfigStrictShape.copilot_review,
+    void 0
+  ),
   fitness_commit_threshold: withFallback(
     ProjectConfigStrictShape.fitness_commit_threshold,
     void 0
