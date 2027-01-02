@@ -72,7 +72,7 @@ opening() {
   bullet=$(ending 'A merge the person did not approve')
   [[ "$bullet" == *'nobody present'*'autonomy-park.sh --reason merge-ready --pr <pr>'*'steps 2 to 4'* ]] || return 1
   before_merge=$(grep -F '**Before a merge that is put to the person**' "$COMMAND_FILE")
-  [[ "$before_merge" == *'in any job: first record the give-up'* ]]
+  [[ "$before_merge" == *'in any job: first record the give-up'*'Once the merge command has run'*'`--clear`'* ]]
 }
 
 @test "/gaia-next: each continuing ending's bullet schedules the next wake 60 seconds out in its own text, and the park bullet does what autonomy-park.sh prints and starts no other job before that wake, scheduling no work on the parked item" {

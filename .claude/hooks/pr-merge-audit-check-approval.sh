@@ -133,7 +133,7 @@ gate_settle_approval() {
     return 0
   fi
   gate_approval="$setting"
-  [ "$setting" != team ] || gate_approval=admin
+  [ "$setting" != team ] || gate_approval="admin"
 
   if gate_command_names_the_record_pr; then
     approval_number="$pr_record_number" approval_title="$pr_record_title" approval_url="$pr_record_url" approval_head="$pr_record_head"

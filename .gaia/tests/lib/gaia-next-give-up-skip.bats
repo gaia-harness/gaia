@@ -156,6 +156,17 @@ record_as() {
   done
 }
 
+@test "a cleared record offers the pull request again, and clearing needs no record" {
+  local attempt
+  serve_prs "41:feat/x:$HEAD_ONE:$UPDATED_ONE"
+  record_as "$SESSION_ONE"
+  for attempt in first second; do
+    run --separate-stderr env CLAUDE_CODE_SESSION_ID="$SESSION_ONE" bash "$WRITER" --pr 41 --branch feat/x --clear --root "$WORK"
+    [ "$status" -eq 0 ] || { echo "$attempt: status $status: $stderr"; return 1; }
+    offered_as "$SESSION_ONE" || return 1
+  done
+}
+
 # offered_as <session>: asserts pull request 41 is the job.
 offered_as() {
   pick_as "$1"

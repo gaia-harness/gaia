@@ -5,12 +5,14 @@
 # the picker skips it until a new commit or new activity lands (the rule is
 # gaia-next-give-up-lib.sh's).
 #
-#   gaia-next-give-up.sh --pr <n> --branch <b> [--every-session] [--root <path>]
+#   gaia-next-give-up.sh --pr <n> --branch <b> [--every-session | --clear] [--root <path>]
 #
 # The /gaia-next command runs it as the last action on the PR after an ending its
 # step 3 names, and before a merge that is put to the person. --every-session is
 # for a pull request that only waits for a review on GitHub: then no session is
-# offered it. It runs from inside the job's worktree: once that is left, a hook
+# offered it. --clear removes the branch's record, once the person approved such a
+# merge: a queued merge does not move the last-updated time, and a check that fails
+# later has to bring the pull request back. It runs from inside the job's worktree: once that is left, a hook
 # the branch added can refuse the call. In an unattended run it comes after the
 # park, so the recorded last-updated time already includes the park's own PR
 # comment. It reads the PR's head and last-updated time itself, so the record
@@ -18,7 +20,7 @@
 # the working directory); the record lands in the main checkout's run folder
 # from any linked worktree.
 #
-# Exit: 0 recorded; 1 a read or the write failed, with one stderr line and any
+# Exit: 0 recorded, or cleared; 1 a read or the write failed, with one stderr line and any
 # earlier record left as it was; 2 usage, a library that will not load, a --root
 # outside a git working tree, an unresolvable main checkout, no session id, or a
 # branch that cannot name a run folder, all before any gh call.
@@ -34,19 +36,20 @@ give_up_fail() {
 }
 
 give_up_usage() {
-  printf 'gaia-next-give-up: usage: gaia-next-give-up.sh --pr <n> --branch <b> [--every-session] [--root <path>]\n' >&2
+  printf 'gaia-next-give-up: usage: gaia-next-give-up.sh --pr <n> --branch <b> [--every-session | --clear] [--root <path>]\n' >&2
   exit 2
 }
 
 # shellcheck source=/dev/null
 . "$GIVE_UP_SCRIPT_DIRECTORY/gaia-next-give-up-lib.sh" || give_up_fail "cannot load gaia-next-give-up-lib.sh" 2
 
-pr="" branch="" root_argument="" every_session=false
+pr="" branch="" root_argument="" every_session=false clear_record=false
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --pr) [ "$#" -ge 2 ] || give_up_usage; pr="$2"; shift 2 ;;
     --branch) [ "$#" -ge 2 ] || give_up_usage; branch="$2"; shift 2 ;;
     --every-session) every_session=true; shift ;;
+    --clear) clear_record=true; shift ;;
     --root) [ "$#" -ge 2 ] || give_up_usage; root_argument="$2"; shift 2 ;;
     *) give_up_usage ;;
   esac
@@ -59,6 +62,12 @@ main_root="$(gaia_resolve_main_root "$tree_root" 2>/dev/null)" || give_up_fail "
 [ -n "${CLAUDE_CODE_SESSION_ID:-}" ] || give_up_fail "no CLAUDE_CODE_SESSION_ID: a record needs the session that gave up" 2
 gaia_next_give_up_file "$main_root" "$branch" >/dev/null ||
   give_up_fail "branch '$branch' cannot name a run folder" 2
+
+if [ "$clear_record" = true ]; then
+  rm -f "$(gaia_next_give_up_file "$main_root" "$branch")" || give_up_fail "cannot remove the record for $branch"
+  printf 'gaia-next-give-up: no record is left for pr #%s on %s\n' "$pr" "$branch"
+  exit 0
+fi
 
 command -v gh >/dev/null 2>&1 || give_up_fail "gh is required and was not found on PATH"
 command -v jq >/dev/null 2>&1 || give_up_fail "jq is required and was not found on PATH"

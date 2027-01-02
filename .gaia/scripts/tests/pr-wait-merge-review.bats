@@ -10,6 +10,7 @@ bats_require_minimum_version 1.5.0
 
 setup() {
   WAIT="$(cd "$BATS_TEST_DIRNAME/../../.." && pwd)/.gaia/scripts/pr-wait-merge.sh"
+  # shellcheck disable=SC2034 # the stub helper reads it
   TEMPORARY_DIRECTORY="$BATS_TEST_TMPDIR"
   . "$BATS_TEST_DIRNAME/helpers/pr-wait-merge-stub.sh"
 }
