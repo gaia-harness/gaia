@@ -1,20 +1,19 @@
 #!/usr/bin/env bash
 #
 # PreToolUse Bash hook: deny a `gh pr create` or `gh pr edit` whose `--title`
-# would fail the PR Conventions title check in CI.
+# commitlint would reject once the pull request number is appended to it.
 #
 # Exit 2 = block the tool call; stderr is shown to Claude as the reason.
 #
-# WHY THE TITLE NEEDS ITS OWN CHECK. `.github/workflows/pr-conventions.yml`
-# lints `"<title> (#<number>)"`, the subject a squash merge lands on main, so
-# the 100-character header limit applies to the title PLUS its ` (#N)` suffix.
-# Every other check Claude meets applies the limit to the bare text: the
-# commit-msg hook passes a 99-character subject, and the merge workflow
-# prescribes `gh pr create --draft --title "<commit subject>"`. A title that cleared
-# every local check then failed CI after the PR was already open.
+# WHY THE TITLE NEEDS ITS OWN CHECK. A squash merge titled from the pull
+# request lands `"<title> (#<number>)"` on main, so the 100-character header
+# limit applies to the title PLUS its ` (#N)` suffix. GitHub makes that commit,
+# so the commit-msg hook never sees it, and on a branch commit that hook
+# applies the limit to the bare text: a 99-character subject that passes there
+# is too long as a title.
 #
-# WHAT IT RUNS. The same commitlint, against the same config, on the same
-# string CI builds, so this hook holds no copy of the limit or the type list.
+# WHAT IT RUNS. The commit-msg hook's commitlint, against the same config, on
+# that string, so this hook holds no copy of the limit or the type list.
 # The number is the real one for `gh pr edit <N>`. For a create it is one past
 # the highest `(#N)` in recent history on HEAD, which matches the digit count
 # the new PR will carry; with no such subject it is 99999, the conservative
@@ -28,7 +27,7 @@
 # Title spellings: `--title <v>`, `--title=<v>`, `-t <v>`; the last one wins,
 # as in gh.
 #
-# WHAT IT LEAVES TO CI, allowing rather than guessing:
+# WHAT IT LETS THROUGH UNCHECKED, allowing rather than guessing:
 #   - a title carrying `$` or a backtick, whose value only the shell knows;
 #   - a tool call lib/repo-scope.sh resolves as acting only on another
 #     repository (a `gh -R` / `--repo` naming it, or a `cd` into its checkout),
@@ -154,9 +153,9 @@ read_pr_command() {
 
 deny_fill() {
   cat >&2 <<'EOF'
-BLOCKED: `gh pr create --fill` without `--title` lets gh pick the title from commits or the branch name, and that title is never checked before CI's PR Conventions lint.
+BLOCKED: `gh pr create --fill` without `--title` lets gh pick the title from commits or the branch name, and this check cannot see that title.
 
-Pass the title explicitly: `gh pr create --draft --title "<type>(<scope>): <summary>" ...`. CI lints "<title> (#<number>)" against the 100-character header limit, so keep the title at least 8 characters under it.
+Pass the title explicitly: `gh pr create --draft --title "<type>(<scope>): <summary>" ...`. A squash merge lands "<title> (#<number>)" on main, and the 100-character header limit applies to all of it, so keep the title at least 8 characters under it.
 EOF
   exit 2
 }
@@ -164,7 +163,7 @@ EOF
 deny_title() {
   local subject="$1" lint_output="$2"
   {
-    printf 'BLOCKED: this PR title fails the commitlint check CI runs on "<title> (#<number>)", the subject a squash merge lands on main.\n\n'
+    printf 'BLOCKED: this PR title fails commitlint as "<title> (#<number>)", the subject a squash merge lands on main.\n\n'
     printf 'Checked as: %s\n\n%s\n\n' "$subject" "$lint_output"
     printf 'The " (#N)" suffix counts toward the header limit, so a title that fits as a commit subject can still fail here. Shorten the title (or fix its type) and run the command again.\n'
   } >&2
@@ -200,7 +199,7 @@ while gaia_walk_next; do
             subject="$title (#$pr_number)"
             if ! lint_output=$(printf '%s\n' "$subject" | "$commitlint_binary" --cwd "$repository_root" --color false 2>&1); then
               # Only commitlint's problem report proves the title failed; a
-              # crash or config-load error prints none and is left to CI.
+              # crash or config-load error prints none and is let through.
               if grep -Eq 'found [0-9]+ problems' <<<"$lint_output"; then
                 deny_title "$subject" "$lint_output"
               fi

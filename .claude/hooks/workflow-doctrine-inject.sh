@@ -308,10 +308,10 @@ fi
 # EnterWorktree({name}) lands on the harness's `worktree-<name>` spelling, and
 # GAIA's rename to the canonical name lives only in the isolation reference a
 # skill reads. A session that called EnterWorktree on its own would push the
-# spelling, fail the head-branch conventions check, and need a new pull
-# request, since GitHub cannot rename a pull request's head. Naming the rename
-# here covers that path; the hook does not run it, because only the main thread
-# changes git state. Agent worktrees are the harness's own and keep their name.
+# spelling, and a canonical name would then need a new pull request, since
+# GitHub cannot rename a pull request's head. Naming the rename here covers that
+# path; the hook does not run it, because only the main thread changes git
+# state. Agent worktrees are the harness's own and keep their name.
 rename_line=""
 if [ "$tool" = EnterWorktree ]; then
   case "$raw" in
