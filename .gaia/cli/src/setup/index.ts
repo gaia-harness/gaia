@@ -1,6 +1,6 @@
 /**
- * The `gaia setup` namespace, the CLI primitives the `/setup-gaia` slash
- * command shells out to. It records per-machine
+ * The `gaia setup` namespace, the CLI primitives behind `/setup-gaia` and the
+ * project's own settings. It records per-machine
  * progress in `.gaia/local/setup-state.json` (`status`, `mark-step`,
  * `finalize`) and seeds the app `.env` (`bootstrap-env`). The remote-integration and repository-policy verbs cover
  * remote detection, admin probe, branch setting, Dependabot alert settings and

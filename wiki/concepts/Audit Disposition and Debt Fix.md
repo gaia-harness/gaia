@@ -2,7 +2,7 @@
 type: concept
 status: active
 created: 2026-06-30
-updated: 2026-12-30
+updated: 2027-01-03
 tags: [concept, claude, review]
 ---
 
@@ -40,7 +40,7 @@ It becomes an issue only when the repository is confirmed `PRIVATE`. Otherwise i
 
 ## Findings on lines the branch wrote
 
-A finding on lines the pull request itself wrote is never waived. This rubric disposes of it:
+A comment of a Copilot review is decided by `.claude/skills/gaia/references/copilot-review.md`, and the answer on its thread is its record. Any other finding on lines the pull request itself wrote is never waived. This rubric disposes of it:
 
 - Critical and Major findings: fix them in the pull request, or park them for a human when the fix is too large. The deferral criteria below never apply to one.
 - A security finding `gaia audit run` left unfixed, a Minor included: [[Audit Driver#The verdict]].

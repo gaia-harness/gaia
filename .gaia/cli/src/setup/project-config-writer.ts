@@ -1,8 +1,7 @@
 /**
  * Builds a `gaia setup write-<key>` command: it writes one key of
  * `.gaia/project.json` (the committed project config) through
- * `updateProjectConfig`, creating the file when absent. A new key needs only
- * its own file with one call, and a line in the router and its help.
+ * `updateProjectConfig`, creating the file when absent.
  *
  * The command refuses (non-zero), and writes nothing, when the existing file
  * is malformed or the value is not one of `values`: the WRITE boundary rejects
