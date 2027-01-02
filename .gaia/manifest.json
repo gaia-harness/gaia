@@ -191,6 +191,7 @@
     ".claude/skills/gaia/references/pr-review.md": "owned",
     ".claude/skills/gaia/references/residue.md": "owned",
     ".claude/skills/gaia/references/setup/auto-merge.md": "owned",
+    ".claude/skills/gaia/references/setup/copilot-review.md": "owned",
     ".claude/skills/gaia/references/setup/github-repo.md": "owned",
     ".claude/skills/gaia/references/setup/isolation-question.md": "owned",
     ".claude/skills/gaia/references/setup/land-decisions.md": "owned",
@@ -906,7 +907,7 @@
     "wiki/overview.md": "wiki-owned",
     "wiki/README.md": "wiki-owned"
   },
-  "generated": "2027-01-02T18:29:15.299Z",
+  "generated": "2027-01-02T19:09:23.148Z",
   "regions": [],
   "version": "2.5.2"
 }
