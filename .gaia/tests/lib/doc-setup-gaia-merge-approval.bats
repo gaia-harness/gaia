@@ -21,7 +21,7 @@ setup() {
   cat >"${BATS_TEST_TMPDIR}/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 [ "$*" = 'api repos/acme/app --jq .default_branch' ] || exit 2
-[ -z "${GH_FAILS:-}" ] || exit 1
+[ -z "${GH_FAILS:-}" ] || { printf '%s' '{"message":"Not Found","status":"404"}'; exit 1; }
 echo trunk
 STUB
   chmod +x "${BATS_TEST_TMPDIR}/bin/gh"

@@ -22,8 +22,7 @@ In an `/update-gaia` run, ask, change and record nothing: with a team's answer G
 
 ```bash
 . .gaia/scripts/main-only-lib.sh
-default_branch="$(gh api "repos/<owner>/<repo>" --jq .default_branch)"
-if [ -z "$default_branch" ]; then
+if ! default_branch="$(gh api "repos/<owner>/<repo>" --jq .default_branch)" || [ -z "$default_branch" ]; then
   echo UNREADABLE
 elif ! gaia_refuse_if_worktree "/setup-gaia --reconfigure" || [ "$(git symbolic-ref --quiet --short HEAD)" != "$default_branch" ]; then
   echo NOT_HERE
@@ -137,9 +136,9 @@ Then go on with step 2 of `## Apply`.
 
 The merge check reads the default branch as last fetched, so the setting does nothing before it is pushed. In a `/setup-gaia` run, Phase 5.5 lands it. Otherwise set `DEFAULT_BRANCH` to `<default-branch>`, and read and run `## Land the decisions` in `.claude/skills/gaia/references/setup/land-decisions.md` now.
 
-When it was not pushed, say that Claude's setting does nothing until it is, and, when step 2 of `## Apply` printed `required`, that GitHub requires the approval already.
+When the commit or the push failed, say that Claude's setting does nothing until it is, and, when step 2 of `## Apply` printed `required`, that GitHub requires the approval already.
 
-Once it is pushed, say what holds now, unless step 2 of `## Apply` has given you the sentence:
+Once it is pushed, or on `NOTHING_TO_LAND`, say what holds now, unless step 2 of `## Apply` has given you the sentence:
 
 - **Alone** and **Yes**: `Claude now stops before each merge until you approve it.`
 - **No**, when it was `true` before: `Claude no longer stops before a merge.`
