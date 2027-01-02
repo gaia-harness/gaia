@@ -198,17 +198,34 @@ export async function stopHeadlessRun($, tool) {
   return `The 5-hour usage limit is at ${window.percentage}%, and nobody is here to answer. Start nothing new: ${SAVE_STEPS}. Then end the run, and say that the limit resets at ${describeReset(window.resetsAt, now)} and how to go on.`;
 }
 
-// What the person chose holds for every window at its line, until it resets.
+// What the person chose holds for every window at its line, until it resets. No
+// pause, asked for while no window is at its line, holds for every window.
+// Returns the windows it was kept for.
 export async function chooseForShownWindows($, change) {
   const now = await $.clock.now();
+  const live = findLiveWindows(now);
+  const atRed = live.filter((window) => isAtRed(window));
+  const chosen = atRed.length === 0 && change.isPauseOff ? live : atRed;
 
-  for (const window of findLiveWindows(now)) {
-    if (isAtRed(window)) Object.assign(findChoice(window), change);
-  }
+  for (const window of chosen) Object.assign(findChoice(window), change);
 
   await updateMessage($);
+
+  return chosen;
 }
 
+// The message names one window, and the chat says each one at its line once.
+export const findUntoldWindow = (now) =>
+  keepLastReset(
+    findLiveWindows(now).filter((window) => {
+      const {isPauseTold, isTold} = findChoice(window);
+
+      return isMessageDue(window) && !isTold && !isPauseTold;
+    })
+  );
+
+// What Claude does when the person chooses to save and stop. It changes nothing,
+// so a button press that cannot be sent leaves the message and the pause.
 export async function describeSaveAndStop($) {
   const now = await $.clock.now();
   const window =
@@ -216,16 +233,18 @@ export async function describeSaveAndStop($) {
     pause?.window ??
     keepLastReset(findLiveWindows(now).filter((live) => isAtRed(live)));
 
-  isStopAsked = true;
-  pause = undefined;
-  await chooseForShownWindows($, {isHidden: true});
-
   const reset =
     window === undefined ? '' : (
       ` that the ${WINDOW_NAMES[window.kind]} limit resets at ${describeReset(window.resetsAt, now)} and`
     );
 
   return `The person chose to save and stop now: ${SAVE_STEPS}. Then end the turn, and say${reset} how to go on. Wait for the person after that: do not go on by yourself, and schedule no wakeup.`;
+}
+
+export async function recordSaveAndStop($) {
+  isStopAsked = true;
+  pause = undefined;
+  await chooseForShownWindows($, {isHidden: true});
 }
 
 // While Claude is paused, nothing else belongs above the prompt: a nudge's

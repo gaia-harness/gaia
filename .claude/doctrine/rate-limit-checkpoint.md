@@ -28,7 +28,7 @@ An audit's model calls run in sessions of their own, which never load the mod, s
 
 - **No window at its line, or the person asked for no pause until that window resets:** start the audit.
 - **Headless, with the 5-hour window at its line:** do not start it. Save the state, and end the run by `## When nothing starts the work again`. The 7-day window alone does not hold the audit back.
-- **Anything else:** ask one `AskUserQuestion`, header `Usage`, that names the window, its percentage and its reset. Options: `Wait until <reset>` (schedule one wakeup two minutes after the reset, and start the audit then) and `Start it now` (at the limit the audit stops and says so). Recommend waiting for the 5-hour window, and starting for the 7-day window, whose reset can be days off: that option comes first and its label ends ` (Recommended)`. Ask once per audit.
+- **Anything else:** ask one `AskUserQuestion`, header `Usage`, that names the window, its percentage and its reset. Options: `Wait until <reset>` (one `CronCreate` with `recurring: false`, pinned two minutes after the reset, and start the audit then) and `Start it now` (at the limit the audit stops and says so). Recommend waiting for the 5-hour window, and starting for the 7-day window, whose reset can be days off: that option comes first and its label ends ` (Recommended)`. Ask once per audit.
 
 ## The 7-day window in a headless run
 

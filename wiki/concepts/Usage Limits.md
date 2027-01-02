@@ -20,7 +20,7 @@ At a window's red percentage, a message stands above the prompt, in the terminal
 > You've used 91% of your 5-hour limit. At 99%, Claude will save its work and pause until 15:51.
 > `Save and stop now` `Keep going`
 
-Claude also says it once in the chat, because Remote Control shows no row. The person can answer there, in any words.
+Claude also says it in the chat, once for each window, because Remote Control shows no row. The person can answer there, in any words.
 
 | Choice | Button | In the chat | What happens |
 | --- | --- | --- | --- |
@@ -29,7 +29,7 @@ Claude also says it once in the chat, because Remote Control shows no row. The p
 | Save and stop now | yes | yes | Claude finishes the step, saves, and waits for the person. Nothing starts it again. |
 | Don't pause | | yes | Claude works on past 99%, for instance on paid credits. |
 
-`Keep going` and `Don't pause` hold for this session until that window resets. `Save and stop now` holds until the person writes. When both windows are at their line, the message names the one that resets last.
+`Keep going` and `Don't pause` hold for this session until that window resets. `Don't pause`, asked for while no window is at its line, holds for every window. `Save and stop now` holds until the person writes. When both windows are at their line, the message names the one that resets last.
 
 ## The percentages
 

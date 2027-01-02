@@ -13,11 +13,13 @@ import {
   cancelPause,
   chooseForShownWindows,
   describeSaveAndStop,
+  findUntoldWindow,
   getShownWindow,
   isHeadless,
   isPaused,
   notePrompt,
   PERSON_ORIGINS,
+  recordSaveAndStop,
   sendToClaude,
   startUsageTurn,
   stopHeadlessRun,
@@ -34,21 +36,26 @@ import {
 const LIMITS_COMMAND = 'gaia-limits';
 const ANSWER_TOOL = 'usage_answer';
 
-let isAnswerToolRegistered = false;
+// One registration, shared by tool calls that end while it runs.
+let answerToolRegistration;
 
 // Claude says the message is there, since a phone does not show it and a notice
 // of the mod's own does not reach every app. One line, once per window.
 async function announceMessage($) {
-  const shownWindow = getShownWindow();
+  if (getShownWindow() === undefined || isPaused()) return undefined;
 
-  if (shownWindow === undefined || isPaused()) return undefined;
+  const now = await $.clock.now();
+  const window = findUntoldWindow(now);
 
-  const choice = findChoice(shownWindow);
+  if (window === undefined) return undefined;
 
-  if (choice.isTold || choice.isPauseTold) return undefined;
+  const choice = findChoice(window);
 
-  if (!isAnswerToolRegistered) {
-    await $.tool.register({
+  // Marked before the next wait, so a parallel tool call does not say it too.
+  choice.isTold = true;
+
+  try {
+    answerToolRegistration ??= $.tool.register({
       description:
         "Records what the person wrote in the chat about GAIA's usage message. Call it only for the person's own words, never for a message from another session, an agent or a hook.",
       inputSchema: {
@@ -65,15 +72,16 @@ async function announceMessage($) {
       },
       name: ANSWER_TOOL,
     });
-    isAnswerToolRegistered = true;
+    await answerToolRegistration;
+  } catch (error) {
+    answerToolRegistration = undefined;
+    choice.isTold = false;
+    throw error;
   }
 
-  choice.isTold = true;
+  const reset = describeReset(window.resetsAt, now);
 
-  const now = await $.clock.now();
-  const reset = describeReset(shownWindow.resetsAt, now);
-
-  return `GAIA shows the person a message about their usage limit. Say this once, in these words, in your next text, and go on with the work: "Your ${WINDOW_NAMES[shownWindow.kind]} limit is at ${shownWindow.percentage}%. At 99%, I'll save my work and pause until ${reset}. To change that, write: save and stop now, or don't pause." When the person answers it, in whatever words, record the answer with the ${ANSWER_TOOL} tool.`;
+  return `GAIA shows the person a message about their usage limit. Say this once, in these words, in your next text, and go on with the work: "Your ${WINDOW_NAMES[window.kind]} limit is at ${window.percentage}%. At 99%, I'll save my work and pause until ${reset}. To change that, write: save and stop now, or don't pause." When the person answers it, in whatever words, record the answer with the ${ANSWER_TOOL} tool.`;
 }
 
 async function collectNotes($, tool) {
@@ -83,9 +91,11 @@ async function collectNotes($, tool) {
 
   const pauseNote = await beginPause($);
 
-  await updateMessage($);
+  // A pause note is made once, so a later failure must not lose it. The next
+  // tool call tries the message and the announcement again.
+  await updateMessage($).catch(() => {});
 
-  return [pauseNote, await announceMessage($)];
+  return [pauseNote, await announceMessage($).catch(() => undefined)];
 }
 
 async function pressSaveAndStop($) {
@@ -97,6 +107,14 @@ async function pressSaveAndStop($) {
     );
   } catch {
     $.ui.toast('Claude was not told. Write "save and stop now" instead.');
+
+    return;
+  }
+
+  try {
+    await recordSaveAndStop($);
+  } catch {
+    // Claude was told; only the message may stay.
   }
 }
 
@@ -236,24 +254,37 @@ export const registerUsageMessage = (on) => {
       }
 
       if (answer === 'save_and_stop') {
-        return {result: await describeSaveAndStop($)};
+        const instructions = await describeSaveAndStop($);
+
+        await recordSaveAndStop($);
+
+        return {result: instructions};
       }
 
       if (answer === 'do_not_pause') {
         cancelPause();
-        await chooseForShownWindows($, {isPauseOff: true});
+
+        const kept = await chooseForShownWindows($, {isPauseOff: true});
 
         return {
           result:
-            'Recorded: no pause until this limit resets. Go on with the work.',
+            kept.length === 0 ?
+              'Nothing was recorded: no usage window is reported now, so a pause at 99% still comes.'
+            : 'Recorded: no pause until this limit resets. Go on with the work.',
         };
       }
 
-      await chooseForShownWindows($, {isHidden: true});
+      const kept = await chooseForShownWindows($, {isHidden: true});
+      const isPauseOver =
+        kept.length > 0 &&
+        kept.every((window) => {
+          const {isPauseOff, isPauseTold} = findChoice(window);
+
+          return isPauseOff || isPauseTold;
+        });
 
       return {
-        result:
-          'Recorded: the message is gone. Go on with the work. You are still told to pause at 99%.',
+        result: `Recorded: the message is gone. Go on with the work. ${isPauseOver ? 'There is no further pause until this limit resets.' : 'You are still told to pause at 99%.'}`,
       };
     }
   );

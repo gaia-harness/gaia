@@ -286,3 +286,63 @@ engine
   output="$(tail -n +3 <<<"$output" | grep -v '^$')"
   expect_line "what only Claude reads is refused, so the message says it all" 1 'The person chose to save and stop now:*'
 }
+
+@test "a button press that cannot be sent leaves the message and the pause" {
+  play "$TURN_START" "$(five_hour 91)" "$TOOL" "$DRAW" '{"fail":"submit"}' '{"press":"pause"}' "$DRAW" "$(five_hour 99)" "$TOOL"
+  output="$(tail -n +3 <<<"$output" | grep -v '^$')"
+  expect_line "the message stays" 1 "${MESSAGE//\[/\\[}" || return 1
+  expect_line "the pause still comes" 2 '*Pause now*'
+}
+
+@test "no pause, asked for while every window is under red, holds" {
+  local next_window=2026-11-23T20:51:00Z
+  play "$(five_hour 91)" "$TOOL" "$PAST_RESET" "$(measure "$(window five_hour 50 "$next_window")")" \
+    '{"answer":"do_not_pause"}' "$(measure "$(window five_hour 99 "$next_window")")" "$TOOL"
+  expect_line "the answer" 2 'Recorded: no pause*' || return 1
+  expect_line "no pause" 3 - || return 1
+  play "$(five_hour 91)" "$TOOL" "$PAST_RESET" '{"answer":"do_not_pause"}'
+  expect_line "case: no window to keep it for" 2 'Nothing was recorded:*'
+}
+
+@test "Keep going written to a paused session promises no second pause" {
+  play "$TURN_START" "$(five_hour 91)" "$TOOL" "$(five_hour 99)" "$TOOL" "$TURN_END" '{"prompt":"composer"}' '{"answer":"keep_going"}'
+  expect_line "the answer" 4 '*There is no further pause until this limit resets.'
+}
+
+@test "a failed read of the percentages keeps the pause" {
+  local library="$MAIN/.gaia/scripts/autonomy-lib.sh" away="$TEMPORARY_DIRECTORY/away" break_read mend_read
+  break_read='{"command":["mv","'"$library"'","'"$away"'"]}'
+  mend_read='{"command":["mv","'"$away"'","'"$library"'"]}'
+  play "$(five_hour 91)" "$break_read" "$(five_hour 99)" "$TOOL"
+  expect_line "case: after a good read" 1 '*Pause now*' || return 1
+  mv "$away" "$library"
+  play "$break_read" "$(five_hour 99)" "$TOOL" "$mend_read" "$TOOL"
+  expect_line "case: no read yet" 1 - || return 1
+  expect_line "case: the next tool call reads again" 2 '*Pause now*'
+}
+
+@test "the pause reaches Claude when the message cannot be updated" {
+  play "$(five_hour 99)" '{"fail":"invalidate"}' "$TOOL"
+  expect_line "the note" 1 '*Pause now*'
+}
+
+@test "a window that reaches red under another's message is said in the chat too" {
+  play "$(measure "$(window seven_day 91 "$TUESDAY")")" "$TOOL" \
+    "$(measure "$(window five_hour 98 "$RESET")" "$(window seven_day 91 "$TUESDAY")")" "$TOOL" "$TOOL"
+  expect_line "the 7-day window" 1 '*"Your 7-day limit is at 91%.*' || return 1
+  expect_line "the 5-hour window" 2 "*\"Your 5-hour limit is at 98%. At 99%, I'll save my work and pause until 15:51.*" || return 1
+  expect_line "each once" 3 -
+}
+
+@test "tool calls that end together say the usage line once" {
+  play "$(five_hour 91)" '{"tool":"Bash","parallel":2}'
+  expect_line "the first" 1 '*"Your 5-hour limit is at 91%.*' || return 1
+  expect_line "the second" 2 -
+}
+
+@test "/gaia-limits says when a field GAIA does not know keeps the percentages from counting" {
+  mkdir -p "${LEVELS_FILE%/*}"
+  printf '{"note":"x"}' >"$LEVELS_FILE"
+  play '{"limits":"5-hour 60 80"}'
+  [[ "$output" == *"Saved, but these percentages do not count:"* ]] || { echo "$output"; return 1; }
+}

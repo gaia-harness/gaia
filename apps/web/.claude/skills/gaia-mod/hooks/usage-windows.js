@@ -12,7 +12,7 @@ const SAME_WINDOW_MILLISECONDS = 600000;
 export const WINDOW_NAMES = {five_hour: '5-hour', seven_day: '7-day'};
 
 let reportedWindows = [];
-// What `rate-limits.sh levels` prints, or undefined while it cannot be read.
+// What `rate-limits.sh levels` last printed, or undefined until a read succeeds.
 let levels;
 let levelsReading;
 // What this session has shown, told or been answered about each window.
@@ -46,13 +46,19 @@ export async function runRateLimits($, commandArguments) {
   );
 }
 
+// Returns whether the read succeeded. A failed one keeps the percentages read
+// before it, so one slow run does not turn off the pause.
 async function readLevels($) {
   try {
     const result = await runRateLimits($, ['levels']);
 
-    levels = result?.exitCode === 0 ? JSON.parse(result.stdout) : undefined;
+    if (result?.exitCode !== 0) return false;
+
+    levels = JSON.parse(result.stdout);
+
+    return true;
   } catch {
-    levels = undefined;
+    return false;
   }
 }
 
@@ -70,7 +76,8 @@ export async function keepReport($, {changed, rateLimits}) {
 // them in an event only later.
 export async function refreshWindows($) {
   reportedWindows = (await $.session.usage()).rateLimits;
-  levelsReading ??= readLevels($);
+  if (levels === undefined) levelsReading = readLevels($);
+
   await levelsReading;
 }
 
@@ -147,6 +154,8 @@ const LIMITS_HELP =
 export async function runLimitsCommand($, typed) {
   const words = typed.replaceAll('%', '').split(/\s+/).filter(Boolean);
 
+  let saved;
+
   if (words.length > 0) {
     const [name, yellow, red] = words;
     const kind = Object.keys(WINDOW_NAMES).find(
@@ -166,11 +175,21 @@ export async function runLimitsCommand($, typed) {
     if (result?.exitCode !== 0) {
       return 'Nothing changed: the percentages could not be saved.';
     }
+
+    saved = {kind, red: Number(red), yellow: Number(yellow)};
   }
 
-  await readLevels($);
+  if (!(await readLevels($))) return 'The percentages could not be read.';
 
-  return levels === undefined ?
-      'The percentages could not be read.'
-    : `${describeLevels()}\n${LIMITS_HELP}`;
+  // The reader drops the whole file over one field it does not know.
+  const isIgnored =
+    saved !== undefined &&
+    (levels[saved.kind].yellow !== saved.yellow ||
+      levels[saved.kind].red !== saved.red);
+  const warning =
+    isIgnored ?
+      '\nSaved, but these percentages do not count: .gaia/local/protected/autonomy.json holds a field GAIA does not know. Remove that field to use them.'
+    : '';
+
+  return `${describeLevels()}\n${LIMITS_HELP}${warning}`;
 }

@@ -16,8 +16,8 @@
 //   of its timers once, as after a computer's sleep. Nothing.
 // - {"prompt": "<origin>", "input": {...}}: a prompt enters. What the mod adds to
 //   it for Claude, or `-`.
-// - {"tool": "<name>", "input": {...}}: a tool call ends. What the mod adds to its
-//   result for Claude, or `-`.
+// - {"tool": "<name>", "input": {...}, "parallel": <count>}: a tool call ends, or
+//   that many end together. What the mod adds to each result for Claude, or `-`.
 // - {"answer": "<answer>", "input": {...}}: Claude calls the mod's answer tool,
 //   which has to be registered. Its result.
 // - {"limits": "<arguments>", "origin": "<origin>"}: the /gaia-limits command, by
@@ -162,7 +162,9 @@ const engine = {
     register: async ({name}) => registeredTools.add(name),
   },
   ui: {
-    invalidate: () => {},
+    invalidate: () => {
+      if (failingCalls.has('invalidate')) throw new Error('refused');
+    },
     resolve: () => ({Box: 'Box', Button: 'Button', Text: 'Text'}),
     toast: (text) => toasts.push(text),
   },
@@ -254,13 +256,19 @@ for (const step of JSON.parse(stepsText)) {
 
     process.stdout.write(describeNotes(entered.context));
   } else if (step.tool) {
-    const result = await hooks.get('tool.call')(
-      engine,
-      Object.freeze({tool: step.tool, ...step.input}),
-      async () => ({result: 'done'})
+    const results = await Promise.all(
+      Array.from({length: step.parallel ?? 1}, () =>
+        hooks.get('tool.call')(
+          engine,
+          Object.freeze({tool: step.tool, ...step.input}),
+          async () => ({result: 'done'})
+        )
+      )
     );
 
-    process.stdout.write(describeNotes(result.context));
+    for (const result of results) {
+      process.stdout.write(describeNotes(result.context));
+    }
   } else if (step.answer) {
     const [name] = registeredTools;
     const {result} = await hooks.get(`tool.call mcp__gaia-mod__${name}`)(
